@@ -133,6 +133,7 @@ OPEN = """async () => {
   window.flagAnswer = [200, { name: "Temperature_ge_10" }];
   window.fetch = async (url, init) => {
     window.flagBodies.push(JSON.parse(init.body));
+    window.flagRaw = init.body;
     const [status, body] = window.flagAnswer;
     return new Response(JSON.stringify(body), { status });
   };
@@ -209,3 +210,21 @@ def test_a_flag_waiting_for_its_answer_is_not_sent_again(dialog: Page) -> None:
     expect(root).not_to_be_visible()
     assert dialog.evaluate("window.flagBodies") == [{"column": "Temperature", "op": "ge", "value": 10}]
     assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]
+
+
+def test_minus_zero_is_written_and_sent_as_minus_zero(dialog: Page) -> None:
+    """-0 is `-0` in the preview, as Python's repr writes it, and goes as `-0.0`, which `JSON.stringify` would write as 0."""
+    root = dialog.locator("#flag-under-test")
+    root.locator(".flag-value").fill("-0")
+    expect(root.locator(".flag-preview")).to_have_text("Temperature_ge_-0")
+    root.locator(".flag-value").press("Enter")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.flagRaw") == '{"column":"Temperature","op":"ge","value":-0.0}'
+    assert dialog.evaluate("Object.is(window.flagBodies[0].value, -0)")
+    bodies = dialog.evaluate(
+        """async () => {
+          const { flagBody } = await import("/static/js/flagdialog.js");
+          return [flagBody("a", "lt", 10.5), flagBody('q"x', "ge", -3)];
+        }"""
+    )
+    assert bodies == ['{"column":"a","op":"lt","value":10.5}', '{"column":"q\\"x","op":"ge","value":-3}']

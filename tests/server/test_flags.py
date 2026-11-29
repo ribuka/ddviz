@@ -265,3 +265,19 @@ def test_a_flag_is_used_as_any_column_and_its_parts_come_back(
         content = saved.json()
         assert content["source"]["flags"] == [{"column": "t", "op": "ge", "value": 10.0, "name": FLAG}]
         assert content["columns"] == {FLAG: "categorical"}
+
+
+def test_minus_zero_is_a_threshold_of_its_own(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """-0.0 is written ``-0`` as Python's repr writes it: a flag apart from that of 0, cutting the rows alike."""
+    with serve([data]) as client:
+        headers = {"Content-Type": "application/json"}
+        body = '{"column": "t", "op": "ge", "value": -0.0}'
+        response = client.post("/api/flags", content=body, headers=headers)
+        assert response.json() == {"name": "t_ge_-0"}
+        assert _create(client, "t", "ge", 0) == "t_ge_0"
+        meta = plot_body(client, {**XY, "color": "t_ge_-0"}, show_null_rows={"color": False})["meta"]
+        assert meta["series"] == ["< -0", ">= -0"]
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["t_ge_-0"]})
+        assert '"value":-0.0' in saved.text.replace(" ", "")

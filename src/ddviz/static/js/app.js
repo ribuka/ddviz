@@ -305,6 +305,8 @@ let applying = null;
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
 let emptySettings = null;
+// The flag columns removed on this page (docs/spec.md, "フラグ列").
+const deletedFlags = new DeletedFlags();
 // The buttons of undo and redo (`undo.js`), once made.
 let undoControls = null;
 // The favorites of the drawing settings and their button (`favorites.js`).
@@ -1842,8 +1844,10 @@ function captureSettings(snapshot = builder.snapshot(), filterState = filterPane
 }
 
 // Returns the settings of the step shown (a copy).
+// A step applied without the flag columns removed is shown without them,
+// though the step keeps them (`applyStep`): so are its settings here.
 function shownSettings() {
-  return structuredClone(settingsHistory.steps[settingsHistory.index].settings);
+  return deletedFlags.strip(structuredClone(settingsHistory.steps[settingsHistory.index].settings)).settings;
 }
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
@@ -1911,7 +1915,7 @@ function applyOthers(settings) {
 // empty graph.
 function revertSettings() {
   const shown = settingsHistory.steps[settingsHistory.index];
-  applyOthers(structuredClone(shown ? shown.settings : emptySettings));
+  applyOthers(shown ? shownSettings() : structuredClone(emptySettings));
 }
 
 // Takes the settings now as the first step of undo and redo when there is
@@ -2156,10 +2160,9 @@ async function flagInitialDraw(flags) {
 
 // ---- the flag columns (docs/spec.md, "フラグ列") ----
 
-// The flag columns removed on this page, and the dialogs that make one and
-// confirm the removal of one in use.
-const deletedFlags = new DeletedFlags();
-const flagDialog = new FlagDialog(document.getElementById("flag"), { created: flagCreated, toasts });
+// The dialogs that make a flag column and confirm the removal of one in use.
+const flagDialog
+ = new FlagDialog(document.getElementById("flag"), { created: flagCreated, toasts });
 const flagDeleteDialog = document.getElementById("flag-delete");
 
 // What the column menu does with the flag columns (`openColumnMenu`).

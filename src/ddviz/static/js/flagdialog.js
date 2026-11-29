@@ -34,9 +34,9 @@ function placePoint(digits, point) {
 // name and values, as the server writes it (`ddviz.shared.flags.value_text`):
 // Python's repr of a float, the shortest digits that read back as the
 // number, in exponent form below 1e-4 and from 1e16 (`1e-05`, `1e+16`),
-// without a trailing `.0` (`10`). -0 is 0, as JSON sends it.
+// without a trailing `.0` (`10`); -0 is `-0`.
 export function flagValueText(value) {
-  const sign = value < 0 ? "-" : "";
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
 
   const [mantissa, power] = Math.abs(value).toExponential().split("e");
   const exponent = Number(power);
@@ -46,6 +46,13 @@ export function flagValueText(value) {
     return `${sign}${mantissa}e${exponent < 0 ? "-" : "+"}${size}`;
   }
   return sign + placePoint(digits, exponent + 1);
+}
+
+// Returns the body of `POST /api/flags` of the flag of `column` by `op` and
+// `value`: -0 is sent as `-0.0`, which `JSON.stringify` would write as 0.
+export function flagBody(column, op, value) {
+  const number = Object.is(value, -0) ? "-0.0" : JSON.stringify(value);
+  return `${JSON.stringify({ column, op }).slice(0, -1)},"value":${number}}`;
 }
 
 // Returns the name of the flag of `column` by `op` and `value` before a
@@ -252,7 +259,7 @@ export class FlagDialog {
       const response = await fetch("/api/flags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ column: this.column, op: this.op.value, value: found.value }),
+        body: flagBody(this.column, this.op.value, found.value),
       });
       if (mine !== this.generation) return;
       if (!response.ok) {
@@ -306,7 +313,8 @@ export async function createFlags(flags) {
     const response = await fetch("/api/flags", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ column, op, value }),
+      body: flagBody(column, op, value),
+
     });
     if (response.ok) continue;
     const detail = errorText(await response.text(), response.status);

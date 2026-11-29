@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -228,6 +229,10 @@ def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) 
         page.keyboard.press("Control+z")
     wait_idle(page)
     assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], [])
+    # The drawing settings saved are those shown, without the flag the step keeps.
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] is None
+    assert FLAG not in saved["columns"]
     with page.expect_request("**/api/plot") as request:
         page.keyboard.press("Control+y")
     assert request.value.post_data_json["encoding"]["symbol"] == "label"
