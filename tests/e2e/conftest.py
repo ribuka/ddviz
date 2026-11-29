@@ -150,9 +150,16 @@ def initial_draw() -> dict | None:
 
 @contextmanager
 def served(app: FastAPI) -> Iterator[str]:
-    """Serve `app` in a thread on a free port and yield its URL; stop it after."""
+    """Serve `app` in a thread on a free port and yield its URL; stop it after.
+
+    A page left open holds the shutdown with its event stream: the server
+    cuts its connections after 5 seconds rather than waiting for them. The
+    join's 30 seconds bound a server that does not stop at all.
+    """
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+        uvicorn.Config(
+            app, host="127.0.0.1", port=0, log_level="warning", timeout_graceful_shutdown=5
+        )
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -204,6 +211,16 @@ def app_url(
     app = make_app(tmp_path, scatter_path, settings_store, desktop, initial_draw)
     with served(app) as url:
         yield url
+
+
+@pytest.fixture
+def bare_page(page: Page, app_url: str) -> Iterator[Page]:
+    """Return the page of a test that routes requests before it opens `app_url` itself.
+
+    It is not opened. Like `app_page`, it closes before the server stops.
+    """
+    yield page
+    page.close()
 
 
 @pytest.fixture

@@ -1187,28 +1187,28 @@ def test_a_limit_of_1_turns_the_number_off(app_page: Page) -> None:
     _number_is_off(app_page, "区間に分けるには plot.max_levels を 2 以上にしてください")
 
 
-def test_the_number_waits_for_the_settings(page: Page, app_url: str) -> None:
+def test_the_number_waits_for_the_settings(bare_page: Page, app_url: str) -> None:
     """Until ``GET /api/settings`` answers the number of intervals is off; once it does it can be applied."""
     held: list[Route] = []
-    page.route("**/api/settings", lambda route: held.append(route))
-    page.goto(f"{app_url}/?token={TOKEN}")
-    expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    _number_is_off(page, "区間数の上限を取得できません")
+    bare_page.route("**/api/settings", lambda route: held.append(route))
+    bare_page.goto(f"{app_url}/?token={TOKEN}")
+    expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
+    _number_is_off(bare_page, "区間数の上限を取得できません")
     assert len(held) == 1
-    with page.expect_response("**/api/settings"):
+    with bare_page.expect_response("**/api/settings"):
         held[0].continue_()
-    bar = page.locator("#legend .colorbar")
-    apply_color_bins(page, bar, "3")
-    page.wait_for_function(SETTLED)
-    expect(page.locator("#legend .legend-item")).to_have_count(3 + 1)
+    bar = bare_page.locator("#legend .colorbar")
+    apply_color_bins(bare_page, bar, "3")
+    bare_page.wait_for_function(SETTLED)
+    expect(bare_page.locator("#legend .legend-item")).to_have_count(3 + 1)
 
 
-def test_the_number_is_off_when_the_settings_fail(page: Page, app_url: str) -> None:
+def test_the_number_is_off_when_the_settings_fail(bare_page: Page, app_url: str) -> None:
     """A failed ``GET /api/settings`` leaves the number of intervals off; the page draws as before."""
-    page.route("**/api/settings", lambda route: route.abort())
-    page.goto(f"{app_url}/?token={TOKEN}")
-    expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    _number_is_off(page, "区間数の上限を取得できません")
+    bare_page.route("**/api/settings", lambda route: route.abort())
+    bare_page.goto(f"{app_url}/?token={TOKEN}")
+    expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
+    _number_is_off(bare_page, "区間数の上限を取得できません")
 
 
 # Holds the decoding of images until `window.releaseImages()`.
