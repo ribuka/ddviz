@@ -53,3 +53,13 @@ CI runs on Linux, where the fonts differ from Windows (no Segoe UI; Japanese tex
   - 3b7dbbf (PR #112; `docs/spec.md`, "フッターのエラーと警告"): with the low line height of the Linux font, the warning icon made the footer taller, the plot area shrank and re-aggregated, and the E2E drag was taken as a zoom.
   - `docs/spec.md`, "最悪のデータでの表示" (確かめたこと): the status-bar height check allows an increase under 10px, because Japanese text makes it 2px taller on Linux.
   - 6b48d0c (PR #137): the E2E assumed the filter cards overflow a 520px-high window; locally (Segoe UI) they overflowed by only 32px, and on CI they did not overflow. Rewritten to shrink the window to 360px.
+
+### Do not depend on the GPU's canvas raster
+
+Chrome draws 2D canvases on the GPU where there is one, and goes on in software once a canvas is read back (`getImageData`): on a PC with a GPU the first drawing's pixels differ from the later ones' and from CI's, whose runners have no GPU.
+
+- The tests' browser draws 2D canvases in software: `tests/conftest.py` adds `--disable-accelerated-2d-canvas` to pytest-playwright's launch arguments, for the E2E and JS tests alike.
+- `tests/e2e/test_canvas_raster.py` checks that a canvas draws the same pixels before and after a readback. If it fails, the argument no longer takes effect; fix that before loosening a pixel comparison.
+- Past failures on Windows with a GPU (Issue #392; both passed on CI):
+  - `test_plot_image_copy.py::test_the_copy_holds_points_lines_smoothing_labels_and_the_legend`: the share of the series canvas's pixels found in the PNG was 0.887 (needs > 0.9); 0.927 in software.
+  - `test_preferences.py::test_the_opacity_of_inactive_series_redraws_at_once[chromium-boxes]`: the first drawing (on the GPU) painted 5,295,713 of alpha, the redraws after readbacks 5,327,719 (software's value for both).

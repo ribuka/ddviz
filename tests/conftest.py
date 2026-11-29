@@ -1,4 +1,9 @@
-"""Shared fixtures: a small scatter dataset as a Parquet file."""
+"""Shared fixtures: a small scatter dataset as a Parquet file, and the launch arguments of the tests' browser.
+
+The browser of the E2E and JS tests (pytest-playwright's session `browser`)
+draws 2D canvases in software (`CANVAS_ARGUMENT`), as on CI, whose runners
+have no GPU (Issue #392).
+"""
 
 from __future__ import annotations
 
@@ -9,6 +14,22 @@ import polars as pl
 import pytest
 
 from ddviz.shared.scatter import ScatterSpec
+
+# Chrome draws 2D canvases on the GPU where there is one, and a canvas read
+# back with `getImageData` goes on in software: the first drawing's pixels
+# differ from the later ones' and from CI's. The tests that compare canvas
+# pixels assume software drawing (`tests/e2e/test_canvas_raster.py`).
+CANVAS_ARGUMENT = "--disable-accelerated-2d-canvas"
+
+
+@pytest.fixture(scope="session")
+def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
+    """Return pytest-playwright's launch arguments with `CANVAS_ARGUMENT` after its own `args`.
+
+    Here and not in `tests/e2e/conftest.py`: the session's `browser` is made
+    once, by the first test that asks for it, which may be a JS test.
+    """
+    return {**browser_type_launch_args, "args": [*browser_type_launch_args.get("args", []), CANVAS_ARGUMENT]}
 
 
 @pytest.fixture
