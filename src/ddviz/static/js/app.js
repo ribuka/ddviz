@@ -305,8 +305,12 @@ let applying = null;
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
 let emptySettings = null;
-// The flag columns removed on this page (docs/spec.md, "フラグ列").
+// The flag columns removed on this page (docs/spec.md, "フラグ列"), and the
+// settings shown of a step applied without them, `{step, settings}`, or
+// null (`keepShown`).
 const deletedFlags = new DeletedFlags();
+let shownOverride = null;
+
 // The buttons of undo and redo (`undo.js`), once made.
 let undoControls = null;
 // The favorites of the drawing settings and their button (`favorites.js`).
@@ -1845,9 +1849,16 @@ function captureSettings(snapshot = builder.snapshot(), filterState = filterPane
 
 // Returns the settings of the step shown (a copy).
 // A step applied without the flag columns removed is shown without them,
-// though the step keeps them (`applyStep`): so are its settings here.
+// though the step keeps them (`applyStep`): its settings here are those
+// shown (`keepShown`), whatever flags are made again after.
 function shownSettings() {
-  return deletedFlags.strip(structuredClone(settingsHistory.steps[settingsHistory.index].settings)).settings;
+  const step = settingsHistory.steps[settingsHistory.index];
+  return structuredClone(shownOverride?.step === step ? shownOverride.settings : step.settings);
+}
+
+// Takes `settings` as those shown of the step `index` (`shownSettings`).
+function keepShown(index, settings) {
+  shownOverride = { step: settingsHistory.steps[index], settings: structuredClone(settings) };
 }
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
@@ -1873,6 +1884,7 @@ function record(settings, mine = null) {
     // A step applied without the flag columns removed (`applyStep`) stays
     // as it is, with the steps after it.
     if (applying.kept) {
+      keepShown(applying.index, applying.kept);
       applying = null;
       showUndo();
       return;
@@ -2267,7 +2279,9 @@ async function applyInitialDraw(draw) {
 function applyStep({ index, settings }) {
   const kept = withoutDeleted(settings);
   applySettings(kept, index);
-  if (kept !== settings && applying !== null) applying.kept = true;
+  if (kept === settings) return;
+  if (applying !== null) applying.kept = kept;
+  else keepShown(index, kept);
 }
 
 

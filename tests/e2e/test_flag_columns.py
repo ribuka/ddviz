@@ -233,8 +233,17 @@ def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) 
     saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
     assert saved["settings"]["zones"]["encoding"]["color"] is None
     assert FLAG not in saved["columns"]
+    # Made again, the flag does not come back into what is shown and saved.
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    assert chip_names(page, "color") == []
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] is None
+
+    page.evaluate("document.activeElement?.blur()")
     with page.expect_request("**/api/plot") as request:
         page.keyboard.press("Control+y")
     assert request.value.post_data_json["encoding"]["symbol"] == "label"
     wait_idle(page)
-    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], ["label"])
+    # The flag made again: the step after takes it back on Color.
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([FLAG], ["label"])
