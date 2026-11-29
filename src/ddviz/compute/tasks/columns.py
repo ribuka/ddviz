@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import polars as pl
+import polars_helpers as plh
 
 from ddviz.compute.progress import Emit
 from ddviz.compute.summary import summarize_column
@@ -14,30 +15,17 @@ from ddviz.shared.generated import generated_names
 from ddviz.shared.manifest import write_manifest
 
 
-def supertype(a: pl.DataType, b: pl.DataType) -> pl.DataType:
-    """Return the type both types cast to, by polars' rules (Int32 and Float64 give Float64).
-
-    Raises
-    ------
-    ValueError
-        When the types have none.
-    """
-    empty = [pl.DataFrame(schema={"c": a}), pl.DataFrame(schema={"c": b})]
-    try:
-        return pl.concat(empty, how="vertical_relaxed").schema["c"]
-    except pl.exceptions.PolarsError as error:
-        raise ValueError(f"no common type of {a} and {b}") from error
-
-
 def run_schema(paths: list[str], out: Path, emit: Emit) -> None:
     """Write the columns of Parquet files read one after another as one table.
 
     The columns are those of every file, in the order they first appear. A
     column whose type differs between files gets the type all its types
-    cast to (`supertype`); such columns are listed as ``casts``, so that the
-    page can tell. A file lacking a column holds nulls in it. Two files or
-    more add, after them, the String columns of each row's source file
-    (`ddviz.shared.generated`), listed as ``generated``.
+    cast to (`polars_helpers.get_common_dtype`); such columns are listed as
+    ``casts``, in the order their types first differ, with every type the
+    files hold, so that the page can tell. A file lacking a column holds
+    nulls in it. Two files or more add, after them, the String columns of
+    each row's source file (`ddviz.shared.generated`), listed as
+    ``generated``.
 
     Each file is scanned once and dropped before the next, so that only one
     footer is in memory.
@@ -56,25 +44,30 @@ def run_schema(paths: list[str], out: Path, emit: Emit) -> None:
     emit : callable
         Receives a ``progress`` message before each file.
     """
-    dtypes: dict[str, pl.DataType] = {}
-    # The types of each column found in the files, for those with several.
-    variants: dict[str, dict[str, None]] = {}
+    # The types of each column in the files, distinct by their text, in the
+    # order first found; the columns in the order they first appear.
+    found: dict[str, dict[str, pl.DataType]] = {}
+    # The columns whose type differs, in the order it first does.
+    varied: dict[str, None] = {}
     rows = []
     for done, path in enumerate(paths):
         emit({"type": "progress", "stage": "schema", "done": done, "total": len(paths)})
         scan = pl.scan_parquet(path)
         for name, dtype in scan.collect_schema().items():
-            known = dtypes.get(name)
-            if known is None:
-                dtypes[name] = dtype
-            elif dtype != known:
-                variants.setdefault(name, {str(known): None})[str(dtype)] = None
-                try:
-                    dtypes[name] = supertype(known, dtype)
-                except ValueError as error:
-                    raise ValueError(f"{name}: {error}") from error
+            types = found.setdefault(name, {})
+            types.setdefault(str(dtype), dtype)
+            if len(types) > 1:
+                varied[name] = None
         # The row count comes from the footer the scan has parsed.
         rows.append(scan.select(pl.len()).collect().item())
+    # Only a column of several types asks for a common one: an input may
+    # have 100k columns.
+    dtypes = {name: next(iter(types.values())) for name, types in found.items()}
+    for name in varied:
+        try:
+            dtypes[name] = plh.get_common_dtype(list(found[name].values()))
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
     generated = generated_names(dtypes, len(paths))
     dtypes.update(dict.fromkeys(generated, pl.String))
     pl.DataFrame(schema=dtypes).write_parquet(out / SCHEMA)
@@ -86,8 +79,8 @@ def run_schema(paths: list[str], out: Path, emit: Emit) -> None:
             {"name": name, "dtype": str(dtype), "numeric": numeric, "temporal": kind}
         )
     casts = [
-        {"name": name, "dtypes": list(found), "dtype": str(dtypes[name])}
-        for name, found in variants.items()
+        {"name": name, "dtypes": list(found[name]), "dtype": str(dtypes[name])}
+        for name in varied
     ]
     write_manifest(
         out,
