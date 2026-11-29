@@ -55,7 +55,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Test
-        run: uv run -m pytest
+        run: uv run -m pytest -n 2 --durations=20
 
   # The JS unit tests need Chrome but not the app; they run beside the E2E jobs.
   js:
