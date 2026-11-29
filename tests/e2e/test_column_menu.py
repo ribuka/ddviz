@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,8 @@ ITEMS = [
     "Add to GroupY",
     "Add to Wrap",
 ]
+# Below a separator, the items of the flag columns (Issue #387).
+FLAG_ITEMS = ["Create flag…", "Delete flag"]
 
 
 # Two names longer than the window is wide, told apart by their ends.
@@ -44,6 +47,7 @@ def scatter_path(tmp_path: Path) -> Path:
             "site": rng.choice(["s", "t"], n),
             "grp": rng.choice(["g", "h"], n),
             **{name: rng.normal(0, 1, n) for name in LONG},
+            "day": [date(2026, 1, 1) + timedelta(days=i % 30) for i in range(n)],
         }
     )
     path = tmp_path / "menu.parquet"
@@ -100,7 +104,11 @@ def test_the_menu_opens_in_order_moves_and_closes(app_page: Page) -> None:
     expect(rows.filter(has_text="grp")).to_be_visible()
 
     menu = open_menu(page, "p1")
-    expect(menu.locator(".scale-menu-item")).to_have_text(ITEMS)
+    expect(menu.locator(".scale-menu-item")).to_have_text(ITEMS + FLAG_ITEMS)
+    # The separator stands between the ten items and those of the flags.
+    assert menu.evaluate(
+        "(m) => [...m.children].findIndex((c) => c.classList.contains('scale-menu-separator'))"
+    ) == len(ITEMS)
     # Another row moves the menu to its column: one menu, for p2.
     open_menu(page, "p2", at=6)
     expect(page.locator(".column-menu")).to_have_count(1)
@@ -338,3 +346,34 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
     page.wait_for_function(SETTLED)
     expect(status).not_to_have_class("notice-error")
     assert placed_names(page) == {**before, "color": ["kind"]}
+
+
+def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Page) -> None:
+    """`Create flag…` is of a number not temporal, `Delete flag` of a flag column; off, each tells why."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").first).to_be_visible()
+    reasons = {}
+    for column in ("p1", "day", "kind"):
+        menu = open_menu(page, column)
+        expect(menu.locator(".scale-menu-item")).to_have_count(len(ITEMS) + 2)
+        reasons[column] = [item(page, text).get_attribute("title") for text in FLAG_ITEMS]
+        page.keyboard.press("Escape")
+    assert reasons == {
+        "p1": ["", "フラグ列だけ"],
+        "day": ["日時の列は対象外", "フラグ列だけ"],
+        "kind": ["数値の列だけ", "フラグ列だけ"],
+    }
+    open_menu(page, "p1")
+    expect(item(page, "Create flag…")).to_be_enabled()
+    expect(item(page, "Delete flag")).to_be_disabled()
+    item(page, "Create flag…").click()
+    page.locator("#flag .flag-value").fill("0")
+    page.locator("#flag .flag-value").press("Enter")
+    flag = page.locator("#columns .column").last
+    expect(flag).to_have_attribute("data-name", "p1_ge_0")
+    open_menu(page, "p1_ge_0")
+    expect(item(page, "Create flag…")).to_be_disabled()
+    expect(item(page, "Create flag…")).to_have_attribute("title", "数値の列だけ")
+    expect(item(page, "Delete flag")).to_be_enabled()
+    assert errors == []

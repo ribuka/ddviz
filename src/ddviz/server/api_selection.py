@@ -112,9 +112,16 @@ def selection_router(  # noqa: C901
             c["name"] for c in await source.schema() if c["name"] not in first
         ]
         window = order[col_offset : col_offset + min(col_limit, TABLE_MAX_COLUMNS)]
+        # The export of the plot's data runs in the same pool: a page now
+        # would kill it.
+        if exporting.active:
+            raise HTTPException(409, "exporting")
         # Columns not converted yet are read from the source files: a page
         # is a few rows, and converting 50 columns of 100M rows would take
-        # about 20s.
+        # about 20s. A flag column is converted first, from the column it
+        # cuts (`ddviz.server.source.Source.convert_flags`).
+        await source.convert_flags(window, "table")
+
         missing = await asyncio.to_thread(source.missing, window)
         parts = {c: source.parts(c) for c in window if c not in missing}
         task = TableTask(
@@ -125,11 +132,8 @@ def selection_router(  # noqa: C901
             parts,
             source.source_files([c for c in window if c in missing]),
         )
-        # The export of the plot's data runs in the same pool: a page now
-        # would kill it.
-        if exporting.active:
-            raise HTTPException(409, "exporting")
         end = await broker.run(task, "table")
+
         ensure_done(end)
         page = end.take()
         if results.layer is not layer:

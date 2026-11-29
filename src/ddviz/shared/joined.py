@@ -42,7 +42,7 @@ NESTED = ("List", "Array", "Struct")
 MAP_COLUMN = "row"
 
 
-def _free(base: str, first: str, taken: set[str]) -> str:
+def free_name(base: str, first: str, taken: set[str]) -> str:
     """Return `base` when free, else the first free name of `first`, `first_2`, ..."""
     if base not in taken:
         return base
@@ -88,12 +88,12 @@ def joined_names(
         names[name] = source
 
     if indicator:
-        add(_free(INDICATOR, INDICATOR, used), None)
+        add(free_name(INDICATOR, INDICATOR, used), None)
     for column in columns:
-        add(_free(column, column + SUFFIX, used), column)
+        add(free_name(column, column + SUFFIX, used), column)
     for column, kind in generated.items():
         first = kind + SUFFIX
-        add(_free(first, first, used), column)
+        add(free_name(first, first, used), column)
     return names
 
 

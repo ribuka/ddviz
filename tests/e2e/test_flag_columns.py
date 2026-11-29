@@ -1,0 +1,257 @@
+"""E2E: the flag columns (Issue #387): made from the column menu, placed as any column, removed with the settings that use them, and taken out of the steps of undo and the favorites applied after."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from playwright.sync_api import Locator, Page, expect
+
+from tests.e2e.test_column_menu import item, open_menu
+from tests.e2e.test_favorites import close_menu, rows, save
+from tests.e2e.test_favorites import open_menu as open_favorites
+from tests.e2e.test_scatter import place, wait_idle, watch_errors
+from tests.e2e.test_undo import chip_names, plots, x_and_y
+
+pytestmark = pytest.mark.e2e
+
+FLAG = "Temperature_ge_10"
+LEGEND_NAMES = "#legend .legend-item .legend-name"
+
+
+@pytest.fixture
+def scatter_path(tmp_path: Path) -> Path:
+    """Write x and y, a temperature on both sides of 10, a label and a day."""
+    rng = np.random.default_rng(0)
+    n = 400
+    frame = pl.DataFrame(
+        {
+            "x": rng.normal(0, 1, n),
+            "y": rng.normal(0, 1, n),
+            "Temperature": rng.uniform(0, 20, n),
+            "label": rng.choice(["a", "b"], n),
+            "day": [date(2026, 1, 1) + timedelta(days=i % 30) for i in range(n)],
+        }
+    )
+    path = tmp_path / "flags.parquet"
+    frame.write_parquet(path)
+    return path
+
+
+def dialog(page: Page) -> Locator:
+    """Return the dialog that makes a flag."""
+    return page.locator("#flag")
+
+
+def create(page: Page, column: str, value: str, *, enter: bool = True) -> None:
+    """Open `Create flag…` of `column`, keep `>=` and enter `value`; Enter or Create sends it."""
+    open_menu(page, column)
+    item(page, "Create flag…").click()
+    expect(dialog(page)).to_be_visible()
+    field = dialog(page).locator(".flag-value")
+    field.fill(value)
+    if enter:
+        field.press("Enter")
+    else:
+        dialog(page).locator(".flag-create").click()
+
+
+def listed(page: Page) -> Locator:
+    """Return the rows of the column list."""
+    return page.locator("#columns .column")
+
+
+def made(page: Page, name: str) -> None:
+    """Wait for the flag `name` to be made and listed last."""
+    expect(dialog(page)).not_to_be_visible()
+    expect(page.locator("#toasts .toast").filter(has_text=f"フラグ列を作りました：{name}")).to_have_count(1)
+    expect(listed(page).last).to_have_attribute("data-name", name)
+
+
+def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
+    """The preview is the name made; the flag comes last with its mark, among the categorical columns; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
+    page = app_page
+    errors = watch_errors(page)
+    x_and_y(page)
+    open_menu(page, "Temperature")
+    item(page, "Create flag…").click()
+    root = dialog(page)
+    expect(root.locator(".flag-op")).to_have_value("ge")
+    root.locator(".flag-value").fill("abc")
+    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    root.locator(".flag-value").fill("10")
+    expect(root.locator(".flag-preview")).to_have_text(FLAG)
+    root.locator(".flag-value").press("Enter")
+    made(page, FLAG)
+    mark = listed(page).last.locator(".flag")
+    expect(mark).to_have_text("F")
+    expect(mark).to_have_attribute("title", "フラグ：Temperature >= 10")
+    page.locator("#columns [data-kind]").filter(has_text="Categorical").click()
+    expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(0)
+    expect(listed(page).filter(has_text=FLAG)).to_have_count(1)
+    page.locator("#columns [data-kind]").filter(has_text="All").click()
+    # The numeric columns are listed again before the flag is right-clicked.
+    expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(1)
+
+    with page.expect_response("**/api/plot"):
+        open_menu(page, FLAG)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+    expect(page.locator(LEGEND_NAMES)).to_have_text(["< 10", ">= 10"])
+
+    create(page, "Temperature", "10.0", enter=False)
+    expect(root.locator(".flag-error")).to_have_text(f"同じフラグがあります：{FLAG}")
+    expect(root).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(root).not_to_be_visible()
+    assert errors == []
+
+
+def place_flag(page: Page) -> None:
+    """Draw x and y with the flag on Color and in a filter card."""
+    x_and_y(page)
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    with page.expect_response("**/api/plot"):
+        open_menu(page, FLAG)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+    open_menu(page, FLAG)
+    item(page, "Add to Local filter").click()
+    expect(page.locator("#filters .filter-card")).to_have_count(1)
+
+
+def test_a_flag_in_use_is_removed_once_confirmed(app_page: Page) -> None:
+    """The confirmation names Color and Local filter; Cancel changes nothing; Delete takes the flag out of both and draws again; a flag in no place goes without asking."""
+    page = app_page
+    errors = watch_errors(page)
+    place_flag(page)
+    confirm = page.locator("#flag-delete")
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    expect(confirm.locator(".flag-delete-text")).to_have_text(
+        f"{FLAG} を削除します。使っている次の設定から外します：Color、Local filter"
+    )
+    confirm.locator(".flag-delete-cancel").click()
+    expect(confirm).not_to_be_visible()
+    assert chip_names(page, "color") == [FLAG]
+    expect(listed(page).filter(has_text=FLAG)).to_have_count(1)
+
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    with page.expect_request("**/api/plot") as request:
+        confirm.locator(".flag-delete").click()
+    assert request.value.post_data_json["encoding"].get("color") is None
+    wait_idle(page)
+    assert chip_names(page, "color") == []
+    expect(page.locator("#filters .filter-card")).to_have_count(0)
+    expect(listed(page).filter(has_text=FLAG)).to_have_count(0)
+
+    create(page, "Temperature", "5")
+    made(page, "Temperature_ge_5")
+    open_menu(page, "Temperature_ge_5")
+    item(page, "Delete flag").click()
+    expect(listed(page).filter(has_text="Temperature_ge_5")).to_have_count(0)
+    expect(confirm).not_to_be_visible()
+    assert errors == []
+
+
+def test_steps_and_favorites_with_a_flag_removed_go_without_it(app_page: Page) -> None:
+    """Undo to a step of the flag removed, and a favorite of it, draw without it and tell so in a toast."""
+    page = app_page
+    x_and_y(page)
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    with page.expect_response("**/api/plot"):
+        open_menu(page, FLAG)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+    save(page)
+    close_menu(page)
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    with page.expect_response("**/api/plot"):
+        page.locator("#flag-delete .flag-delete").click()
+    wait_idle(page)
+    told = page.locator("#toasts .toast").filter(has_text=f"削除したフラグ列を外しました：{FLAG}")
+    bodies = plots(page)
+
+    # Both draw what is shown: x and y without Color, with nothing to plot again.
+    page.evaluate("document.activeElement?.blur()")
+    page.keyboard.press("Control+z")
+    expect(told).to_have_count(1)
+    wait_idle(page)
+    assert chip_names(page, "color") == []
+    assert all(body["encoding"].get("color") is None for body in bodies)
+    told.locator("button").click()
+    expect(told).to_have_count(0)
+
+    # Another step first: the favorite is not the step shown.
+    place(page, "label", "symbol")
+    open_favorites(page)
+    rows(page).first.click()
+    expect(told).to_have_count(1)
+    wait_idle(page)
+    assert chip_names(page, "color") == []
+    assert chip_names(page, "symbol") == []
+    assert all(body["encoding"].get("color") is None for body in bodies)
+
+
+def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) -> None:
+    """Undo past a step drawn again without the flag removed leaves the history as it was: redo goes back to the steps after it."""
+    page = app_page
+    x_and_y(page)
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    with page.expect_response("**/api/plot"):
+        open_menu(page, FLAG)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+    place(page, "label", "symbol")
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    with page.expect_response("**/api/plot"):
+        page.locator("#flag-delete .flag-delete").click()
+    wait_idle(page)
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], ["label"])
+
+    page.evaluate("document.activeElement?.blur()")
+    # The step of label on Symbol, without the flag: what is drawn.
+    page.keyboard.press("Control+z")
+    wait_idle(page)
+    # The step of the flag on Color alone, drawn again with neither.
+    with page.expect_request("**/api/plot"):
+        page.keyboard.press("Control+z")
+    wait_idle(page)
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], [])
+    # The drawing settings saved are those shown, without the flag the step keeps.
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] is None
+    assert FLAG not in saved["columns"]
+    # Made again, the flag does not come back into what is shown and saved.
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    assert chip_names(page, "color") == []
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] is None
+
+    page.evaluate("document.activeElement?.blur()")
+    with page.expect_request("**/api/plot") as request:
+        page.keyboard.press("Control+y")
+    assert request.value.post_data_json["encoding"]["symbol"] == "label"
+    wait_idle(page)
+    # The flag made again: the step after takes it back on Color.
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([FLAG], ["label"])
+    # Back to the step drawn without the flag before: applied as it is now,
+    # it shows and saves the flag made again.
+    with page.expect_request("**/api/plot"):
+        page.keyboard.press("Control+z")
+    wait_idle(page)
+    assert chip_names(page, "color") == [FLAG]
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] == FLAG

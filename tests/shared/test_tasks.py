@@ -10,6 +10,7 @@ from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import (
     TASKS,
     ConvertTask,
+    FlagTask,
     JoinConvertTask,
     JoinedFiles,
     JoinEqualTask,
@@ -62,6 +63,7 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
             ["b/m.parquet"],
             [{"v_joined": "b/v.parquet"}],
         ),
+        FlagTask("t", "t_ge_10", "ge", 10.0, [">= 10", "< 10"], ["a/t.parquet"], ["a/f.parquet"]),
         JoinEqualTask(
             [{"left": "v", "right": "v"}],
             {"v": ["a/v.parquet", "b/v.parquet"]},

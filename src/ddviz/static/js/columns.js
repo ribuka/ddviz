@@ -18,6 +18,8 @@
 // lists the column closes the menu.
 import { beginDrag } from "./builder.js";
 import { closeColumnMenuIfGone } from "./columnmenu.js";
+import { flagValueText, OPERATORS } from "./flagdialog.js";
+
 import { Popup } from "./popup.js";
 import { attachSearchHistory } from "./searchhistory.js";
 
@@ -25,12 +27,14 @@ const SEARCH_DELAY_MS = 150;
 const PENDING_RETRY_MS = 1000;
 
 // `onMenu(event, column)` opens the menu of a listed column (`{name,
-// numeric, temporal, placed}`) at a right click on its row. It returns
+// numeric, temporal, flag, placed}`) at a right click on its row. It returns
 // `loaded`, the first search, and `refresh`, which searches again with the
 // keyword, kind, filters and order shown (after `columns.max_listed` was
 // saved, or after a join) and rejects when the server refuses. A column a
 // join added (`joined`) has a mark right of its name, whose title names the
-// joined table, `joinLabel()` (docs/spec.md, "横の結合").
+// joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
+// (`flag`) has the mark `F`, whose title tells its condition, from the
+// answer's `flags` (`flagTitle`).
 export function attachColumnList(root, onMenu, joinLabel = () => "") {
   const input = root.querySelector(".column-search");
   const kinds = root.querySelectorAll("[data-kind]");
@@ -177,7 +181,18 @@ function showColumns(list, found, placed, onMenu, label) {
     list.replaceChildren(...found.columns.map((column) => columnItem(column, placed, onMenu)));
   }
   for (const mark of list.querySelectorAll(".joined")) mark.title = `結合：${label}`;
+  for (const mark of list.querySelectorAll(".flag")) {
+    const flag = found.flags?.[mark.parentElement.dataset.name];
+    if (flag) mark.title = flagTitle(flag);
+  }
   found.columns.forEach((column, i) => showShare(list.children[i], column, found.shares, found.rows));
+}
+
+// Returns the title of the mark of a flag column defined by `flag`
+// (`{column, op, value}`): `フラグ：<column> <sign> <v>`.
+export function flagTitle(flag) {
+  const sign = OPERATORS.find(([op]) => op === flag.op)[1];
+  return `フラグ：${flag.column} ${sign} ${flagValueText(flag.value)}`;
 }
 
 function columnItem(column, placed, onMenu) {
@@ -196,6 +211,7 @@ function columnItem(column, placed, onMenu) {
   share.className = "column-share";
   item.append(type, name);
   if (column.joined) item.append(Object.assign(document.createElement("span"), { className: "joined", textContent: "J" }));
+  if (column.flag) item.append(Object.assign(document.createElement("span"), { className: "flag", textContent: "F" }));
   item.append(share);
   item.addEventListener("dragstart", (event) => {
     beginDrag({ name: column.name, numeric: column.numeric, temporal: column.temporal, placed });
@@ -204,7 +220,7 @@ function columnItem(column, placed, onMenu) {
   });
   item.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    onMenu(event, { name: column.name, numeric: column.numeric, temporal: column.temporal, placed });
+    onMenu(event, { name: column.name, numeric: column.numeric, temporal: column.temporal, flag: column.flag, placed });
   });
   return item;
 }

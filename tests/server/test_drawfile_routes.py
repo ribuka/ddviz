@@ -41,13 +41,14 @@ def test_the_draw_file_holds_the_input_and_the_kinds_of_the_columns(
     assert response.status_code == 200
     content = response.json()
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 5
+    assert content["version"] == 6
     assert content["app_version"] == importlib.metadata.version("ddviz")
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,
         "recursive": False,
         "join": None,
+        "flags": [],
     }
     assert content["columns"] == {"color": "categorical", "x": "numeric"}
     assert content["settings"] == SETTINGS

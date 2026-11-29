@@ -26,6 +26,7 @@ from fastapi import HTTPException
 
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.errors import ensure_done
+from ddviz.server.flags import Flag, check_flag, new_flag
 from ddviz.server.join import (
     Join,
     JoinCheck,
@@ -39,6 +40,7 @@ from ddviz.server.joining import Joining
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
+from ddviz.shared.flags import flag_part_key, flag_texts
 from ddviz.shared.generated import part_key
 from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
@@ -51,6 +53,7 @@ from ddviz.shared.joined import (
 from ddviz.shared.scatter import Filter
 from ddviz.shared.tasks import (
     ConvertTask,
+    FlagTask,
     JoinConvertTask,
     JoinedFiles,
     JoinEqualTask,
@@ -74,6 +77,8 @@ NONNULL = "nonnull.json"
 # The non-null values of each part a join wrote (`Source.join`), in a file
 # per join (`ddviz.shared.joined.join_id`).
 JOINED_NONNULL = "joined-{}.json"
+# The non-null values of each part of a flag column written (`Source._convert_flags`).
+FLAGS_NONNULL = "flags.json"
 # Orders of a filter card's levels (`ddviz.compute.levelindex.ORDERS`).
 LEVEL_ORDERS = ("name", "count")
 
@@ -161,6 +166,10 @@ class Source:
         # The dry run or the join running, which the page may cancel
         # (`cancel_join`); the joined table's conversions go through it too.
         self.joining = Joining()
+        # The flag columns, in the order made (`create_flag`), and the
+        # non-null values of their parts written (`FLAGS_NONNULL`).
+        self.flags: list[Flag] = []
+        self._flag_nonnull: dict[str, int] | None = None
 
     async def schema(self) -> list[dict]:
         """Return the columns of the input, reading them on the first call.
@@ -168,10 +177,11 @@ class Source:
         Returns
         -------
         list of dict
-            ``{"name", "dtype", "numeric", "temporal", "joined"}`` of each
-            column, in the order the columns first appear in the files
-            (`ddviz.compute.tasks.columns.run_schema`), then the columns a
-            join added (``"joined"`` true).
+            ``{"name", "dtype", "numeric", "temporal", "joined", "flag"}``
+            of each column, in the order the columns first appear in the
+            files (`ddviz.compute.tasks.columns.run_schema`), then the
+            columns a join added (``"joined"`` true), then the flag columns
+            in the order made (``"flag"`` true, String).
         """
         if self._schema is None:
             paths = [Path(p) for p in self.paths]
@@ -206,7 +216,7 @@ class Source:
             self._generated = found["generated"]
             self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
             await asyncio.to_thread(self.evict, [])
-            self._schema = [{**c, "joined": False} for c in found["columns"]]
+            self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
             stored = self.cache.dir / NONNULL
             if stored.exists():
                 self.nonnull = json.loads(stored.read_text(encoding="utf-8"))
@@ -236,11 +246,29 @@ class Source:
         return {c["name"]: c["temporal"] for c in await self.schema() if c["temporal"]}
 
     def _key(self, column: str) -> str:
-        """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`)."""
+        """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`, `ddviz.shared.flags.flag_part_key`)."""
+        flag = self._flag(column)
+        if flag is not None:
+            return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value)
         if self.joined is not None and column in self.joined.names:
             held = self.joined.names[column]
             return joined_part_key(self._dtypes[column], self.joined.id, held)
         return part_key(self._dtypes[column], self._generated.get(column), self.paths)
+
+    def _flag(self, column: str) -> Flag | None:
+        """Return the flag named `column`, or None for another column."""
+        return next((f for f in self.flags if f.name == column), None)
+
+    def flag_columns(self, columns: list[str]) -> list[str]:
+        """Return those of `columns` that are flag columns, in order."""
+        names = {f.name for f in self.flags}
+        return [c for c in columns if c in names]
+
+    async def convert_flags(self, columns: list[str], pool: Pool) -> None:
+        """Convert the flag columns among `columns` (`convert`), which are not read from the source files (`source_files`); nothing without one."""
+        flags = self.flag_columns(columns)
+        if flags:
+            await self.convert(flags, pool)
 
     def parts(self, column: str) -> list[str]:
         """Return the column's parts in the cache, one per source file."""
@@ -314,7 +342,7 @@ class Source:
         The task runs in the summary pool, under its lock, since a new task
         in a pool kills the running one.
         """
-        names = [c["name"] for c in self._schema if not c["joined"]]
+        names = [c["name"] for c in self._schema if not c["joined"] and not c["flag"]]
         paths = [str(f) for f in self.files]
         async with self._summary_lock:
             task = NonnullTask(paths, names, list(self._generated))
@@ -361,8 +389,11 @@ class Source:
     async def _convert(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Run the conversion of the missing parts, one source file after another.
 
-        Columns a join added are converted apart (`_convert_joined`).
+        Columns a join added are converted apart (`_convert_joined`), and
+        so are flag columns, after the columns they cut (`_convert_flags`).
         """
+        flags = {c: missing[c] for c in self.flag_columns(list(missing))}
+        missing = {c: p for c, p in missing.items() if c not in flags}
         added = self.joined.names if self.joined is not None else {}
         joined = {c: p for c, p in missing.items() if c in added}
         missing = {c: p for c, p in missing.items() if c not in added}
@@ -370,6 +401,46 @@ class Source:
             await self._convert_files(missing, pool)
         if joined:
             await self._convert_joined(joined, pool)
+        if flags:
+            await self._convert_flags(flags, pool)
+
+    async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
+        """Convert the missing parts of flag columns, one task per column, from the parts of the columns they cut, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
+        flags = [self._flag(c) for c in missing]
+        held = list(dict.fromkeys(f.column for f in flags))
+        gaps = await asyncio.to_thread(self.missing, held)
+        if gaps:
+            await self._convert(gaps, pool)
+        for flag in flags:
+            sources, parts = self.parts(flag.column), self.parts(flag.name)
+            positions = missing[flag.name]
+            task = FlagTask(
+                flag.column,
+                flag.name,
+                flag.op,
+                flag.value,
+                list(flag_texts(flag.op, flag.value)),
+                [sources[i] for i in positions],
+                [parts[i] for i in positions],
+            )
+            end = await self._broker.run(task, pool)
+            ensure_done(end)
+            found = end.take()["nonnull"]
+            await asyncio.to_thread(self._keep_flag_nonnull, found)
+
+    def _keep_flag_nonnull(self, found: dict[str, int]) -> None:
+        """Keep the non-null values of parts of flag columns written."""
+        counts = self._read_flag_nonnull()
+        counts.update(found)
+        _write_json(self.cache.dir / FLAGS_NONNULL, counts)
+
+    def _read_flag_nonnull(self) -> dict[str, int]:
+        """Return the non-null values of the parts of flag columns written, read once from the cache."""
+        if self._flag_nonnull is None:
+            path = self.cache.dir / FLAGS_NONNULL
+            found = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            self._flag_nonnull = found
+        return self._flag_nonnull
 
     async def _convert_files(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of columns of the source files."""
@@ -454,6 +525,27 @@ class Source:
     def nonnull_counts(self) -> dict | None:
         """Return the non-null values per column and the rows (`ddviz.server.columns.search_columns`).
 
+        Those of the input and of a join (`_plain_counts`), then those of
+        the flag columns: once all its parts are written and counted, the
+        exact count of a flag; before, that of the column it cuts.
+        """
+        found = self._plain_counts()
+        if not self.flags or found is None:
+            return found
+        counts = list(found["counts"])
+        position = {c["name"]: i for i, c in enumerate(self._schema)}
+        written = self._read_flag_nonnull()
+        for flag in self.flags:
+            parts = self.parts(flag.name)
+            if all(p in written and Path(p).exists() for p in parts):
+                counts.append(sum(written[p] for p in parts))
+            else:
+                counts.append(counts[position[flag.column]])
+        return {"counts": counts, "rows": found["rows"]}
+
+    def _plain_counts(self) -> dict | None:
+        """Return the non-null values of the columns of the input and of a join, and the rows.
+
         Without a join, those counted after Load (`nonnull`). A column a
         join added has its exact count once converted; before, ``_joined``
         has a value in every row, a column joined by rows the count of the
@@ -464,7 +556,7 @@ class Source:
         if join is None:
             return self.nonnull
         rows = sum(self.rows)
-        left = len(self._schema) - len(join.names)
+        left = len(self._schema) - len(join.names) - len(self.flags)
         counts = list(self.nonnull["counts"]) if self.nonnull else [None] * left
         right = join.right.nonnull
         position = {c["name"]: i for i, c in enumerate(join.right._schema)}
@@ -601,12 +693,15 @@ class Source:
         await self.schema()
         async with self._convert_lock:
             right = self._join_source()
-            check_keys(kind, keys, self._dtypes, right._dtypes)
+            # A flag column is neither a key nor compared: a column of the
+            # joined table of its name is added renamed.
+            dtypes = self._unflagged_dtypes()
+            check_keys(kind, keys, dtypes, right._dtypes)
             if kind == "rows":
                 check_rows(sum(self.rows), sum(right.rows))
             same_names = check_columns(columns, same_names, right._dtypes, keys)
             plain, generated, skipped, pairs = choose_columns(
-                self._dtypes, right._dtypes, right._generated, keys, columns, same_names
+                dtypes, right._dtypes, right._generated, keys, columns, same_names
             )
             id_ = self._join_id(kind, keys, right)
             maps, task, matched, equal = await self._run_tasks(kind, keys, right, id_, pairs)
@@ -620,6 +715,11 @@ class Source:
             # Nothing takes the dry run's map any more.
             self.join_check = None
         return {"added": list(names), "rows": sum(self.rows), "matched": matched, "skipped": skipped}
+
+    def _unflagged_dtypes(self) -> dict[str, str]:
+        """Return the types of the columns but the flag columns, in order."""
+        names = {f.name for f in self.flags}
+        return {c: t for c, t in self._dtypes.items() if c not in names}
 
     def _join_source(self) -> Source:
         """Return the table read to join, refusing a dry run or a join without one (409 ``no join source``) or after the join (409 ``already joined``)."""
@@ -663,7 +763,7 @@ class Source:
         async with self._convert_lock:
             self.join_check = None
             right = self._join_source()
-            check_keys("key", keys, self._dtypes, right._dtypes)
+            check_keys("key", keys, self._unflagged_dtypes(), right._dtypes)
             id_ = self._join_id("key", keys, right)
             task = self._join_task(keys, right, id_)
             self.joining.begin()
@@ -859,12 +959,13 @@ class Source:
                 found = {"dtype": "String", "numeric": False, "temporal": None}
             else:
                 found = {k: right[held][k] for k in ("dtype", "numeric", "temporal")}
-            added.append({"name": column, **found, "joined": True})
+            added.append({"name": column, **found, "joined": True, "flag": False})
             self._dtypes[column] = found["dtype"]
         self.joined = join
         # A new list: the column search keeps the ranks of the last one
-        # (`ddviz.server.columns`).
-        self._schema = [*self._schema, *added]
+        # (`ddviz.server.columns`). The flag columns stay last.
+        before = len(self._schema) - len(self.flags)
+        self._schema = [*self._schema[:before], *added, *self._schema[before:]]
         path = self.cache.dir / JOINED_NONNULL.format(join.id)
         if path.exists():
             self._count_joined(json.loads(path.read_text(encoding="utf-8")))
@@ -891,6 +992,63 @@ class Source:
             "matched": join.matched,
             "added": list(join.names),
         }
+
+    async def create_flag(self, column: str, op: str, value: object) -> str:
+        """Add a flag column after the others (`ddviz.server.flags`); its parts are written when first used.
+
+        Parameters
+        ----------
+        column : str
+            The numeric column to cut.
+        op : str
+            The operator (`ddviz.shared.flags.OPS`).
+        value : object
+            The threshold as sent.
+
+        Returns
+        -------
+        str
+            Its name.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 as
+            `ddviz.server.flags.check_flag` and `new_flag` refuse.
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        if self.converting:
+            raise HTTPException(409, "converting")
+        number = check_flag(column, op, value, schema)
+        flag = new_flag(column, op, number, self.flags, list(schema))
+        self.flags.append(flag)
+        self._dtypes[flag.name] = "String"
+        added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
+        # A new list, as `_add_join` makes.
+        self._schema = [*self._schema, {**added, "joined": False, "flag": True}]
+        return flag.name
+
+    async def delete_flag(self, name: str) -> None:
+        """Remove the flag column `name`; its parts stay until the cache is cleaned.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 for a
+            column that is not a flag.
+        """
+        await self.schema()
+        if self.converting:
+            raise HTTPException(409, "converting")
+        flag = self._flag(name)
+        if flag is None:
+            raise HTTPException(400, f"フラグ列ではありません：{name}")
+        self.flags.remove(flag)
+        del self._dtypes[name]
+        # A flag made again under the name may cut another column.
+        self._summaries.pop(name, None)
+        self._indexes.pop(name, None)
+        self._schema = [c for c in self._schema if c["name"] != name]
 
     async def filters(self, raw: list[dict]) -> list[Filter]:
         """Return the checked conditions of the local filter of a request.

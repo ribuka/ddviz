@@ -78,8 +78,9 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
 
         ``source.relative`` is null, and so is ``source.join.relative``: the
         server does not know where it is saved. ``source.join`` is the join
-        the input took, null without one. ``Content-Disposition`` names its
-        default file.
+        the input took, null without one; ``source.flags`` its flag columns
+        in the order made. ``Content-Disposition`` names its default file.
+
         """
         kinds = await _kinds(source, request.columns)
         unknown = [name for name, kind in kinds.items() if kind is None]
@@ -94,6 +95,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
             None,
             importlib.metadata.version("ddviz"),
             join=_join(source),
+            flags=[{"column": f.column, "op": f.op, "value": f.value, "name": f.name} for f in source.flags],
         )
         name = default_name(Path(paths[0]), Path(paths[0]).is_dir())
         return JSONResponse(

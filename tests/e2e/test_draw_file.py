@@ -21,7 +21,10 @@ from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.drawfile import parse
 from tests.e2e.conftest import TOKEN, make_app, served
 from tests.e2e.test_app_menu import FAKE_API, GEOMETRY, open_item, popups
+from tests.e2e.test_column_menu import item as column_item
+from tests.e2e.test_column_menu import open_menu as open_column_menu
 from tests.e2e.test_favorites import menu, open_menu, set_line
+from tests.e2e.test_flag_columns import create, made
 from tests.e2e.test_join_dialog import (
     join_dialog,
     joined_marks,
@@ -109,12 +112,13 @@ def test_a_saved_file_draws_the_same_graph_again(
     name, content = download(page)
     assert name == "scatter.ddviz.json"
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 5
+    assert content["version"] == 6
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,
         "recursive": False,
         "join": None,
+        "flags": [],
     }
     assert content["columns"] == {"label": "categorical", "x": "numeric", "y": "numeric"}
     settings = content["settings"]
@@ -498,3 +502,56 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     assert content["settings"]["zones"]["encoding"]["x"] == ["x"]
     assert content["source"]["paths"][0].endswith(".parquet")
     expect(page.locator("#toasts .toast")).to_contain_text("描画設定を保存しました（scatter.ddviz.json）")
+
+
+# ---- the flag columns (Issue #387) ----
+
+
+def flagged_file(page: Page) -> dict:
+    """Draw x against y colored by the flag of x by >= 0 made in its dialog; return the file of its drawing settings."""
+    x_and_y(page)
+    create(page, "x", "0")
+    made(page, "x_ge_0")
+    with page.expect_response("**/api/plot"):
+        open_column_menu(page, "x_ge_0")
+        column_item(page, "Add to Color").click()
+    wait_idle(page)
+    return download(page)[1]
+
+
+def test_a_file_with_a_flag_makes_it_again(
+    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
+) -> None:
+    """The file keeps the flag's definition; opened, the flag is made again, marked in the list, and its first plot colors by it."""
+    content = flagged_file(app_page)
+    assert content["source"]["flags"] == [{"column": "x", "op": "ge", "value": 0, "name": "x_ge_0"}]
+    assert content["columns"]["x_ge_0"] == "categorical"
+    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
+        with page.expect_request("**/api/plot") as request:
+            page.goto(url)
+        assert request.value.post_data_json["encoding"]["color"] == "x_ge_0"
+        wait_idle(page)
+        assert chip_names(page, "color") == ["x_ge_0"]
+        row = page.locator("#columns .column").last
+        expect(row).to_have_attribute("data-name", "x_ge_0")
+        expect(row.locator(".flag")).to_have_text("F")
+
+
+def test_a_flag_that_cannot_be_made_is_left_out(
+    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
+) -> None:
+    """A flag of a column the data lacks is told in the status bar, and the color it was is left out with a warning."""
+    content = flagged_file(app_page)
+    content["source"]["flags"][0]["column"] = "gone"
+    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
+        with page.expect_request("**/api/plot") as request:
+            page.goto(url)
+        assert request.value.post_data_json["encoding"]["color"] is None
+        wait_idle(page)
+        expect(page.locator("#toasts .toast")).to_contain_text(
+            [
+                "描画設定のフラグを作れませんでした（x_ge_0：列がありません：gone）",
+                "描画設定のうち、データに無い列か種類の違う列を外しました：x_ge_0",
+            ]
+        )
+        assert chip_names(page, "color") == []

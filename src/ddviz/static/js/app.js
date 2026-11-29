@@ -15,6 +15,16 @@ import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
 import { attachmentName, droppedText, reconcile, referencedColumns } from "./drawfile.js";
 import { ElementBar } from "./elements.js";
 import { Favorites, FavoritesMenu } from "./favorites.js";
+import {
+  confirmDelete,
+  createFlags,
+  DeletedFlags,
+  droppedFlagsText,
+  FlagDialog,
+  flagPlaces,
+  refusedFlagText,
+  withoutColumns,
+} from "./flagdialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { drawable, drawnRoles, hasBoxPair, hasLinePair, hasSmoothPair } from "./graph.js";
 import { SettingsHistory } from "./history.js";
@@ -295,6 +305,12 @@ let applying = null;
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
 let emptySettings = null;
+// The flag columns removed on this page (docs/spec.md, "フラグ列"), and the
+// settings shown of a step applied without them, `{step, settings}`, or
+// null (`keepShown`).
+const deletedFlags = new DeletedFlags();
+let shownOverride = null;
+
 // The buttons of undo and redo (`undo.js`), once made.
 let undoControls = null;
 // The favorites of the drawing settings and their button (`favorites.js`).
@@ -858,6 +874,7 @@ function supersededDone(text) {
 // settings of a file that failed to plot), the empty graph it went back to
 // is that step (`recordFirst`). Returns "refused".
 function plotFailed(message, askedSize, restoring, kept = keptView()) {
+  if (applying?.generation === generation && applying.empty) return emptyAfterFailure(message);
   converting.hidden = true;
   statusLine.error(message);
   statusLine.hold();
@@ -879,6 +896,18 @@ function plotFailed(message, askedSize, restoring, kept = keptView()) {
     resumeShown();
   }
   recordFirst();
+  return "refused";
+}
+
+// The plot of the settings without a flag column removed failed
+// (`deleteFlag`): the empty graph is applied as a step after the one shown,
+// which refers to the column, and the error stays told.
+function emptyAfterFailure(message) {
+  converting.hidden = true;
+  applying = null;
+  applySettings(structuredClone(emptySettings));
+  statusLine.error(message);
+  statusLine.hold();
   return "refused";
 }
 
@@ -1819,8 +1848,17 @@ function captureSettings(snapshot = builder.snapshot(), filterState = filterPane
 }
 
 // Returns the settings of the step shown (a copy).
+// A step applied without the flag columns removed is shown without them,
+// though the step keeps them (`applyStep`): its settings here are those
+// shown (`keepShown`), whatever flags are made again after.
 function shownSettings() {
-  return structuredClone(settingsHistory.steps[settingsHistory.index].settings);
+  const step = settingsHistory.steps[settingsHistory.index];
+  return structuredClone(shownOverride?.step === step ? shownOverride.settings : step.settings);
+}
+
+// Takes `settings` as those shown of the step `index` (`shownSettings`).
+function keepShown(index, settings) {
+  shownOverride = { step: settingsHistory.steps[index], settings: structuredClone(settings) };
 }
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
@@ -1843,6 +1881,14 @@ function withImmediate(settings) {
 function record(settings, mine = null) {
   if (applying !== null && mine !== null && applying.generation === mine && applying.move) {
     settingsHistory.moveTo(applying.index);
+    // A step applied without the flag columns removed (`applyStep`) stays
+    // as it is, with the steps after it.
+    if (applying.kept) {
+      keepShown(applying.index, applying.kept);
+      applying = null;
+      showUndo();
+      return;
+    }
   }
   settingsHistory.push(withImmediate(settings));
   applying = null;
@@ -1881,7 +1927,7 @@ function applyOthers(settings) {
 // empty graph.
 function revertSettings() {
   const shown = settingsHistory.steps[settingsHistory.index];
-  applyOthers(structuredClone(shown ? shown.settings : emptySettings));
+  applyOthers(shown ? shownSettings() : structuredClone(emptySettings));
 }
 
 // Takes the settings now as the first step of undo and redo when there is
@@ -2115,9 +2161,86 @@ async function joinInitialDraw(join) {
   await columnList.refresh();
 }
 
+// Makes the flag columns of the file of the drawing settings (`source.flags`)
+// after its join, in their order, then lists the columns again. A flag
+// refused is told in the status bar, and the next is made: the settings
+// that refer to it are taken out as any column the data lacks.
+async function flagInitialDraw(flags) {
+  for (const { name, detail } of await createFlags(flags)) statusLine.error(refusedFlagText(name, detail));
+  await columnList.refresh();
+}
+
+// ---- the flag columns (docs/spec.md, "フラグ列") ----
+
+// The dialogs that make a flag column and confirm the removal of one in use.
+const flagDialog
+ = new FlagDialog(document.getElementById("flag"), { created: flagCreated, toasts });
+const flagDeleteDialog = document.getElementById("flag-delete");
+
+// What the column menu does with the flag columns (`openColumnMenu`).
+const flagActions = {
+  busy: () => ({ plotting: plotting !== 0, converting: !converting.hidden }),
+  create: (name) => flagDialog.open(name),
+  remove: (name) => deleteFlag(name),
+};
+
+// After a flag column made: its name is no longer one removed, the column
+// list is searched again as it is, and a toast tells it.
+async function flagCreated(name) {
+  deletedFlags.forget(name);
+  toasts.show(`フラグ列を作りました：${name}`, "success");
+  try {
+    await columnList.refresh();
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+}
+
+// Returns `settings` without the flag columns removed on this page they
+// refer to, told in a toast; the settings themselves stay as they are.
+function withoutDeleted(settings) {
+  const { settings: kept, dropped } = deletedFlags.strip(settings);
+  if (dropped.length) toasts.show(droppedFlagsText(dropped));
+  return kept;
+}
+
+// Removes the flag column `name` (`POST /api/flags/delete`), once
+// confirmed when the settings of the step shown use it (`flagPlaces`): the
+// column list is searched again, the filter pane forgets its card, and the
+// settings without it are applied as a favorite is, a step after the one
+// shown; their plot failing applies the empty graph (`emptyAfterFailure`).
+// The removal is no step of undo and redo. A refusal is told in the status
+// bar and changes nothing.
+async function deleteFlag(name) {
+  const settings = shownSettings();
+  const places = flagPlaces(settings, name);
+  if (places.length && !(await confirmDelete(flagDeleteDialog, name, places, toasts))) return;
+  const response = await fetch("/api/flags/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!response.ok) {
+    statusLine.error(errorText(await response.text(), response.status));
+    return;
+  }
+  deletedFlags.add(name);
+  filterPane.forget(name);
+  try {
+    await columnList.refresh();
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  if (!places.length) return;
+  applySettings(withoutColumns(settings, [name]).settings);
+  if (applying !== null) applying.empty = true;
+}
+
 // Applies the drawing settings of the file opened with the input
 // (`/api/initial-draw`) once its columns are known: its table joined first
-// (`joinInitialDraw`), then those of the settings the data lacks, or holds
+// (`joinInitialDraw`) and its flag columns made (`flagInitialDraw`), then
+// those of the settings the data lacks, or holds
+
 // with another kind, are taken out with a warning (`reconcile`), and the
 // summaries of their filter cards are loaded (`FilterPane.prepare`). Their
 // result is the first step of undo and redo (`record` after the plot, or
@@ -2127,6 +2250,7 @@ async function joinInitialDraw(join) {
 async function applyInitialDraw(draw) {
   try {
     if (draw.source.join) await joinInitialDraw(draw.source.join);
+    if (draw.source.flags.length) await flagInitialDraw(draw.source.flags);
     const response = await fetch("/api/column-kinds", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2148,10 +2272,21 @@ async function applyInitialDraw(draw) {
   }
 }
 
-// Applies the step `{index, settings}` of undo or redo (`applySettings`).
+// Applies the step `{index, settings}` of undo or redo (`applySettings`),
+// without the flag columns removed (`withoutDeleted`).
+// Their plot's result moves to the step without taking a step of its own
+// (`record`): the history is not rewritten.
 function applyStep({ index, settings }) {
-  applySettings(settings, index);
+  // What the step showed before is dropped: applied as it is, it shows its own.
+  if (shownOverride?.step === settingsHistory.steps[index]) shownOverride = null;
+  const kept = withoutDeleted(settings);
+
+  applySettings(kept, index);
+  if (kept === settings) return;
+  if (applying !== null) applying.kept = kept;
+  else keepShown(index, kept);
 }
+
 
 // Cancels the edit being plotted: the plot is dropped (a newer generation)
 // and the zones, the filter pane and the other settings go back to the
@@ -2337,7 +2472,8 @@ undoControls = undoButtons(undo, redo);
 attachUndoKeys(undo, redo);
 favoritesMenu = new FavoritesMenu({
   favorites,
-  shown: () => (settingsHistory.index < 0 ? null : settingsHistory.steps[settingsHistory.index].settings),
+  // As saved: a step applied without the flag columns removed shows without them.
+  shown: () => (settingsHistory.index < 0 ? null : shownSettings()),
   canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
   capture: () => {
     let image = null;
@@ -2350,7 +2486,7 @@ favoritesMenu = new FavoritesMenu({
   },
   // A favorite recalled while a plot is in flight replaces it, as an edit
   // by hand does: the newer request supersedes the older.
-  apply: (settings) => applySettings(settings),
+  apply: (settings) => applySettings(withoutDeleted(settings)),
   blocked: () => !converting.hidden,
   // A browser has no app menu: the pull-down saves the file of the drawing
   // settings instead (`File` in the window's).
@@ -2372,7 +2508,7 @@ for (const zone of axisZones) zoneObserver.observe(zone);
 // table's name.
 const columnList = attachColumnList(
   document.getElementById("columns"),
-  (event, column) => openColumnMenu(event, column, builder, filterPane),
+  (event, column) => openColumnMenu(event, column, builder, filterPane, flagActions),
   () => joinLabel,
 );
 // The Preferences dialog of the title bar (`titlebar.js`) calls this after a
