@@ -247,3 +247,11 @@ def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) 
     wait_idle(page)
     # The flag made again: the step after takes it back on Color.
     assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([FLAG], ["label"])
+    # Back to the step drawn without the flag before: applied as it is now,
+    # it shows and saves the flag made again.
+    with page.expect_request("**/api/plot"):
+        page.keyboard.press("Control+z")
+    wait_idle(page)
+    assert chip_names(page, "color") == [FLAG]
+    saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    assert saved["settings"]["zones"]["encoding"]["color"] == FLAG

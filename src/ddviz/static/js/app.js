@@ -2277,7 +2277,10 @@ async function applyInitialDraw(draw) {
 // Their plot's result moves to the step without taking a step of its own
 // (`record`): the history is not rewritten.
 function applyStep({ index, settings }) {
+  // What the step showed before is dropped: applied as it is, it shows its own.
+  if (shownOverride?.step === settingsHistory.steps[index]) shownOverride = null;
   const kept = withoutDeleted(settings);
+
   applySettings(kept, index);
   if (kept === settings) return;
   if (applying !== null) applying.kept = kept;
@@ -2469,7 +2472,8 @@ undoControls = undoButtons(undo, redo);
 attachUndoKeys(undo, redo);
 favoritesMenu = new FavoritesMenu({
   favorites,
-  shown: () => (settingsHistory.index < 0 ? null : settingsHistory.steps[settingsHistory.index].settings),
+  // As saved: a step applied without the flag columns removed shows without them.
+  shown: () => (settingsHistory.index < 0 ? null : shownSettings()),
   canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
   capture: () => {
     let image = null;
