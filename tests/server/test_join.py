@@ -1256,9 +1256,10 @@ def test_a_join_after_a_dry_run_of_the_same_keys_takes_its_map(
         assert joined.json()["matched"] == checked["matched"]
         values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
     # The values of a join without a dry run, found apart.
-    expected = _expected(left, right, ["lot"])
+    # The input's columns too: rows of the same key take the same values, so those alone miss rows swapped.
+    expected = _expected(left, right, ["lot"]).with_columns(pl.col("day").cast(pl.String))  # as the table shows dates
     assert sorted(values) == sorted(LEFT_COLUMNS + ADDED_ONE)
-    for column in ADDED_ONE:
+    for column in LEFT_COLUMNS + ADDED_ONE:
         assert values[column] == expected[column].to_list(), column
     assert values["_joined"].count("both") == checked["matched"]
 
