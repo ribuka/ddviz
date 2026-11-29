@@ -186,3 +186,26 @@ def test_a_refusal_stays_in_the_dialog_and_cancel_makes_nothing(dialog: Page) ->
     root.locator(".flag-cancel").click()
     expect(root).not_to_be_visible()
     assert dialog.evaluate("window.flagsCreated") == []
+
+
+def test_a_flag_waiting_for_its_answer_is_not_sent_again(dialog: Page) -> None:
+    """While the answer waits, Enter and Create send nothing more; the answer then closes the dialog and the flag is made once."""
+    dialog.evaluate(
+        """() => {
+          const answer = window.fetch;
+          window.fetch = async (url, init) => {
+            await new Promise((resolve) => { window.releaseFlag = resolve; });
+            return answer(url, init);
+          };
+        }"""
+    )
+    root = dialog.locator("#flag-under-test")
+    value = root.locator(".flag-value")
+    value.fill("10")
+    value.press("Enter")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    value.press("Enter")
+    dialog.evaluate("window.releaseFlag()")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.flagBodies") == [{"column": "Temperature", "op": "ge", "value": 10}]
+    assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]

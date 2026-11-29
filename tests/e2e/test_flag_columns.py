@@ -91,8 +91,11 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     expect(mark).to_have_text("F")
     expect(mark).to_have_attribute("title", "フラグ：Temperature >= 10")
     page.locator("#columns [data-kind]").filter(has_text="Categorical").click()
+    expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(0)
     expect(listed(page).filter(has_text=FLAG)).to_have_count(1)
     page.locator("#columns [data-kind]").filter(has_text="All").click()
+    # The numeric columns are listed again before the flag is right-clicked.
+    expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(1)
 
     with page.expect_response("**/api/plot"):
         open_menu(page, FLAG)
@@ -196,3 +199,37 @@ def test_steps_and_favorites_with_a_flag_removed_go_without_it(app_page: Page) -
     assert chip_names(page, "color") == []
     assert chip_names(page, "symbol") == []
     assert all(body["encoding"].get("color") is None for body in bodies)
+
+
+def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) -> None:
+    """Undo past a step drawn again without the flag removed leaves the history as it was: redo goes back to the steps after it."""
+    page = app_page
+    x_and_y(page)
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    with page.expect_response("**/api/plot"):
+        open_menu(page, FLAG)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+    place(page, "label", "symbol")
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    with page.expect_response("**/api/plot"):
+        page.locator("#flag-delete .flag-delete").click()
+    wait_idle(page)
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], ["label"])
+
+    page.evaluate("document.activeElement?.blur()")
+    # The step of label on Symbol, without the flag: what is drawn.
+    page.keyboard.press("Control+z")
+    wait_idle(page)
+    # The step of the flag on Color alone, drawn again with neither.
+    with page.expect_request("**/api/plot"):
+        page.keyboard.press("Control+z")
+    wait_idle(page)
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], [])
+    with page.expect_request("**/api/plot") as request:
+        page.keyboard.press("Control+y")
+    assert request.value.post_data_json["encoding"]["symbol"] == "label"
+    wait_idle(page)
+    assert (chip_names(page, "color"), chip_names(page, "symbol")) == ([], ["label"])

@@ -1866,6 +1866,13 @@ function withImmediate(settings) {
 function record(settings, mine = null) {
   if (applying !== null && mine !== null && applying.generation === mine && applying.move) {
     settingsHistory.moveTo(applying.index);
+    // A step applied without the flag columns removed (`applyStep`) stays
+    // as it is, with the steps after it.
+    if (applying.kept) {
+      applying = null;
+      showUndo();
+      return;
+    }
   }
   settingsHistory.push(withImmediate(settings));
   applying = null;
@@ -2252,9 +2259,14 @@ async function applyInitialDraw(draw) {
 
 // Applies the step `{index, settings}` of undo or redo (`applySettings`),
 // without the flag columns removed (`withoutDeleted`).
+// Their plot's result moves to the step without taking a step of its own
+// (`record`): the history is not rewritten.
 function applyStep({ index, settings }) {
-  applySettings(withoutDeleted(settings), index);
+  const kept = withoutDeleted(settings);
+  applySettings(kept, index);
+  if (kept !== settings && applying !== null) applying.kept = true;
 }
+
 
 // Cancels the edit being plotted: the plot is dropped (a newer generation)
 // and the zones, the filter pane and the other settings go back to the

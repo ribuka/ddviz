@@ -34,10 +34,10 @@ function placePoint(digits, point) {
 // name and values, as the server writes it (`ddviz.shared.flags.value_text`):
 // Python's repr of a float, the shortest digits that read back as the
 // number, in exponent form below 1e-4 and from 1e16 (`1e-05`, `1e+16`),
-// without a trailing `.0` (`10`).
+// without a trailing `.0` (`10`). -0 is 0, as JSON sends it.
 export function flagValueText(value) {
-  if (Object.is(value, -0)) return "-0";
   const sign = value < 0 ? "-" : "";
+
   const [mantissa, power] = Math.abs(value).toExponential().split("e");
   const exponent = Number(power);
   const digits = mantissa.replace(".", "");
@@ -162,6 +162,9 @@ export class FlagDialog {
     this.column = null;
     // Raised at each open and close: an older answer is dropped.
     this.generation = 0;
+    // Whether a flag sent waits for its answer: Enter and Create send no
+    // other meanwhile.
+    this.sending = false;
     this.build();
     dialog.addEventListener("close", () => {
       this.generation++;
@@ -230,18 +233,20 @@ export class FlagDialog {
   update() {
     const found = this.read();
     this.valueError.textContent = found.error && this.value.value.trim() !== "" ? found.error : "";
-    this.createButton.disabled = found.error !== undefined;
+    this.createButton.disabled = this.sending || found.error !== undefined;
     this.preview.textContent = flagPreview(this.column, this.op.value, found.error ? null : found.value);
   }
 
   // Sends the flag; closes the dialog and calls `created` once made.
   async create() {
+    if (this.sending) return;
     const found = this.read();
     if (found.error) {
       this.valueError.textContent = found.error;
       return;
     }
     const mine = ++this.generation;
+    this.sending = true;
     this.createButton.disabled = true;
     try {
       const response = await fetch("/api/flags", {
@@ -260,6 +265,7 @@ export class FlagDialog {
     } catch (error) {
       if (mine === this.generation) this.error.textContent = error.message;
     } finally {
+      this.sending = false;
       if (mine === this.generation) this.update();
     }
   }

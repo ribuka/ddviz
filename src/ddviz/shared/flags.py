@@ -31,9 +31,10 @@ def value_text(value: float) -> str:
     -------
     str
         Python's ``repr`` of it as a float without a trailing ``.0``: ``10``
-        for 10 and 10.0, ``10.5``, ``1e-05``, ``1e+16``.
+        for 10 and 10.0, ``10.5``, ``1e-05``, ``1e+16``; ``0`` for -0.0.
     """
-    text = repr(float(value))
+    # -0.0 is 0.0: JSON, which the page sends it in, has no -0.
+    text = repr(float(value) + 0.0)
     return text.removesuffix(".0")
 
 
