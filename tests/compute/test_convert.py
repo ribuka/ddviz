@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import polars as pl
+import polars_helpers as plh
 import pytest
 from polars.testing import assert_frame_equal
 
@@ -80,6 +81,43 @@ def test_a_schema_without_a_common_type_fails(tmp_path: Path) -> None:
     pl.DataFrame({"a": [{"b": 1}]}).write_parquet(tmp_path / "in" / "2.parquet")
     with pytest.raises(ValueError, match="^a: "):
         _schema(tmp_path / "in", tmp_path / "out")
+
+
+def test_the_casts_list_every_type_of_the_files(tmp_path: Path) -> None:
+    """A column's types in the files are all listed in the order first found, also one equal to the type read so far."""
+    (tmp_path / "in").mkdir()
+    for i, dtype in enumerate([pl.Int32, pl.Float32, pl.Float64]):
+        pl.DataFrame({"a": pl.Series([1], dtype=dtype)}).write_parquet(
+            tmp_path / "in" / f"{i}.parquet"
+        )
+    manifest = _schema(tmp_path / "in", tmp_path / "out")
+    assert manifest["casts"] == [
+        {"name": "a", "dtypes": ["Int32", "Float32", "Float64"], "dtype": "Float64"}
+    ]
+
+
+def test_a_column_of_one_type_needs_no_common_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a column whose type differs between the files asks for the type they cast to."""
+    calls = []
+    common = plh.get_common_dtype
+
+    def counted(dtypes: list[pl.DataType]) -> pl.DataType:
+        calls.append(dtypes)
+        return common(dtypes)
+
+    monkeypatch.setattr(plh, "get_common_dtype", counted)
+    (tmp_path / "in").mkdir()
+    pl.DataFrame(
+        {"a": pl.Series([1], dtype=pl.Int32), "b": ["x"], "c": [1.0]}
+    ).write_parquet(tmp_path / "in" / "1.parquet")
+    pl.DataFrame({"a": [1], "b": ["y"], "c": [2.0]}).write_parquet(
+        tmp_path / "in" / "2.parquet"
+    )
+    manifest = _schema(tmp_path / "in", tmp_path / "out")
+    assert len(calls) == 1
+    assert {c["name"]: c["dtype"] for c in manifest["columns"]}["a"] == "Int64"
 
 
 def test_converted_columns_read_back_side_by_side(

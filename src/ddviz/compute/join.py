@@ -32,7 +32,6 @@ import polars_helpers as plh
 
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
-from ddviz.compute.tasks.columns import supertype
 from ddviz.shared.cache import PARTIAL
 from ddviz.shared.joined import BOTH, INDICATOR, MAP_COLUMN
 from ddviz.shared.manifest import write_manifest
@@ -228,7 +227,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     """Write the map of the joined table's rows and ``_joined`` for each file of the input.
 
     The keys of each pair are compared in the type both cast to
-    (`ddviz.compute.tasks.columns.supertype`); a null key matches no row.
+    (`polars_helpers.get_common_dtype`); a null key matches no row.
     A join is refused (the manifest's ``refused``, the reason as the user
     reads it) when a pair has no such type, or when several rows of the
     joined table hold the same keys, which would add rows to the input.
@@ -260,7 +259,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     for i, pair in enumerate(task.keys):
         a, b = left_types[pair["left"]], right_types[pair["right"]]
         try:
-            common = supertype(a, b)
+            common = plh.get_common_dtype([a, b])
         except ValueError:
             _refuse(
                 out,
@@ -358,7 +357,7 @@ def _same_values(task: JoinEqualTask, pair: dict[str, str]) -> bool:
     """Return whether the rows joined, at least one, hold the same values in both columns of `pair`.
 
     The two columns are cast to the type both cast to
-    (`ddviz.compute.tasks.columns.supertype`) and compared with
+    (`polars_helpers.get_common_dtype`) and compared with
     `polars.Series.eq_missing`: two nulls are equal. Columns of no such
     type differ. A row of the input no row of the joined table matched is
     not compared. The input is read file by file, and the files after the
@@ -368,7 +367,9 @@ def _same_values(task: JoinEqualTask, pair: dict[str, str]) -> bool:
     values = pl.scan_parquet(task.right[right]).select(right).collect()[right]
     parts = task.left[left]
     try:
-        common = supertype(pl.scan_parquet(parts[0]).collect_schema()[left], values.dtype)
+        common = plh.get_common_dtype(
+            [pl.scan_parquet(parts[0]).collect_schema()[left], values.dtype]
+        )
     except ValueError:
         return False
     values = values.cast(common, strict=False)
