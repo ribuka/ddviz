@@ -50,6 +50,32 @@ def test_box_stats_match_numpy(monkeypatch: pytest.MonkeyPatch, cell_rows: int) 
     assert stats[4] == [50, 7.0, 7.0, 7.0, 7.0, 7.0]
 
 
+def test_box_stats_match_numpy_after_cutting_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A column of normal values, 3 in 10 of them one value and one far outlier, cuts its cells at least twice and keeps numpy's values."""
+    monkeypatch.setattr(boxes, "CELL_ROWS", 1000)
+    cuts = []
+    cut = boxes._Regions.cut
+
+    def counted(self: boxes._Regions, cells: dict) -> boxes._Regions:
+        cuts.append(len(cells))
+        return cut(self, cells)
+
+    monkeypatch.setattr(boxes._Regions, "cut", counted)
+    n = 1_000_000
+    rng = np.random.default_rng(388)
+    group = rng.integers(0, 3, n)
+    value = rng.standard_normal(n)
+    value[rng.choice(n, size=n * 3 // 10, replace=False)] = 1.0
+    value[rng.integers(n)] = 1e9
+    stats = box_stats(pl.DataFrame({GROUP: group, VALUE: value}).lazy())
+    assert len(cuts) >= 2
+    assert sorted(stats) == [0, 1, 2]
+    for g, found in stats.items():
+        assert found == pytest.approx(_expected(value[group == g]), rel=1e-12)
+
+
 def test_box_stats_of_no_rows_is_empty() -> None:
     """No rows make no boxes."""
     frame = pl.DataFrame(

@@ -221,17 +221,19 @@ class _Regions:
 
     def cut(self, cells: dict[tuple[int, int], tuple[float, float]]) -> _Regions:
         """Return the regions of the given cells of these regions, numbered from 0, over their own ranges."""
-        keys = [r * CELLS + c for r, c in cells]
+        # A join with the small table of the cells keeps the rows streaming:
+        # the streaming engine runs `replace_strict` on the whole column at
+        # once, holding every row of the cells (a peak of 4.5GB instead of
+        # 1.8GB on 100M rows, Issue #388).
+        numbers = pl.LazyFrame(
+            {_KEY: [r * CELLS + c for r, c in cells], _REGION: range(len(cells))},
+            schema={_KEY: pl.Int64, _REGION: pl.Int64},
+        )
         frame = (
             self.cells()
-            .with_columns((pl.col(_REGION) * CELLS + pl.col(_CELL)).alias(_KEY))
-            .filter(pl.col(_KEY).is_in(keys))
-            .with_columns(
-                pl.col(_KEY)
-                .replace_strict(keys, list(range(len(keys))), return_dtype=pl.Int64)
-                .alias(_REGION)
-            )
-            .drop(_KEY, _CELL)
+            .select((pl.col(_REGION) * CELLS + pl.col(_CELL)).alias(_KEY), VALUE)
+            .join(numbers, on=_KEY)
+            .drop(_KEY)
         )
         return _Regions(frame, dict(enumerate(cells.values())))
 
