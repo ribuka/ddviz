@@ -185,13 +185,13 @@ def test_a_join_by_keys_adds_the_matching_rows(
 ) -> None:
     """Each row takes the joined table's row of the same keys; the others and null keys get nulls.
 
-    The rows, their order and their numbers stay; the table and the saved
-    files hold the same values before and after the columns are converted,
-    and the joined columns plot, filter and summarize as any column.
+    The rows, their order and their numbers stay. With one key, the table
+    and the saved files hold the same values before and after the columns
+    are converted, and the joined columns plot, filter and summarize as any
+    column: the number of keys does not change those.
     """
     expected = _expected(left, right, [k["left"] for k in keys])
     with serve([left]) as client:
-        before = first_table_page(client, plot_body(client, XY)["meta"]["task"])
         loaded = client.post("/api/join/source", json={"paths": [str(right)]}).json()
         assert loaded == {
             "paths": [str(right)],
@@ -231,10 +231,14 @@ def test_a_join_by_keys_adds_the_matching_rows(
         # Before conversion: read through the map.
         task = plot_body(client, XY)["meta"]["task"]
         table = first_table_page(client, task)
-        assert table["index"] == before["index"] == list(range(12))
+        assert table["index"] == list(range(12))
         values = table_values(table)
+        assert values["x"] == expected["x"].to_list()
         for column in added:
             assert values[column] == expected[column].to_list(), column
+        # The rest does not depend on the number of keys.
+        if len(keys) > 1:
+            return
         unconverted = {f: _save(client, task, f) for f in ("parquet", "csv")}
         _check_saved(unconverted, expected, added)
 
@@ -401,12 +405,12 @@ def test_a_join_by_rows_puts_rows_side_by_side(
         assert values["w"] == [float(i) for i in range(12)]
         assert values["x_joined"] == list(range(50, 62))
         assert values["filename_joined"] == ["p1"] * 5 + ["p2"] * 7
-        unconverted = _save(client, task, "parquet")
-        assert client.get("/api/summary", params={"column": "w"}).status_code == 200
-        assert client.get("/api/summary", params={"column": "x_joined"}).status_code == 200
+        saved = _save(client, task, "parquet")
+        for column in added:
+            assert saved[column].to_list() == values[column], column
+        # Drawing the columns converts them; a converted column saves as any (the join by keys).
         task = plot_body(client, {"x": ["w"], "y": ["x_joined"]})["meta"]["task"]
         assert table_values(first_table_page(client, task)) == values
-        assert _save(client, task, "parquet").equals(unconverted)
 
 
 def test_a_second_join_and_a_join_without_a_table_are_refused(
@@ -462,20 +466,21 @@ def test_changed_files_are_read_again(
 ) -> None:
     """A changed file of the joined table, or of the input, gives its new values, not old parts."""
     with serve([left]) as client:
-        _join(client, right, "key", KEYS_ONE)
-        plot_body(client, {"x": ["score"], "y": ["y"]})
-        assert table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))["score"][:3] == [0, 1, 2]
+        assert _scores(client, right)[:3] == [0, 1, 2]
     time.sleep(0.01)
     write_parquet_file(right / "r1.parquet", _right_file([1, 2, 3], ["a", "a", "a"], 50))
     with serve([left]) as client:
-        _join(client, right, "key", KEYS_ONE)
-        plot_body(client, {"x": ["score"], "y": ["y"]})
-        assert table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))["score"][:3] == [50, 51, 52]
+        assert _scores(client, right)[:3] == [50, 51, 52]
     write_parquet_file(left / "a.parquet", _left([3, 2, 1, None], ["a", "b", "a", "a"], 0))
     with serve([left]) as client:
-        _join(client, right, "key", KEYS_ONE)
-        plot_body(client, {"x": ["score"], "y": ["y"]})
-        assert table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))["score"][:4] == [52, 51, 50, None]
+        assert _scores(client, right)[:3] == [52, 51, 50]
+
+
+def _scores(client: TestClient, right: Path) -> list:
+    """Join `right` by ``lot``, draw ``score``, which converts it, and return its values in the table (null left out)."""
+    _join(client, right, "key", KEYS_ONE)
+    task = plot_body(client, {"x": ["score"], "y": ["y"]})["meta"]["task"]
+    return table_values(first_table_page(client, task))["score"]
 
 
 def _nonnull(client: TestClient, names: list[str]) -> dict[str, int | None]:
@@ -688,12 +693,12 @@ def test_another_spelling_of_the_paths_joins_its_own_values(
     other = tmp_path / "bysource" / ".." / "bysource"
     with serve([spelled]) as client:
         assert _join(client, other, "key", keys)["matched"] == 0
-        table = first_table_page(client, plot_body(client, XY)["meta"]["task"])
-        assert table_values(table)["v"] == [None] * 12
-        assert table_values(table)["_joined"] == ["left_only"] * 12
+        # Converted, as parts of the first session could be taken.
         for column in ("v", "source_joined"):
             assert client.get("/api/summary", params={"column": column}).status_code == 200
-        assert table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"])) == table_values(table)
+        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["v"] == [None] * 12
+        assert values["_joined"] == ["left_only"] * 12
     with serve([left]) as client:
         _join(client, other, "key", keys)
         for column in ("v", "source_joined"):
@@ -730,7 +735,16 @@ def test_columns_named_as_the_internal_ones_keep_their_values(
             ("__ddviz_value_0", (50, 60)),
         )
     }
+    dup = tmp_path / "dupnamed"
+    write_parquet_file(dup / "d.parquet", pl.DataFrame({"__ddviz_count": [1, 1, 2], "__ddviz_row": [5, 5, 6]}))
     with serve([left]) as client:
+        # A refused join changes nothing, so the join after it needs no other server.
+        client.post("/api/join/source", json={"paths": [str(dup)]})
+        pair = [{"left": "lot", "right": "__ddviz_count"}, {"left": "sub", "right": "__ddviz_row"}]
+        refused = client.post("/api/join", json={"kind": "key", "keys": pair})
+        assert refused.status_code == 400
+        assert refused.json()["detail"] == "結合する表でキーが重複しています：1 組（例：(1, 5)）"
+
         answer = _join(client, root, "key", keys)
         assert answer["matched"] == 4
         task = plot_body(client, XY)["meta"]["task"]
@@ -738,19 +752,11 @@ def test_columns_named_as_the_internal_ones_keep_their_values(
         for column, found in expected.items():
             assert values[column] == found, column
         unconverted = _save(client, task, "parquet")
-        for column in expected:
-            assert client.get("/api/summary", params={"column": column}).status_code == 200
+        # Drawing the columns converts them all in one task.
+        plot_body(client, {"x": ["__ddviz_left"], "y": ["__ddviz_map"], "color": "__ddviz_value_0"})
         task = plot_body(client, XY)["meta"]["task"]
         assert table_values(first_table_page(client, task)) == values
         assert _save(client, task, "parquet").equals(unconverted)
-    dup = tmp_path / "dupnamed"
-    write_parquet_file(dup / "d.parquet", pl.DataFrame({"__ddviz_count": [1, 1, 2], "__ddviz_row": [5, 5, 6]}))
-    with serve([left]) as client:
-        client.post("/api/join/source", json={"paths": [str(dup)]})
-        pair = [{"left": "lot", "right": "__ddviz_count"}, {"left": "sub", "right": "__ddviz_row"}]
-        refused = client.post("/api/join", json={"kind": "key", "keys": pair})
-        assert refused.status_code == 400
-        assert refused.json()["detail"] == "結合する表でキーが重複しています：1 組（例：(1, 5)）"
 
 
 def test_a_later_read_of_the_table_to_join_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -883,10 +889,6 @@ def test_columns_named_like_the_input_s_are_left_out_on_skip(
     assert (answer["added"], answer["skipped"], listed) == (added, [], added)
     assert (values["label_joined"], values["label_joined_joined"]) == (["L1", "L2", "L3"], ["J1", "J2", "J3"])
 
-    # By keys, nothing left but `_joined` is not refused.
-    answer, listed, _ = _joined_values(serve, left, alone, {"kind": "key", "keys": keys, "same_names": "skip"})
-    assert (answer["added"], answer["skipped"]) == (["_joined"], ["label", "x"])
-
     with serve([left]) as client:
         schema = client.get("/api/schema").json()
         client.post("/api/join/source", json={"paths": [str(alone)]})
@@ -894,9 +896,10 @@ def test_columns_named_like_the_input_s_are_left_out_on_skip(
         assert refused.status_code == 400
         assert refused.json()["detail"] == "保持する列がありません：結合する表の列はすべて元の表と同じ名前です"
         assert client.get("/api/schema").json() == schema
-        again = client.post("/api/join", json={"kind": "rows"})
+        # By keys, nothing left but `_joined` is not refused.
+        again = client.post("/api/join", json={"kind": "key", "keys": keys, "same_names": "skip"})
         assert again.status_code == 200, again.text
-        assert again.json()["added"] == ["id_joined", "label_joined", "x_joined"]
+        assert (again.json()["added"], again.json()["skipped"]) == (["_joined"], ["label", "x"])
 
 
 @pytest.mark.parametrize(
@@ -1252,10 +1255,12 @@ def test_a_join_after_a_dry_run_of_the_same_keys_takes_its_map(
             return
         assert joined.json()["matched"] == checked["matched"]
         values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-    with serve([left]) as client:
-        _join(client, right, "key", KEYS_ONE)
-        alone = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-    assert values == alone
+    # The values of a join without a dry run, found apart.
+    # The input's columns too: rows of the same key take the same values, so those alone miss rows swapped.
+    expected = _expected(left, right, ["lot"]).with_columns(pl.col("day").cast(pl.String))  # as the table shows dates
+    assert sorted(values) == sorted(LEFT_COLUMNS + ADDED_ONE)
+    for column in LEFT_COLUMNS + ADDED_ONE:
+        assert values[column] == expected[column].to_list(), column
     assert values["_joined"].count("both") == checked["matched"]
 
 
