@@ -13,16 +13,18 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
+from ddviz.shared.flags import OPS
 from ddviz.shared.joined import SAME_NAMES
 
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 5
+VERSION = 6
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -153,6 +155,7 @@ def build(
     app_version: str,
     saved_at: dt.datetime | None = None,
     join: dict | None = None,
+    flags: list[dict] | None = None,
 ) -> dict:
     """Return the content of the file of the drawing settings.
 
@@ -180,6 +183,9 @@ def build(
         /api/join/source``, and the kind, the pairs of keys (``{"left",
         "right"}``) and the columns to add given to ``POST /api/join``. None, by default, when not joined. Its ``relative`` is
         made as ``source.relative`` is.
+    flags : list of dict, optional
+        The flag columns in the order made, ``{"column", "op", "value",
+        "name"}`` each (Issue #387); None, by default, for none.
 
     Returns
     -------
@@ -209,7 +215,13 @@ def build(
         "version": VERSION,
         "app_version": app_version,
         "saved_at": when.isoformat(timespec="seconds"),
-        "source": {"paths": list(paths), "relative": relative, "recursive": recursive, "join": joined},
+        "source": {
+            "paths": list(paths),
+            "relative": relative,
+            "recursive": recursive,
+            "join": joined,
+            "flags": [{k: f[k] for k in _FLAG_KEYS} for f in flags or []],
+        },
         "columns": dict(columns),
         "settings": settings,
     }
@@ -417,6 +429,29 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
+#: The keys of an item of ``source.flags``.
+_FLAG_KEYS = ("column", "op", "value", "name")
+
+
+def _flag_shaped(flag: object) -> bool:
+    """Return whether `flag` has the shape of an item of ``source.flags``.
+
+    An object of the keys `_FLAG_KEYS` alone: ``column`` and ``name``
+    strings not empty, ``op`` one of `ddviz.shared.flags.OPS`, ``value`` a
+    finite number, not a bool.
+    """
+    if not isinstance(flag, dict) or set(flag) != set(_FLAG_KEYS):
+        return False
+    column, name, value = flag["column"], flag["name"], flag["value"]
+    if not (isinstance(column, str) and column and isinstance(name, str) and name):
+        return False
+    if not isinstance(flag["op"], str) or flag["op"] not in OPS:
+        return False
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) if isinstance(value, float) else True
+
+
 def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     """Read the content of a file of the drawing settings.
 
@@ -435,7 +470,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 5).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 6).``
         for another ``version``.
     """
     try:
@@ -457,7 +492,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
         if not isinstance(content[key], kind):
             raise _unreadable(f"key {key} has a value of the wrong shape")
     source = content["source"]
-    for key in ("paths", "relative", "recursive", "join"):
+    for key in ("paths", "relative", "recursive", "join", "flags"):
         if key not in source:
             raise _unreadable(f"key source.{key} is missing")
     paths, relative, recursive = source["paths"], source["relative"], source["recursive"]
@@ -470,6 +505,9 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     join = source["join"]
     if join is not None and not _join_shaped(join):
         raise _unreadable("key source.join has a value of the wrong shape")
+    flags = source["flags"]
+    if not isinstance(flags, list) or not all(_flag_shaped(f) for f in flags):
+        raise _unreadable("key source.flags has a value of the wrong shape")
     if not all(isinstance(v, str) for v in content["columns"].values()):
         raise _unreadable("key columns has a value of the wrong shape")
     _check(content["settings"], SETTINGS_SHAPE, "settings")

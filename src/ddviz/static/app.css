@@ -2514,8 +2514,10 @@ html.desktop #toasts {
 
 /* ---- the join (joindialog.js, docs/spec.md "横の結合") ---- */
 
-/* The mark of a column a join added, right of its name in the column list. */
-.column .joined {
+/* The mark of a column a join added, and of a flag column (flagdialog.js),
+   right of its name in the column list. */
+.column .joined,
+.column .flag {
   flex: none;
   padding: 0 3px;
   border: 1px solid var(--accent-on-border);
@@ -2787,4 +2789,43 @@ html.desktop #toasts {
 
 .join-buttons .primary:disabled {
   opacity: 0.5;
+}
+
+/* ---- the flag columns (flagdialog.js, docs/spec.md "フラグ列") ---- */
+
+/* The dialog that makes one, and the confirmation of a removal: narrower than the join's. */
+.flag-dialog,
+.flag-delete-dialog {
+  width: 360px;
+}
+
+.flag-column {
+  margin-bottom: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.flag-condition {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flag-value {
+  width: 120px;
+}
+
+.flag-value-error {
+  color: var(--error-text);
+}
+
+.flag-preview {
+  margin: 6px 0;
+  color: var(--text-hint);
+  overflow-wrap: anywhere;
+}
+
+.flag-delete-text {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
 }

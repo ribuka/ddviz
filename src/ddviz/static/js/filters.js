@@ -450,8 +450,16 @@ export class FilterPane {
     this.tip.hidden = !text;
   }
 
+  // Forgets the card of the column `name` added before (`known`): a column
+  // removed (a flag column, flagdialog.js) gets a new card, with its
+  // summary, if a column of its name comes again.
+  forget(name) {
+    this.known.delete(name);
+  }
+
   // Whether the pane has a card of the column `name`.
   has(name) {
+
     return this.cards.some((c) => c.name === name);
   }
 

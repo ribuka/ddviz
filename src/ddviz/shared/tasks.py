@@ -237,6 +237,39 @@ class JoinConvertTask:
 
 
 @dataclass(frozen=True)
+class FlagTask:
+    """Write the parts of a flag column from the parts of the column it cuts (`ddviz.compute.flags`, `ddviz.shared.flags`).
+
+    Parameters
+    ----------
+    column : str
+        The column it cuts, as named in `sources`.
+    name : str
+        The flag column, as named in its parts.
+    op : str
+        The operator (`ddviz.shared.flags.OPS`).
+    value : float
+        The threshold.
+    texts : list of str
+        The value of the rows the condition holds of, then that of the
+        others (`ddviz.shared.flags.flag_texts`).
+    sources : list of str
+        The parts of `column` of the files with parts to write.
+    parts : list of str
+        The part to write of each of `sources`.
+    """
+
+    KIND: ClassVar[str] = "flag"
+    column: str
+    name: str
+    op: str
+    value: float
+    texts: list[str]
+    sources: list[str]
+    parts: list[str]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -479,6 +512,7 @@ Task = (
     | JoinSummaryTask
     | JoinConvertTask
     | JoinEqualTask
+    | FlagTask
     | PlotTask
     | SelectionTask
     | TableTask
@@ -498,6 +532,7 @@ TASKS: dict[str, type[Task]] = {
         JoinSummaryTask,
         JoinConvertTask,
         JoinEqualTask,
+        FlagTask,
         PlotTask,
         SelectionTask,
         TableTask,

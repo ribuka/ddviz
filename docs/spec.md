@@ -36,6 +36,7 @@
 | 軸のダブルクリック | 数値の列の軸の目盛りのラベルをダブルクリックすると、軸の設定のダイアログを開き、表示範囲・目盛りの間隔・補助目盛り・参照線を設定する（2026-11-05 実装。Issue #74。「軸の設定」）。参照線は固定値のほか、パネルごとの「平均 ± nσ」と「分位」の線も引ける（2026-11-19 実装。Issue #313。「統計の参照線」） |
 | 範囲選択 | 選んだ行をハイライトし、選んだ行を表で表示する |
 | 欄の Stash | Color・Symbol・Group X・Group Y・Wrap の欄の右クリックの `Stash` で、チップを残したまま、その欄が空のときの図を描く。もう一度選ぶと戻す（2026-11-18 実装。Issue #275。「チップの Stash」） |
+| フラグ列 | 数値の列の右クリックの `Create flag…` で、演算子と閾値から `Temperature_ge_10` のようなカテゴリの列（値は `>= 10` / `< 10`）を足し、`Delete flag` で消す。足した列はほかの列と同じに使える（2026-11-29 実装。Issue #387。「フラグ列」） |
 
 ### 非アクティブの不透明度の設定（2026-11-02 ユーザー判断。Issue #70）
 
@@ -430,7 +431,7 @@ API（#344 と #345 が使う）：
 | `desktop` | 窓（pywebview）と異常終了のログ。窓が外へ通信しないようにするのは `offline.py`（2026-11-22。Issue #377。「窓」） | UI | なし |
 | `server` | HTTP の API、グラフの要求（`Encoding`、`plan`）、図、ホバー、列の検索、設定 | UI | `shared`、`workers` |
 | `workers` | 子の起動・タスクの受け渡し・kill（`runner`、`jobs`）と子の入口（`worker`） | UI と子 | なし（`worker` だけ、子が起動した後に `compute` を import する） |
-| `shared` | 両方のプロセスが使う取り決め：`ScatterSpec`、manifest、配置（`layout`）、集約のキー、系列の色、symbol の形（`shapes`）、列のキャッシュのファイル、入力の Parquet ファイルの列挙と名付け（`inputs`）、自然順のキー（`natural`）、カテゴリの帯の半幅（`scatter.BAND`。UI のプロセスの図と子の計算が同じ値を使う）、範囲の余白の割合（`axisscale.RANGE_PADDING`） | UI と子 | なし |
+| `shared` | 両方のプロセスが使う取り決め：`ScatterSpec`、manifest、配置（`layout`）、集約のキー、系列の色、symbol の形（`shapes`）、列のキャッシュのファイル、入力の Parquet ファイルの列挙と名付け（`inputs`）、フラグ列の名前と値（`flags`）、自然順のキー（`natural`）、カテゴリの帯の半幅（`scatter.BAND`。UI のプロセスの図と子の計算が同じ値を使う）、範囲の余白の割合（`axisscale.RANGE_PADDING`） | UI と子 | なし |
 | `compute` | polars を使う計算：タスク、集約、区間、行の条件、画像化、集計、変換 | 子だけ | `shared` |
 
 - 理由：「UI のプロセスは polars を import しない」（「プロセス構成」）という一番大事な境界を、ファイルの置き場所で見えるようにする。境界と import の向きは `tests/test_layers.py` で確かめる（UI 側の全モジュールを新しいインタプリタで import して polars が読まれないこと、各パッケージが上の表の向きにしか import しないこと）。
@@ -452,6 +453,7 @@ API（#344 と #345 が使う）：
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |
 | `exporting.py` | 走っているデータの保存の書き出し（`Exporting`）：表のページを断るか、中止をプールの kill にするか（2026-11-15。Issue #194） |
+| `flags.py`、`api_flags.py` | フラグ列の定義（`Flag`）、作るときの検査と名前（`check_flag`、`new_flag`）と、そのエンドポイント（`POST /api/flags`、`POST /api/flags/delete`）。列を持つのは `Source`（2026-11-29。Issue #387。「フラグ列」） |
 | `joining.py` | 走っている結合のドライランか結合（`Joining`）：中止の印と、そのタスクをプールに渡しているか。各段のタスクは `Joining.run` を通る（2026-11-22。Issue #379。`exporting.py` と同じ形だが、印を見る場所と止め方が違うので別にした） |
 | `api_saves.py` | 窓が保存したファイルの操作（開く、フォルダーに表示、転送の中止）のエンドポイントと、窓が渡す `SaveActions` の型。窓のサーバーだけ（2026-11-15。Issue #194） |
 | `models.py`、`errors.py` | リクエストの型、終わらなかったタスクの HTTP エラー（取り消しは 409、失敗は 500） |
@@ -469,6 +471,7 @@ API（#344 と #345 が使う）：
 - 進捗のメッセージの型 `Emit` は `progress.py` の 1 か所に置く（以前は `task.py` と `convert.py` の 2 か所にあった）。
 - `sourceread.py` に、変換していない列の元ファイルの 1 つの値の式（`file_values`。追加の列はそのファイルの値、無い列は入力の型の null、型の違う列は入力の型への cast）を置く（2026-11-21 決定。Issue #357）。選択行の表（`tasks/table.py` の `_source_rows`）とデータの保存（`rowsread.py` の `_source`）の両方が使うため。読む範囲の決め方（表は `TABLE_GAP` の区切り、保存は連続した範囲を streaming で読む）と `input_dtypes` を読む時（表は要るファイルで初めて、保存は先に）はそれぞれに残す。`convert.py` に置かないのは、その責務が列キャッシュへの変換で、変換せずに読む処理を足すと責務が 2 つになるため。
 - `savefile.py` に、保存するファイルの書き出し（区切りの切り方、CSV と Parquet の書き方。`write_rows`）を、`rowsread.py` に、列を行番号で区切りごとに読む処理（列キャッシュの部品、元のファイル、変換していない結合した列。`ColumnReader`）を置く（2026-11-22 決定。Issue #379）。データの保存（`tasks/plotdata.py`）と、結合の行の一覧の保存（`joinrows.py`）の両方が使うため、`tasks/plotdata.py` から切り出した。
+- `flags.py` に、フラグ列の部品を、切る列の部品から書くタスク（`run_flag`。`FlagTask`）を置く（2026-11-29。Issue #387。「フラグ列」）。
 - `joinsummary.py` に、結合のドライランの要約（両方の表の結合できる行数と、合わなかったキーの組の上位。`run_join_summary`、`unmatched_keys`）を、`joinrows.py` に、ドライランの対応表から両方の表の全行を全外部結合の形で書く処理（`run_join_rows`、列と名前の `join_rows_columns`）を置く（2026-11-22 決定。Issue #379）。対応表と `_joined` を書く `join.py` とは別のタスクで、`join.py` には両方が使う部品（結合する表の行ごとの一致の印 `write_matched`、キーのハッシュでディスクに分ける `hash_pieces`）を置く。
 
 タスクと manifest の型（2026-10-30 決定）：
@@ -768,7 +771,7 @@ plotly との分担：plotly.js はそのまま埋め込み、軸、ズーム・
   - ドラッグ中は、落とすと何が起きるか（置く、置き換え、入れ替え、第 n 軸として挿入、外す）を画面に出す。挿入なら挿入する位置に青い線（X では縦、Y では横）を、置き換えなら置き換えるチップに青い枠を出す。吹き出し（`#drop-tip`）、線（`#drop-line`）、枠（`.chip.target`）は上の判定に従う。
   - 列の右クリックのメニュー（2026-11-13 決定・実装。Issue #162。`static/js/columnmenu.js`）：列リストの列の行（型のアイコン、列名、件数を含む）を右クリックすると、その列を置く先のメニューを出す。ドラッグで運ばずに置けるようにするため。行の外（余白、件数の見出し）では出さない。ブラウザーの右クリックのメニューは抑止する。
     - 見た目は他のメニューと同じ（`.scale-menu`）。右クリックした位置に開き、窓の端では窓の中へずらす。窓より高ければメニューの中でスクロールする。外側のクリック、Escape、項目を選んだときに閉じる。別の列の行を右クリックすると、その列のメニューに替わる。検索し直してその列が一覧から外れたら閉じる（一覧に残る検索では閉じない）。
-    - 項目は次の 10 個を常にこの順で出す：`Add to Local filter`、`Add to Xaxis (Overwrite)`、`Add to Xaxis (Append)`、`Add to Yaxis (Overwrite)`、`Add to Yaxis (Append)`、`Add to Symbol`、`Add to Color`、`Add to GroupX`、`Add to GroupY`、`Add to Wrap`。選べない項目も消さずに無効にし、マウスを合わせると理由（「既に配置済み」「置き換える軸がない」「Wrap が配置されている」「第2軸以降がある」の当てはまるもの。複数なら「、」で続ける）を出す。理由：位置が変わらないので、目で探さずに選べる。
+    - 項目は次の 10 個を常にこの順で出し、その下に区切り線を置いて、フラグ列の 2 項目 `Create flag…`、`Delete flag` を常に出す（2026-11-29。Issue #387。理由と無効の理由は「フラグ列」）。上の 10 個：`Add to Local filter`、`Add to Xaxis (Overwrite)`、`Add to Xaxis (Append)`、`Add to Yaxis (Overwrite)`、`Add to Yaxis (Append)`、`Add to Symbol`、`Add to Color`、`Add to GroupX`、`Add to GroupY`、`Add to Wrap`。選べない項目も消さずに無効にし、マウスを合わせると理由（「既に配置済み」「置き換える軸がない」「Wrap が配置されている」「第2軸以降がある」の当てはまるもの。複数なら「、」で続ける）を出す。理由：位置が変わらないので、目で探さずに選べる。
     - Local filter：ドロップと同じく末尾にカードを足し、要約を取りに行く。畳んだフィルタ欄は開く。その列のカードがあれば無効。
     - X・Y の Overwrite：軸が空なら無効。1 本ならその場で置き換える。2 本以上なら、今の順に軸を「1. 列名」と並べたサブメニューを右（入らなければ左）に開き、選んだ軸だけを同じ位置で置き換える。長い列名で左右どちらにも入らなければ、広い側の幅に収めて列名を折り返す（両側とも 120px 未満なら窓の幅で親メニューに重ねる）。列名の末尾で軸を見分けることがあるので、切らずに全体を見せる（PR #168 のレビュー）。理由：上書きの先が 1 つに決まるときは 1 回の操作で済ませ、選ぶ必要があるときだけ階層を深くする。
     - X・Y の Append：軸が空なら第 1 軸に置き、あれば末尾に足す。Wrap に列があって第 2 軸以降ができるときは無効（Overwrite は第 n 軸を増やさないので Wrap があっても使える）。
@@ -1753,17 +1756,53 @@ Color・Symbol・Group X・Group Y・Wrap の欄の右クリックのメニュ�
 - 対象外：名前、4 件以上の保存、並べ替え、お気に入りのファイルへの書き出し・読み込み（描画設定 1 つのファイルは #287 の「描画設定のファイル」）、再起動や `New` をまたいだ保存、一部の設定だけの適用、タブ。
 - 確かめたこと（2026-11-19）：`tests/js/test_favorites.py`（3 件までの追加と 4 件目を断ること、`replace` で位置が変わらない、`remove` で後ろが詰まる、キーの順が違う設定を同じとみなす、保存した設定は渡したオブジェクトの後の変更に追従しない、時刻の `HH:MM`）。Chrome の E2E `tests/e2e/test_favorites.py`：ブラウザでボタンが `#top` の「やり直す」の右にあり、空のグラフでは「現在の描画を保存」が無効で「保存済みの描画はありません」が出る。もう一度押す・Esc・外側のクリックで閉じる。X・Y を置いて保存すると行が 1 つ増え、サムネイル（`canvas`、幅 > 0）と `HH:MM` が出て「表示中」が付き、保存が無効になる。Y を替えると「表示中」が消えて保存できる。行を押すと Y のチップが戻り `/api/plot` の `encoding.y` がその行の値で、その後の Ctrl+Z で呼び出す前の Y に戻る。3 件の後の保存で「上書きするものを選んでください」になり、Esc では何も替わらず、2 行目を押すと 2 行目だけが替わって件数は 3 のまま。× で行が消えて下の行が詰まる。高さ 300px の窓で 3 行のプルダウンが窓の中に収まり、3 行目の × を押せる（`placeUnder` し直す前のコードでは落ちることを確かめた）。キーボードで開くと最初の有効な項目にフォーカスし、↓ と Delete で行を消せる。`page.route` で止めた描画中に行を押すと、呼び出した設定が描かれ、止めた要求を流しても描かれない。固定値の参照線だけが違う 2 行は、`/api/plot` を送らずに互いを呼び出せ、呼び出した行に「表示中」が付き、Ctrl+Z も `/api/plot` を送らずに戻る。X だけの行（UI では保存できないので、テストが一覧の `replace` で入れる）は `/api/plot` を送らずに呼び出され、Ctrl+Z で X・Y に戻る。窓（`desktop` の fixture）でボタンが「やり直す」の右・タイトルの左にあり、`app-region: no-drag`、大きさが `…` と同じで、プルダウンがボタンの下に開く。サムネイルは Chrome の画面で目視し、散布図の点と軸が見分けられることを確かめた。実際の exe（WebView2）でのマウス操作（押しても窓がドラッグされないこと）とサムネイルの見え方は未確認（マージ後にユーザーが確かめる）。
 
+### フラグ列（2026-11-29 決定・実装。Issue #387。計測は「フラグ列の部品」）
+
+数値の列を閾値で 2 つに分けて Color や Symbol で塗り分ける（例：Temperature が 10 以上かどうか）。数値の Color の区間分け（「数値の列の色と facet」）は等分しかできず、ローカルフィルタは行を絞るだけなので、条件で分けた列を足す。
+
+| 項目 | 決定 | 理由 |
+| --- | --- | --- |
+| 持ち方 | 結合と同じく、実際の列として足す（`Source.flags`、`ddviz.server.flags.Flag`）。スキーマ（`Source.schema`、`/api/columns`）では `{"name", "dtype": "String", "numeric": false, "temporal": null, "joined": false, "flag": true}`。ほかの列の `flag` は false。列リストの型のタブでは `Categorical` に出る。`/api/column-kinds` では `categorical` | 全機能（Color・Symbol・Group X/Y・Wrap・カテゴリの軸・フィルタ・範囲選択の表・データの保存・ホバー）でほかの列と同じに使え、式で毎回計算する経路の漏れが出ない（ユーザー判断） |
+| 対象 | 整数と小数の列（`numeric` が true で `temporal` が null）。結合で足した数値の列も対象。日時・Date・Time・Duration、カテゴリの列、フラグ列は対象外 | 閾値の入力の形が変わるため（ユーザー判断）。フラグ列はカテゴリの列 |
+| 値 | String。条件が成り立つ行は成り立つ側の文字、成り立たない行は反対側の文字（`ge`：`>= v` / `< v`、`gt`：`> v` / `<= v`、`le`：`<= v` / `> v`、`lt`：`< v` / `>= v`。`ddviz.shared.flags.OPS`、`flag_texts`）。記号は ASCII。水準の並びは今の自然順のまま（どの演算子でも `<` か `<=` で始まる方が先） | true/false より分かりやすく、凡例・フィルタ・軸・ホバー・表・保存のすべてで同じ表記になり、表示側の置き換えが要らない（ユーザー判断）。保存したファイルの列も文字列 |
+| 欠損 | 元の列が null か NaN の行はフラグも null（小数の列は `is_null() \| is_nan()`、整数の列は `is_null()`）。null の行は今の規則どおり描かず、`Show null rows` がオンなら `(null)` の水準で描く。±inf は比較どおり | polars は NaN をどの数より大きいとみなすので、そのまま比べると `NaN >= 10` が成り立つ側に入る（ユーザー判断） |
+| 名前と `v` の書き方 | `<元の列名>_<演算子>_<v>`（`flag_name`）。`v` は受け取った数を float にした Python の `repr` から末尾の `.0` を除いたもの（`value_text`。`10`・`10.0` → `10`、`10.50` → `10.5`、`0.00001` → `1e-05`、`1e16` → `1e+16`）。列名と値の文字で共通。JS（`static/js/flagdialog.js` の `flagValueText`）は `toExponential()` の最短の桁から、指数が -4 未満か 16 以上で指数表記（`e-05`、`e+16`）にして同じ文字を作る（`tests/js/test_flagdialog.py` が `tests/shared/test_flag_names.py` の表で突き合わせる） | `10` と `10.0` が同じ名前になり、同じ定義の判定とずれない（ユーザー判断） |
+| 同じ定義・名前の衝突 | 元の列・演算子・`v` の書き方が同じフラグがあれば断る（`同じフラグがあります：<列名>`）。作る名前が既にある列（元の表、結合した列、ほかのフラグ列）と同じなら `_2`、`_3`…（`ddviz.shared.joined.free_name`。大文字と小文字を区別する） | 中身が同じ列を増やさない。名前の付け方は結合で足す列と同じ規則（ユーザー判断） |
+| 列の順 | 元の表の列、結合した列、フラグ列（作った順）。結合より先に作っても、フラグ列は結合した列の後ろ（`Source._add_join` がフラグ列の前に入れる） | 10 万列の元の順を崩さない（ユーザー判断） |
+| 結合との関係 | フラグを作った後に結合すると、結合で足す列の名前の使用済みにフラグ列の名前も入る（`joined_names` に渡す `Source._dtypes` にフラグ列がある）。フラグ列は結合のキーにならず、`"skip_equal"` の比べる相手にもならない（`check_keys`・`choose_columns` にはフラグ列を除いた型を渡す。`Source._unflagged_dtypes`）ので、結合する表の同じ名前の列は `<名前>_joined` で足す | フラグ列の部品は元のファイルから読めないので、キーや比べる列にすると変換の経路が増える（`[auto]`） |
+| 部品（キャッシュ） | ほかの列と同じく元のファイルごとの部品にし、使うときに作る（遅延変換。`Source._convert_flags`）。部品の名前のキーは `String`、元の列名、演算子、`v`、元の列の部品のキー（`ddviz.shared.flags.flag_part_key`）。足りない元の列の部品を先に変換してから（元の列が結合した列なら `_convert_joined` を通る）、plot・summary・levels・table のうち呼んだプールで `FlagTask`（`ddviz.compute.flags.run_flag`）を 1 列に 1 つ走らせる。部品はファイルごとに元の列の部品から streaming で書き（一時の名前から改名）、非 null の数（null と NaN を除く）を返す。数は列のキャッシュのフォルダの `flags.json`（部品のパスごと）に残す。削除しても部品はすぐには消さず、キャッシュの整理に任せる。同じ定義を作り直せば残っている部品を使う | キャッシュの整理で消えた部品を作り直す経路がどのみち要る。結合した列の `_convert_joined` と同じ流れ（ユーザー判断） |
+| 範囲選択の表とデータの保存 | フラグ列は元のファイルから読めない（`SourceFiles` に入れない）ので、表のページ（`/api/table`）と保存（`/api/plot-data/*`）では、その中のフラグ列だけを先に table のプールで変換する（`Source.convert_flags`）。表は、データの保存が走っていれば変換の前に 409 `exporting` で断る（変換で保存を止めないため） | 変換していない元の列は元のファイルから読むが、フラグ列 1 列の変換は 1 億行で約 1.5 秒（「フラグ列の部品」）で済む（`[auto]`） |
+| 非 null の件数 | 変換する前は元の列の非 null の件数を見積もりとして出し、すべての部品が書かれて数えられたらフラグ列の正確な件数（null と NaN を除く）にする（`Source.nonnull_counts`） | 結合した列の見積もりと同じ作り |
+| 持つ場所と寿命 | UI のサーバーの `Source` が持つ。ページを読み直しても残り、`New` で開き直すと無くなる | 結合と同じ |
+
+- サーバーの API（`src/ddviz/server/api_flags.py`）：
+  - `POST /api/flags`：本文 `{"column": str, "op": "gt"|"ge"|"lt"|"le", "value": number}`（`FlagRequest`。`op`・`value` は型を問わずに受け、`check_flag` が自分の文で断る）。成功は 200 `{"name"}`。400：列が無い（`列がありません：<列>`）、対象外の列（`数値の列ではありません：<列>`。日時、カテゴリ、フラグ列を含む）、知らない `op`（`知らない演算子です：<op>`）、`value` が bool か、数でないか、有限でない（JSON の `NaN`・`Infinity`、float にできない大きな整数を含む。`値は有限な数にしてください`）、同じ定義（`同じフラグがあります：<列名>`）。409 `converting`：`Source.converting` が True の間（結合と同じ）。断ったときは何も変えない。
+  - `POST /api/flags/delete`：本文 `{"name"}`。成功は 200 `{}`。400：フラグ列でない（`フラグ列ではありません：<列名>`）。409 `converting`。消すと、その列のフィルタの要約と水準の索引の記録も捨てる（同じ名前で別の定義のフラグが作られうるため）。
+  - `GET /api/columns` の答えに `flags`（フラグ列ごとの `{"column", "op", "value"}`）を足す。列リストの印の `title` に使う。列の定義の形は変えない。
+- 列の右クリックのメニュー（`static/js/columnmenu.js`）：今の 10 項目の後に区切り線（`menuSeparator`）を置き、`Create flag…`、`Delete flag` の順で常に出す。使えないときも消さずに無効にし、理由を `title` に出す（`flagRefusals`）。`Create flag…`：日時の列なら `日時の列は対象外`、それ以外の数値でない列（フラグ列を含む）なら `数値の列だけ`、変換中の覆いが出ていれば `変換中`。`Delete flag`：フラグ列でなければ `フラグ列だけ`、描画中なら `描画中`、変換中の覆いが出ていれば `変換中`。複数なら `、` で続ける。理由：今のメニューの規則（位置が変わらない）と同じ。
+- 作るダイアログ（`static/js/flagdialog.js` の `FlagDialog`、`index.html` の `<dialog id="flag">`）：モーダルの `<dialog>` に、元の列名、演算子の選択（`>`、`>=`、`<`、`<=`。既定は `>=`）、値の欄、作る列名のプレビュー、サーバーの断りの欄、`Create` と `Cancel`。値は軸のダイアログの参照線の値と同じ規則（前後の空白を除いて `Number()`、有限な数だけ。`readThreshold`）。読めなければ欄の横に `数値を入れてください` を出し（空のときは出さない）、`Create` を無効にする。プレビューは入力のたびに変え、読めない間は `<元の列名>_<演算子>_` まで。Enter（`plainEnter`）は `Create` と同じ。Escape と `Cancel` は何も作らずに閉じる。成功したら閉じ、消した名前の覚えからその名前を除き、トースト `フラグ列を作りました：<列名>` を出して列リストを読み直す。断られたら（400・409）開いたまま `detail` を出す。作る前に各水準の行数は出さない（入力のたびに 1 億行を走査しない。ユーザー判断）。理由：列の右クリックのメニューを長くしない（ユーザー判断）。
+- 列リスト（`static/js/columns.js`）：フラグ列は列名の右に印 `F`（`.flag`。見た目は結合の `J` と同じ）を付け、`title` は `フラグ：<元の列名> <記号> <v>`（`flagTitle`。`/api/columns` の `flags` から）。
+- 削除（`static/js/app.js` の `deleteFlag`）：
+  - 表示している段の設定（`shownSettings`）がその列を参照していなければ（`referencedColumns`）、確認せずに消す。参照していれば、確認のダイアログ（`<dialog id="flag-delete">`、`confirmDelete`）で `<列名> を削除します。使っている次の設定から外します：<場所>` を出す。`<場所>` は `X`、`Y`、`Color`、`Symbol`、`GroupX`、`GroupY`、`Wrap`、`Local filter`、`軸の設定`、`凡例の設定` のうち当てはまるものをこの順に `、` でつなぐ（`flagPlaces`。Stash した役割はその役割に数える）。ボタンは `Delete` と `Cancel`。`Cancel` と Escape では何もしない。理由：手で外す手間を省き、誤操作は確認で防ぐ（ユーザー判断）。
+  - 手順：`POST /api/flags/delete` を送り、断られたらフッターにエラーを出して終わる。成功したら、消した名前を覚え、`FilterPane.forget` で `known` からその列のカードを除き、列リストを読み直す。参照していたら、`reconcile` と同じ規則でその列を外した設定（`withoutColumns`）を、お気に入りの呼び出しと同じ扱い（`applySettings(settings)`、`index` なし）で新しい段として適用する。その描画が失敗したら、空のグラフの設定（`emptySettings`）を適用して段に積み、フッターにエラーを出す（`emptyAfterFailure`。表示していた段は消した列を参照しているので戻さない）。
+  - 削除は undo の段にしない（元に戻す操作は無い。作り直すには `Create flag…`）。undo/redo の段とお気に入りを適用するときは、覚えている名前の列を参照していれば、`reconcile` と同じ規則で外してから適用し（`DeletedFlags.strip`）、トースト（エラーの見た目）で `削除したフラグ列を外しました：<列名を「, 」区切り>` を出す。履歴の段とお気に入りの中身は書き換えない。理由：列の作成・削除はサーバーの状態なので、undo で戻すと履歴の設計が大きくなる（ユーザー判断）。
+  - 外した結果が表示している段と同じなら（例：undo で戻った段から外すと今の図と同じ）、描き直しの要求は出ない（今の `applySettings` の動き）。表示している段と同じお気に入りは、今のお気に入りの規則どおり呼び出しても何もしない。
+- 描画設定のファイル：`source.flags` に定義を残し、開くときに結合の後で作り直す（「描画設定のファイル」）。
+- 確かめたこと（2026-11-29、Windows 11 Pro 26200、開発環境）：`tests/compute/test_flag_parts.py` で、2 ファイルの小数の列 `[5, 10, 15, null, NaN, inf, -inf]` と整数の列 `[5, 10, 15, null]` を 4 つの演算子と閾値 10 で `run_flag` に通し、値が上の表どおり（`ge` は `["< 10", ">= 10", ">= 10", null, null, ">= 10", "< 10"]`）、部品がファイルごとに元の行数で String、非 null の数が正しいこと。`tests/shared/test_flag_names.py` と `tests/js/test_flagdialog.py` で、`10`、`10.0`、`10.5`、`-3`、`0.00001`、`1e16`、`0.1`、`123456.789`、`1e-4` などの書き方が Python と JS で同じこと。`tests/server/test_flags.py` で、無い列・カテゴリ・日時・フラグ列・知らない `op`・`value` が `true`・`"10"`・`null`・`NaN`・`Infinity`・大きな整数・同じ定義が仕様の 400 と文で、列が変わらないこと、変換中は作成も削除も 409、フラグ列でない列の削除が 400、消して作り直すと同じ名前、元の表の `t_ge_10` に対して `t_ge_10_2`、列の順が元の表・結合した列・フラグ列（作った順）、後からの結合で `t_lt_0` が `t_lt_0_joined`、結合した数値の列のフラグが描けること、Color の水準が `< 10`・`>= 10`（`show_null_rows` で `(null)` も）、フィルタ、要約、水準の検索、範囲選択の表、CSV と Parquet の保存（`All columns`）の値が polars で別に求めた値と等しく、列の部品を全部消した後も同じ結果になること、非 null の件数が変換前は元の列の数・後は正確な数、`/api/column-kinds` と `/api/draw-file` の `source.flags`。`tests/js/test_flagdialog.py` で、プレビュー、値の読み、場所の順、外した設定、消した名前の覚え、メニューの無効の理由、ダイアログ（既定の `>=`、`abc` の誤り、Enter で作る、断りがダイアログに出る、`Cancel`）。E2E（Chrome）：`tests/e2e/test_column_menu.py` で区切り線の下の 2 項目と無効の理由、`tests/e2e/test_flag_columns.py` で作成から Color の凡例、`Categorical` のタブ、同じ定義の断り、使っている列の削除（`Color、Local filter` の確認、`Cancel`、`Delete`）と使っていない列の削除、undo とお気に入りの適用でのトースト、`tests/e2e/test_draw_file.py` で保存したファイルからの作り直しと、元の列が無いときのフッターとトースト。
+- テストのファイル名：Issue は `tests/compute/test_flags.py`、`tests/shared/test_flags.py`、`tests/e2e/test_flags.py` を挙げたが、`tests/` の下のディレクトリは package でなく、pytest は同じ basename のテストのモジュールを集められない（import file mismatch）ので、`tests/server/test_flags.py` のほかは `test_flag_parts.py`、`test_flag_names.py`、`test_flag_columns.py` にした。
+
 ### 描画設定のファイル（2026-11-19 決定・実装。Issue #287。結合は 2026-11-21 決定・実装。Issue #345）
 
 グラフの画面で描画設定を JSON のファイルに保存し、起動時の選択の画面でそのファイルを開くと、データを Load して同じ描画設定で描く（Tableau の `.twb`、JMP のスクリプトに当たる）。undo/redo とお気に入りはページを開いている間だけなので、再起動や `New` の後に同じグラフを作るには、置き場・メニュー・軸・フィルタを手で設定し直すしかなかったため。
 
-- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（5。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 1〜4 のファイルは「この描画設定は読めません（版 <N>。この ddviz は版 5 を読みます）」で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
+- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（6。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 6 で `source.flags` を足した（Issue #387）。版 1〜5 のファイルは `These drawing settings cannot be read (version <N>; this ddviz reads version 6).` で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
   - `source.paths`：Load した入力の絶対パス（`create_app` の `data_paths` の順。サーバーの `Source.paths` を `Path.absolute()` で絶対にしたもの）。`source.recursive`：`create_app` の `recursive`。
   - `source.relative`：JSON のあるフォルダから各パスへの相対パス（`relative_paths`。上へは `..`）。1 つでも別のドライブ・ルートにあれば全体を `null`。Windows のパスは大文字小文字を区別せずに比べる。ブラウザのダウンロードでは保存先が分からないので常に `null`。
   - `source.join`（Issue #345）：横の結合（「横の結合」）の定義。結合していなければ `null`。結合していれば `{paths, recursive, relative, kind, keys, columns, same_names}`（`columns`・`same_names` は Issue #358）。理由：結合が残らないと、開き直したときに結合した列が今の照合の規則で「データに無い列」として外れ、再起動や `New` の後に同じグラフを作り直せないため（ユーザー判断）。
     - `paths`・`recursive`：結合したときに `POST /api/join/source` に渡した入力（サーバーの結合した表の `Source.paths` を `Path.absolute()` で絶対にしたものと、その `recursive`）。`kind`・`keys`・`columns`：`POST /api/join` に渡したもの、`same_names`：サーバーが解決した後の値（`columns` が `null` なら `"skip_equal"` か `"skip"`、リストなら `null`。Issue #378）（`rows` では `keys` は `[]`。`POST /api/draw-file` はサーバーの `Source.joined` から作る）。開いたときの結合し直し（`app.js` の `joinInitialDraw`）は、ファイルの `same_names` をそのまま（`null` も）送る。
     - `relative`：`source.relative` と同じ規則（`relative_paths`）で JSON のあるフォルダから。1 つでも別のドライブにあれば `null`。ブラウザのダウンロードでは常に `null`。
     - `parse` の確かめること：`null` か、上の 7 つのキーを持つオブジェクト。`paths` は空でない文字列のリスト、`recursive` は bool、`relative` は `null` か `paths` と同じ長さの文字列のリスト、`kind` は `key` か `rows`、`keys` は `{left, right}`（どちらも文字列）のリストで `key` なら 1 つ以上、`rows` なら空、`columns` は `null` か空でない文字列のリスト、`columns` が `null` なら `same_names` は `"skip_equal"`（Issue #359）か `"skip"`、`columns` がリストなら `same_names` は `null`（Issue #378。`"rename"` も断る）（`_added_shaped`）。違えば「描画設定のファイルを読めませんでした：キー source.join の値の形が違います」、キーが無ければ「…：キー source.join がありません」。
+  - `source.flags`（Issue #387）：フラグ列（「フラグ列」）の定義を作った順に `[{column, op, value, name}]`。フラグが無ければ空のリスト。保存では、サーバーが `Source.flags` から作る（`POST /api/draw-file`）。`parse` は、リストであること、各要素がこの 4 つのキーだけを持つこと、`column`・`name` が空でない文字列、`op` が `gt`・`ge`・`lt`・`le` のどれか、`value` が bool でない有限な数（JSON の `NaN`・`Infinity` は断る）であることを確かめ、違えば `key source.flags has a value of the wrong shape`（無ければ `key source.flags is missing`）で断る。理由：残さないと、開き直したときにフラグ列が「データに無い列」として外れる（ユーザー判断）。
   - `columns`：描画設定が参照するすべての列（`static/js/drawfile.js` の `referencedColumns`）とその種類。参照する場所は、置き場（`zones.encoding` の各役割。Stash した役割の列も）、フィルタのカードの `name`、軸（`axes.dialog` の列、`axes.angles` のキー `<役割>:<列>` の列、`axes.logs`・`axes.reversed` の `x`・`y`、`axes.keepLevels`）、凡例（`options.levelSizes` の列、`options.levelShapes.column`）。種類は `numeric`・`temporal:<kind>`（`ddviz.shared.temporal.KINDS`）・`categorical` の 3 通り（`column_kind`。ページの `Builder.numeric`・`temporal` と同じ分け方。Parquet の細かな型は比べない）。種類はサーバーがスキーマから求める（ページは列名だけを送る。ページが種類を知っているのは置いた列とカードだけで、軸のダイアログの設定などが参照する列の種類を知らないため）。
   - `settings`：undo/redo の表示している段の描画設定（`captureSettings()` の値。即時の確定を含む）。お気に入りと undo の履歴は含めない（#277・#278 の「ページの間だけ」に合わせる）。
 - 保存：
@@ -1783,7 +1822,9 @@ Color・Symbol・Group X・Group Y・Wrap の欄の右クリックのメニュ�
   - 保留中の描画設定は `_App._pending` が持ち、次に開く入力の `make_app(..., initial_draw)` → `create_app(initial_draw=...)` に渡す。その `source.join.paths`・`recursive` は、見つけた・選んだ結合するデータのパスとその `recursive` に置き換えたもの（`_with_join`。ページはそれを結合する）。サーバーは `GET /api/initial-draw` でファイルの中身（無ければ `null`）を返す。
 - 適用と列の照合（`static/js/app.js` の `applyInitialDraw`、`static/js/drawfile.js` の `reconcile`）：
   - ページは起動時に `/api/initial-draw` を 1 回取る。あれば空のグラフの段を積まずに待ち、列のリスト（`columnList.loaded`）が届いてから、参照する列の種類を `POST /api/column-kinds`（`{names}` → 列ごとの種類か `null`。10 万列の `/api/schema` を送らないため）で求めて照合し、`applySettings(settings)`（`index` なし）で適用する。
-  - 結合し直す（Issue #345。`joinInitialDraw`）：`source.join` が `null` でなければ、照合の前に、変換中の覆いと同じ見た目で「結合しています…」を出し（キーの変換が始まれば、いつもの変換の進み具合に替わる。結合する表の列を初めて読むときの `schema` の進み具合では覆いを消さない（`joiningInitialDraw`）。消すと待つ間に操作でき、結合のダイアログも開けるため。PR #353 のクロスレビュー））、`POST /api/join/source`（`{paths, recursive}`）、`POST /api/join`（`{kind, keys, columns, same_names}`。Issue #358）を送る。結合する表の列が変わって断られたとき（例：`列がありません：yield`）も、下の失敗の扱いのとおり。`"skip_equal"` はそのときのデータで比べ直す（ファイルを書き換えていれば、外れる列が変わりうる。Issue #359）。成功したら `GET /api/source` と列のリストを読み直してから照合に進む。結合の成功のトースト（`joinedText`）は出さない。起動時の `GET /api/source` の答えを待ってから結合する（結合の前に読んだ答えが結合の後に届いて「結合していない」に戻さないため）。既に結合していれば（ページを読み直したとき）結合しない。
+  - フラグを作り直す（Issue #387。`flagInitialDraw`、`static/js/flagdialog.js` の `createFlags`）：結合し直した後、照合の前に、`source.flags` の順に `POST /api/flags`（`{column, op, value}`）を送る。断られたフラグ（元の列が無い、数値でなくなったなど）は作らず、フッターに `描画設定のフラグを作れませんでした（<name>：<detail>）` を出して次へ進む。`同じフラグがあります：` で断られたら（ページを読み直したとき、サーバーにもうある）作ったものとして扱い、エラーを出さない。返った名前が保存した `name` と違っても、作ったフラグ列は残す（保存した名前を参照する設定は、照合で「データに無い列」として外れる）。全部を送った後、列リストを読み直してから照合に進む。`Open without the join` で開いたときは、結合した列から作ったフラグが上のとおり断られて外れる。
+  - 結合し直す（Issue #345。`joinInitialDraw`）：
+`source.join` が `null` でなければ、照合の前に、変換中の覆いと同じ見た目で「結合しています…」を出し（キーの変換が始まれば、いつもの変換の進み具合に替わる。結合する表の列を初めて読むときの `schema` の進み具合では覆いを消さない（`joiningInitialDraw`）。消すと待つ間に操作でき、結合のダイアログも開けるため。PR #353 のクロスレビュー））、`POST /api/join/source`（`{paths, recursive}`）、`POST /api/join`（`{kind, keys, columns, same_names}`。Issue #358）を送る。結合する表の列が変わって断られたとき（例：`列がありません：yield`）も、下の失敗の扱いのとおり。`"skip_equal"` はそのときのデータで比べ直す（ファイルを書き換えていれば、外れる列が変わりうる。Issue #359）。成功したら `GET /api/source` と列のリストを読み直してから照合に進む。結合の成功のトースト（`joinedText`）は出さない。起動時の `GET /api/source` の答えを待ってから結合する（結合の前に読んだ答えが結合の後に届いて「結合していない」に戻さないため）。既に結合していれば（ページを読み直したとき）結合しない。
     - どちらかが失敗したら（400・409・500）、フッターに「描画設定の結合ができませんでした（<detail>）」を出し（`statusLine.error` なのでトーストにも出る。続く描画の進み具合と行数で替わる）、結合せずに照合と適用に進む。結合した列は今の規則で外れ、トーストに出る（ユーザー判断：照合や適用に失敗したときの扱いに合わせる）。
   - `columns` に無い列、データに無い列、種類の違う列を「合わない列」として、上の参照する場所のすべてから外す。置き場のチップと `zones.numeric`・`zones.temporal` のその列の項目。Stash した役割の列なら、その役割を `zones.stashed` からも外す（列の無い役割は Stash できない。2026-11-19、main の追従で決定）。外した結果に応じて、手でチップを外したときと同じ規則で従う設定も落とす：Color の列が無くなれば `colorBins`、Wrap の列が無くなれば `wrapCols` を捨て、要素は X・Y の列に合わせて `ElementBar.allow` と同じく、描けなくなった要素を外して押せなくし、描けるようになった要素を押せるようにし、残らなければ点を選ぶ。水準に選んだ色は描画設定に含まれないので照合しない。合う列のフィルタで、カテゴリの値がデータに無いものはそのまま残す。
   - フィルタのカードの要約を先に読む（2026-11-20 決定・実装。Issue #342）：照合の後、適用の前に `FilterPane.prepare` が、ページにまだカードの無い列のカードを作り（`known` に入れる）、その要約（`/api/summary`）と、候補を検索するカード（`searches`）ならカードの検索語と並び順の最初の候補（`/api/filter-levels`）を読み終えるまで待つ。理由：要約の無いカードは条件を作らず（`cardKind` が `null`）、候補の無いカードは選んだ候補を条件にしない。適用の直後に取る条件（`applyOthers` の `conditions()`）が空になり、最初の描画がフィルタ無しで送られていた（フィルタ欄には条件が出て、次にフィルタを操作すると効いた）。読み終えた後は、適用と同期で条件が揃うので、描いたグラフ・フィルタ欄・最初の段が一致する。要約か最初の候補が読めなければ、そのカードの条件抜きで描かず、適用の失敗（下）として「描画設定を適用できませんでした（フィルタの列 <列> の要約を読めませんでした：<理由>）」（候補なら「候補を読めませんでした」）を出す。
@@ -2534,7 +2575,19 @@ polars-helpers v0.3.2（ribuka/polars-helpers#37）では、`merge_on_disk` が 
 - 終わった後のタスクの出力フォルダには、manifest（と行の一覧のファイル）だけが残った（`JoinSummaryTask` の分けた部品と印のファイル、`JoinRowsTask` の行のファイルは消える）。
 - String キーの Key columns の保存は受け入れ条件の外のため測っていない（1 度走らせたが、PC 全体の空きメモリが減って計測の途中で止められた。ddviz の子の上限とは別の理由）。
 
+### フラグ列の部品（2026-11-29。Issue #387）
+
+1 億行（1 ファイル、1 行グループ 100 万行）の float64 の列（0〜20 の一様乱数、NaN と null を少し含む）から、`ge` 10 のフラグの部品を作る `run_flag` を、子のプロセス（`.venv` の python）で 3 回測った。比べるために、同じ列の通常の変換（`convert_columns`）も 3 回測った。時間はプロセスの起動と import を含み、メモリはプロセスツリーの RSS を 20ms ごとに見たピーク（psutil）。
+
+| タスク | 時間 (s) | 中央値 (s) | ツリーのピーク RSS (GiB) | 中央値 (GiB) |
+| --- | --- | --- | --- | --- |
+| フラグの部品（`run_flag`） | 1.48 / 1.47 / 1.55 | 1.48（1.47〜1.55） | 0.86 / 0.90 / 0.87 | 0.87（0.86〜0.90） |
+| 通常の 1 列の変換（`convert_columns`） | 1.16 / 1.09 / 1.10 | 1.10（1.09〜1.16） | 0.69 / 0.69 / 0.70 | 0.69（0.69〜0.70） |
+
+- フラグの部品は通常の 1 列の変換の約 1.3 倍の時間と約 1.3 倍のピークで、子の上限（8GB）に十分収まる。部品は streaming で書き（`sink_parquet`）、非 null の数はもう一度元の部品を走査して数える。
+
 ### 中身も同じ列を比べるタスク（2026-11-21。Issue #359）
+
 
 1 億行（1 ファイル）の元の表に、100 万行の結合する表をキー（Int64 の 1 列）で、1 億行の結合する表を行の順で結合する組を作り、`JoinEqualTask`（「横の結合」の「比べるタスク」）を worker（`uv run -m ddviz --worker`）で 3 回ずつ動かした。どちらの結合する表も、元の表と同じ名前の Float64 の列を 10 列持ち、5 列は結合できた行で中身が同じ、5 列は最後の行だけ違う（キーでは、元の表の最後の行だけが持つキーの、結合する表の行の値を変えた。違う行を最後まで読む最悪の場合）。元の表のキーは [0, 200 万) の一様乱数で、結合できた行は 50,001,873 行。部品はすべて変換した後の形（列キャッシュの部品と同じく 1 列ずつのファイル。対応表は `JoinTask` で先に書いた）。時間と測り方、kill の条件、PC は「横の結合」の計測と同じ（ツリーは venv のランチャーを含む、コミットの和を 50ms ごと。AMD64、12 論理 CPU、物理メモリ 31GiB、polars 2.1.0、polars-helpers 0.2.0）。スクリプトは `tmp/issue-359/`（作業後に削除）。
 

@@ -128,7 +128,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 5,
+        "version": 6,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -136,6 +136,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
             "relative": [r"sales\2026.parquet", "other"],
             "recursive": True,
             "join": None,
+            "flags": [],
         },
         "columns": COLUMNS,
         "settings": SETTINGS,
@@ -186,22 +187,24 @@ def test_parse_reads_what_build_wrote() -> None:
         (_text(settings=None), "Could not read the drawing settings file: key settings is missing"),
         (_text(columns=None), "Could not read the drawing settings file: key columns is missing"),
         (
-            _text(source={"paths": ["a"], "recursive": False, "join": None}),
+            _text(source={"paths": ["a"], "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.relative is missing",
         ),
         (
-            _text(source={"paths": [], "relative": None, "recursive": False, "join": None}),
+            _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 5)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 5)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 5)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 5)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 6)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 6)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 6)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 6)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 6)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
-        "version-2", "version-3", "version-4",
+        "version-2", "version-3", "version-4", "version-5",
     ],
+
 )
 def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
     """Broken JSON, another format, a key missing or of the wrong form and another version are refused with the chooser's message."""
@@ -312,8 +315,8 @@ def _joined(**changes: object) -> dict:
     return join
 
 
-def _source(join: object) -> dict:
-    return {"paths": [r"D:\data\a.parquet"], "relative": None, "recursive": False, "join": join}
+def _source(join: object, flags: object = ()) -> dict:
+    return {"paths": [r"D:\data\a.parquet"], "relative": None, "recursive": False, "join": join, "flags": list(flags)}
 
 
 def test_build_writes_the_join_with_its_paths_from_the_file() -> None:
@@ -433,3 +436,66 @@ def test_draw_file_io_writes_no_relative_join_on_another_drive(tmp_path: Path) -
     written = json.loads((tmp_path / "graph.json").read_text(encoding="utf-8"))
     assert written["source"]["join"]["relative"] is None
     assert written["source"]["relative"] == ["a.parquet"]
+
+
+# ---- the flag columns (Issue #387) ----
+
+#: A flag column, as the file's `build` is given it and keeps it.
+FLAG = {"column": "temp", "op": "ge", "value": 10.0, "name": "temp_ge_10"}
+
+
+def test_build_writes_the_flags_in_their_order() -> None:
+    """The flag columns are kept in the order given, their 4 keys only; none is an empty list."""
+    other = {"column": "temp", "op": "lt", "value": -3, "name": "temp_lt_-3", "extra": 1}
+    content = build(SETTINGS, COLUMNS, [r"D:\data\a.parquet"], False, None, "0", flags=[FLAG, other])
+    assert content["source"]["flags"] == [FLAG, {k: other[k] for k in FLAG}]
+    assert build(SETTINGS, COLUMNS, [r"D:\data\a.parquet"], False, None, "0")["source"]["flags"] == []
+
+
+def test_parse_reads_the_flags() -> None:
+    """Flags of each operator, with an integer or a float threshold, read back in their order."""
+    flags = [{**FLAG, "op": op, "value": value} for op, value in (("gt", 1), ("ge", 10.5), ("lt", -3), ("le", 0))]
+    draw = parse(_text(source=_source(None, flags)))
+    assert draw.content["source"]["flags"] == flags
+
+
+@pytest.mark.parametrize(
+    ("flags", "reason"),
+    [
+        ("absent", "key source.flags is missing"),
+        (None, "key source.flags has a value of the wrong shape"),
+        ({"0": FLAG}, "key source.flags has a value of the wrong shape"),
+        ([[FLAG]], "key source.flags has a value of the wrong shape"),
+        ([{k: v for k, v in FLAG.items() if k != "name"}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "extra": 1}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "column": ""}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "name": 1}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "eq"}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "value": True}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "value": "10"}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "value": None}], "key source.flags has a value of the wrong shape"),
+        ([FLAG, {**FLAG, "op": None}], "key source.flags has a value of the wrong shape"),
+    ],
+    ids=[
+        "absent", "null", "object", "nested", "name-missing", "extra-key", "column-empty", "name-not-text",
+        "op", "value-bool", "value-text", "value-null", "second",
+    ],
+)
+def test_parse_refuses_flags_of_the_wrong_form(flags: object, reason: str) -> None:
+    """Flags that are not a list of the 4 keys of their types are refused."""
+    source = _source(None)
+    if flags == "absent":
+        del source["flags"]
+    else:
+        source["flags"] = flags
+    with pytest.raises(ValueError) as caught:
+        parse(_text(source=source))
+    assert str(caught.value) == f"Could not read the drawing settings file: {reason}"
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_parse_refuses_a_threshold_that_is_not_finite(value: str) -> None:
+    """JSON's NaN and infinities (which Python writes and reads) are no threshold."""
+    text = _text(source=_source(None, [{**FLAG, "value": 0.5}])).replace('"value": 0.5', f'"value": {value}')
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(text)

@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from ddviz.server.api_drawfile import drawfile_router
 from ddviz.server.api_events import events_router
 from ddviz.server.api_export import export_router
+from ddviz.server.api_flags import flags_router
 from ddviz.server.api_history import history_router
 from ddviz.server.api_join import join_router
 from ddviz.server.api_memory import memory_router
@@ -159,6 +160,7 @@ def create_app(
 
     app.include_router(source_router(source, lambda: settings.current.columns.max_listed))
     app.include_router(join_router(source, lambda: settings.current.columns.max_listed))
+    app.include_router(flags_router(source))
     app.include_router(history_router(history))
     app.include_router(drawfile_router(source, initial_draw))
     app.include_router(memory_router(meter))

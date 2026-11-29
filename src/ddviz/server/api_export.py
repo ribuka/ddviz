@@ -74,6 +74,11 @@ def export_router(  # noqa: C901, PLR0915
         """Return the task of a file of the plot's data: ``"all"`` the columns of the input, else those of `drawn`, the plot's."""
         names = [c["name"] for c in await source.schema()]
         chosen = names if columns == "all" else [c for c in names if c in drawn]
+        # A flag column is not read from the source files: its parts are
+        # written first (`ddviz.server.source.Source.convert_flags`).
+        await source.convert_flags(chosen, "table")
+
+
         missing = await asyncio.to_thread(source.missing, chosen)
         parts = {c: source.parts(c) for c in chosen if c not in missing}
         files = source.source_files([c for c in chosen if c not in parts])

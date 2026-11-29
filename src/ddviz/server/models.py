@@ -209,3 +209,25 @@ class JoinRowsRequest(BaseModel):
     format: Literal["csv", "parquet"]
     columns: Literal["key", "all"]
     export: str
+
+
+class FlagRequest(BaseModel):
+    """Body of ``POST /api/flags``: the column to cut, the operator and the threshold (`ddviz.server.source.Source.create_flag`).
+
+    ``op`` and ``value`` are taken as sent and checked by the source, which
+    refuses them with its own message (`ddviz.server.flags.check_flag`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+    op: str
+    value: object
+
+
+class FlagDeleteRequest(BaseModel):
+    """Body of ``POST /api/flags/delete``: the flag column to remove (`ddviz.server.source.Source.delete_flag`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str

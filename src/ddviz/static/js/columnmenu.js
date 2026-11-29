@@ -2,6 +2,9 @@
 // add the column to the filter pane or to a role of the graph builder,
 // without dragging it there. Ten items, always in this order; one that
 // cannot be done stays in its place, disabled, with the reason as its tip.
+// Below a separator, two more of the flag columns (flagdialog.js), always
+// shown as well: `Create flag…` of a numeric column that is not temporal,
+// and `Delete flag` of a flag column.
 // Overwrite on X or Y replaces the axis there when there is one; with two
 // or more, it opens a submenu of the axes in their order (`1. name`), and
 // the one picked is replaced in its place. Append puts the column after the
@@ -10,7 +13,7 @@
 // an item is picked (`Builder.menuPlace`). A click outside, Escape, or an
 // item picked closes the menu; so does a search that no longer lists the
 // column (`closeColumnMenuIfGone`).
-import { menuItem, Popup } from "./popup.js";
+import { menuItem, menuSeparator, Popup } from "./popup.js";
 
 const ITEMS = [
   ["filter", null, "Add to Local filter"],
@@ -25,6 +28,11 @@ const ITEMS = [
   ["wrap", "set", "Add to Wrap"],
 ];
 const PLACED = "既に配置済み";
+const TEMPORAL = "日時の列は対象外";
+const NOT_NUMERIC = "数値の列だけ";
+const NOT_FLAG = "フラグ列だけ";
+const PLOTTING = "描画中";
+const CONVERTING = "変換中";
 // The narrowest a submenu of long names is cut to beside the menu; with
 // less room on both sides, it takes the window's width over the menu.
 const SUBMENU_MIN_WIDTH = 120;
@@ -55,10 +63,43 @@ export function closeColumnMenuIfGone(names) {
   if (target !== null && !names.includes(target)) closeColumnMenu();
 }
 
-// Opens the menu of `column` (`{name, numeric, temporal, placed}`, where
-// `placed()` is called when it is placed) at the pointer of `event`.
-// `builder` is the graph builder, `filters` the filter pane.
-export function openColumnMenu(event, column, builder, filters) {
+// Returns the reasons `Create flag…` and `Delete flag` cannot be done for
+// `column` (`{numeric, temporal, flag}`) while `busy` (`{plotting,
+// converting}`): `{create, remove}`, each empty when it can.
+export function flagRefusals(column, busy) {
+  const create = [];
+  if (column.temporal) create.push(TEMPORAL);
+  else if (!column.numeric) create.push(NOT_NUMERIC);
+  if (busy.converting) create.push(CONVERTING);
+  const remove = [];
+  if (!column.flag) remove.push(NOT_FLAG);
+  if (busy.plotting) remove.push(PLOTTING);
+  if (busy.converting) remove.push(CONVERTING);
+  return { create, remove };
+}
+
+// Returns the item `text` of the menu, which calls `pick` after the menu
+// closed; disabled with `reasons` as its tip when there are some.
+function flagItem(text, reasons, pick) {
+  const row = menuItem(
+    text,
+    () => {
+      closeColumnMenu();
+      pick();
+    },
+    { disabled: reasons.length > 0 },
+  );
+  row.title = reasons.join("、");
+  row.addEventListener("pointerenter", closeSub);
+  return row;
+}
+
+// Opens the menu of `column` (`{name, numeric, temporal, flag, placed}`,
+// where `placed()` is called when it is placed) at the pointer of `event`.
+// `builder` is the graph builder, `filters` the filter pane, `flags` the
+// flag columns' actions: `busy()` (`{plotting, converting}`), `create(name)`
+// and `remove(name)`.
+export function openColumnMenu(event, column, builder, filters, flags) {
   const menu = document.createElement("div");
   menu.className = "scale-menu column-menu";
   for (const [role, mode, text] of ITEMS) {
@@ -102,7 +143,14 @@ export function openColumnMenu(event, column, builder, filters) {
     row.addEventListener("pointerenter", hover);
     menu.append(row);
   }
+  const refusals = flagRefusals(column, flags.busy());
+  menu.append(
+    menuSeparator(),
+    flagItem("Create flag…", refusals.create, () => flags.create(column.name)),
+    flagItem("Delete flag", refusals.remove, () => flags.remove(column.name)),
+  );
   popup.open(menu, event);
+
   target = column.name;
 }
 

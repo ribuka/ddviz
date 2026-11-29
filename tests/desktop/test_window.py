@@ -933,8 +933,8 @@ def test_another_draw_file_replaces_the_one_waiting_for_its_join(tmp_path: Path)
             "Could not read the drawing settings file: format is not ddviz-draw-settings",
         ),
         (
-            '{"format": "ddviz-draw-settings", "version": 4}',
-            "These drawing settings cannot be read (version 4; this ddviz reads version 5).",
+            '{"format": "ddviz-draw-settings", "version": 5}',
+            "These drawing settings cannot be read (version 5; this ddviz reads version 6).",
         ),
     ],
     ids=["json", "format", "version"],
