@@ -9,5 +9,5 @@
 
 ## Command
 
-- Use `uv run -m pytest` for the full test suite.
-- Use `uv run -m pytest <test-path>` for a targeted test.
+- Use `uv run -m pytest -n 2` for the full test suite (pytest-xdist, 2 workers).
+- Use `uv run -m pytest <test-path>` for a targeted run (one file or `-k`), without `-n`: starting the xdist workers makes a small run slower, and `-s` and `--pdb` do not work under xdist.
