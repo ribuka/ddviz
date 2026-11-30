@@ -1,10 +1,16 @@
-"""The names and values of the flag columns (`ddviz.shared.flags`, Issue #387)."""
+"""The names and values of the flag columns (`ddviz.shared.flags`, Issue #387, #403)."""
 
 from __future__ import annotations
 
 import pytest
 
-from ddviz.shared.flags import flag_name, flag_part_key, flag_texts, value_text
+from ddviz.shared.flags import (
+    bound_text,
+    flag_name,
+    flag_part_key,
+    flag_texts,
+    value_text,
+)
 
 #: Thresholds as sent, with how a flag writes them; `tests/js/test_flagdialog.py` checks the page's copy against it.
 VALUE_TEXTS = [
@@ -33,25 +39,82 @@ def test_value_text_is_the_repr_without_a_trailing_zero(value: float, text: str)
     assert value_text(value) == text
 
 
-def test_the_name_and_the_values_of_each_operator() -> None:
-    """The name is ``<column>_<op>_<v>``; the values are the condition and its opposite, in ASCII."""
-    assert flag_name("Temperature", "ge", 10.0) == "Temperature_ge_10"
-    assert flag_name("Temperature", "lt", -3) == "Temperature_lt_-3"
-    assert flag_texts("ge", 10) == (">= 10", "< 10")
-    assert flag_texts("gt", 10) == ("> 10", "<= 10")
-    assert flag_texts("le", 10) == ("<= 10", "> 10")
-    assert flag_texts("lt", 10) == ("< 10", ">= 10")
+#: 2026-10-31 15:00 and 1970-01-01 15:00 in milliseconds.
+AT = 1_793_458_800_000.0
+CLOCK = 15 * 3_600_000.0
+
+#: Values of a column of a kind, with how a flag writes them; `tests/js/test_flagdialog.py` checks the page's copy against it.
+BOUND_TEXTS = [
+    (10.5, None, "10.5"),
+    (90.0, "duration", "90"),
+    (AT, "datetime", "2026-10-31 15:00"),
+    (AT + 30_000, "datetime", "2026-10-31 15:00:30"),
+    (AT + 30_500, "datetime", "2026-10-31 15:00:30.5"),
+    (AT + 0.001, "datetime", "2026-10-31 15:00:00.000001"),
+    (AT - CLOCK, "datetime", "2026-10-31"),
+    (AT - CLOCK, "date", "2026-10-31"),
+    (CLOCK, "time", "15:00"),
+    (CLOCK + 30_500, "time", "15:00:30.5"),
+    (0.0, "time", "00:00"),
+]
+
+
+@pytest.mark.parametrize(("value", "temporal", "text"), BOUND_TEXTS)
+def test_a_bound_is_written_as_shown_without_the_zeros_at_its_end(value: float, temporal: str | None, text: str) -> None:
+    """A datetime, date or time is written as shown, the zeros of its fraction and zero seconds left out, and a datetime at midnight as its date; a number as `value_text`."""
+    assert bound_text(value, temporal) == text
+
+
+#: Conditions, with the default name and values of their flag; `tests/js/test_flagdialog.py` checks the page's copy against it.
+NAMES = [
+    ("Temperature", "ge", 10.0, None, "Temperature_ge_10", (">= 10", "< 10")),
+    ("Temperature", "lt", -3, None, "Temperature_lt_-3", ("< -3", ">= -3")),
+    ("t", "gt", 10, None, "t_gt_10", ("> 10", "<= 10")),
+    ("t", "le", 10, None, "t_le_10", ("<= 10", "> 10")),
+    ("x", "between", [1, 10], None, "x_between_1_10", ("in [1, 10]", "not in [1, 10]")),
+    ("at", "ge", AT, "datetime", "at_ge_2026-10-31 15:00", (">= 2026-10-31 15:00", "< 2026-10-31 15:00")),
+    (
+        "at",
+        "between",
+        [AT - CLOCK, AT],
+        "datetime",
+        "at_between_2026-10-31_2026-10-31 15:00",
+        ("in [2026-10-31, 2026-10-31 15:00]", "not in [2026-10-31, 2026-10-31 15:00]"),
+    ),
+    ("day", "lt", AT - CLOCK, "date", "day_lt_2026-10-31", ("< 2026-10-31", ">= 2026-10-31")),
+    ("took", "gt", 90.0, "duration", "took_gt_90", ("> 90", "<= 90")),
+    ("city", "eq", "Tokyo", None, "city_eq_Tokyo", ("= Tokyo", "!= Tokyo")),
+    ("city", "ne", "Tokyo", None, "city_ne_Tokyo", ("!= Tokyo", "= Tokyo")),
+    ("city", "eq", "", None, "city_eq_", ("=", "!=")),
+    ("city", "contains", "abc", None, "city_contains_abc", ("contains abc", "not contains abc")),
+]
+
+
+@pytest.mark.parametrize(("column", "op", "value", "temporal", "name", "texts"), NAMES)
+def test_the_default_name_and_values(
+    column: str, op: str, value: float | list | str, temporal: str | None, name: str, texts: tuple[str, str]
+) -> None:
+    """The name is ``<column>_<op>_<v>`` (a range's two ends); the values are the condition and its opposite, in ASCII."""
+    condition = tuple(value) if isinstance(value, list) else value
+    assert flag_name(column, op, condition, temporal) == name
+    assert flag_texts(op, condition, temporal) == texts
 
 
 def test_the_part_key_follows_the_definition() -> None:
-    """The same definition, the threshold typed apart, names the same parts; another column, operator, threshold or source key others."""
-    key = flag_part_key("t", "k", "ge", 10)
-    assert flag_part_key("t", "k", "ge", 10.0) == key
+    """The same definition, the threshold typed apart, names the same parts; another column, operator, value, values or source key others."""
+    labels = (">= 10", "< 10")
+    key = flag_part_key("t", "k", "ge", 10, labels)
+    assert flag_part_key("t", "k", "ge", 10.0, labels) == key
     others = [
-        flag_part_key("u", "k", "ge", 10),
-        flag_part_key("t", "k2", "ge", 10),
-        flag_part_key("t", "k", "gt", 10),
-        flag_part_key("t", "k", "ge", 10.5),
+        flag_part_key("u", "k", "ge", 10, labels),
+        flag_part_key("t", "k2", "ge", 10, labels),
+        flag_part_key("t", "k", "gt", 10, labels),
+        flag_part_key("t", "k", "ge", 10.5, labels),
+        flag_part_key("t", "k", "ge", 10, ("hot", "cold")),
+        flag_part_key("t", "k", "between", (10, 20), labels),
+        flag_part_key("t", "k", "between", (10, 21), labels),
+        flag_part_key("t", "k", "eq", "10", labels),
+        flag_part_key("t", "k", "ne", "10", labels),
     ]
     assert key not in others
     assert len(set(others)) == len(others)

@@ -248,11 +248,12 @@ class FlagTask:
         The flag column, as named in its parts.
     op : str
         The operator (`ddviz.shared.flags.OPS`).
-    value : float
-        The threshold.
+    value : float or list of float or str
+        The threshold, the range ``[lo, hi]`` or the text; a temporal
+        column's as its number (`ddviz.compute.temporal.as_number`).
     texts : list of str
         The value of the rows the condition holds of, then that of the
-        others (`ddviz.shared.flags.flag_texts`).
+        others.
     sources : list of str
         The parts of `column` of the files with parts to write.
     parts : list of str
@@ -263,7 +264,7 @@ class FlagTask:
     column: str
     name: str
     op: str
-    value: float
+    value: float | list[float] | str
     texts: list[str]
     sources: list[str]
     parts: list[str]

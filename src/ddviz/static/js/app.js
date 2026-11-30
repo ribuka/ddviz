@@ -2180,7 +2180,7 @@ const flagDeleteDialog = document.getElementById("flag-delete");
 // What the column menu does with the flag columns (`openColumnMenu`).
 const flagActions = {
   busy: () => ({ plotting: plotting !== 0, converting: !converting.hidden }),
-  create: (name) => flagDialog.open(name),
+  create: (column) => flagDialog.open(column),
   remove: (name) => deleteFlag(name),
 };
 

@@ -25,10 +25,16 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "boxes.js:BOX": ("boxes.js", "m.BOX", boxes.BOX),
     "colorpanel.js:HUES": ("colorpanel.js", "m.HUES", list(palette.DEFAULT_COLORS)),
     "filters.js:LISTED": ("filters.js", "m.LISTED", levelindex.LISTED),
-    "flagdialog.js:OPERATORS": (
-        "flagdialog.js",
-        "m.OPERATORS.map(([op, sign]) => `${op}:${sign}`).sort()",
-        sorted(f"{op}:{signs[0]}" for op, signs in flags.OPS.items()),
+    "flagtexts.js:THRESHOLD_OPS": (
+        "flagtexts.js",
+        "m.THRESHOLD_OPS.map((row) => row.join(':')).sort()",
+        sorted(f"{op}:{held}:{other}" for op, (held, other) in flags.THRESHOLD_OPS.items()),
+    ),
+    "flagtexts.js:RANGE_OP": ("flagtexts.js", "m.RANGE_OP", flags.RANGE_OP),
+    "flagtexts.js:TEXT_OPS": (
+        "flagtexts.js",
+        "m.TEXT_OPS.map((row) => row.join(':')).sort()",
+        sorted(f"{op}:{held}:{other}" for op, (held, other) in flags.TEXT_OPS.items()),
     ),
     "joindialog.js:UNMATCHED_EXAMPLES": ("joindialog.js", "m.UNMATCHED_EXAMPLES", joinsummary.UNMATCHED_EXAMPLES),
     "plotimage.js:HIDDEN": (

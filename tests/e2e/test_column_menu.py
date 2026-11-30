@@ -349,7 +349,7 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
 
 
 def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Page) -> None:
-    """`Create flag…` is of a number not temporal, `Delete flag` of a flag column; off, each tells why."""
+    """`Create flag…` is of any column but a flag (Issue #403), `Delete flag` of a flag column; off, each tells why."""
     page = app_page
     errors = watch_errors(page)
     expect(page.locator("#columns .column").first).to_be_visible()
@@ -361,8 +361,8 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
         page.keyboard.press("Escape")
     assert reasons == {
         "p1": ["", "フラグ列だけ"],
-        "day": ["日時の列は対象外", "フラグ列だけ"],
-        "kind": ["数値の列だけ", "フラグ列だけ"],
+        "day": ["", "フラグ列だけ"],
+        "kind": ["", "フラグ列だけ"],
     }
     open_menu(page, "p1")
     expect(item(page, "Create flag…")).to_be_enabled()
@@ -374,6 +374,6 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
     expect(flag).to_have_attribute("data-name", "p1_ge_0")
     open_menu(page, "p1_ge_0")
     expect(item(page, "Create flag…")).to_be_disabled()
-    expect(item(page, "Create flag…")).to_have_attribute("title", "数値の列だけ")
+    expect(item(page, "Create flag…")).to_have_attribute("title", "フラグ列は対象外")
     expect(item(page, "Delete flag")).to_be_enabled()
     assert errors == []

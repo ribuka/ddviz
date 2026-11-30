@@ -2793,10 +2793,14 @@ html.desktop #toasts {
 
 /* ---- the flag columns (flagdialog.js, docs/spec.md "フラグ列") ---- */
 
-/* The dialog that makes one, and the confirmation of a removal: narrower than the join's. */
-.flag-dialog,
+/* The confirmation of a removal: narrower than the join's dialog. */
 .flag-delete-dialog {
   width: 360px;
+}
+
+/* The dialog that makes one: wide enough for a range of two datetimes. */
+.flag-dialog {
+  width: 460px;
 }
 
 .flag-column {
@@ -2807,22 +2811,84 @@ html.desktop #toasts {
 
 .flag-condition {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
-.flag-value {
-  width: 120px;
+.flag-values {
+  flex: 1;
+  min-width: 0;
 }
 
-.flag-value-error {
+.flag-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.flag-field {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  gap: 2px;
+}
+
+.flag-value {
+  width: 150px;
+}
+
+/* The browser's own picker of a datetime, date or time: drawn (so that
+   `showPicker` opens it) but not seen, under the button that opens it. */
+.flag-picker-input {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flag-value-error,
+.flag-label-error {
   color: var(--error-text);
 }
 
-.flag-preview {
-  margin: 6px 0;
-  color: var(--text-hint);
-  overflow-wrap: anywhere;
+.flag-candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 96px;
+  margin-top: 4px;
+  overflow-y: auto;
+}
+
+.flag-candidates:empty,
+.flag-slider:empty {
+  display: none;
+}
+
+.flag-candidate {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A field of the flag's values and name, after its label. */
+.flag-row {
+  display: grid;
+  grid-template-columns: 8em 1fr;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.flag-row input {
+  min-width: 0;
 }
 
 .flag-delete-text {

@@ -1,74 +1,26 @@
 // The flag columns (docs/spec.md, "フラグ列"): the dialog that makes one
-// from a numeric column, an operator and a threshold (`POST /api/flags`),
-// the confirmation of the removal of one the drawing settings use, and the
-// names of the flag columns removed on this page, which the steps of undo
-// and redo and the favorites applied are checked against. The page
-// (app.js) opens the dialog from the column menu (columnmenu.js) and
+// from a column and a condition, with its values and name (`POST
+// /api/flags`), the confirmation of the removal of one the drawing settings
+// use, and the names of the flag columns removed on this page, which the
+// steps of undo and redo and the favorites applied are checked against. The
+// page (app.js) opens the dialog from the column menu (columnmenu.js) and
 // applies the settings.
 import { reconcile, referencedColumns } from "./drawfile.js";
+import { columnOperators, flagBody, flagName, flagTexts } from "./flagtexts.js";
+import { FlagValues } from "./flagvalues.js";
 import { plainEnter } from "./keys.js";
 import { errorText } from "./notice.js";
 
-// The operators in the order of the dialog's choice, with their signs
-// (`ddviz.shared.flags.OPS`); `ge` is the default.
-export const OPERATORS = [
-  ["gt", ">"],
-  ["ge", ">="],
-  ["lt", "<"],
-  ["le", "<="],
-];
-const DEFAULT_OP = "ge";
-const NOT_A_NUMBER = "数値を入れてください";
 // How the server starts its refusal of a flag of the definition of another.
 const SAME_FLAG = "同じフラグがあります：";
+const BLANK_LABEL = "値の文字を入れてください";
+const SAME_LABELS = "両側の値の文字を変えてください";
 
-// Returns the digits of `text` with a decimal point put `point` digits from
-// the start (left of the digits when negative, with zeros).
-function placePoint(digits, point) {
-  if (point <= 0) return `0.${"0".repeat(-point)}${digits}`;
-  if (point >= digits.length) return digits + "0".repeat(point - digits.length);
-  return `${digits.slice(0, point)}.${digits.slice(point)}`;
-}
-
-// Returns how the threshold `value` (a finite number) is written in a flag's
-// name and values, as the server writes it (`ddviz.shared.flags.value_text`):
-// Python's repr of a float, the shortest digits that read back as the
-// number, in exponent form below 1e-4 and from 1e16 (`1e-05`, `1e+16`),
-// without a trailing `.0` (`10`); -0 is `-0`.
-export function flagValueText(value) {
-  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
-
-  const [mantissa, power] = Math.abs(value).toExponential().split("e");
-  const exponent = Number(power);
-  const digits = mantissa.replace(".", "");
-  if (exponent < -4 || exponent >= 16) {
-    const size = String(Math.abs(exponent)).padStart(2, "0");
-    return `${sign}${mantissa}e${exponent < 0 ? "-" : "+"}${size}`;
-  }
-  return sign + placePoint(digits, exponent + 1);
-}
-
-// Returns the body of `POST /api/flags` of the flag of `column` by `op` and
-// `value`: -0 is sent as `-0.0`, which `JSON.stringify` would write as 0.
-export function flagBody(column, op, value) {
-  const number = Object.is(value, -0) ? "-0.0" : JSON.stringify(value);
-  return `${JSON.stringify({ column, op }).slice(0, -1)},"value":${number}}`;
-}
-
-// Returns the name of the flag of `column` by `op` and `value` before a
-// clash moves it (`ddviz.shared.flags.flag_name`); `<column>_<op>_` while
-// the value cannot be read (null).
-export function flagPreview(column, op, value) {
-  return `${column}_${op}_${value === null ? "" : flagValueText(value)}`;
-}
-
-// Returns the threshold of the value field's `text` as the axis dialog reads
-// a reference line's (`readNumber` of axisdialog.js): `{value}`, or
-// `{error}` for text that is not a finite number.
-export function readThreshold(text) {
-  const trimmed = text.trim();
-  const value = Number(trimmed);
-  return trimmed !== "" && Number.isFinite(value) ? { value } : { error: NOT_A_NUMBER };
+// Returns the error of the values `labels` of a flag: blank, or alike
+// (without white space at either end); null when they can be sent.
+export function labelsError([held, other]) {
+  if (!held.trim() || !other.trim()) return BLANK_LABEL;
+  return held.trim() === other.trim() ? SAME_LABELS : null;
 }
 
 // The places of the drawing settings, in the order the confirmation names
@@ -160,7 +112,8 @@ export class DeletedFlags {
 // The dialog that makes a flag column. `created(name)` is called once the
 // server made it, after the dialog closed. A refusal (400, 409) tells the
 // server's reason in the dialog, which stays open; Escape and Cancel close
-// it without making one.
+// it without making one. The values and the name follow the condition
+// until typed in; a field typed blank follows it again.
 export class FlagDialog {
   constructor(dialog, { created, toasts = null }) {
     this.dialog = dialog;
@@ -172,9 +125,11 @@ export class FlagDialog {
     // Whether a flag sent waits for its answer: Enter and Create send no
     // other meanwhile.
     this.sending = false;
+    this.edited = { held: false, other: false, name: false };
     this.build();
     dialog.addEventListener("close", () => {
       this.generation++;
+      this.values.close();
     });
   }
 
@@ -182,22 +137,21 @@ export class FlagDialog {
     return this.dialog.open;
   }
 
-  // Fills the dialog: the column, the operator, the value with its error,
-  // the name of the column to make, the server's refusal and the buttons.
+  // Fills the dialog: the column, the operator, the value, the values of
+  // the flag, its name, the server's refusal and the buttons.
   build() {
     const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
     this.dialog.classList.add("join-dialog", "flag-dialog");
     const title = make("h2", "join-title", "Create flag");
     this.columnName = make("div", "flag-column");
     this.op = make("select", "flag-op");
-    for (const [op, sign] of OPERATORS) this.op.append(new Option(sign, op));
-    this.value = make("input", "flag-value");
-    this.value.type = "text";
-    this.value.setAttribute("aria-label", "値");
-    this.valueError = make("span", "flag-value-error");
+    this.values = new FlagValues(() => this.update());
     const condition = make("div", "flag-condition");
-    condition.append(this.op, this.value, this.valueError);
-    this.preview = make("div", "flag-preview");
+    condition.append(this.op, this.values.element);
+    this.held = this.textField("held", "成り立つ側");
+    this.other = this.textField("other", "成り立たない側");
+    this.labelError = make("div", "flag-label-error");
+    this.name = this.textField("name", "列名");
     this.error = make("div", "join-error flag-error");
     this.createButton = make("button", "primary flag-create", "Create");
     this.createButton.type = "button";
@@ -205,11 +159,18 @@ export class FlagDialog {
     cancel.type = "button";
     const buttons = make("div", "join-buttons");
     buttons.append(this.createButton, cancel);
-    this.dialog.replaceChildren(title, this.columnName, condition, this.preview, this.error, buttons);
-    this.op.addEventListener("change", () => this.update());
-    this.value.addEventListener("input", () => this.update());
+    const rows = [this.held, this.other, this.name].map((input) => {
+      const row = make("label", "flag-row", input.getAttribute("aria-label"));
+      row.append(input);
+      return row;
+    });
+    this.dialog.replaceChildren(title, this.columnName, condition, rows[0], rows[1], this.labelError, rows[2], this.error, buttons);
+    this.op.addEventListener("change", () => {
+      this.values.setOp(this.op.value);
+      this.update();
+    });
     this.dialog.addEventListener("keydown", (event) => {
-      if (!plainEnter(event)) return;
+      if (!plainEnter(event) || event.target.tagName === "BUTTON") return;
       event.preventDefault();
       this.create();
     });
@@ -217,41 +178,86 @@ export class FlagDialog {
     cancel.addEventListener("click", () => this.dialog.close());
   }
 
-  // Opens the dialog for the column `column`, with `>=` and no value.
+  // Returns the field of the flag's `key` (`held`, `other` or `name`): typed
+  // in, it no longer follows the condition until typed blank, and is
+  // filled again once left blank.
+  textField(key, label) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = `flag-${key}`;
+    input.setAttribute("aria-label", label);
+    input.addEventListener("input", () => {
+      this.edited[key] = input.value.trim() !== "";
+      this.update();
+    });
+    input.addEventListener("change", () => this.update());
+    return input;
+  }
+
+  // Opens the dialog for the column `column` (`{name, numeric, temporal}`),
+  // with its first operator and no value.
   open(column) {
     this.column = column;
-    this.columnName.textContent = column;
-    this.op.value = DEFAULT_OP;
-    this.value.value = "";
+    this.columnName.textContent = column.name;
+    const { ops, first } = columnOperators(column);
+    this.op.replaceChildren(...ops.map(([op, text]) => new Option(text, op)));
+    this.op.value = first;
+    this.edited = { held: false, other: false, name: false };
+    for (const input of [this.held, this.other, this.name]) input.value = "";
     this.error.textContent = "";
+    this.values.open(column, first);
     this.update();
     this.dialog.showModal();
     this.toasts?.over(this.dialog);
-    this.value.focus();
+    this.values.focus();
   }
 
-  // Returns the threshold read from the field (`readThreshold`).
-  read() {
-    return readThreshold(this.value.value);
+  // Returns the temporal kind of the column's values (null for a number or
+  // a text).
+  get temporal() {
+    return this.column.numeric ? this.column.temporal : null;
   }
 
-  // Shows the error of the value (none while the field is empty, but Create
-  // stays off) and the name of the column to make.
+  // Returns `{value, texts, labels, name}`: the value read (null while it
+  // cannot be), the values of the condition, the values to send (those
+  // typed in, the condition's otherwise) and the name typed in (null for
+  // the default).
+  chosen() {
+    const found = this.values.read();
+    const value = found.value === undefined ? null : found.value;
+    const texts = value === null ? ["", ""] : flagTexts(this.op.value, value, this.temporal);
+    const labels = [this.edited.held ? this.held.value : texts[0], this.edited.other ? this.other.value : texts[1]];
+    return { value, texts, labels, name: this.edited.name ? this.name.value : null };
+  }
+
+  // Fills the fields that follow the condition (not one being typed blank),
+  // shows the error of the values typed, and turns Create on once the
+  // value is read and the values can be sent.
   update() {
-    const found = this.read();
-    this.valueError.textContent = found.error && this.value.value.trim() !== "" ? found.error : "";
-    this.createButton.disabled = this.sending || found.error !== undefined;
-    this.preview.textContent = flagPreview(this.column, this.op.value, found.error ? null : found.value);
+    const { value, texts, labels } = this.chosen();
+    const auto = [
+      [this.held, "held", texts[0]],
+      [this.other, "other", texts[1]],
+      [this.name, "name", flagName(this.column.name, this.op.value, value, this.temporal)],
+    ];
+    for (const [input, key, text] of auto) {
+      const blanking = document.activeElement === input && input.value.trim() === "";
+      if (!this.edited[key] && !blanking) input.value = text;
+    }
+    const error = value === null ? null : labelsError(labels);
+    this.labelError.textContent = this.edited.held || this.edited.other ? (error ?? "") : "";
+    this.createButton.disabled = this.sending || value === null || error !== null;
   }
 
   // Sends the flag; closes the dialog and calls `created` once made.
   async create() {
     if (this.sending) return;
-    const found = this.read();
-    if (found.error) {
-      this.valueError.textContent = found.error;
+    const { value, labels, name } = this.chosen();
+    if (value === null || labelsError(labels) !== null) {
+      this.values.showError();
       return;
     }
+    const typed = this.edited.held || this.edited.other;
     const mine = ++this.generation;
     this.sending = true;
     this.createButton.disabled = true;
@@ -259,16 +265,16 @@ export class FlagDialog {
       const response = await fetch("/api/flags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: flagBody(this.column, this.op.value, found.value),
+        body: flagBody({ column: this.column.name, op: this.op.value, value, labels: typed ? labels : null, name }),
       });
       if (mine !== this.generation) return;
       if (!response.ok) {
         this.error.textContent = errorText(await response.text(), response.status);
         return;
       }
-      const { name } = await response.json();
+      const made = (await response.json()).name;
       this.dialog.close();
-      await this.created(name);
+      await this.created(made);
     } catch (error) {
       if (mine === this.generation) this.error.textContent = error.message;
     } finally {
@@ -304,17 +310,17 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 }
 
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
-// `[{column, op, value, name}]`) in their order (`POST /api/flags`), and
-// returns those refused, `[{name, detail}]`: one the server has already
-// (the page loaded again) is not refused.
+// `[{kind, column, op, value, labels, name}]`) in their order (`POST
+// /api/flags`), under their names, and returns those refused, `[{name,
+// detail}]`: one the server has already (the page loaded again) is not
+// refused.
 export async function createFlags(flags) {
   const refused = [];
-  for (const { column, op, value, name } of flags) {
+  for (const { column, op, value, labels, name } of flags) {
     const response = await fetch("/api/flags", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: flagBody(column, op, value),
-
+      body: flagBody({ column, op, value, labels, name }),
     });
     if (response.ok) continue;
     const detail = errorText(await response.text(), response.status);

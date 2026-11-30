@@ -1,4 +1,4 @@
-"""E2E: the flag columns (Issue #387): made from the column menu, placed as any column, removed with the settings that use them, and taken out of the steps of undo and the favorites applied after."""
+"""E2E: the flag columns (Issue #387, #403): made from the column menu, placed as any column, removed with the settings that use them, and taken out of the steps of undo and the favorites applied after."""
 
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def made(page: Page, name: str) -> None:
 
 
 def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
-    """The preview is the name made; the flag comes last with its mark, among the categorical columns; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
+    """The name field is the name made; the flag comes last with its mark, among the categorical columns; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
     page = app_page
     errors = watch_errors(page)
     x_and_y(page)
@@ -85,7 +85,7 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
     expect(root.locator(".flag-create")).to_be_disabled()
     root.locator(".flag-value").fill("10")
-    expect(root.locator(".flag-preview")).to_have_text(FLAG)
+    expect(root.locator(".flag-name")).to_have_value(FLAG)
     root.locator(".flag-value").press("Enter")
     made(page, FLAG)
     mark = listed(page).last.locator(".flag")
@@ -255,3 +255,61 @@ def test_steps_applied_without_a_flag_keep_the_steps_after_them(app_page: Page) 
     assert chip_names(page, "color") == [FLAG]
     saved = json.loads(page.evaluate("window.ddvizDrawFile()"))
     assert saved["settings"]["zones"]["encoding"]["color"] == FLAG
+
+
+# ---- other columns, ranges, values and names (Issue #403) ----
+
+
+def open_dialog(page: Page, column: str) -> Locator:
+    """Open `Create flag…` of `column` and return the dialog."""
+    open_menu(page, column)
+    item(page, "Create flag…").click()
+    expect(dialog(page)).to_be_visible()
+    return dialog(page)
+
+
+def color_by(page: Page, name: str) -> None:
+    """Put the column `name` on Color and wait for the plot."""
+    with page.expect_response("**/api/plot"):
+        open_menu(page, name)
+        item(page, "Add to Color").click()
+    wait_idle(page)
+
+
+def test_a_date_range_by_text_and_slider_and_a_label_by_its_candidate(app_page: Page) -> None:
+    """A date column takes a range typed as text and moved on its slider, and opens the browser's picker; a categorical column takes a level among its candidates, with values and a name typed in; each colors the graph."""
+    page = app_page
+    errors = watch_errors(page)
+    x_and_y(page)
+    page.evaluate("HTMLInputElement.prototype.showPicker = function () { window.picked = this.type; }")
+    root = open_dialog(page, "day")
+    root.locator(".flag-op").select_option("between")
+    fields = root.locator(".flag-value")
+    fields.nth(0).fill("2026-01-05")
+    root.locator(".flag-picker").first.click()
+    assert page.evaluate("window.picked") == "date"
+    thumbs = root.locator(".flag-slider input[type=range]")
+    expect(thumbs).to_have_count(2)
+    thumbs.nth(1).evaluate("(thumb) => { thumb.value = thumb.max; thumb.dispatchEvent(new Event('input')); }")
+    expect(fields.nth(1)).to_have_value("2026-01-30")
+    name = "day_between_2026-01-05_2026-01-30"
+    expect(root.locator(".flag-name")).to_have_value(name)
+    root.locator(".flag-create").click()
+    made(page, name)
+    color_by(page, name)
+    expect(page.locator(LEGEND_NAMES)).to_have_text(["in [2026-01-05, 2026-01-30]", "not in [2026-01-05, 2026-01-30]"])
+
+    root = open_dialog(page, "label")
+    expect(root.locator(".flag-op")).to_have_value("eq")
+    root.locator(".flag-value").fill("a")
+    root.locator(".flag-candidate").filter(has_text="a").click()
+    expect(root.locator(".flag-name")).to_have_value("label_eq_a")
+    root.locator(".flag-held").fill("mine")
+    root.locator(".flag-other").fill("others")
+    root.locator(".flag-name").fill("is_mine")
+    root.locator(".flag-name").press("Enter")
+    made(page, "is_mine")
+    expect(listed(page).last.locator(".flag")).to_have_attribute("title", "フラグ：label mine")
+    color_by(page, "is_mine")
+    expect(page.locator(LEGEND_NAMES)).to_have_text(["mine", "others"])
+    assert errors == []

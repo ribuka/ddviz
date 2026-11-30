@@ -65,8 +65,8 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
 
         ``"shares"`` tells whether the non-null values are counted
         yet: ``"pending"``, ``"done"`` or ``"failed"``. ``"flags"`` holds
-        the definition of each flag column, ``{"column", "op", "value"}``
-        by name, which the column list's mark tells (Issue #387).
+        the definition of each flag column, ``{"column", "op", "value", "labels"}``
+        by name, which the column list's mark tells (Issue #387, #403).
         """
         try:
             found = search_columns(
@@ -81,7 +81,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        flags = {f.name: {"column": f.column, "op": f.op, "value": f.value} for f in source.flags}
+        flags = {f.name: f.definition() for f in source.flags}
         return {**found, "shares": source.shares_state, "flags": flags}
 
 

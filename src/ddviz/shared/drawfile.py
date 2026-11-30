@@ -18,13 +18,13 @@ import os
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 
-from ddviz.shared.flags import OPS
+from ddviz.shared.flags import OPS, RANGE_OP, TEXT_OPS
 from ddviz.shared.joined import SAME_NAMES
 
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 6
+VERSION = 7
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -184,8 +184,9 @@ def build(
         "right"}``) and the columns to add given to ``POST /api/join``. None, by default, when not joined. Its ``relative`` is
         made as ``source.relative`` is.
     flags : list of dict, optional
-        The flag columns in the order made, ``{"column", "op", "value",
-        "name"}`` each (Issue #387); None, by default, for none.
+        The flag columns in the order made, ``{"kind", "column", "op",
+        "value", "labels", "name"}`` each (Issue #387, #403); None, by
+        default, for none.
 
     Returns
     -------
@@ -429,27 +430,43 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
-#: The keys of an item of ``source.flags``.
-_FLAG_KEYS = ("column", "op", "value", "name")
+#: The keys of an item of ``source.flags`` (a flag of one condition).
+_FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
+
+
+def _finite(value: object) -> bool:
+    """Return whether `value` is a finite number, not a bool."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    return math.isfinite(value) if isinstance(value, float) else True
+
+
+def _condition_value_shaped(op: str, value: object) -> bool:
+    """Return whether `value` has the shape `op` takes: a range ``[lo, hi]`` with ``lo <= hi``, a string, or a finite number."""
+    if op == RANGE_OP:
+        return isinstance(value, list) and len(value) == 2 and all(_finite(v) for v in value) and value[0] <= value[1]
+    if op in TEXT_OPS:
+        return isinstance(value, str)
+    return _finite(value)
 
 
 def _flag_shaped(flag: object) -> bool:
     """Return whether `flag` has the shape of an item of ``source.flags``.
 
-    An object of the keys `_FLAG_KEYS` alone: ``column`` and ``name``
-    strings not empty, ``op`` one of `ddviz.shared.flags.OPS`, ``value`` a
-    finite number, not a bool.
+    An object of the keys `_FLAG_KEYS` alone: ``kind`` ``"condition"``,
+    ``column`` and ``name`` strings not empty, ``op`` one of
+    `ddviz.shared.flags.OPS` with a value of its shape
+    (`_condition_value_shaped`), ``labels`` two strings not empty.
     """
-    if not isinstance(flag, dict) or set(flag) != set(_FLAG_KEYS):
+    if not isinstance(flag, dict) or set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
         return False
-    column, name, value = flag["column"], flag["name"], flag["value"]
+    column, name, labels = flag["column"], flag["name"], flag["labels"]
     if not (isinstance(column, str) and column and isinstance(name, str) and name):
         return False
-    if not isinstance(flag["op"], str) or flag["op"] not in OPS:
+    if not (isinstance(labels, list) and len(labels) == 2 and all(isinstance(t, str) and t for t in labels)):
         return False
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return False
-    return math.isfinite(value) if isinstance(value, float) else True
+    op = flag["op"]
+    return isinstance(op, str) and op in OPS and _condition_value_shaped(op, flag["value"])
 
 
 def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
@@ -470,7 +487,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 6).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 7).``
         for another ``version``.
     """
     try:

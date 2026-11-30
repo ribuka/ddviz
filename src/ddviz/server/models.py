@@ -212,10 +212,12 @@ class JoinRowsRequest(BaseModel):
 
 
 class FlagRequest(BaseModel):
-    """Body of ``POST /api/flags``: the column to cut, the operator and the threshold (`ddviz.server.source.Source.create_flag`).
+    """Body of ``POST /api/flags``: the column to cut, the operator, the value, and the flag's values and name (`ddviz.server.source.Source.create_flag`).
 
-    ``op`` and ``value`` are taken as sent and checked by the source, which
-    refuses them with its own message (`ddviz.server.flags.check_flag`).
+    ``op``, ``value`` and ``labels`` are taken as sent and checked by the
+    source, which refuses them with its own message
+    (`ddviz.server.flags.check_condition`, `check_labels`). ``labels`` and
+    ``name`` left out or null take the defaults.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -223,6 +225,8 @@ class FlagRequest(BaseModel):
     column: str
     op: str
     value: object
+    labels: object = None
+    name: str | None = None
 
 
 class FlagDeleteRequest(BaseModel):

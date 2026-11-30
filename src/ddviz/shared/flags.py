@@ -1,31 +1,51 @@
-"""The flag columns: a numeric column cut by a threshold, named and valued by the condition (Issue #387).
+"""The flag columns: a column cut by one condition, named and valued by it (Issue #387, #403).
 
-A flag column holds, per row, the condition that holds of the row's value
-(``>= 10``) or its opposite (``< 10``), and null where the value is null or
-NaN. Its name is ``<column>_<op>_<v>`` (``Temperature_ge_10``); `v` is
-written alike in both (`value_text`), and so is the page's preview
-(``flagValueText`` of ``static/js/flagdialog.js``).
+A flag column holds, per row, a text for the rows the condition holds of
+(``>= 10``) and another for the others (``< 10``), and null where the value
+is null or NaN. A numeric or temporal column is cut by a threshold
+(`THRESHOLD_OPS`) or a range with both ends in (`RANGE_OP`); a categorical
+one by a value it equals or not, or keywords it contains (`TEXT_OPS`). A
+temporal value is the column's number (`ddviz.compute.temporal.as_number`:
+milliseconds, seconds for a duration). The default name is
+``<column>_<op>_<v>`` (``Temperature_ge_10``), the default texts the
+condition and its opposite; the page writes them alike (``flagtexts.js``).
 """
 
 from __future__ import annotations
 
-# Per operator, the sign of the rows the condition holds of and that of
-# the others; ASCII, so that the lower side (``<`` or ``<=``) sorts first.
-OPS: dict[str, tuple[str, str]] = {
+import json
+
+from ddviz.shared.temporal import DATE_KINDS, text
+
+# Per threshold operator, the sign of the rows the condition holds of and
+# that of the others; ASCII, so that the lower side (``<`` or ``<=``) sorts
+# first.
+THRESHOLD_OPS: dict[str, tuple[str, str]] = {
     "gt": (">", "<="),
     "ge": (">=", "<"),
     "lt": ("<", ">="),
     "le": ("<=", ">"),
 }
+# The operator of a range, both ends in.
+RANGE_OP = "between"
+# Per operator of a categorical column, the words of either side.
+TEXT_OPS: dict[str, tuple[str, str]] = {
+    "eq": ("=", "!="),
+    "ne": ("!=", "="),
+    "contains": ("contains", "not contains"),
+}
+# The operators of a numeric or temporal column, and every operator.
+NUMBER_OPS = (*THRESHOLD_OPS, RANGE_OP)
+OPS = (*NUMBER_OPS, *TEXT_OPS)
 
 
 def value_text(value: float) -> str:
-    """Return how a threshold is written in a flag's name and values.
+    """Return how a number is written in a flag's name and values.
 
     Parameters
     ----------
     value : float
-        The threshold, finite.
+        The number, finite.
 
     Returns
     -------
@@ -37,19 +57,121 @@ def value_text(value: float) -> str:
     return text.removesuffix(".0")
 
 
-def flag_name(column: str, op: str, value: float) -> str:
-    """Return the name of the flag of `column` by `op` and `value`, before a clash moves it (``Temperature_ge_10``)."""
-    return f"{column}_{op}_{value_text(value)}"
+def _short_clock(clock: str) -> str:
+    """Return a time of day ``HH:MM:SS.ffffff`` without trailing zeros of its fraction, then without zero seconds."""
+    hms, _, fraction = clock.partition(".")
+    fraction = fraction.rstrip("0")
+    if fraction:
+        return f"{hms}.{fraction}"
+    return hms.removesuffix(":00")
 
 
-def flag_texts(op: str, value: float) -> tuple[str, str]:
-    """Return the values of a flag: that of the rows the condition holds of (``>= 10``) and that of the others (``< 10``)."""
-    held, other = OPS[op]
-    text = value_text(value)
-    return f"{held} {text}", f"{other} {text}"
+def bound_text(value: float, temporal: str | None) -> str:
+    """Return how a threshold or an end of a range of a column is written.
+
+    Parameters
+    ----------
+    value : float
+        The value, as the column's number.
+    temporal : str or None
+        The column's kind (`ddviz.shared.temporal.KINDS`), None for a
+        numeric one.
+
+    Returns
+    -------
+    str
+        A datetime, date or time as shown (`ddviz.shared.temporal.text`)
+        without the zeros at its end: ``2026-10-31 15:00``, ``2026-10-31``
+        (a datetime at midnight, or a date), ``15:00:30.5``. Another value,
+        or a date out of range, as `value_text` writes it.
+    """
+    if temporal not in DATE_KINDS:
+        return value_text(value)
+    shown = text(temporal, value)
+    if shown is None:
+        return value_text(value)
+    if temporal == "date":
+        return shown
+    day, _, clock = shown.rpartition(" ")
+    clock = _short_clock(clock)
+    if not day:
+        return clock
+    return day if clock == "00:00" else f"{day} {clock}"
 
 
-def flag_part_key(column: str, source_key: str, op: str, value: float) -> str:
+def _range_text(value: tuple[float, float], temporal: str | None) -> str:
+    """Return a range as ``[lo, hi]``."""
+    lo, hi = value
+    return f"[{bound_text(lo, temporal)}, {bound_text(hi, temporal)}]"
+
+
+def flag_texts(op: str, value: float | tuple[float, float] | str, temporal: str | None = None) -> tuple[str, str]:
+    """Return the default values of a flag: that of the rows the condition holds of and that of the others.
+
+    Parameters
+    ----------
+    op : str
+        The operator (`OPS`).
+    value : float or tuple of float or str
+        The threshold, the range or the text.
+    temporal : str or None, optional
+        The kind of a temporal column.
+
+    Returns
+    -------
+    tuple of str
+        ``>= 10`` and ``< 10``; ``in [1, 10]`` and ``not in [1, 10]``;
+        ``= Tokyo`` and ``!= Tokyo``; ``contains abc`` and
+        ``not contains abc``. Without white space at either end.
+    """
+    if op == RANGE_OP:
+        shown = _range_text(value, temporal)
+        return f"in {shown}", f"not in {shown}"
+    if op in TEXT_OPS:
+        held, other = TEXT_OPS[op]
+        shown = value
+    else:
+        held, other = THRESHOLD_OPS[op]
+        shown = bound_text(value, temporal)
+    return f"{held} {shown}".strip(), f"{other} {shown}".strip()
+
+
+def flag_name(column: str, op: str, value: float | tuple[float, float] | str, temporal: str | None = None) -> str:
+    """Return the default name of a flag, before a clash moves it.
+
+    ``Temperature_ge_10``, ``at_ge_2026-10-31 15:00``, ``x_between_1_10``,
+    ``city_eq_Tokyo``.
+    """
+    if op == RANGE_OP:
+        lo, hi = value
+        return f"{column}_{op}_{bound_text(lo, temporal)}_{bound_text(hi, temporal)}"
+    shown = value if op in TEXT_OPS else bound_text(value, temporal)
+    return f"{column}_{op}_{shown}"
+
+
+def definition_text(op: str, value: float | tuple[float, float] | str) -> str:
+    """Return the operator and the value of a flag as text that tells two definitions apart.
+
+    A number is written by `value_text` (``10`` and ``10.0`` alike, every
+    digit kept), a range as its two ends, a text as JSON.
+    """
+    if op == RANGE_OP:
+        lo, hi = value
+        shown = f"{value_text(lo)},{value_text(hi)}"
+    elif op in TEXT_OPS:
+        shown = json.dumps(value)
+    else:
+        shown = value_text(value)
+    return f"{op}:{shown}"
+
+
+def flag_part_key(
+    column: str,
+    source_key: str,
+    op: str,
+    value: float | tuple[float, float] | str,
+    labels: tuple[str, str],
+) -> str:
     """Return what names the parts of a flag column besides its name (`ddviz.shared.cache.ColumnCache.parts`).
 
     Parameters
@@ -60,12 +182,14 @@ def flag_part_key(column: str, source_key: str, op: str, value: float) -> str:
         What names the parts of that column besides its name.
     op : str
         The operator (`OPS`).
-    value : float
-        The threshold.
+    value : float or tuple of float or str
+        The threshold, the range or the text.
+    labels : tuple of str
+        Its values.
 
     Returns
     -------
     str
         The key: a flag of the same definition takes the same parts.
     """
-    return f"String\0flag:{column}\0{op}:{value_text(value)}\0{source_key}"
+    return f"String\0flag:{column}\0{definition_text(op, value)}\0{json.dumps(list(labels))}\0{source_key}"

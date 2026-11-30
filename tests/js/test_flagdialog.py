@@ -1,4 +1,4 @@
-"""JS: flagdialog.js, the flag columns' parts (Issue #387): the threshold written as the server writes it, the dialog's preview and checks, the places of the settings that use a column, the settings without it, the names removed, and the reasons the column menu's items are off (columnmenu.js)."""
+"""JS: flagdialog.js, flagtexts.js and flagvalues.js, the flag columns' parts (Issue #387, #403): values and names written as the server writes them, the values read, the dialog's fields and checks, the places of the settings that use a column, the settings without it, the names removed, and the reasons the column menu's items are off (columnmenu.js)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.js.test_drawfile import SETTINGS
-from tests.shared.test_flag_names import VALUE_TEXTS
+from tests.shared.test_flag_names import BOUND_TEXTS, NAMES, VALUE_TEXTS
 
 pytestmark = pytest.mark.js
 
@@ -17,7 +17,7 @@ def test_the_threshold_is_written_as_the_server_writes_it(js_page: Page) -> None
     """`flagValueText` gives the server's `value_text` for every value of its table."""
     found = js_page.evaluate(
         """async (values) => {
-          const { flagValueText } = await import("/static/js/flagdialog.js");
+          const { flagValueText } = await import("/static/js/flagtexts.js");
           return values.map((v) => flagValueText(v));
         }""",
         [value for value, _ in VALUE_TEXTS],
@@ -25,25 +25,79 @@ def test_the_threshold_is_written_as_the_server_writes_it(js_page: Page) -> None
     assert found == [text for _, text in VALUE_TEXTS]
 
 
-def test_the_preview_and_the_threshold_read(js_page: Page) -> None:
-    """The preview is the name of the flag, cut after the operator while the value is unread; a value is a finite number as the axis dialog reads one."""
+def test_bounds_names_and_values_are_written_as_the_server_writes_them(js_page: Page) -> None:
+    """`boundText`, `flagName` and `flagTexts` give the server's `bound_text`, `flag_name` and `flag_texts` for every row of their tables."""
+    found = js_page.evaluate(
+        """async ([bounds, names]) => {
+          const m = await import("/static/js/flagtexts.js");
+          return {
+            bounds: bounds.map(([value, temporal]) => m.boundText(value, temporal)),
+            names: names.map(([column, op, value, temporal]) => [m.flagName(column, op, value, temporal), m.flagTexts(op, value, temporal)]),
+          };
+        }""",
+        [[[v, t] for v, t, _ in BOUND_TEXTS], [[c, o, v, t] for c, o, v, t, _, _ in NAMES]],
+    )
+    assert found["bounds"] == [text for _, _, text in BOUND_TEXTS]
+    assert found["names"] == [[name, list(texts)] for _, _, _, _, name, texts in NAMES]
+
+
+def test_the_values_read_and_the_body_sent(js_page: Page) -> None:
+    """A number or a date as the filter reads one, a range in order, any text for `=`, a keyword for `contains`; the body writes -0 as `-0.0`."""
     found = js_page.evaluate(
         """async () => {
-          const m = await import("/static/js/flagdialog.js");
+          const v = await import("/static/js/flagvalues.js");
+          const t = await import("/static/js/flagtexts.js");
           return {
-            previews: [m.flagPreview("Temperature", "ge", 10), m.flagPreview("Temperature", "lt", -3), m.flagPreview("T", "ge", null)],
-            reads: [" 10.50 ", "abc", "", "Infinity", "1e-5"].map((t) => m.readThreshold(t)),
+            reads: [
+              v.readCondition("ge", [" 10.50 "], null),
+              v.readCondition("ge", ["abc"], null),
+              v.readCondition("ge", [""], null),
+              v.readCondition("ge", ["Infinity"], null),
+              v.readCondition("ge", ["2026-10-31 15:00"], "datetime"),
+              v.readCondition("ge", ["10/31"], "date"),
+              v.readCondition("between", ["1", "10"], null),
+              v.readCondition("between", ["10", "1"], null),
+              v.readCondition("between", ["1", ""], null),
+              v.readCondition("eq", [""], null),
+              v.readCondition("contains", ["  "], null),
+              v.readCondition("contains", [" ab "], null),
+            ],
+            bodies: [
+              t.flagBody({ column: "a", op: "lt", value: 10.5 }),
+              t.flagBody({ column: 'q"x', op: "between", value: [-0, 3], labels: ["in", "out"], name: "n" }),
+              t.flagBody({ column: "c", op: "eq", value: "Tokyo" }),
+            ],
+            picker: [v.pickerValue("datetime", Date.UTC(2026, 9, 31, 15, 0, 1, 500)), v.pickerValue("time", 54_000_000), v.pickerValue("date", 0)],
           };
         }"""
     )
-    assert found["previews"] == ["Temperature_ge_10", "Temperature_lt_-3", "T_ge_"]
     assert found["reads"] == [
         {"value": 10.5},
         {"error": "数値を入れてください"},
+        {"empty": True},
         {"error": "数値を入れてください"},
-        {"error": "数値を入れてください"},
-        {"value": 0.00001},
+        {"value": 1_793_458_800_000},
+        {"error": "日時を入れてください"},
+        {"value": [1, 10]},
+        {"error": "範囲は [下限, 上限] にしてください"},
+        {"empty": True},
+        {"value": ""},
+        {"empty": True},
+        {"value": " ab "},
     ]
+    assert found["bodies"] == [
+        '{"column":"a","op":"lt","labels":null,"name":null,"value":10.5}',
+        '{"column":"q\\"x","op":"between","labels":["in","out"],"name":"n","value":[-0.0,3]}',
+        '{"column":"c","op":"eq","labels":null,"name":null,"value":"Tokyo"}',
+    ]
+    assert found["picker"] == ["2026-10-31T15:00:01.500", "15:00:00.000", "1970-01-01"]
+    errors = js_page.evaluate(
+        """async () => {
+          const { labelsError } = await import("/static/js/flagdialog.js");
+          return [["a", "b"], [" ", "b"], ["a ", " a"]].map((pair) => labelsError(pair));
+        }"""
+    )
+    assert errors == [None, "値の文字を入れてください", "両側の値の文字を変えてください"]
 
 
 def _places(page: Page, settings: dict, name: str) -> list[str]:
@@ -100,7 +154,7 @@ def test_the_settings_without_a_column_and_the_names_removed(js_page: Page) -> N
 
 
 def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
-    """`Create flag…` is of a number not temporal; `Delete flag` of a flag column; both wait for a conversion, the removal for a plot too."""
+    """`Create flag…` is of any column but a flag; `Delete flag` of a flag column; both wait for a conversion, the removal for a plot too."""
     found = js_page.evaluate(
         """async () => {
           const { flagRefusals } = await import("/static/js/columnmenu.js");
@@ -117,49 +171,75 @@ def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
     )
     assert found == [
         {"create": [], "remove": ["フラグ列だけ"]},
-        {"create": ["日時の列は対象外"], "remove": ["フラグ列だけ"]},
-        {"create": ["数値の列だけ"], "remove": ["フラグ列だけ"]},
-        {"create": ["数値の列だけ"], "remove": []},
-        {"create": ["数値の列だけ"], "remove": ["描画中"]},
+        {"create": [], "remove": ["フラグ列だけ"]},
+        {"create": [], "remove": ["フラグ列だけ"]},
+        {"create": ["フラグ列は対象外"], "remove": []},
+        {"create": ["フラグ列は対象外"], "remove": ["描画中"]},
         {"create": ["変換中"], "remove": ["フラグ列だけ", "描画中", "変換中"]},
     ]
 
 
-# Opens the dialog of the column `Temperature` on a stub of `/api/flags`:
-# it records each body and answers `window.flagAnswer` (`[status, body]`).
-OPEN = """async () => {
+# Opens the dialog of the column `window.flagColumn` (`Temperature`, a
+# float, by default) on stubs of the server: `/api/flags` records each body
+# and answers `window.flagAnswer` (`[status, body]`); `/api/summary` answers
+# `window.flagSummary`; `/api/filter-levels` answers `window.flagLevels`.
+OPEN = """async (column) => {
   const { FlagDialog } = await import("/static/js/flagdialog.js");
   window.flagBodies = [];
   window.flagAnswer = [200, { name: "Temperature_ge_10" }];
+  window.flagSummary = { numeric: true, min: 0, max: 100, integer: false, temporal: null };
+  window.flagLevels = { levels: [["Tokyo", 3], ["Toyama", 1]], truncated: false, n_levels: 2 };
+  window.flagAsked = [];
   window.fetch = async (url, init) => {
+    window.flagAsked.push(String(url));
+    if (String(url).startsWith("/api/summary")) return new Response(JSON.stringify(window.flagSummary));
+    if (String(url).startsWith("/api/filter-levels")) return new Response(JSON.stringify(window.flagLevels));
     window.flagBodies.push(JSON.parse(init.body));
     window.flagRaw = init.body;
     const [status, body] = window.flagAnswer;
     return new Response(JSON.stringify(body), { status });
   };
+  document.getElementById("flag-under-test")?.remove();
   const dialog = document.createElement("dialog");
   dialog.id = "flag-under-test";
   document.body.append(dialog);
   window.flagsCreated = [];
-  const flags = new FlagDialog(dialog, { created: (name) => { window.flagsCreated.push(name); } });
-  flags.open("Temperature");
+  window.flagDialog = new FlagDialog(dialog, { created: (name) => { window.flagsCreated.push(name); } });
+  window.flagDialog.open(column);
 }"""
+
+TEMPERATURE = {"name": "Temperature", "numeric": True, "temporal": None, "flag": False}
+
+
+def _open(page: Page, column: dict) -> Page:
+    page.evaluate(OPEN, column)
+    return page
+
+
+@pytest.fixture(autouse=True)
+def _remove_dialog(js_page: Page) -> Iterator[None]:
+    """Remove the dialog a test opened: a modal one left open makes the page of the next modules inert."""
+    yield
+    js_page.evaluate("document.getElementById('flag-under-test')?.remove()")
 
 
 @pytest.fixture
-def dialog(js_page: Page) -> Iterator[Page]:
-    """Open the dialog on the stub of the server; remove it after."""
-    js_page.evaluate(OPEN)
-    yield js_page
-    js_page.evaluate("document.getElementById('flag-under-test').remove()")
+def dialog(js_page: Page) -> Page:
+    """Open the dialog of ``Temperature`` on the stubs of the server."""
+    return _open(js_page, TEMPERATURE)
+
+
+def _sent(**changed: object) -> dict:
+    """Return the body of the flag of ``Temperature >= 10`` with `changed`."""
+    return {"column": "Temperature", "op": "ge", "labels": None, "name": None, "value": 10, **changed}
 
 
 def test_the_dialog_makes_a_flag_on_enter(dialog: Page) -> None:
-    """`>=` by default; the preview follows the fields; a value that is no number is told and turns Create off; Enter sends the flag and closes."""
+    """`>=` by default; the values and the name follow the fields; a value that is no number is told and turns Create off; Enter sends the flag and closes."""
     root = dialog.locator("#flag-under-test")
     expect(root.locator(".flag-column")).to_have_text("Temperature")
     expect(root.locator(".flag-op")).to_have_value("ge")
-    expect(root.locator(".flag-preview")).to_have_text("Temperature_ge_")
+    expect(root.locator(".flag-name")).to_have_value("Temperature_ge_")
     expect(root.locator(".flag-create")).to_be_disabled()
     value = root.locator(".flag-value")
     value.fill("abc")
@@ -168,11 +248,13 @@ def test_the_dialog_makes_a_flag_on_enter(dialog: Page) -> None:
     root.locator(".flag-op").select_option("lt")
     value.fill("10.0")
     expect(root.locator(".flag-value-error")).to_have_text("")
-    expect(root.locator(".flag-preview")).to_have_text("Temperature_lt_10")
+    expect(root.locator(".flag-name")).to_have_value("Temperature_lt_10")
+    expect(root.locator(".flag-held")).to_have_value("< 10")
+    expect(root.locator(".flag-other")).to_have_value(">= 10")
     root.locator(".flag-op").select_option("ge")
     value.press("Enter")
     expect(root).not_to_be_visible()
-    assert dialog.evaluate("window.flagBodies") == [{"column": "Temperature", "op": "ge", "value": 10}]
+    assert dialog.evaluate("window.flagBodies") == [_sent()]
     assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]
 
 
@@ -195,7 +277,7 @@ def test_a_flag_waiting_for_its_answer_is_not_sent_again(dialog: Page) -> None:
         """() => {
           const answer = window.fetch;
           window.fetch = async (url, init) => {
-            await new Promise((resolve) => { window.releaseFlag = resolve; });
+            if (String(url) === "/api/flags") await new Promise((resolve) => { window.releaseFlag = resolve; });
             return answer(url, init);
           };
         }"""
@@ -208,23 +290,129 @@ def test_a_flag_waiting_for_its_answer_is_not_sent_again(dialog: Page) -> None:
     value.press("Enter")
     dialog.evaluate("window.releaseFlag()")
     expect(root).not_to_be_visible()
-    assert dialog.evaluate("window.flagBodies") == [{"column": "Temperature", "op": "ge", "value": 10}]
+    assert dialog.evaluate("window.flagBodies") == [_sent()]
     assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]
 
 
 def test_minus_zero_is_written_and_sent_as_minus_zero(dialog: Page) -> None:
-    """-0 is `-0` in the preview, as Python's repr writes it, and goes as `-0.0`, which `JSON.stringify` would write as 0."""
+    """-0 is `-0` in the name, as Python's repr writes it, and goes as `-0.0`, which `JSON.stringify` would write as 0."""
     root = dialog.locator("#flag-under-test")
     root.locator(".flag-value").fill("-0")
-    expect(root.locator(".flag-preview")).to_have_text("Temperature_ge_-0")
+    expect(root.locator(".flag-name")).to_have_value("Temperature_ge_-0")
     root.locator(".flag-value").press("Enter")
     expect(root).not_to_be_visible()
-    assert dialog.evaluate("window.flagRaw") == '{"column":"Temperature","op":"ge","value":-0.0}'
+    assert dialog.evaluate("window.flagRaw") == '{"column":"Temperature","op":"ge","labels":null,"name":null,"value":-0.0}'
     assert dialog.evaluate("Object.is(window.flagBodies[0].value, -0)")
-    bodies = dialog.evaluate(
-        """async () => {
-          const { flagBody } = await import("/static/js/flagdialog.js");
-          return [flagBody("a", "lt", 10.5), flagBody('q"x', "ge", -3)];
-        }"""
+
+
+def test_fields_typed_in_are_kept_and_a_blank_one_follows_again(dialog: Page) -> None:
+    """The values and the name typed in stay as the condition changes; one typed blank is filled again once left, and follows the condition."""
+    root = dialog.locator("#flag-under-test")
+    value, held, other, name = (root.locator(c) for c in (".flag-value", ".flag-held", ".flag-other", ".flag-name"))
+    value.fill("10")
+    held.fill("warm")
+    name.fill("hot")
+    value.fill("20")
+    expect(held).to_have_value("warm")
+    expect(other).to_have_value("< 20")
+    expect(name).to_have_value("hot")
+    name.fill("")
+    expect(name).to_have_value("")
+    other.click()
+    expect(name).to_have_value("Temperature_ge_20")
+    value.fill("30")
+    expect(name).to_have_value("Temperature_ge_30")
+    root.locator(".flag-create").click()
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.flagBodies") == [_sent(value=30, labels=["warm", "< 30"])]
+
+
+def test_values_alike_turn_create_off(dialog: Page) -> None:
+    """Values typed alike are told and turn Create off; told apart, Create is on again."""
+    root = dialog.locator("#flag-under-test")
+    root.locator(".flag-value").fill("10")
+    root.locator(".flag-held").fill("x")
+    root.locator(".flag-other").fill(" x ")
+    expect(root.locator(".flag-label-error")).to_have_text("両側の値の文字を変えてください")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    root.locator(".flag-other").fill("y")
+    expect(root.locator(".flag-label-error")).to_have_text("")
+    expect(root.locator(".flag-create")).to_be_enabled()
+
+
+def test_a_range_follows_its_slider(dialog: Page) -> None:
+    """`between` shows two fields and a slider of two thumbs over the column's range; a reversed range is told; a thumb moved writes its field."""
+    root = dialog.locator("#flag-under-test")
+    expect(root.locator(".flag-slider input[type=range]")).to_have_count(1)
+    root.locator(".flag-op").select_option("between")
+    fields = root.locator(".flag-value")
+    expect(fields).to_have_count(2)
+    expect(root.locator(".flag-slider input[type=range]")).to_have_count(2)
+    fields.nth(0).fill("10")
+    fields.nth(1).fill("5")
+    expect(root.locator(".flag-value-error")).to_have_text("範囲は [下限, 上限] にしてください")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    root.locator(".flag-slider input[type=range]").nth(1).evaluate(
+        "(thumb) => { thumb.value = 500; thumb.dispatchEvent(new Event('input')); }"
     )
-    assert bodies == ['{"column":"a","op":"lt","value":10.5}', '{"column":"q\\"x","op":"ge","value":-3}']
+    expect(fields.nth(1)).to_have_value("50")
+    expect(root.locator(".flag-name")).to_have_value("Temperature_between_10_50")
+    expect(root.locator(".flag-held")).to_have_value("in [10, 50]")
+    root.locator(".flag-create").click()
+    assert dialog.evaluate("window.flagBodies") == [_sent(op="between", value=[10, 50])]
+
+
+def test_a_datetime_is_typed_as_text_or_picked(js_page: Page) -> None:
+    """A datetime column's field reads the filter's text; its button opens the browser's picker at the value typed, and a value picked is written back as text."""
+    js_page.evaluate("HTMLInputElement.prototype.showPicker = function () { window.picked = [this.type, this.value]; }")
+    _open(js_page, {"name": "at", "numeric": True, "temporal": "datetime", "flag": False})
+    root = js_page.locator("#flag-under-test")
+    value = root.locator(".flag-value")
+    value.fill("2026-10-31 15:00")
+    expect(root.locator(".flag-name")).to_have_value("at_ge_2026-10-31 15:00")
+    root.locator(".flag-picker").click()
+    # Chrome writes the value without the zero seconds.
+    assert js_page.evaluate("window.picked") == ["datetime-local", "2026-10-31T15:00"]
+    root.locator(".flag-picker-input").evaluate(
+        "(input) => { input.value = '2026-11-01T09:30'; input.dispatchEvent(new Event('change')); }"
+    )
+    expect(value).to_have_value("2026-11-01 09:30:00.000000")
+    expect(root.locator(".flag-held")).to_have_value(">= 2026-11-01 09:30")
+    value.fill("tomorrow")
+    expect(root.locator(".flag-value-error")).to_have_text("日時を入れてください")
+
+
+def test_a_categorical_column_takes_a_text_with_candidates(js_page: Page) -> None:
+    """A categorical column offers `=`, `!=` and `contains`; text typed for `=` lists the levels holding it, and one picked fills the field; the text may be empty."""
+    _open(js_page, {"name": "city", "numeric": False, "temporal": None, "flag": False})
+    root = js_page.locator("#flag-under-test")
+    expect(root.locator(".flag-op option")).to_have_text(["=", "!=", "contains"])
+    expect(root.locator(".flag-slider")).to_be_empty()
+    expect(root.locator(".flag-create")).to_be_enabled()
+    expect(root.locator(".flag-name")).to_have_value("city_eq_")
+    root.locator(".flag-value").fill("To")
+    expect(root.locator(".flag-candidate")).to_have_text(["Tokyo", "Toyama"])
+    root.locator(".flag-candidate").first.click()
+    expect(root.locator(".flag-value")).to_have_value("Tokyo")
+    expect(root.locator(".flag-name")).to_have_value("city_eq_Tokyo")
+    expect(root.locator(".flag-other")).to_have_value("!= Tokyo")
+    assert not any(url.startswith("/api/summary") for url in js_page.evaluate("window.flagAsked"))
+    root.locator(".flag-op").select_option("contains")
+    root.locator(".flag-value").fill(" ")
+    expect(root.locator(".flag-create")).to_be_disabled()
+
+
+def test_another_column_opens_with_nothing_typed(dialog: Page) -> None:
+    """What was typed for a column, then cancelled, is not the value of the next column opened."""
+    root = dialog.locator("#flag-under-test")
+    root.locator(".flag-value").fill("abc")
+    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    root.locator(".flag-cancel").click()
+    dialog.evaluate("window.flagDialog.open({ name: 'city', numeric: false, temporal: null, flag: false })")
+    expect(root.locator(".flag-value")).to_have_value("")
+    expect(root.locator(".flag-value-error")).to_have_text("")
+    expect(root.locator(".flag-name")).to_have_value("city_eq_")
+    root.locator(".flag-cancel").click()
+    dialog.evaluate("window.flagDialog.open({ name: 'Temperature', numeric: true, temporal: null, flag: false })")
+    expect(root.locator(".flag-value")).to_have_value("")
+    expect(root.locator(".flag-create")).to_be_disabled()

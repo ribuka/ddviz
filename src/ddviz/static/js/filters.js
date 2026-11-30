@@ -26,15 +26,13 @@ import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
 import { errorText } from "./notice.js";
 import { Popup } from "./popup.js";
+import { RangeSlider } from "./rangeslider.js";
 import { formatTemporal, isDateKind, parseTemporal } from "./temporal.js";
 
 const TICK_SETTLE_MS = 400;
-// Steps of a slider over the column's range.
-const STEPS = 1000;
 const SUMMARY_RETRY_MS = 300;
 // Most candidates a search lists (`ddviz.compute.levelindex.LISTED`).
 export const LISTED = 100;
-const MS_PER_DAY = 86_400_000;
 // Heights of the pane, lowest first: its head only (with the conditions in
 // words), below the column list (55% of the left pane at most, or the height
 // it was dragged to), and the whole left pane, the column list hidden. ▲ and
@@ -1081,32 +1079,15 @@ export class FilterPane {
       if (hasNulls(card)) body.append(this.nullRow(card, () => {}));
       return;
     }
-    const span = max - min;
-    const toStep = (v) => (span > 0 ? Math.round(((v - min) / span) * STEPS) : 0);
-    const fromStep = (s) => {
-      if (s <= 0) return min;
-      if (s >= STEPS) return max;
-      const v = min + (span * s) / STEPS;
-      // A date steps by days, as it is shown; a datetime or time keeps its
-      // microseconds (6 digits of milliseconds since 1970 are days).
-      if (temporal === "date") return Math.round(v / MS_PER_DAY) * MS_PER_DAY;
-      if (dates) return Math.round(v * 1000) / 1000;
-      return integer ? Math.round(v) : Number(v.toPrecision(6));
-    };
-    const slider = document.createElement("div");
-    slider.className = "filter-slider";
-    const fill = document.createElement("div");
-    fill.className = "filter-slider-fill";
-    const thumbs = [0, 1].map((i) => {
-      const input = document.createElement("input");
-      input.type = "range";
-      input.min = 0;
-      input.max = STEPS;
-      input.value = toStep(card.range[i]);
-      input.disabled = span === 0;
-      return input;
+    // Dragging moves the bounds; letting go sends them.
+    const slider = new RangeSlider(card.summary, card.range, {
+      input: (values) => {
+        card.range = values;
+        show();
+        this.updateSummary();
+      },
+      change: () => this.commit(),
     });
-    slider.append(fill, ...thumbs);
     const boxes = document.createElement("div");
     boxes.className = "filter-range";
     // A datetime's bounds are too long to sit side by side.
@@ -1126,26 +1107,11 @@ export class FilterPane {
     });
     boxes.append(inputs[0], "〜", inputs[1]);
     const show = () => {
+      slider.set(card.range);
       for (const i of [0, 1]) {
-        thumbs[i].value = toStep(card.range[i]);
         if (document.activeElement !== inputs[i]) inputs[i].value = toText(card.range[i]);
       }
-      const [a, b] = thumbs.map((t) => (Number(t.value) / STEPS) * 100);
-      fill.style.left = `${a}%`;
-      fill.style.width = `${b - a}%`;
     };
-    thumbs.forEach((thumb, i) => {
-      // Dragging moves the bounds; letting go sends them.
-      thumb.addEventListener("input", () => {
-        let step = Number(thumb.value);
-        const other = Number(thumbs[1 - i].value);
-        step = i === 0 ? Math.min(step, other) : Math.max(step, other);
-        card.range[i] = fromStep(step);
-        show();
-        this.updateSummary();
-      });
-      thumb.addEventListener("change", () => this.commit());
-    });
     inputs.forEach((input, i) => {
       input.addEventListener("change", () => {
         let value = fromText(input.value);
@@ -1171,7 +1137,7 @@ export class FilterPane {
       this.commit();
     });
     boxes.append(reset);
-    body.append(slider, boxes);
+    body.append(slider.element, boxes);
     if (hasNulls(card)) body.append(this.nullRow(card, () => {}));
     show();
   }

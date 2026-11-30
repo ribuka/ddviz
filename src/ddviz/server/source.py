@@ -26,7 +26,7 @@ from fastapi import HTTPException
 
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.errors import ensure_done
-from ddviz.server.flags import Flag, check_flag, new_flag
+from ddviz.server.flags import Flag, check_condition, new_flag
 from ddviz.server.join import (
     Join,
     JoinCheck,
@@ -40,7 +40,7 @@ from ddviz.server.joining import Joining
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
-from ddviz.shared.flags import flag_part_key, flag_texts
+from ddviz.shared.flags import flag_part_key
 from ddviz.shared.generated import part_key
 from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
@@ -249,7 +249,7 @@ class Source:
         """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`, `ddviz.shared.flags.flag_part_key`)."""
         flag = self._flag(column)
         if flag is not None:
-            return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value)
+            return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
         if self.joined is not None and column in self.joined.names:
             held = self.joined.names[column]
             return joined_part_key(self._dtypes[column], self.joined.id, held)
@@ -418,8 +418,8 @@ class Source:
                 flag.column,
                 flag.name,
                 flag.op,
-                flag.value,
-                list(flag_texts(flag.op, flag.value)),
+                list(flag.value) if isinstance(flag.value, tuple) else flag.value,
+                list(flag.labels),
                 [sources[i] for i in positions],
                 [parts[i] for i in positions],
             )
@@ -993,17 +993,21 @@ class Source:
             "added": list(join.names),
         }
 
-    async def create_flag(self, column: str, op: str, value: object) -> str:
+    async def create_flag(self, column: str, op: str, value: object, labels: object, name: str | None) -> str:
         """Add a flag column after the others (`ddviz.server.flags`); its parts are written when first used.
 
         Parameters
         ----------
         column : str
-            The numeric column to cut.
+            The column to cut.
         op : str
             The operator (`ddviz.shared.flags.OPS`).
         value : object
-            The threshold as sent.
+            The threshold, the range or the text as sent.
+        labels : object
+            The values as sent; None for the default.
+        name : str or None
+            The name; None or blank for the default.
 
         Returns
         -------
@@ -1014,13 +1018,13 @@ class Source:
         ------
         fastapi.HTTPException
             409 ``converting`` while the plot pool converts; 400 as
-            `ddviz.server.flags.check_flag` and `new_flag` refuse.
+            `ddviz.server.flags.check_condition` and `new_flag` refuse.
         """
         schema = {c["name"]: c for c in await self.schema()}
         if self.converting:
             raise HTTPException(409, "converting")
-        number = check_flag(column, op, value, schema)
-        flag = new_flag(column, op, number, self.flags, list(schema))
+        checked, temporal = check_condition(column, op, value, schema)
+        flag = new_flag((column, op, checked), temporal, labels, name, self.flags, list(schema))
         self.flags.append(flag)
         self._dtypes[flag.name] = "String"
         added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
