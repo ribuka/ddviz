@@ -167,3 +167,28 @@ def test_a_file_s_flags_by_expression_are_made_again(js_page: Page) -> None:
     ]
     assert found["refused"] == []
     assert found["title"] == "式：E"
+
+
+def test_the_dialog_stays_open_while_create_waits(dialog: Page) -> None:
+    """While Create waits for its answer, Cancel is off and Escape does not close the dialog; the answer then closes it and the flag made is told (PR #406 review)."""
+    dialog.evaluate(
+        """() => {
+          const answer = window.fetch;
+          window.fetch = async (url, init) => {
+            if (url === "/api/flags/expression") await new Promise((resolve) => { window.release = resolve; });
+            return answer(url, init);
+          };
+        }"""
+    )
+    root = dialog.locator("#expr-under-test")
+    root.locator(".flag-expression-text").fill('(pl.col("a") > 1).alias("f")')
+    expect(root.locator(".flag-create")).to_be_enabled()
+    root.locator(".flag-create").click()
+    expect(root.locator(".flag-cancel")).to_be_disabled()
+    dialog.keyboard.press("Escape")
+    expect(root).to_be_visible()
+    dialog.evaluate("window.release()")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.made") == ["heat"]
+    dialog.evaluate("window.exprDialog.open()")
+    expect(root.locator(".flag-cancel")).to_be_enabled()

@@ -45,7 +45,8 @@ export function attachFlagExpressionKey(canOpen, open) {
 // conversion, which no plot result takes away). The expression is checked once
 // typing paused; while it is wrong, unchecked or blank, Create is off. A
 // refusal of Create tells the server's reason, and the dialog stays open;
-// Escape and Cancel close it without making one.
+// Escape and Cancel close it without making one, but not while Create
+// waits: its answer would be dropped with the flag made (PR #406 review).
 export class FlagExpressionDialog {
   constructor(dialog, { created, answered = () => {}, toasts = null }) {
     this.dialog = dialog;
@@ -62,6 +63,9 @@ export class FlagExpressionDialog {
     dialog.addEventListener("close", () => {
       this.generation++;
       clearTimeout(this.timer);
+    });
+    dialog.addEventListener("cancel", (event) => {
+      if (this.sending) event.preventDefault();
     });
   }
 
@@ -83,10 +87,10 @@ export class FlagExpressionDialog {
     this.error = make("div", "join-error flag-error");
     this.createButton = make("button", "primary flag-create", "Create");
     this.createButton.type = "button";
-    const cancel = make("button", "flag-cancel", "Cancel");
-    cancel.type = "button";
+    this.cancelButton = make("button", "flag-cancel", "Cancel");
+    this.cancelButton.type = "button";
     const buttons = make("div", "join-buttons");
-    buttons.append(this.createButton, cancel);
+    buttons.append(this.createButton, this.cancelButton);
     this.dialog.replaceChildren(title, this.field, this.problem, this.error, buttons);
     this.field.addEventListener("input", () => this.typed());
     this.field.addEventListener("keydown", (event) => {
@@ -95,7 +99,7 @@ export class FlagExpressionDialog {
       this.create();
     });
     this.createButton.addEventListener("click", () => this.create());
-    cancel.addEventListener("click", () => this.dialog.close());
+    this.cancelButton.addEventListener("click", () => this.dialog.close());
   }
 
   // Opens the dialog with an empty field.
@@ -125,6 +129,7 @@ export class FlagExpressionDialog {
 
   update() {
     this.createButton.disabled = this.sending || !this.ok;
+    this.cancelButton.disabled = this.sending;
   }
 
   // Asks whether the expression can make a flag (`確かめています…` in the

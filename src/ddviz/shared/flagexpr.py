@@ -262,6 +262,7 @@ class _Checker:
         if isinstance(func.value, ast.Name) and func.value.id == "pl" and func.attr == "col":
             self._col(node)
             return
+        self._arguments(node)
         for keyword in node.keywords:
             if keyword.arg not in KEYWORDS:
                 raise self.refuse(f"使えない引数です：{keyword.arg or '**'}", keyword)
@@ -271,6 +272,24 @@ class _Checker:
                 raise self.refuse("使えない書き方です：*", arg)
             self.check(arg)
         self.check(func)
+
+    def _arguments(self, node: ast.Call) -> None:
+        """Refuse the arguments of a method that would read other rows (PR #406 review).
+
+        ``is_in`` of an expression takes the values of every row of the file
+        as its set: it takes a list or a tuple of constants only.
+        ``fill_null`` takes a second positional argument as its strategy
+        (``"forward"`` reads the row before): it takes its value alone.
+        """
+        method = node.func.attr
+        if isinstance(node.func.value, ast.Name):
+            return
+        if method == "is_in":
+            constants = node.args and isinstance(node.args[0], ast.List | ast.Tuple)
+            if len(node.args) != 1 or not constants or not all(isinstance(e, ast.Constant) for e in node.args[0].elts):
+                raise self.refuse("is_in には定数のリストを 1 つ書いてください", node)
+        if method == "fill_null" and len(node.args) != 1:
+            raise self.refuse("fill_null には値を 1 つ書いてください", node)
 
     def _col(self, node: ast.Call) -> None:
         """Check ``pl.col("<column>")`` and keep the column."""

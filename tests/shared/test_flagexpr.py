@@ -68,7 +68,12 @@ REFUSED = [
     ('pl.col("a").round(**{"decimals": 1}).alias("y")', "使えない引数です：**", (1, 18), (1, 35)),
     ('pl.col("a").cast(pl.Int64, wrap=True).alias("y")', "使えない引数です：wrap", (1, 27), (1, 36)),
     ('(lambda: 1)().alias("y")', "使えない書き方です：呼び出し", (1, 0), (1, 13)),
-    ('pl.col("a").is_in(*[1]).alias("y")', "使えない書き方です：*", (1, 18), (1, 22)),
+    ('pl.col("a").round(*[1]).alias("y")', "使えない書き方です：*", (1, 18), (1, 22)),
+    ('pl.col("a").is_in(pl.col("b")).alias("f")', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 30)),
+    ('pl.col("a").is_in([pl.col("b")]).alias("f")', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 32)),
+    ('pl.col("a").is_in([1], True).alias("f")', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 28)),
+    ('pl.col("a").fill_null(None, "forward").alias("f")', "fill_null には値を 1 つ書いてください", (1, 0), (1, 38)),
+    ('pl.col("a").fill_null().alias("f")', "fill_null には値を 1 つ書いてください", (1, 0), (1, 23)),
     ('(pl.col("a") @ pl.col("b")).alias("y")', "使えない演算子です：MatMult", (1, 1), (1, 26)),
 ]
 
