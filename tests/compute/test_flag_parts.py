@@ -150,6 +150,7 @@ def test_a_temporal_column_compares_its_numbers(
         (pl.String, ["Tokyo", "tokyo", "Osaka", None, ""], "ne", "Tokyo", [False, True, True, None, True]),
         (pl.String, ["a", ""], "eq", "", [False, True]),
         (pl.Boolean, [True, False, None], "eq", "true", [True, False, None]),
+        (pl.Boolean, [True, False, None], "ne", "true", [False, True, None]),
         (pl.Int32, [1, 2], "eq", "1", [True, False]),
         (
             pl.String,
@@ -159,7 +160,7 @@ def test_a_temporal_column_compares_its_numbers(
             [True, True, True, False, None],
         ),
     ],
-    ids=["eq", "ne", "eq-empty", "eq-boolean", "eq-number-as-text", "contains-keywords"],
+    ids=["eq", "ne", "eq-empty", "eq-boolean", "ne-boolean", "eq-number-as-text", "contains-keywords"],
 )
 def test_a_categorical_column_compares_its_text(
     tmp_path: Path, dtype: pl.DataType, values: list, op: str, value: str, expected: list
@@ -176,3 +177,36 @@ def test_the_values_written_are_those_given(tmp_path: Path) -> None:
     out.mkdir()
     run_flag(FlagTask("t", "hot", "eq", "Tokyo", ["east", "west"], sources, parts), out, lambda _: None)
     assert pl.read_parquet(parts[0])["hot"].to_list() == ["east", "west"]
+
+
+#: Per kind of numeric or temporal column: its type, 4 values in order, and their numbers as a flag compares them.
+KINDS = {
+    "float": (pl.Float64, [1.0, 2.0, 3.0, 4.0], [1.0, 2.0, 3.0, 4.0]),
+    "integer": (pl.Int64, [1, 2, 3, 4], [1, 2, 3, 4]),
+    "datetime": (
+        pl.Datetime("us"),
+        [(AT + dt.timedelta(hours=k)).replace(tzinfo=None) for k in range(4)],
+        [AT_MS + k * 3_600_000 for k in range(4)],
+    ),
+    "date": (pl.Date, [dt.date(1970, 1, 1 + k) for k in range(4)], [k * DAY_MS for k in range(4)]),
+    "time": (pl.Time, [dt.time(k) for k in range(4)], [k * 3_600_000.0 for k in range(4)]),
+    "duration": (pl.Duration("ms"), [dt.timedelta(seconds=k) for k in range(4)], [float(k) for k in range(4)]),
+}
+#: Per operator, whether a number holds of the condition with the value.
+HOLDS = {
+    "gt": lambda x, v: x > v,
+    "ge": lambda x, v: x >= v,
+    "lt": lambda x, v: x < v,
+    "le": lambda x, v: x <= v,
+    "between": lambda x, v: v[0] <= x <= v[1],
+}
+
+
+@pytest.mark.parametrize("op", list(HOLDS))
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_every_kind_takes_every_operator(tmp_path: Path, kind: str, op: str) -> None:
+    """Each numeric and temporal kind takes each of the 5 operators by its numbers, the 2nd value as the threshold and the 2nd to 3rd as the range; null takes null."""
+    dtype, values, numbers = KINDS[kind]
+    value = [numbers[1], numbers[2]] if op == "between" else numbers[1]
+    expected = [HOLDS[op](x, value) for x in numbers] + [None]
+    assert _flags(tmp_path, [*values, None], dtype, op, value) == expected

@@ -97,6 +97,9 @@ export class FlagValues {
     this.column = column;
     this.temporal = column.numeric ? column.temporal : null;
     this.summary = null;
+    // Another column: nothing typed for the last one is kept.
+    this.inputs = [];
+    this.error.textContent = "";
     this.setOp(op);
     if (column.numeric) this.loadSummary(this.generation);
   }

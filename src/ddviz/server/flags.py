@@ -169,21 +169,24 @@ def check_labels(labels: object, default: tuple[str, str]) -> tuple[str, str]:
 
 
 def _column_name(name: str | None, default: str, taken: set[str]) -> str:
-    """Return the name of a new flag: `name` without white space at either end, or the first free one of `default` when it is None or blank.
+    """Return the name of a new flag: `name` as given, or the first free one of `default` when it is None or blank.
+
+    A name is kept as given, white space included, so that a default name
+    saved (``city_eq_Tokyo `` of the text ``Tokyo ``) and sent back by the
+    file of the drawing settings names the flag alike.
 
     Raises
     ------
     fastapi.HTTPException
         400 for a name starting with NUL and one a column has.
     """
-    chosen = (name or "").strip()
-    if not chosen:
+    if name is None or not name.strip():
         return free_name(default, default, taken)
-    if chosen.startswith("\0"):
-        raise HTTPException(400, f"使えない列名です：{chosen}")
-    if chosen in taken:
-        raise HTTPException(400, f"既にある列名です：{chosen}")
-    return chosen
+    if name.startswith("\0"):
+        raise HTTPException(400, f"使えない列名です：{name}")
+    if name in taken:
+        raise HTTPException(400, f"既にある列名です：{name}")
+    return name
 
 
 def new_flag(

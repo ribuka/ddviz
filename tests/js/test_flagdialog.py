@@ -400,3 +400,19 @@ def test_a_categorical_column_takes_a_text_with_candidates(js_page: Page) -> Non
     root.locator(".flag-op").select_option("contains")
     root.locator(".flag-value").fill(" ")
     expect(root.locator(".flag-create")).to_be_disabled()
+
+
+def test_another_column_opens_with_nothing_typed(dialog: Page) -> None:
+    """What was typed for a column, then cancelled, is not the value of the next column opened."""
+    root = dialog.locator("#flag-under-test")
+    root.locator(".flag-value").fill("abc")
+    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    root.locator(".flag-cancel").click()
+    dialog.evaluate("window.flagDialog.open({ name: 'city', numeric: false, temporal: null, flag: false })")
+    expect(root.locator(".flag-value")).to_have_value("")
+    expect(root.locator(".flag-value-error")).to_have_text("")
+    expect(root.locator(".flag-name")).to_have_value("city_eq_")
+    root.locator(".flag-cancel").click()
+    dialog.evaluate("window.flagDialog.open({ name: 'Temperature', numeric: true, temporal: null, flag: false })")
+    expect(root.locator(".flag-value")).to_have_value("")
+    expect(root.locator(".flag-create")).to_be_disabled()

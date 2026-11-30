@@ -116,7 +116,7 @@ def _listed(client: TestClient) -> dict[str, dict]:
         ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "値の文字を入れてください"),
         ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
         ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "既にある列名です：x"),
-        ({"column": "t", "op": "ge", "value": 1, "name": f" {FLAG} "}, f"既にある列名です：{FLAG}"),
+        ({"column": "t", "op": "ge", "value": 1, "name": FLAG}, f"既にある列名です：{FLAG}"),
         ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "使えない列名です：\0a"),
     ],
     ids=[
@@ -334,9 +334,9 @@ def test_flags_of_a_date_a_text_and_a_range(serve: Callable[..., AbstractContext
 
 
 def test_the_values_and_the_name_given(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
-    """Values and a name given are taken without white space at either end; a blank name takes the default; the same condition with other values is another flag; the file keeps them."""
+    """Values given are taken without white space at either end, a name as given; a blank name takes the default; the same condition with other values is another flag; the file keeps them."""
     with serve([data]) as client:
-        body = {"column": "t", "op": "ge", "value": 10, "labels": [" hot ", "cold"], "name": " heat "}
+        body = {"column": "t", "op": "ge", "value": 10, "labels": [" hot ", "cold"], "name": "heat"}
         assert client.post("/api/flags", json=body).json() == {"name": "heat"}
         assert _series(client, "heat") == ["cold", "hot"]
         again = client.post("/api/flags", json={**body, "name": "heat2"})
@@ -355,3 +355,16 @@ def test_the_values_and_the_name_given(serve: Callable[..., AbstractContextManag
             "labels": ["hot", "cold"],
             "name": "heat",
         }
+
+
+def test_a_default_name_with_white_space_comes_back_alike(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The default name of a text ending in a space keeps it; sent back as the file of the drawing settings sends it, the flag takes the same name."""
+    with serve([data]) as client:
+        made = _create(client, "label", "eq", "p ")
+        assert made == "label_eq_p "
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": [made]}).json()["source"]["flags"][0]
+        assert client.post("/api/flags/delete", json={"name": made}).status_code == 200
+        again = {k: saved[k] for k in ("column", "op", "value", "labels", "name")}
+        assert client.post("/api/flags", json=again).json() == {"name": "label_eq_p "}
