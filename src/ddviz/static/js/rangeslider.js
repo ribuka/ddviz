@@ -31,10 +31,11 @@ export function sliderScale({ min, max, integer, temporal }) {
 }
 
 // The slider of a column summed up in `summary`, at `values` (one value or
-// two, the lower first). Dragging a thumb calls `input(values)` with the
-// values moved (the thumbs of a range do not cross); letting it go calls
-// `change(values)`. With one thumb, the bar is filled from the thumb up
-// (`side` "above") or down ("below"). `element` is the slider to place.
+// two, the lower first). Dragging a thumb calls `input(values, i)` with the
+// values moved and the thumb's index (the thumbs of a range do not cross);
+// letting it go calls `change(values)`. With one thumb, the bar is filled
+// from the thumb up (`side` "above") or down ("below"). `element` is the
+// slider to place.
 export class RangeSlider {
   constructor(summary, values, { input = () => {}, change = () => {}, side = "above" } = {}) {
     this.scale = sliderScale(summary);
@@ -55,7 +56,7 @@ export class RangeSlider {
     this.values = [...values];
     this.thumbs.forEach((thumb, i) => {
       thumb.addEventListener("input", () => {
-        input(this.move(i, Number(thumb.value)));
+        input(this.move(i, Number(thumb.value)), i);
       });
       thumb.addEventListener("change", () => change([...this.values]));
     });

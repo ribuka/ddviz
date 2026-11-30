@@ -1,4 +1,4 @@
-"""Routes of the flag columns (Issue #387): make one from a numeric column and a threshold, and remove one (`ddviz.server.source.Source.create_flag`, `delete_flag`)."""
+"""Routes of the flag columns (Issue #387): make one from a column and a condition, and remove one (`ddviz.server.source.Source.create_flag`, `delete_flag`)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,11 @@ def flags_router(source: Source) -> APIRouter:
     @router.post("/api/flags")
     async def create(request: FlagRequest) -> dict:
         """Add a flag column after the others and return its name."""
-        return {"name": await source.create_flag(request.column, request.op, request.value)}
+        return {
+            "name": await source.create_flag(
+                request.column, request.op, request.value, request.labels, request.name
+            )
+        }
 
     @router.post("/api/flags/delete")
     async def delete(request: FlagDeleteRequest) -> dict:

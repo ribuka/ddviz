@@ -18,7 +18,7 @@
 // lists the column closes the menu.
 import { beginDrag } from "./builder.js";
 import { closeColumnMenuIfGone } from "./columnmenu.js";
-import { flagValueText, OPERATORS } from "./flagdialog.js";
+import { flagTitle } from "./flagtexts.js";
 
 import { Popup } from "./popup.js";
 import { attachSearchHistory } from "./searchhistory.js";
@@ -186,13 +186,6 @@ function showColumns(list, found, placed, onMenu, label) {
     if (flag) mark.title = flagTitle(flag);
   }
   found.columns.forEach((column, i) => showShare(list.children[i], column, found.shares, found.rows));
-}
-
-// Returns the title of the mark of a flag column defined by `flag`
-// (`{column, op, value}`): `フラグ：<column> <sign> <v>`.
-export function flagTitle(flag) {
-  const sign = OPERATORS.find(([op]) => op === flag.op)[1];
-  return `フラグ：${flag.column} ${sign} ${flagValueText(flag.value)}`;
 }
 
 function columnItem(column, placed, onMenu) {

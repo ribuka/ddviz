@@ -1,4 +1,4 @@
-"""The flag columns of the input: make, use and remove them (`ddviz.server.source.Source.create_flag`, Issue #387)."""
+"""The flag columns of the input: make, use and remove them (`ddviz.server.source.Source.create_flag`, Issue #387, #403)."""
 
 from __future__ import annotations
 
@@ -89,11 +89,12 @@ def _listed(client: TestClient) -> dict[str, dict]:
     ("body", "detail"),
     [
         ({"column": "none", "op": "ge", "value": 10}, "列がありません：none"),
-        ({"column": "label", "op": "ge", "value": 10}, "数値の列ではありません：label"),
-        ({"column": "day", "op": "ge", "value": 10}, "数値の列ではありません：day"),
-        ({"column": "t_ge_10", "op": "ge", "value": 10}, "数値の列ではありません：t_ge_10"),
-        ({"column": FLAG, "op": "ge", "value": 10}, f"数値の列ではありません：{FLAG}"),
-        ({"column": "t", "op": "eq", "value": 10}, "知らない演算子です：eq"),
+        ({"column": "label", "op": "ge", "value": 10}, "この列では使えない演算子です：ge"),
+        ({"column": "day", "op": "eq", "value": "x"}, "この列では使えない演算子です：eq"),
+        ({"column": "t_ge_10", "op": "between", "value": [1, 2]}, "この列では使えない演算子です：between"),
+        ({"column": FLAG, "op": "eq", "value": "x"}, f"フラグ列は対象外です：{FLAG}"),
+        ({"column": "t", "op": "contains", "value": "1"}, "この列では使えない演算子です：contains"),
+        ({"column": "t", "op": "in", "value": 10}, "知らない演算子です：in"),
         ({"column": "t", "op": "ge", "value": True}, "値は有限な数にしてください"),
         ({"column": "t", "op": "ge", "value": "10"}, "値は有限な数にしてください"),
         ({"column": "t", "op": "ge", "value": None}, "値は有限な数にしてください"),
@@ -101,16 +102,34 @@ def _listed(client: TestClient) -> dict[str, dict]:
         ('{"column": "t", "op": "ge", "value": Infinity}', "値は有限な数にしてください"),
         ({"column": "t", "op": "ge", "value": 10**400}, "値は有限な数にしてください"),
         ({"column": "t", "op": "ge", "value": 10.0}, f"同じフラグがあります：{FLAG}"),
+        ({"column": "t", "op": "between", "value": 1}, "範囲は [下限, 上限] にしてください"),
+        ({"column": "t", "op": "between", "value": [1]}, "範囲は [下限, 上限] にしてください"),
+        ({"column": "t", "op": "between", "value": [3, 1]}, "範囲は [下限, 上限] にしてください"),
+        ({"column": "t", "op": "between", "value": [1, "2"]}, "範囲は [下限, 上限] にしてください"),
+        ('{"column": "t", "op": "between", "value": [1, Infinity]}', "範囲は [下限, 上限] にしてください"),
+        ({"column": "label", "op": "eq", "value": 1}, "値は文字列にしてください"),
+        ({"column": "label", "op": "contains", "value": "  "}, "含む文字を入れてください"),
+        ({"column": "label", "op": "contains", "value": None}, "含む文字を入れてください"),
+        ({"column": "t", "op": "ge", "value": 1, "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
+        ({"column": "t", "op": "ge", "value": 1, "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
+        ({"column": "t", "op": "ge", "value": 1, "labels": ["a", 1]}, "値の文字は 2 つの文字列にしてください"),
+        ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "値の文字を入れてください"),
+        ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
+        ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "既にある列名です：x"),
+        ({"column": "t", "op": "ge", "value": 1, "name": f" {FLAG} "}, f"既にある列名です：{FLAG}"),
+        ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "使えない列名です：\0a"),
     ],
     ids=[
-        "no-column", "categorical", "temporal", "text", "flag", "op", "bool", "text-value", "null", "nan", "inf",
-        "huge", "same",
+        "no-column", "categorical", "temporal", "text", "flag", "number-contains", "op", "bool", "text-value",
+        "null", "nan", "inf", "huge", "same", "range-number", "range-one", "range-reversed", "range-text",
+        "range-inf", "eq-number", "contains-blank", "contains-null", "labels-one", "labels-text", "labels-number",
+        "labels-blank", "labels-alike", "name-taken", "name-of-a-flag", "name-nul",
     ],
 )
 def test_a_flag_that_cannot_be_made_is_refused(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path, body: dict | str, detail: str
 ) -> None:
-    """A column the input lacks or that is not a number, an unknown operator, a threshold that is no finite number and a flag of the same definition are refused, and nothing changes.
+    """A column the input lacks, a flag column, an operator unknown or of another kind of column, a value of the wrong shape, values blank or alike, a name taken or starting with NUL and a flag of the same definition are refused, and nothing changes.
 
     NaN and the infinities go as the text Python's JSON writes for them.
     """
@@ -157,7 +176,7 @@ def _source_converting(tmp_path: Path) -> Source:
 def test_a_flag_waits_for_a_conversion(tmp_path: Path) -> None:
     """While the plot pool converts, a flag is neither made nor removed (409 ``converting``)."""
     source = _source_converting(tmp_path)
-    for call in (source.create_flag("t", "ge", 10), source.delete_flag("t_ge_10")):
+    for call in (source.create_flag("t", "ge", 10, None, None), source.delete_flag("t_ge_10")):
         with pytest.raises(HTTPException) as caught:
             asyncio.run(call)
         assert (caught.value.status_code, caught.value.detail) == (409, "converting")
@@ -191,7 +210,7 @@ def test_flags_come_last_and_a_join_names_around_them(
             }
         listed = client.get("/api/columns", params={"kind": "categorical"}).json()
         assert [c["name"] for c in listed["columns"]][-4:] == flags
-        assert listed["flags"]["w_ge_1"] == {"column": "w", "op": "ge", "value": 1.0}
+        assert listed["flags"]["w_ge_1"] == {"column": "w", "op": "ge", "value": 1.0, "labels": [">= 1", "< 1"]}
         meta = plot_body(client, {**XY, "color": "w_ge_1"})["meta"]
         assert meta["series"] == ["< 1", ">= 1"]
 
@@ -263,7 +282,9 @@ def test_a_flag_is_used_as_any_column_and_its_parts_come_back(
         saved = client.post("/api/draw-file", json={"settings": {}, "columns": [FLAG]})
         assert saved.status_code == 200, saved.text
         content = saved.json()
-        assert content["source"]["flags"] == [{"column": "t", "op": "ge", "value": 10.0, "name": FLAG}]
+        assert content["source"]["flags"] == [
+            {"kind": "condition", "column": "t", "op": "ge", "value": 10.0, "labels": [">= 10", "< 10"], "name": FLAG}
+        ]
         assert content["columns"] == {FLAG: "categorical"}
 
 
@@ -281,3 +302,56 @@ def test_minus_zero_is_a_threshold_of_its_own(
         assert meta["series"] == ["< -0", ">= -0"]
         saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["t_ge_-0"]})
         assert '"value":-0.0' in saved.text.replace(" ", "")
+
+
+# ---- other columns, ranges, values and names (Issue #403) ----
+
+
+def _series(client: TestClient, name: str) -> list[str]:
+    return plot_body(client, {**XY, "color": name}, show_null_rows={"color": False})["meta"]["series"]
+
+
+def test_flags_of_a_date_a_text_and_a_range(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """A date column takes a range of its milliseconds, a categorical one a value or keywords, a number a range; each plots and shows in the table."""
+    day = 86_400_000
+    jan3 = 20_456 * day  # 2026-01-03
+    dates = "day_between_2026-01-03_2026-01-04"
+    inside, outside = "in [2026-01-03, 2026-01-04]", "not in [2026-01-03, 2026-01-04]"
+    with serve([data]) as client:
+        assert _create(client, "day", "between", [jan3, jan3 + day]) == dates
+        assert _series(client, dates) == [inside, outside]
+        assert _create(client, "label", "eq", "p") == "label_eq_p"
+        assert _series(client, "label_eq_p") == ["!= p", "= p"]
+        assert _create(client, "label", "contains", "Q") == "label_contains_Q"
+        assert _series(client, "label_contains_Q") == ["contains Q", "not contains Q"]
+        assert _create(client, "n", "between", [5, 10]) == "n_between_5_10"
+        meta = plot_body(client, {**XY, "color": "n_between_5_10"}, show_null_rows={"color": True})["meta"]
+        assert meta["series"] == ["in [5, 10]", "not in [5, 10]", MISSING]
+        task = plot_body(client, XY)["meta"]["task"]
+        values = table_values(first_table_page(client, task))
+        assert values["label_eq_p"] == ["!= p", "= p", "!= p", "= p", "!= p", "= p", "!= p"]
+        assert values[dates][:4] == [outside, outside, inside, inside]
+
+
+def test_the_values_and_the_name_given(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """Values and a name given are taken without white space at either end; a blank name takes the default; the same condition with other values is another flag; the file keeps them."""
+    with serve([data]) as client:
+        body = {"column": "t", "op": "ge", "value": 10, "labels": [" hot ", "cold"], "name": " heat "}
+        assert client.post("/api/flags", json=body).json() == {"name": "heat"}
+        assert _series(client, "heat") == ["cold", "hot"]
+        again = client.post("/api/flags", json={**body, "name": "heat2"})
+        assert again.json()["detail"] == "同じフラグがあります：heat"
+        assert _create(client, "t", "ge", 10) == FLAG
+        blank = client.post("/api/flags", json={"column": "t", "op": "lt", "value": 10, "name": "  "})
+        assert blank.json() == {"name": "t_lt_10"}
+        flags = client.get("/api/columns").json()["flags"]
+        assert flags["heat"] == {"column": "t", "op": "ge", "value": 10.0, "labels": ["hot", "cold"]}
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["heat"]}).json()
+        assert saved["source"]["flags"][0] == {
+            "kind": "condition",
+            "column": "t",
+            "op": "ge",
+            "value": 10.0,
+            "labels": ["hot", "cold"],
+            "name": "heat",
+        }

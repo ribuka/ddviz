@@ -28,8 +28,7 @@ const ITEMS = [
   ["wrap", "set", "Add to Wrap"],
 ];
 const PLACED = "既に配置済み";
-const TEMPORAL = "日時の列は対象外";
-const NOT_NUMERIC = "数値の列だけ";
+const FLAG = "フラグ列は対象外";
 const NOT_FLAG = "フラグ列だけ";
 const PLOTTING = "描画中";
 const CONVERTING = "変換中";
@@ -68,8 +67,7 @@ export function closeColumnMenuIfGone(names) {
 // converting}`): `{create, remove}`, each empty when it can.
 export function flagRefusals(column, busy) {
   const create = [];
-  if (column.temporal) create.push(TEMPORAL);
-  else if (!column.numeric) create.push(NOT_NUMERIC);
+  if (column.flag) create.push(FLAG);
   if (busy.converting) create.push(CONVERTING);
   const remove = [];
   if (!column.flag) remove.push(NOT_FLAG);
@@ -146,7 +144,7 @@ export function openColumnMenu(event, column, builder, filters, flags) {
   const refusals = flagRefusals(column, flags.busy());
   menu.append(
     menuSeparator(),
-    flagItem("Create flag…", refusals.create, () => flags.create(column.name)),
+    flagItem("Create flag…", refusals.create, () => flags.create(column)),
     flagItem("Delete flag", refusals.remove, () => flags.remove(column.name)),
   );
   popup.open(menu, event);

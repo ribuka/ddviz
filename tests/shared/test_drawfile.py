@@ -128,7 +128,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 6,
+        "version": 7,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -194,15 +194,16 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 6)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 6)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 6)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 6)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 6)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 7)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 7)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 7)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 7)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 7)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 7)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
-        "version-2", "version-3", "version-4", "version-5",
+        "version-2", "version-3", "version-4", "version-5", "version-6",
     ],
 
 )
@@ -438,23 +439,27 @@ def test_draw_file_io_writes_no_relative_join_on_another_drive(tmp_path: Path) -
     assert written["source"]["relative"] == ["a.parquet"]
 
 
-# ---- the flag columns (Issue #387) ----
+# ---- the flag columns (Issue #387, #403) ----
 
 #: A flag column, as the file's `build` is given it and keeps it.
-FLAG = {"column": "temp", "op": "ge", "value": 10.0, "name": "temp_ge_10"}
+FLAG = {"kind": "condition", "column": "temp", "op": "ge", "value": 10.0, "labels": [">= 10", "< 10"], "name": "temp_ge_10"}
 
 
 def test_build_writes_the_flags_in_their_order() -> None:
-    """The flag columns are kept in the order given, their 4 keys only; none is an empty list."""
-    other = {"column": "temp", "op": "lt", "value": -3, "name": "temp_lt_-3", "extra": 1}
-    content = build(SETTINGS, COLUMNS, [r"D:\data\a.parquet"], False, None, "0", flags=[FLAG, other])
+    """The flag columns are kept in the order given, their 6 keys only; none is an empty list."""
+    other = {**FLAG, "op": "lt", "value": -3, "name": "temp_lt_-3", "extra": 1}
+    content = build(SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0", flags=[FLAG, other])
     assert content["source"]["flags"] == [FLAG, {k: other[k] for k in FLAG}]
-    assert build(SETTINGS, COLUMNS, [r"D:\data\a.parquet"], False, None, "0")["source"]["flags"] == []
+    assert build(SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0")["source"]["flags"] == []
 
 
 def test_parse_reads_the_flags() -> None:
-    """Flags of each operator, with an integer or a float threshold, read back in their order."""
-    flags = [{**FLAG, "op": op, "value": value} for op, value in (("gt", 1), ("ge", 10.5), ("lt", -3), ("le", 0))]
+    """Flags of each operator, with the value of its shape, read back in their order."""
+    values = (
+        ("gt", 1), ("ge", 10.5), ("lt", -3), ("le", 0), ("between", [1, 10.5]), ("between", [2, 2]),
+        ("eq", "Tokyo"), ("eq", ""), ("ne", "x"), ("contains", "abc def"),
+    )
+    flags = [{**FLAG, "op": op, "value": value} for op, value in values]
     draw = parse(_text(source=_source(None, flags)))
     assert draw.content["source"]["flags"] == flags
 
@@ -467,22 +472,32 @@ def test_parse_reads_the_flags() -> None:
         ({"0": FLAG}, "key source.flags has a value of the wrong shape"),
         ([[FLAG]], "key source.flags has a value of the wrong shape"),
         ([{k: v for k, v in FLAG.items() if k != "name"}], "key source.flags has a value of the wrong shape"),
+        ([{k: v for k, v in FLAG.items() if k not in ("kind", "labels")}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "extra": 1}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "kind": "expression"}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "column": ""}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "name": 1}], "key source.flags has a value of the wrong shape"),
-        ([{**FLAG, "op": "eq"}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "in"}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "value": True}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "value": "10"}], "key source.flags has a value of the wrong shape"),
         ([{**FLAG, "value": None}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "between", "value": 1}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "between", "value": [3, 1]}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "between", "value": [1, True]}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "op": "eq", "value": 1}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "labels": [">= 10"]}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "labels": [">= 10", ""]}], "key source.flags has a value of the wrong shape"),
+        ([{**FLAG, "labels": [">= 10", 1]}], "key source.flags has a value of the wrong shape"),
         ([FLAG, {**FLAG, "op": None}], "key source.flags has a value of the wrong shape"),
     ],
     ids=[
-        "absent", "null", "object", "nested", "name-missing", "extra-key", "column-empty", "name-not-text",
-        "op", "value-bool", "value-text", "value-null", "second",
+        "absent", "null", "object", "nested", "name-missing", "former-shape", "extra-key", "kind", "column-empty",
+        "name-not-text", "op", "value-bool", "value-text", "value-null", "range-number", "range-reversed",
+        "range-bool", "eq-number", "labels-one", "labels-empty", "labels-not-text", "second",
     ],
 )
 def test_parse_refuses_flags_of_the_wrong_form(flags: object, reason: str) -> None:
-    """Flags that are not a list of the 4 keys of their types are refused."""
+    """Flags that are not a list of the 6 keys of their types are refused."""
     source = _source(None)
     if flags == "absent":
         del source["flags"]
