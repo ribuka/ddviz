@@ -187,6 +187,13 @@ def _alias(body: ast.expr, text: _Text) -> tuple[ast.expr, str]:
     return body.func.value, args[0].value
 
 
+def _constant(node: ast.expr) -> bool:
+    """Return whether a node is a constant, a number signed (``-1``, which is a unary minus of ``1``) included."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+        return isinstance(node.operand, ast.Constant) and type(node.operand.value) in (int, float)
+    return isinstance(node, ast.Constant)
+
+
 class _Checker:
     """Walks an expression's tree and refuses what the allow list lacks; collects the columns read."""
 
@@ -286,7 +293,7 @@ class _Checker:
             return
         if method == "is_in":
             constants = node.args and isinstance(node.args[0], ast.List | ast.Tuple)
-            if len(node.args) != 1 or not constants or not all(isinstance(e, ast.Constant) for e in node.args[0].elts):
+            if len(node.args) != 1 or not constants or not all(_constant(e) for e in node.args[0].elts):
                 raise self.refuse("is_in には定数のリストを 1 つ書いてください", node)
         if method == "fill_null" and len(node.args) != 1:
             raise self.refuse("fill_null には値を 1 つ書いてください", node)

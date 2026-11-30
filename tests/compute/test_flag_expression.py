@@ -113,3 +113,10 @@ def test_the_types_are_checked_without_rows(tmp_path: Path, expr: str, ok: bool,
     if message is not None:
         assert message in found["message"]
         assert "\n\n" not in found["message"]
+
+
+def test_a_set_of_signed_numbers(tmp_path: Path) -> None:
+    """``is_in`` takes negative numbers of its list (a unary minus of a constant)."""
+    sources = _parts(tmp_path, {"a": [[-1.5, 2.0, 1.5]]}, {"a": pl.Float64})
+    found, _ = _write(tmp_path, 'pl.col("a").is_in([-1.5, 2.0]).alias("f")', sources)
+    assert found == [["true", "true", "false"]]
