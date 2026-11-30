@@ -298,13 +298,13 @@ def test_new_asks_first_and_keeps_the_graph_when_cancelled(menu_page: Page) -> N
     assert calls(page) == ["new"]
 
 
-def data_item(page: Page) -> Locator:
-    """Open `…` → `Data` and return its one item, `Join…`."""
+def data_item(page: Page, label: str = "Join…") -> Locator:
+    """Open `…` → `Data` and return its item `label` (`Join…` or `Flag by expression…`)."""
     page.locator("#titlebar .titlebar-menu").click()
     page.locator(".titlebar-popup .titlebar-item").filter(has_text="Data").click()
     items = page.locator(".titlebar-popup").nth(1).locator(".titlebar-item")
-    expect(items).to_have_count(1)
-    return items
+    expect(items).to_have_text([re.compile("^Join…"), re.compile("^Flag by expression…")])
+    return items.filter(has_text=label)
 
 
 def test_data_join_opens_the_dialog_until_the_join(menu_page: Page, join_paths: list[Path]) -> None:
@@ -383,3 +383,20 @@ def test_the_join_dialogs_buttons_read_what_the_os_dialog_chose(
         {"paths": [str(p) for p in join_paths], "recursive": False},
         {"paths": [str(join_paths[0].parent)], "recursive": True},
     ]
+
+
+def test_data_flag_by_expression_opens_its_dialog(menu_page: Page) -> None:
+    """`Data → Flag by expression…` (Ctrl+Shift+J beside it) opens its dialog, and is disabled while a dialog is open (Issue #404)."""
+    page = menu_page
+    page.wait_for_function("window.ddvizCanFlagExpression()")
+    item = data_item(page, "Flag by expression…")
+    expect(item.locator(".titlebar-shortcut")).to_have_text("Ctrl+Shift+J")
+    expect(item).to_be_enabled()
+    item.click()
+    dialog = page.locator("#flag-expression")
+    expect(dialog).to_be_visible()
+    assert popups(page) == []
+    assert not page.evaluate("window.ddvizCanFlagExpression()")
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    assert calls(page) == []

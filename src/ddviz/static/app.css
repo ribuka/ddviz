@@ -2878,6 +2878,30 @@ html.desktop #toasts {
   white-space: nowrap;
 }
 
+/* The dialog of a flag by expression (flagexpressiondialog.js): the field
+   of the expression, in a fixed-width font, not wrapped, so that the line
+   and the column of an error are those seen. */
+.flag-expression-text {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  white-space: pre;
+}
+
+.flag-expression-problem {
+  min-height: 1.4em;
+  margin-top: 4px;
+  color: var(--error-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.flag-expression-problem.checking {
+  color: var(--text-hint);
+}
+
 /* A field of the flag's values and name, after its label. */
 .flag-row {
   display: grid;

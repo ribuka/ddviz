@@ -309,19 +309,27 @@ export function confirmDelete(dialog, name, places, toasts = null) {
   });
 }
 
+// Returns the request that makes the flag `flag` of a file of the drawing
+// settings: `[url, body]`, one by expression its expression, another its
+// condition, values and name.
+function flagRequest(flag) {
+  if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr })];
+  const { column, op, value, labels, name } = flag;
+  return ["/api/flags", flagBody({ column, op, value, labels, name })];
+}
+
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
-// `[{kind, column, op, value, labels, name}]`) in their order (`POST
-// /api/flags`), under their names, and returns those refused, `[{name,
-// detail}]`: one the server has already (the page loaded again) is not
-// refused.
+// `[{kind, column, op, value, labels, name}]` and `[{kind, expr, name}]` by
+// expression) in their order (`POST /api/flags`, `POST
+// /api/flags/expression`), under their names, and returns those refused,
+// `[{name, detail}]`: one the server has already (the page loaded again) is
+// not refused.
 export async function createFlags(flags) {
   const refused = [];
-  for (const { column, op, value, labels, name } of flags) {
-    const response = await fetch("/api/flags", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: flagBody({ column, op, value, labels, name }),
-    });
+  for (const flag of flags) {
+    const { name } = flag;
+    const [url, body] = flagRequest(flag);
+    const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (response.ok) continue;
     const detail = errorText(await response.text(), response.status);
     if (!detail.startsWith(SAME_FLAG)) refused.push({ name, detail });

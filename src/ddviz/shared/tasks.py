@@ -271,6 +271,51 @@ class FlagTask:
 
 
 @dataclass(frozen=True)
+class FlagCheckTask:
+    """Check the types of a flag by expression against those of the columns it reads, reading no row (`ddviz.compute.flagexpr`).
+
+    Parameters
+    ----------
+    expr : str
+        The expression as written (`ddviz.shared.flagexpr`).
+    schemas : dict of str to list of str
+        Per column it reads, the Parquet file whose schema has its type and
+        its name there.
+    texts : list of str
+        The columns it reads that are strings with no such file (a join's
+        ``_joined``).
+    """
+
+    KIND: ClassVar[str] = "flag-check"
+    expr: str
+    schemas: dict[str, list[str]]
+    texts: list[str]
+
+
+@dataclass(frozen=True)
+class FlagExpressionTask:
+    """Write the parts of a flag by expression from the parts of the columns it reads (`ddviz.compute.flagexpr`).
+
+    Parameters
+    ----------
+    expr : str
+        The expression as written (`ddviz.shared.flagexpr`).
+    name : str
+        The flag column, as named in its parts.
+    sources : dict of str to list of str
+        Per column it reads, its parts of the files with parts to write.
+    parts : list of str
+        The part to write of each of those files.
+    """
+
+    KIND: ClassVar[str] = "flag-expression"
+    expr: str
+    name: str
+    sources: dict[str, list[str]]
+    parts: list[str]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -514,6 +559,8 @@ Task = (
     | JoinConvertTask
     | JoinEqualTask
     | FlagTask
+    | FlagCheckTask
+    | FlagExpressionTask
     | PlotTask
     | SelectionTask
     | TableTask
@@ -534,6 +581,8 @@ TASKS: dict[str, type[Task]] = {
         JoinConvertTask,
         JoinEqualTask,
         FlagTask,
+        FlagCheckTask,
+        FlagExpressionTask,
         PlotTask,
         SelectionTask,
         TableTask,

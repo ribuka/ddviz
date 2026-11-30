@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 7
+VERSION = 8
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -185,8 +185,9 @@ def build(
         made as ``source.relative`` is.
     flags : list of dict, optional
         The flag columns in the order made, ``{"kind", "column", "op",
-        "value", "labels", "name"}`` each (Issue #387, #403); None, by
-        default, for none.
+        "value", "labels", "name"}`` each, or ``{"kind", "expr", "name"}``
+        for one by expression (Issue #387, #403, #404); None, by default,
+        for none.
 
     Returns
     -------
@@ -221,7 +222,7 @@ def build(
             "relative": relative,
             "recursive": recursive,
             "join": joined,
-            "flags": [{k: f[k] for k in _FLAG_KEYS} for f in flags or []],
+            "flags": [{k: f[k] for k in (_EXPRESSION_KEYS if f["kind"] == "expression" else _FLAG_KEYS)} for f in flags or []],
         },
         "columns": dict(columns),
         "settings": settings,
@@ -430,8 +431,9 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
-#: The keys of an item of ``source.flags`` (a flag of one condition).
+#: The keys of an item of ``source.flags``: a flag of one condition, and one by expression.
 _FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
+_EXPRESSION_KEYS = ("kind", "expr", "name")
 
 
 def _finite(value: object) -> bool:
@@ -450,15 +452,27 @@ def _condition_value_shaped(op: str, value: object) -> bool:
     return _finite(value)
 
 
+def _expression_shaped(flag: dict) -> bool:
+    """Return whether `flag` has the shape of a flag by expression: the keys `_EXPRESSION_KEYS` alone, ``expr`` and ``name`` strings not empty."""
+    if set(flag) != set(_EXPRESSION_KEYS):
+        return False
+    return all(isinstance(flag[k], str) and flag[k] for k in ("expr", "name"))
+
+
 def _flag_shaped(flag: object) -> bool:
     """Return whether `flag` has the shape of an item of ``source.flags``.
 
-    An object of the keys `_FLAG_KEYS` alone: ``kind`` ``"condition"``,
-    ``column`` and ``name`` strings not empty, ``op`` one of
-    `ddviz.shared.flags.OPS` with a value of its shape
+    A flag by expression (`_expression_shaped`, ``kind``
+    ``"expression"``), or an object of the keys `_FLAG_KEYS` alone:
+    ``kind`` ``"condition"``, ``column`` and ``name`` strings not empty,
+    ``op`` one of `ddviz.shared.flags.OPS` with a value of its shape
     (`_condition_value_shaped`), ``labels`` two strings not empty.
     """
-    if not isinstance(flag, dict) or set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
+    if not isinstance(flag, dict):
+        return False
+    if flag.get("kind") == "expression":
+        return _expression_shaped(flag)
+    if set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
         return False
     column, name, labels = flag["column"], flag["name"], flag["labels"]
     if not (isinstance(column, str) and column and isinstance(name, str) and name):
@@ -487,7 +501,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 7).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 8).``
         for another ``version``.
     """
     try:

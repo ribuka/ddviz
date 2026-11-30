@@ -26,7 +26,13 @@ from fastapi import HTTPException
 
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.errors import ensure_done
-from ddviz.server.flags import Flag, check_condition, new_flag
+from ddviz.server.flags import (
+    ExpressionFlag,
+    Flag,
+    check_condition,
+    new_flag,
+    read_expression_flag,
+)
 from ddviz.server.join import (
     Join,
     JoinCheck,
@@ -40,7 +46,8 @@ from ddviz.server.joining import Joining
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
-from ddviz.shared.flags import flag_part_key
+from ddviz.shared.flagexpr import ExpressionError
+from ddviz.shared.flags import expression_part_key, flag_part_key
 from ddviz.shared.generated import part_key
 from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
@@ -53,6 +60,8 @@ from ddviz.shared.joined import (
 from ddviz.shared.scatter import Filter
 from ddviz.shared.tasks import (
     ConvertTask,
+    FlagCheckTask,
+    FlagExpressionTask,
     FlagTask,
     JoinConvertTask,
     JoinedFiles,
@@ -168,7 +177,7 @@ class Source:
         self.joining = Joining()
         # The flag columns, in the order made (`create_flag`), and the
         # non-null values of their parts written (`FLAGS_NONNULL`).
-        self.flags: list[Flag] = []
+        self.flags: list[Flag | ExpressionFlag] = []
         self._flag_nonnull: dict[str, int] | None = None
 
     async def schema(self) -> list[dict]:
@@ -249,13 +258,23 @@ class Source:
         """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`, `ddviz.shared.flags.flag_part_key`)."""
         flag = self._flag(column)
         if flag is not None:
-            return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
+            return self._flag_key(flag)
         if self.joined is not None and column in self.joined.names:
             held = self.joined.names[column]
             return joined_part_key(self._dtypes[column], self.joined.id, held)
         return part_key(self._dtypes[column], self._generated.get(column), self.paths)
 
-    def _flag(self, column: str) -> Flag | None:
+    def _flag_key(self, flag: Flag | ExpressionFlag) -> str:
+        """Return what names a flag's parts besides its name, from the keys of the columns it reads."""
+        if isinstance(flag, ExpressionFlag):
+            return expression_part_key(flag.expr, [self._key(c) for c in flag.columns])
+        return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
+
+    def _flag_parts(self, flag: Flag | ExpressionFlag) -> list[str]:
+        """Return a flag's parts in the cache, one per source file, whether it is made yet or not."""
+        return [str(p) for p in self.cache.parts(flag.name, self._flag_key(flag))]
+
+    def _flag(self, column: str) -> Flag | ExpressionFlag | None:
         """Return the flag named `column`, or None for another column."""
         return next((f for f in self.flags if f.name == column), None)
 
@@ -407,13 +426,16 @@ class Source:
     async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of flag columns, one task per column, from the parts of the columns they cut, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
         flags = [self._flag(c) for c in missing]
-        held = list(dict.fromkeys(f.column for f in flags))
+        held = list(dict.fromkeys(c for f in flags for c in f.columns))
         gaps = await asyncio.to_thread(self.missing, held)
         if gaps:
             await self._convert(gaps, pool)
         for flag in flags:
-            sources, parts = self.parts(flag.column), self.parts(flag.name)
             positions = missing[flag.name]
+            if isinstance(flag, ExpressionFlag):
+                await self._write_expression(flag, positions, pool)
+                continue
+            sources, parts = self.parts(flag.column), self.parts(flag.name)
             task = FlagTask(
                 flag.column,
                 flag.name,
@@ -427,6 +449,31 @@ class Source:
             ensure_done(end)
             found = end.take()["nonnull"]
             await asyncio.to_thread(self._keep_flag_nonnull, found)
+
+    async def _write_expression(self, flag: ExpressionFlag, positions: list[int], pool: Pool) -> None:
+        """Write the parts of the files `positions` of a flag by expression from the parts of the columns it reads, converted; keep their non-null values.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 with polars' message when the expression fails on a value
+            (a cast of a text that is no number); 409 when a newer task
+            killed it.
+        """
+        parts = self._flag_parts(flag)
+        task = FlagExpressionTask(
+            flag.expr,
+            flag.name,
+            {c: [self.parts(c)[i] for i in positions] for c in flag.columns},
+            [parts[i] for i in positions],
+        )
+        end = await self._broker.run(task, pool)
+        if end.type == "error":
+            end.discard()
+            raise HTTPException(400, end.error.split("\n\n")[0].strip())
+        ensure_done(end)
+        found = end.take()["nonnull"]
+        await asyncio.to_thread(self._keep_flag_nonnull, found)
 
     def _keep_flag_nonnull(self, found: dict[str, int]) -> None:
         """Keep the non-null values of parts of flag columns written."""
@@ -540,7 +587,7 @@ class Source:
             if all(p in written and Path(p).exists() for p in parts):
                 counts.append(sum(written[p] for p in parts))
             else:
-                counts.append(counts[position[flag.column]])
+                counts.append(counts[position[flag.columns[0]]])
         return {"counts": counts, "rows": found["rows"]}
 
     def _plain_counts(self) -> dict | None:
@@ -1025,12 +1072,106 @@ class Source:
             raise HTTPException(409, "converting")
         checked, temporal = check_condition(column, op, value, schema)
         flag = new_flag((column, op, checked), temporal, labels, name, self.flags, list(schema))
+        self._add_flag(flag)
+        return flag.name
+
+    def _type_sources(self, columns: tuple[str, ...]) -> tuple[dict[str, list[str]], list[str]]:
+        """Return where the type of each column is (a schema file and its name there), and the string columns, for `FlagCheckTask`."""
+        schemas, texts = {}, []
+        joined = self.joined.names if self.joined is not None else {}
+        for column in columns:
+            if self._dtypes[column] == "String":
+                texts.append(column)
+            elif column in joined:
+                schemas[column] = [str(self.joined.right.cache.dir / SCHEMA), joined[column]]
+            else:
+                schemas[column] = [str(self.cache.dir / SCHEMA), column]
+        return schemas, texts
+
+    async def _expression_problem(self, expr: str) -> tuple[ExpressionFlag | None, dict | None]:
+        """Return a new flag by expression, or what is wrong with it: ``{"message", "start", "end"}``.
+
+        The text is read and checked here (`read_expression_flag`); its
+        types, in the check pool against the columns' types, reading no row.
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        try:
+            flag = read_expression_flag(expr, schema, self.flags, list(schema))
+        except ExpressionError as error:
+            where = [None if p is None else {"line": p.line, "column": p.column} for p in (error.start, error.end)]
+            return None, {"message": error.message, "start": where[0], "end": where[1]}
+        task = FlagCheckTask(expr, *self._type_sources(flag.columns))
+        end = await self._broker.run(task, "check")
+        ensure_done(end)
+        found = end.take()
+        if not found["ok"]:
+            return None, {"message": found["message"], "start": None, "end": None}
+        return flag, None
+
+    async def check_expression_flag(self, expr: str) -> dict:
+        """Return whether a flag by expression can be made (``POST /api/flags/check``, Issue #404).
+
+        Returns
+        -------
+        dict
+            ``{"ok": true, "name"}``, or ``{"ok": false, "message", "start",
+            "end"}`` with where it went wrong in the text (``{"line",
+            "column"}``, or null).
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``cancelled`` when a newer check killed this one.
+        """
+        flag, problem = await self._expression_problem(expr)
+        if problem is not None:
+            return {"ok": False, **problem}
+        return {"ok": True, "name": flag.name}
+
+    async def create_expression_flag(self, expr: str) -> str:
+        """Add a flag by expression after the others, its parts written now (Issue #404).
+
+        The columns it reads are converted and its parts written in the
+        plot pool, under the overlay of a conversion: an expression that
+        fails on a value makes no flag.
+
+        Returns
+        -------
+        str
+            Its name.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 with what
+            is wrong with the expression (`check_expression_flag`), or
+            polars' message when it fails on a value.
+        """
+        await self.schema()
+        if self.converting:
+            raise HTTPException(409, "converting")
+        flag, problem = await self._expression_problem(expr)
+        if problem is not None:
+            raise HTTPException(400, problem["message"])
+        async with self._convert_lock:
+            self.converting = True
+            try:
+                missing = await asyncio.to_thread(self.missing, list(flag.columns))
+                if missing:
+                    await self._convert(missing, "plot")
+                await self._write_expression(flag, list(range(len(self.files))), "plot")
+            finally:
+                self.converting = False
+        self._add_flag(flag)
+        return flag.name
+
+    def _add_flag(self, flag: Flag | ExpressionFlag) -> None:
+        """Add a flag column after the others: a string, of the categorical columns."""
         self.flags.append(flag)
         self._dtypes[flag.name] = "String"
         added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
         # A new list, as `_add_join` makes.
         self._schema = [*self._schema, {**added, "joined": False, "flag": True}]
-        return flag.name
 
     async def delete_flag(self, name: str) -> None:
         """Remove the flag column `name`; its parts stay until the cache is cleaned.

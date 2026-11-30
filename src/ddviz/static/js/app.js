@@ -25,6 +25,7 @@ import {
   refusedFlagText,
   withoutColumns,
 } from "./flagdialog.js";
+import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { drawable, drawnRoles, hasBoxPair, hasLinePair, hasSmoothPair } from "./graph.js";
 import { SettingsHistory } from "./history.js";
@@ -2183,6 +2184,31 @@ const flagActions = {
   create: (column) => flagDialog.open(column),
   remove: (name) => deleteFlag(name),
 };
+
+// The dialog of a flag by expression (`Data → Flag by expression…`,
+// Ctrl+Shift+J): it may open on the graph's screen with no conversion's
+// overlay and no dialog open.
+const flagExpressionDialog = new FlagExpressionDialog(document.getElementById("flag-expression"), {
+  created: flagCreated,
+  // Its parts are written under the overlay of a conversion; no plot
+  // result follows to take it away.
+  answered: () => {
+    converting.hidden = true;
+  },
+  toasts,
+});
+
+function canFlagExpression() {
+  return converting.hidden && document.querySelector("dialog[open]") === null;
+}
+
+function openFlagExpression() {
+  if (canFlagExpression()) flagExpressionDialog.open();
+}
+
+window.ddvizCanFlagExpression = canFlagExpression;
+window.ddvizOpenFlagExpression = openFlagExpression;
+attachFlagExpressionKey(canFlagExpression, () => flagExpressionDialog.open());
 
 // After a flag column made: its name is no longer one removed, the column
 // list is searched again as it is, and a toast tells it.
