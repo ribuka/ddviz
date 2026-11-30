@@ -31,10 +31,7 @@ def filter_conditions(filters: list[Filter]) -> list[pl.Expr]:
         if f.range is not None:
             values = column.cast(pl.Float64).is_between(*f.range)
         elif f.contains is not None:
-            text = column.cast(pl.String).str.to_lowercase()
-            values = pl.all_horizontal(
-                text.str.contains(w, literal=True) for w in keywords(f.contains)
-            )
+            values = contains_keywords(column, f.contains)
         elif f.levels is not None:
             values = column.cast(pl.String).is_in(f.levels)
         else:
@@ -42,6 +39,26 @@ def filter_conditions(filters: list[Filter]) -> list[pl.Expr]:
             continue
         conditions.append(values | missing if f.nulls else values & ~missing)
     return conditions
+
+
+def contains_keywords(column: pl.Expr, text: str) -> pl.Expr:
+    """Return whether a value, as text, contains every keyword of `text`, ignoring case.
+
+    Parameters
+    ----------
+    column : polars.Expr
+        The values.
+    text : str
+        The keywords, split at whitespace (`ddviz.shared.keywords.keywords`).
+
+    Returns
+    -------
+    polars.Expr
+        Whether the value cast to a lowercase string contains each keyword,
+        lowercased, as literal text.
+    """
+    lowered = column.cast(pl.String).str.to_lowercase()
+    return pl.all_horizontal(lowered.str.contains(w, literal=True) for w in keywords(text))
 
 
 def filter_columns(filters: list[Filter]) -> list[str]:
