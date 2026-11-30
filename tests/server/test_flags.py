@@ -210,7 +210,13 @@ def test_flags_come_last_and_a_join_names_around_them(
             }
         listed = client.get("/api/columns", params={"kind": "categorical"}).json()
         assert [c["name"] for c in listed["columns"]][-4:] == flags
-        assert listed["flags"]["w_ge_1"] == {"column": "w", "op": "ge", "value": 1.0, "labels": [">= 1", "< 1"]}
+        assert listed["flags"]["w_ge_1"] == {
+            "kind": "condition",
+            "column": "w",
+            "op": "ge",
+            "value": 1.0,
+            "labels": [">= 1", "< 1"],
+        }
         meta = plot_body(client, {**XY, "color": "w_ge_1"})["meta"]
         assert meta["series"] == ["< 1", ">= 1"]
 
@@ -345,7 +351,7 @@ def test_the_values_and_the_name_given(serve: Callable[..., AbstractContextManag
         blank = client.post("/api/flags", json={"column": "t", "op": "lt", "value": 10, "name": "  "})
         assert blank.json() == {"name": "t_lt_10"}
         flags = client.get("/api/columns").json()["flags"]
-        assert flags["heat"] == {"column": "t", "op": "ge", "value": 10.0, "labels": ["hot", "cold"]}
+        assert flags["heat"] == {"kind": "condition", "column": "t", "op": "ge", "value": 10.0, "labels": ["hot", "cold"]}
         saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["heat"]}).json()
         assert saved["source"]["flags"][0] == {
             "kind": "condition",
@@ -368,3 +374,122 @@ def test_a_default_name_with_white_space_comes_back_alike(
         assert client.post("/api/flags/delete", json={"name": made}).status_code == 200
         again = {k: saved[k] for k in ("column", "op", "value", "labels", "name")}
         assert client.post("/api/flags", json=again).json() == {"name": "label_eq_p "}
+
+
+# ---- flags by expression (Issue #404) ----
+
+HEAT = 'pl.when((pl.col("t") > 10) & (pl.col("label") == "p")).then(pl.lit("hot")).otherwise(pl.lit("cold")).alias("heat")'
+
+
+def _check(client: TestClient, expr: str) -> dict:
+    response = client.post("/api/flags/check", json={"expr": expr})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize(
+    ("expr", "answer"),
+    [
+        (HEAT, {"ok": True, "name": "heat"}),
+        (
+            'pl.col("t").mean().alias("m")',
+            {"ok": False, "message": "使えないメソッドです：mean", "start": {"line": 1, "column": 12}, "end": {"line": 1, "column": 16}},
+        ),
+        (
+            '(pl.col("t") > 1)\n  .alias("x")',
+            {"ok": False, "message": "既にある列名です：x", "start": None, "end": None},
+        ),
+        (
+            '(pl.col("none") > 1).alias("f")',
+            {"ok": False, "message": "列がありません：none", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+        ),
+        (
+            '(pl.col("t_ge_10_2") == "a").alias("f")',
+            {"ok": False, "message": "フラグ列は式で使えません：t_ge_10_2", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 20}},
+        ),
+    ],
+    ids=["ok", "method", "name-taken", "no-column", "flag-column"],
+)
+def test_an_expression_is_checked_with_its_place(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, answer: dict
+) -> None:
+    """The check tells a name it would take, or what is wrong and where; nothing is made."""
+    with serve([data]) as client:
+        assert _create(client, "t", "ge", 10) == FLAG
+        assert _check(client, expr) == answer
+        assert _names(client) == [*COLUMNS, FLAG]
+
+
+def test_the_types_of_an_expression_are_checked_in_the_child(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """An expression of the wrong types is told with polars' message, without a place; a date compares with ``pl.date``."""
+    with serve([data]) as client:
+        found = _check(client, '(pl.col("day") >= "2026-01-02").alias("f")')
+        assert found["ok"] is False
+        assert "cannot compare" in found["message"]
+        assert (found["start"], found["end"]) == (None, None)
+        assert _check(client, '(pl.col("day") >= pl.date(2026, 1, 2)).alias("f")') == {"ok": True, "name": "f"}
+
+
+def _heat(data: Path) -> list[str | None]:
+    """Return the values of `HEAT` computed apart, NaN taken for null."""
+    frame = pl.concat([pl.read_parquet(p) for p in sorted(data.glob("*.parquet"))])
+    t = pl.col("t").fill_nan(None)
+    heat = pl.when((t > 10) & (pl.col("label") == "p")).then(pl.lit("hot")).otherwise(pl.lit("cold"))
+    return frame.select(heat)["literal"].to_list()
+
+
+def test_a_flag_by_expression_is_made_used_saved_and_removed(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """Made, its parts are written at once; it plots, shows in the table, is listed with its expression and kept in the file; its parts removed are written again; removed, it leaves the list."""
+    expected = _heat(data)
+    with serve([data]) as client:
+        response = client.post("/api/flags/expression", json={"expr": HEAT})
+        assert response.json() == {"name": "heat"}
+        listed = _listed(client)
+        assert listed["heat"]["flag"] is True
+        assert listed["heat"]["nonnull"] == 7
+        assert client.get("/api/columns").json()["flags"]["heat"] == {"kind": "expression", "expr": HEAT}
+        assert _series(client, "heat") == sorted(set(expected))
+        task = plot_body(client, XY)["meta"]["task"]
+        assert table_values(first_table_page(client, task))["heat"] == expected
+        for part in (tmp_path / "cache").rglob("c*.parquet"):
+            part.unlink()
+        assert _series(client, "heat") == sorted(set(expected))
+        again = client.post("/api/flags/expression", json={"expr": f"  {HEAT}\n"})
+        assert again.json()["detail"] == "同じフラグがあります：heat"
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["heat"]}).json()
+        assert saved["source"]["flags"] == [{"kind": "expression", "expr": HEAT, "name": "heat"}]
+        assert client.post("/api/flags/delete", json={"name": "heat"}).status_code == 200
+        assert _names(client) == COLUMNS
+
+
+@pytest.mark.parametrize(
+    ("expr", "detail"),
+    [
+        ('(pl.col("t_ge_10").cast(pl.Int64) > 0).alias("bad")', "conversion from `str` to `i64` failed"),
+        ('pl.col("t").mean().alias("m")', "使えないメソッドです：mean"),
+        ('(pl.col("day") >= "x").alias("f")', "cannot compare"),
+    ],
+    ids=["value", "allow-list", "types"],
+)
+def test_an_expression_that_cannot_make_a_flag_is_refused(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, detail: str
+) -> None:
+    """An expression refused by its text, its types or a value it fails on makes no flag (400)."""
+    with serve([data]) as client:
+        response = client.post("/api/flags/expression", json={"expr": expr})
+        assert response.status_code == 400
+        assert detail in response.json()["detail"]
+        assert _names(client) == COLUMNS
+
+
+def test_a_flag_by_expression_waits_for_a_conversion(tmp_path: Path) -> None:
+    """While the plot pool converts, a flag by expression is not made (409 ``converting``)."""
+    source = _source_converting(tmp_path)
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(source.create_expression_flag('(pl.col("t") > 1).alias("f")'))
+    assert (caught.value.status_code, caught.value.detail) == (409, "converting")
+    assert source.flags == []

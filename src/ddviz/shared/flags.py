@@ -193,3 +193,22 @@ def flag_part_key(
         The key: a flag of the same definition takes the same parts.
     """
     return f"String\0flag:{column}\0{definition_text(op, value)}\0{json.dumps(list(labels))}\0{source_key}"
+
+
+def expression_part_key(expr: str, source_keys: list[str]) -> str:
+    """Return what names the parts of a flag by expression besides its name (Issue #404).
+
+    Parameters
+    ----------
+    expr : str
+        The expression as written, white space at either end aside.
+    source_keys : list of str
+        What names the parts of each column it reads besides their names,
+        in the order first read.
+
+    Returns
+    -------
+    str
+        The key: a flag of the same expression over the same parts takes the same parts.
+    """
+    return f"String\0expression:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"

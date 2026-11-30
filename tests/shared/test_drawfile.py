@@ -128,7 +128,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 7,
+        "version": 8,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -194,16 +194,17 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 7)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 7)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 7)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 7)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 7)."),
-        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 7)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 8)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 8)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 8)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 8)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 8)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 8)."),
+        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 8)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
-        "version-2", "version-3", "version-4", "version-5", "version-6",
+        "version-2", "version-3", "version-4", "version-5", "version-6", "version-7",
     ],
 
 )
@@ -514,3 +515,32 @@ def test_parse_refuses_a_threshold_that_is_not_finite(value: str) -> None:
     text = _text(source=_source(None, [{**FLAG, "value": 0.5}])).replace('"value": 0.5', f'"value": {value}')
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(text)
+
+
+#: A flag by expression, as the file's `build` is given it and keeps it (Issue #404).
+EXPRESSION_FLAG = {"kind": "expression", "expr": '(pl.col("t") > 1).alias("f")', "name": "f"}
+
+
+def test_flags_by_expression_are_written_and_read() -> None:
+    """A flag by expression keeps its 3 keys among the flags of a condition, in their order."""
+    content = build(SETTINGS, COLUMNS, [r"D:\data\a.parquet"], False, None, "0", flags=[FLAG, {**EXPRESSION_FLAG, "x": 1}])
+    assert content["source"]["flags"] == [FLAG, EXPRESSION_FLAG]
+    draw = parse(_text(source=_source(None, [EXPRESSION_FLAG, FLAG])))
+    assert draw.content["source"]["flags"] == [EXPRESSION_FLAG, FLAG]
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {**EXPRESSION_FLAG, "expr": ""},
+        {**EXPRESSION_FLAG, "expr": 1},
+        {**EXPRESSION_FLAG, "name": ""},
+        {k: v for k, v in EXPRESSION_FLAG.items() if k != "name"},
+        {**EXPRESSION_FLAG, "column": "t"},
+    ],
+    ids=["expr-empty", "expr-number", "name-empty", "name-missing", "extra-key"],
+)
+def test_a_flag_by_expression_of_the_wrong_form_is_refused(flag: dict) -> None:
+    """A flag by expression is its 3 keys alone, the expression and the name strings not empty."""
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(_text(source=_source(None, [flag])))

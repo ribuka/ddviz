@@ -1,0 +1,169 @@
+"""JS: flagexpressiondialog.js, the flags by expression (Issue #404): what is wrong and where, the dialog's check as typed, Create and its keys, and the flags of a file of the drawing settings made again."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.js
+
+HEAT = 'pl.when(pl.col("a") > 1)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))\n  .alias("heat")'
+
+
+def test_the_problem_and_its_place(js_page: Page) -> None:
+    """A problem is told at its line and column counted from 1; a place is an offset in the text, kept within it."""
+    found = js_page.evaluate(
+        """async () => {
+          const m = await import("/static/js/flagexpressiondialog.js");
+          const text = "ab\\ncde\\nf";
+          return {
+            texts: [
+              m.problemText({ message: "x", start: { line: 2, column: 1 } }),
+              m.problemText({ message: "y", start: null }),
+            ],
+            offsets: [
+              m.textOffset(text, { line: 1, column: 0 }),
+              m.textOffset(text, { line: 2, column: 1 }),
+              m.textOffset(text, { line: 3, column: 1 }),
+              m.textOffset(text, { line: 9, column: 9 }),
+              m.textOffset(text, { line: 2, column: 99 }),
+            ],
+          };
+        }"""
+    )
+    assert found["texts"] == ["2 行 2 文字目：x", "y"]
+    assert found["offsets"] == [0, 4, 8, 8, 6]
+
+
+# Opens the dialog on stubs of the server: `/api/flags/check` answers
+# `window.checkAnswer` and records each expression; `/api/flags/expression`
+# answers `window.createAnswer` (`[status, body]`) and records each body.
+OPEN = """async () => {
+  const { FlagExpressionDialog } = await import("/static/js/flagexpressiondialog.js");
+  document.getElementById("expr-under-test")?.remove();
+  window.checked = [];
+  window.sent = [];
+  window.checkAnswer = { ok: true, name: "heat" };
+  window.createAnswer = [200, { name: "heat" }];
+  window.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url === "/api/flags/check") {
+      window.checked.push(body.expr);
+      return new Response(JSON.stringify(window.checkAnswer));
+    }
+    window.sent.push(body);
+    const [status, answer] = window.createAnswer;
+    return new Response(JSON.stringify(answer), { status });
+  };
+  const dialog = document.createElement("dialog");
+  dialog.id = "expr-under-test";
+  document.body.append(dialog);
+  window.made = [];
+  window.exprDialog = new FlagExpressionDialog(dialog, { created: (name) => { window.made.push(name); } });
+  window.exprDialog.open();
+}"""
+
+
+@pytest.fixture
+def dialog(js_page: Page) -> Iterator[Page]:
+    """Open the dialog on the stubs of the server; remove it after (a modal dialog left open makes the page inert)."""
+    js_page.evaluate(OPEN)
+    yield js_page
+    js_page.evaluate("document.getElementById('expr-under-test')?.remove()")
+
+
+def test_an_expression_checked_ok_is_made_with_ctrl_enter(dialog: Page) -> None:
+    """Create is off while the field is blank or unchecked; Enter breaks the line; once checked, Ctrl+Enter makes the flag and closes."""
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    field.fill('pl.when(pl.col("a") > 1)')
+    field.press("End")
+    field.press("Enter")
+    field.press_sequentially('  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))\n  .alias("heat")')
+    expect(root.locator(".flag-create")).to_be_enabled()
+    assert dialog.evaluate("window.checked.at(-1)") == HEAT
+    field.press("Control+Enter")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.sent") == [{"expr": HEAT}]
+    assert dialog.evaluate("window.made") == ["heat"]
+
+
+def test_a_problem_is_told_and_selected(dialog: Page) -> None:
+    """What is wrong is told at its line and column, its place selected in the field; Create stays off."""
+    dialog.evaluate(
+        "window.checkAnswer = { ok: false, message: '使えないメソッドです：mean', "
+        "start: { line: 2, column: 3 }, end: { line: 2, column: 7 } }"
+    )
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    field.fill('pl.col("a")\n  .mean()\n  .alias("m")')
+    expect(root.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：使えないメソッドです：mean")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    assert field.evaluate("(f) => f.value.slice(f.selectionStart, f.selectionEnd)") == "mean"
+    dialog.evaluate("window.checkAnswer = { ok: false, message: 'cannot compare', start: null, end: null }")
+    field.fill('(pl.col("t") >= "x").alias("f")')
+    expect(root.locator(".flag-expression-problem")).to_have_text("cannot compare")
+
+
+def test_typing_drops_the_older_check_and_a_refusal_stays(dialog: Page) -> None:
+    """Only the text typed last is checked once typing paused; a refusal of Create is told in the dialog, which stays open; Cancel makes nothing."""
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    field.press_sequentially('(pl.col("a") > 1).alias("f")', delay=20)
+    expect(root.locator(".flag-create")).to_be_enabled()
+    assert dialog.evaluate("window.checked") == ['(pl.col("a") > 1).alias("f")']
+    dialog.evaluate("window.createAnswer = [400, { detail: 'conversion from `str` to `i64` failed' }]")
+    root.locator(".flag-create").click()
+    expect(root.locator(".flag-error")).to_have_text("conversion from `str` to `i64` failed")
+    expect(root).to_be_visible()
+    expect(field).to_be_enabled()
+    root.locator(".flag-cancel").click()
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.made") == []
+
+
+def test_ctrl_shift_j_opens_unless_a_key_is_taken(js_page: Page) -> None:
+    """Ctrl+Shift+J opens when it may; not in a field, not without Shift."""
+    js_page.evaluate(
+        """async () => {
+          const { attachFlagExpressionKey } = await import("/static/js/flagexpressiondialog.js");
+          window.opened = 0;
+          window.mayOpen = true;
+          attachFlagExpressionKey(() => window.mayOpen, () => { window.opened++; });
+          document.activeElement?.blur();
+        }"""
+    )
+    js_page.keyboard.press("Control+Shift+J")
+    js_page.keyboard.press("Control+J")
+    js_page.evaluate("window.mayOpen = false")
+    js_page.keyboard.press("Control+Shift+J")
+    assert js_page.evaluate("window.opened") == 1
+
+
+def test_a_file_s_flags_by_expression_are_made_again(js_page: Page) -> None:
+    """`createFlags` sends a flag by expression to its route and one of a condition to its own; the mark's title tells the expression."""
+    found = js_page.evaluate(
+        """async () => {
+          const { createFlags } = await import("/static/js/flagdialog.js");
+          const { flagTitle } = await import("/static/js/flagtexts.js");
+          const asked = [];
+          window.fetch = async (url, init) => {
+            asked.push([url, JSON.parse(init.body)]);
+            return new Response("{}", { status: 200 });
+          };
+          const refused = await createFlags([
+            { kind: "expression", expr: "E", name: "e" },
+            { kind: "condition", column: "t", op: "ge", value: 1, labels: ["a", "b"], name: "c" },
+          ]);
+          return { asked, refused, title: flagTitle({ kind: "expression", expr: "E" }) };
+        }"""
+    )
+    assert found["asked"] == [
+        ["/api/flags/expression", {"expr": "E"}],
+        ["/api/flags", {"column": "t", "op": "ge", "labels": ["a", "b"], "name": "c", "value": 1}],
+    ]
+    assert found["refused"] == []
+    assert found["title"] == "式：E"

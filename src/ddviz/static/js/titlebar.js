@@ -18,7 +18,10 @@
 // `Data → Join…` (Ctrl+J, which the page takes) is enabled on "graph" while
 // the page can open its join dialog (`window.ddvizCanJoin` of app.js), which
 // it opens (`window.ddvizOpenJoin`); the dialog's OS dialogs come through
-// `window.ddvizChooseJoin`. The commands go to the window through
+// `window.ddvizChooseJoin`. `Data → Flag by expression…` (Ctrl+Shift+J,
+// which the page takes) is enabled on "graph" while the page can open its
+// dialog (`window.ddvizCanFlagExpression`), which it opens
+// (`window.ddvizOpenFlagExpression`). The commands go to the window through
 // pywebview's JS API, called from `call` alone. `Preferences…` opens the
 // dialog of preferences.js, which the page loads before this script; on the
 // graph's page the dialog then calls `window.ddvizApplySettings` (app.js).
@@ -53,7 +56,13 @@
       ],
     },
     { label: "Edit", items: [{ command: "preferences", label: "Preferences…" }] },
-    { label: "Data", items: [{ command: "join", label: "Join…", shortcut: "Ctrl+J" }] },
+    {
+      label: "Data",
+      items: [
+        { command: "join", label: "Join…", shortcut: "Ctrl+J" },
+        { command: "flag-expression", label: "Flag by expression…", shortcut: "Ctrl+Shift+J" },
+      ],
+    },
     { label: "Help", items: [{ command: "version", label: "Version" }] },
   ];
   const NEW_CONFIRM =
@@ -84,6 +93,7 @@
     if (command === "new") return screen === "graph";
     if (command === "save-draw-file") return screen === "graph" && Boolean(window.ddvizCanSaveDrawFile?.());
     if (command === "join") return screen === "graph" && Boolean(window.ddvizCanJoin?.());
+    if (command === "flag-expression") return screen === "graph" && Boolean(window.ddvizCanFlagExpression?.());
     if (command === "preferences") return screen === "graph" || screen === "chooser";
     return true;
   }
@@ -255,6 +265,9 @@
       await saveDrawFile();
     } else if (command === "join") {
       window.ddvizOpenJoin();
+      return;
+    } else if (command === "flag-expression") {
+      window.ddvizOpenFlagExpression();
       return;
     } else if (command === "quit") {
       await call("quit");

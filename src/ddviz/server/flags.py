@@ -1,4 +1,4 @@
-"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403).
+"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403, #404).
 
 A flag column cuts a column of the input (or one a join added) by one
 condition (`ddviz.shared.flags`): a numeric or temporal column by a
@@ -6,7 +6,9 @@ threshold or a range, a categorical one by a value or keywords. Its values
 and its name are those given, or by default the condition's
 (`flag_texts`) and the first free one of ``<column>_<op>_<v>``, ``..._2``,
 ``..._3`` among every column, as a join names the columns it adds
-(`ddviz.shared.joined.free_name`).
+(`ddviz.shared.joined.free_name`). A flag by expression is one polars
+expression over columns of the input, named by its ``.alias``
+(`ddviz.shared.flagexpr`).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
+from ddviz.shared.flagexpr import ExpressionError, check_expression
 from ddviz.shared.flags import (
     NUMBER_OPS,
     OPS,
@@ -55,18 +58,50 @@ class Flag:
     labels: tuple[str, str]
     name: str
 
-    def same(self, other: Flag) -> bool:
+    @property
+    def columns(self) -> tuple[str, ...]:
+        """Return the columns it reads: the one it cuts."""
+        return (self.column,)
+
+    def same(self, other: Flag | ExpressionFlag) -> bool:
         """Return whether `other` has its definition: the column, the condition as written (`definition_text`) and the values."""
-        return (self.column, definition_text(self.op, self.value), self.labels) == (
+        return isinstance(other, Flag) and (self.column, definition_text(self.op, self.value), self.labels) == (
             other.column,
             definition_text(other.op, other.value),
             other.labels,
         )
 
     def definition(self) -> dict:
-        """Return ``{"column", "op", "value", "labels"}``, a range and the values as lists."""
+        """Return ``{"kind": "condition", "column", "op", "value", "labels"}``, a range and the values as lists."""
         value = list(self.value) if isinstance(self.value, tuple) else self.value
-        return {"column": self.column, "op": self.op, "value": value, "labels": list(self.labels)}
+        return {"kind": "condition", "column": self.column, "op": self.op, "value": value, "labels": list(self.labels)}
+
+
+@dataclass(frozen=True)
+class ExpressionFlag:
+    """A flag column by expression, as ``POST /api/flags/expression`` made it (Issue #404).
+
+    Attributes
+    ----------
+    expr : str
+        The expression as written (`ddviz.shared.flagexpr`).
+    columns : tuple of str
+        The columns it reads, in the order first written.
+    name : str
+        Its name, its ``.alias``.
+    """
+
+    expr: str
+    columns: tuple[str, ...]
+    name: str
+
+    def same(self, other: Flag | ExpressionFlag) -> bool:
+        """Return whether `other` is a flag of the same expression, white space at either end aside."""
+        return isinstance(other, ExpressionFlag) and other.expr.strip() == self.expr.strip()
+
+    def definition(self) -> dict:
+        """Return ``{"kind": "expression", "expr"}``."""
+        return {"kind": "expression", "expr": self.expr}
 
 
 def _finite(value: object, refused: HTTPException) -> float:
@@ -233,3 +268,49 @@ def new_flag(
             raise HTTPException(400, f"同じフラグがあります：{other.name}")
     named = _column_name(name, flag_name(column, op, value, temporal), set(taken))
     return Flag(column, op, value, chosen, named)
+
+
+def read_expression_flag(
+    expr: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag], taken: list[str]
+) -> ExpressionFlag:
+    """Return a new flag by expression, refusing an expression that cannot make one; its types are not checked here.
+
+    Parameters
+    ----------
+    expr : str
+        The expression as written.
+    schema : dict of str to dict
+        Every column of the input by name (`ddviz.server.source.Source.schema`).
+    flags : list
+        The flags already made.
+    taken : list of str
+        Every column of the input, those of a join and the flags included.
+
+    Returns
+    -------
+    ExpressionFlag
+        The flag.
+
+    Raises
+    ------
+    ddviz.shared.flagexpr.ExpressionError
+        As `check_expression` refuses; for a column the input lacks or a
+        flag column it reads (at its ``pl.col``), an expression of another
+        flag, and a name blank, starting with NUL or taken.
+    """
+    checked = check_expression(expr)
+    for column in checked.columns:
+        found = schema.get(column)
+        if found is None:
+            raise ExpressionError(f"列がありません：{column}", *checked.places[column])
+        if found["flag"]:
+            raise ExpressionError(f"フラグ列は式で使えません：{column}", *checked.places[column])
+    flag = ExpressionFlag(expr, tuple(checked.columns), checked.name)
+    for other in flags:
+        if other.same(flag):
+            raise ExpressionError(f"同じフラグがあります：{other.name}")
+    if not flag.name.strip() or flag.name.startswith("\0"):
+        raise ExpressionError(f"使えない列名です：{flag.name}")
+    if flag.name in taken:
+        raise ExpressionError(f"既にある列名です：{flag.name}")
+    return flag

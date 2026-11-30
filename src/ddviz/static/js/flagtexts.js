@@ -120,8 +120,10 @@ export function flagBody({ column, op, value, labels = null, name = null }) {
   return `${JSON.stringify({ column, op, labels, name }).slice(0, -1)},"value":${shown}}`;
 }
 
-// Returns the title of the mark of a flag column defined by `flag`
-// (`{column, labels}` of `/api/columns`' `flags`): `フラグ：<column> <held>`.
+// Returns the title of the mark of a flag column defined by `flag` (of
+// `/api/columns`' `flags`): `フラグ：<column> <held>`, or `式：<expr>` for one
+// by expression.
 export function flagTitle(flag) {
+  if (flag.kind === "expression") return `式：${flag.expr}`;
   return `フラグ：${flag.column} ${flag.labels[0]}`;
 }

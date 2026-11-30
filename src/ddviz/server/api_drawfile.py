@@ -95,7 +95,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
             None,
             importlib.metadata.version("ddviz"),
             join=_join(source),
-            flags=[{"kind": "condition", **f.definition(), "name": f.name} for f in source.flags],
+            flags=[{**f.definition(), "name": f.name} for f in source.flags],
         )
         name = default_name(Path(paths[0]), Path(paths[0]).is_dir())
         return JSONResponse(

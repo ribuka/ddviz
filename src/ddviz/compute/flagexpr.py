@@ -1,0 +1,156 @@
+"""The flag columns by expression: the polars expression of a text checked, the check of its types, and its parts (`ddviz.shared.flagexpr`, Issue #404).
+
+The expression is built by walking the tree `check_expression` allowed,
+calling the functions and methods it names on ``polars``: no text is
+evaluated. A float column it reads takes NaN for null first, as the other
+flags and the filter do; the result is cast to a string.
+"""
+
+from __future__ import annotations
+
+import ast
+import operator
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+import polars as pl
+
+from ddviz.compute.progress import Emit
+from ddviz.shared.cache import PARTIAL
+from ddviz.shared.flagexpr import check_expression
+from ddviz.shared.manifest import write_manifest
+from ddviz.shared.tasks import FlagCheckTask, FlagExpressionTask
+
+_BINARY: dict[type, Callable] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.BitAnd: operator.and_,
+    ast.BitOr: operator.or_,
+}
+_UNARY: dict[type, Callable] = {ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Invert: operator.invert}
+_COMPARE: dict[type, Callable] = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+}
+
+
+def _value(node: ast.expr) -> object:
+    """Return the value of a node of a tree `check_expression` allowed."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.List | ast.Tuple):
+        return [_value(item) for item in node.elts]
+    if isinstance(node, ast.Name):
+        # The allow list leaves ``pl`` alone.
+        return pl
+    if isinstance(node, ast.Attribute):
+        return getattr(_value(node.value), node.attr)
+    if isinstance(node, ast.Call):
+        keywords = {k.arg: _value(k.value) for k in node.keywords}
+        return _value(node.func)(*(_value(a) for a in node.args), **keywords)
+    if isinstance(node, ast.BinOp):
+        return _BINARY[type(node.op)](_value(node.left), _value(node.right))
+    if isinstance(node, ast.UnaryOp):
+        return _UNARY[type(node.op)](_value(node.operand))
+    if isinstance(node, ast.Compare):
+        return _COMPARE[type(node.ops[0])](_value(node.left), _value(node.comparators[0]))
+    raise TypeError(type(node).__name__)
+
+
+def flag_expression(text: str) -> tuple[pl.Expr, str, list[str]]:
+    """Return the values of a flag by expression, as strings, with its name and the columns it reads.
+
+    Parameters
+    ----------
+    text : str
+        The expression as written; checked again here.
+
+    Returns
+    -------
+    tuple
+        The expression cast to a string, the name of its ``.alias``, and
+        the columns its ``pl.col`` read.
+    """
+    checked = check_expression(text)
+    found = _value(checked.tree)
+    values = found if isinstance(found, pl.Expr) else pl.lit(found)
+    return values.cast(pl.String), checked.name, checked.columns
+
+
+def _without_nan(frame: pl.LazyFrame) -> pl.LazyFrame:
+    """Return `frame` with NaN taken for null in its float columns."""
+    schema = frame.collect_schema()
+    floats = [name for name, dtype in schema.items() if dtype.is_float()]
+    return frame.with_columns(pl.col(c).fill_nan(None) for c in floats) if floats else frame
+
+
+def _first_paragraph(error: Exception) -> str:
+    """Return the first paragraph of an error's message (polars adds hints after a blank line)."""
+    return str(error).split("\n\n")[0].strip() or type(error).__name__
+
+
+def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa: ARG001 - a runner's signature
+    """Check the types of a flag by expression against the types of the columns it reads, reading no row.
+
+    Parameters
+    ----------
+    task : FlagCheckTask
+        The expression and where the type of each column it reads is.
+    out : pathlib.Path
+        Directory to write the result into: the manifest, ``{"ok": true}``
+        or ``{"ok": false, "message"}`` with polars' message.
+    emit : callable
+        Unused: the check sends no progress.
+    """
+    schema = {
+        column: pl.read_parquet_schema(path)[name] for column, (path, name) in task.schemas.items()
+    } | dict.fromkeys(task.texts, pl.String)
+    try:
+        values, name, _ = flag_expression(task.expr)
+        _without_nan(pl.LazyFrame(schema=schema)).with_columns(values.alias(name)).select(name).collect_schema()
+    except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
+        write_manifest(out, {"kind": "flag-check", "ok": False, "message": _first_paragraph(error)})
+        return
+    write_manifest(out, {"kind": "flag-check", "ok": True})
+
+
+def run_flag_expression(task: FlagExpressionTask, out: Path, emit: Emit) -> None:
+    """Write each part of a flag by expression from the parts of the same file of the columns it reads, and count its non-null values.
+
+    A part is streamed to a temporary name, then renamed, so that it
+    appears only once complete. An expression that fails on a value (a
+    cast of a text that is no number) fails the task.
+
+    Parameters
+    ----------
+    task : FlagExpressionTask
+        The expression, the parts of the columns it reads and the parts to write.
+    out : pathlib.Path
+        Directory to write the result into: the manifest, with ``nonnull``,
+        the non-null values of each part written.
+    emit : callable
+        Receives a ``progress`` message before each part, with ``done`` and
+        ``total`` counts.
+    """
+    values, name, columns = flag_expression(task.expr)
+    nonnull: dict[str, int] = {}
+    total = len(task.parts)
+    for done, part in enumerate(task.parts):
+        emit({"type": "progress", "stage": "convert", "column": task.name, "done": done, "total": total})
+        frame = pl.concat([pl.scan_parquet(task.sources[c][done]) for c in columns], how="horizontal")
+        partial = Path(part + PARTIAL)
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        _without_nan(frame).with_columns(values.alias(name)).select(pl.col(name).alias(task.name)).sink_parquet(partial)
+        os.replace(partial, part)
+        nonnull[part] = pl.scan_parquet(part).select(pl.col(task.name).is_not_null().sum()).collect().item()
+    write_manifest(out, {"kind": "flag-expression", "nonnull": nonnull})
