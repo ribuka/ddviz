@@ -5,6 +5,7 @@
 // expression…` of the window's menu (titlebar.js).
 import { BracketLayer } from "./brackets.js";
 import { attachIndent } from "./codeindent.js";
+import { FlagHelp } from "./flaghelp.js";
 import { errorText } from "./notice.js";
 import { keyTaken } from "./undo.js";
 
@@ -60,7 +61,8 @@ export function attachFlagExpressionKey(canOpen, open) {
 
 // The dialog of a flag by expression: its name, and the expression without
 // `.alias`, where Tab indents and the brackets are matched (codeindent.js,
-// brackets.js); an expression with nothing wrong is marked with a check.
+// brackets.js); an expression with nothing wrong is marked with a check, and
+// the ? button by the title lists what may be written (flaghelp.js).
 // `created(name)` is called once the server made it, after the dialog closed; `answered()` once Create is
 // answered, made or not (its parts are written under the overlay of a
 // conversion, which no plot result takes away). The expression and the name
@@ -105,6 +107,9 @@ export class FlagExpressionDialog {
     const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
     this.dialog.classList.add("join-dialog", "flag-expression-dialog");
     const title = make("h2", "join-title", "Flag by expression");
+    this.help = new FlagHelp();
+    const head = make("div", "flag-expression-head");
+    head.append(title, this.help.button);
     this.name = make("input", "flag-expression-name");
     Object.assign(this.name, { type: "text", spellcheck: false, placeholder: "heat" });
     this.name.setAttribute("aria-label", "列名");
@@ -124,7 +129,7 @@ export class FlagExpressionDialog {
     this.cancelButton.type = "button";
     const buttons = make("div", "join-buttons");
     buttons.append(this.createButton, this.cancelButton);
-    this.dialog.replaceChildren(title, nameRow, this.brackets.mount(), this.problem, this.error, buttons);
+    this.dialog.replaceChildren(head, nameRow, this.brackets.mount(), this.problem, this.error, this.help.panel, buttons);
     this.name.addEventListener("input", () => this.typed());
     this.field.addEventListener("input", () => this.typed());
     this.problem.addEventListener("click", () => this.select());
@@ -140,13 +145,15 @@ export class FlagExpressionDialog {
     this.cancelButton.addEventListener("click", () => this.dialog.close());
   }
 
-  // Opens the dialog with empty fields, the name's focused.
+  // Opens the dialog with empty fields, the name's focused, and the list of
+  // what may be written closed.
   open() {
     this.name.value = "";
     this.field.value = "";
     this.name.disabled = false;
     this.field.disabled = false;
     this.error.textContent = "";
+    this.help.reset();
     this.typed();
     this.dialog.showModal();
     this.toasts?.over(this.dialog);

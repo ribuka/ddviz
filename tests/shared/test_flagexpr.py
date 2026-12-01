@@ -5,7 +5,11 @@ from __future__ import annotations
 import pytest
 
 from ddviz.shared.flagexpr import (
+    KEYWORDS,
     MAX_LENGTH,
+    METHODS,
+    NAMESPACES,
+    PL_FUNCTIONS,
     ExpressionError,
     Position,
     check_expression,
@@ -33,6 +37,38 @@ ALLOWED = [
     ('pl.col("a").cast(pl.Int64, strict=False).fill_null(0)', ["a"]),
     ('pl.col("a").log(base=10).sqrt().exp().floor().ceil().log10()', ["a"]),
     ('pl.col("温度")', ["温度"]),
+    # Issue #414: the methods of the operators.
+    ('pl.col("a").ge(1).and_(pl.col("b").gt(2)).or_(pl.col("a").le(3)).xor(pl.col("b").lt(4)).not_()', ["a", "b"]),
+    ('pl.col("a").eq(1).ne(True).eq_missing(None).ne_missing(False)', ["a"]),
+    ('pl.col("a").add(1).sub(2).mul(3).truediv(4).floordiv(5).mod(6).pow(2).neg()', ["a"]),
+    ('((pl.col("a") > 1) ^ (pl.col("b") > 1))', ["a", "b"]),
+    # Issue #414: what is worked out within a row.
+    ('pl.col("a").clip(lower_bound=0, upper_bound=pl.col("b")).sign().round_sig_figs(2).cbrt()', ["a", "b"]),
+    ('pl.col("a").fill_nan(0).is_nan().is_not_nan()', ["a"]),
+    ('pl.col("a").is_finite() & pl.col("a").is_infinite()', ["a"]),
+    ('pl.col("s").replace({"a": "b", "c": None})', ["s"]),
+    ('pl.col("s").replace(["a", "b"], ["c", "d"])', ["s"]),
+    ('pl.col("a").replace(-1, 0)', ["a"]),
+    ('pl.col("s").replace_strict({"a": 1}, default=pl.col("a"), return_dtype=pl.Int64)', ["s", "a"]),
+    ('pl.coalesce(pl.col("a"), pl.col("b"), 0)', ["a", "b"]),
+    ('pl.all_horizontal(pl.col("a") > 1, pl.col("b") > 1) | pl.any_horizontal(pl.col("a").is_null())', ["a", "b"]),
+    ('pl.min_horizontal(pl.col("a"), 1) + pl.max_horizontal(pl.col("a"), 2) + pl.sum_horizontal(pl.col("a")) + pl.mean_horizontal(pl.col("a"), ignore_nulls=True)', ["a"]),
+    ('pl.concat_str([pl.col("s"), pl.col("a")], separator="-", ignore_nulls=True)', ["s", "a"]),
+    ('pl.format("{}-{}", pl.col("s"), pl.col("a"))', ["s", "a"]),
+    ('pl.col("s").str.replace("a", "b", literal=True, n=2).str.replace_all("c", "d").str.strip_chars()', ["s"]),
+    ('pl.col("s").str.strip_chars_start("x").str.strip_chars_end("y").str.zfill(5).str.pad_start(6, fill_char="0")', ["s"]),
+    ('pl.col("s").str.pad_end(7).str.head(3).str.tail(2).str.reverse().str.len_bytes()', ["s"]),
+    ('pl.col("s").str.count_matches("a") + pl.col("s").str.find("b") + pl.col("s").str.to_integer(base=16, strict=False)', ["s"]),
+    ('pl.col("s").str.extract("([0-9]+)", 1).str.contains_any(["a", "b"])', ["s"]),
+    ('pl.col("s").str.strptime(pl.Datetime, "%Y-%m-%d %H", strict=False, exact=True)', ["s"]),
+    ('pl.col("s").str.strptime(pl.Date, format="%Y-%m-%d")', ["s"]),
+    ('pl.col("s").str.to_date("%Y-%m-%d").dt.quarter() + pl.col("s").str.to_datetime(format="%Y").dt.week()', ["s"]),
+    ('pl.col("t").dt.ordinal_day() + pl.col("t").dt.millisecond() + pl.col("t").dt.microsecond() + pl.col("t").dt.nanosecond()', ["t"]),
+    ('pl.col("t").dt.iso_year() + pl.col("t").dt.is_leap_year().cast(pl.Int8)', ["t"]),
+    ('pl.col("t").dt.strftime("%Y-%m") + pl.col("t").dt.to_string("%d")', ["t"]),
+    ('pl.col("t").dt.truncate("1h").dt.round(every="1d").dt.month_start().dt.month_end().dt.offset_by("1d")', ["t"]),
+    ('pl.col("t").dt.epoch(time_unit="s") + pl.col("t").dt.timestamp("ms")', ["t"]),
+    ('pl.col("d").dt.total_days() + pl.col("d").dt.total_hours() + pl.col("d").dt.total_minutes() + pl.col("d").dt.total_seconds()', ["d"]),
     ('pl.col("a")', ["a"]),
 ]
 
@@ -41,6 +77,33 @@ ALLOWED = [
 def test_an_expression_of_the_allow_list_is_read(text: str, columns: list[str]) -> None:
     """Functions, methods, operators and constants of the allow list go through, lines broken before a method."""
     assert check_expression(text).columns == columns
+
+
+#: The names Issue #414 added to the allow list, each written in an expression of `ALLOWED`.
+ADDED = {
+    "methods": "ge gt le lt eq ne and_ or_ not_ xor add sub mul truediv floordiv mod pow neg clip sign round_sig_figs cbrt is_nan is_not_nan is_finite is_infinite fill_nan eq_missing ne_missing replace replace_strict",
+    "pl": "coalesce all_horizontal any_horizontal min_horizontal max_horizontal sum_horizontal mean_horizontal concat_str format",
+    "str": "replace replace_all strip_chars strip_chars_start strip_chars_end len_bytes to_integer strptime to_date to_datetime zfill pad_start pad_end head tail count_matches extract find contains_any reverse",
+    "dt": "quarter week ordinal_day millisecond microsecond nanosecond iso_year is_leap_year strftime to_string truncate round month_start month_end offset_by epoch timestamp total_days total_hours total_minutes total_seconds",
+    "keywords": "default return_dtype lower_bound upper_bound format exact n fill_char separator ignore_nulls every time_unit",
+}
+
+
+def test_every_name_added_is_written_and_allowed() -> None:
+    """Each name Issue #414 added is in the allow list and written in some expression that goes through."""
+    written = "\n".join(text for text, _ in ALLOWED)
+    forms = {
+        "methods": (METHODS, lambda n: f".{n}("),
+        "pl": (PL_FUNCTIONS, lambda n: f"pl.{n}("),
+        "str": (NAMESPACES["str"], lambda n: f".str.{n}("),
+        "dt": (NAMESPACES["dt"], lambda n: f".dt.{n}("),
+        "keywords": (KEYWORDS, lambda n: f"{n}="),
+    }
+    for kind, added in ADDED.items():
+        allowed, form = forms[kind]
+        for name in added.split():
+            assert name in allowed, (kind, name)
+            assert form(name) in written, (kind, name)
 
 
 #: Expressions refused, with the message and where it is told.
@@ -134,7 +197,23 @@ REFUSED = [
     ),
     ('(pl.col("a") @ pl.col("b"))', "演算子 @ は使えません", (1, 1), (1, 26)),
     ('(pl.col("a") << 1)', "演算子 << は使えません", (1, 1), (1, 17)),
-    ('(pl.col("a") ^ pl.col("b"))', "演算子 ^ は使えません", (1, 1), (1, 26)),
+    ('(pl.col("a") >> 1)', "演算子 >> は使えません", (1, 1), (1, 17)),
+    # Issue #414: what reads other rows or differs by file.
+    ('pl.col("a").replace(pl.col("b"), 1)', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 35)),
+    ('pl.col("a").replace([1], [pl.col("b")])', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
+    ('pl.col("a").replace({"a": pl.col("b")})', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
+    ('pl.col("a").replace({**{"a": 1}})', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 33)),
+    ('pl.col("a").replace(1, 2, 3)', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 28)),
+    ('pl.col("a").replace_strict(pl.col("b"))', 'replace_strict には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
+    ('pl.lit({"a": 1}) + pl.col("a")', "{ } は使えません", (1, 7), (1, 15)),
+    ('pl.col("s").str.strptime(pl.Date)', 'strptime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 33)),
+    ('pl.col("s").str.strptime(pl.Date, strict=False)', 'strptime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 47)),
+    ('pl.col("s").str.to_date()', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 25)),
+    ('pl.col("s").str.to_datetime(strict=False)', 'to_datetime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 41)),
+    ('pl.col("s").str.to_date(pl.col("f"))', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 36)),
+    ('pl.col("s").str.split(",")', ".str.split は使えません", (1, 16), (1, 21)),
+    ('pl.col("a").sin()', ".sin は使えません。.sign のことですか？", (1, 12), (1, 15)),
+    ('pl.col("a").map_elements(1)', ".map_elements は使えません", (1, 12), (1, 24)),
 ]
 
 

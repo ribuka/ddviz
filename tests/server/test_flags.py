@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from ddviz.server.flags import SAME_EXPRESSION
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
+from ddviz.shared.flagexpr import KEYWORDS, METHODS, NAMESPACES, PL_FUNCTIONS, PL_TYPES
 from ddviz.shared.missing import MISSING
 from tests.server.test_source_columns import (
     first_table_page,
@@ -523,3 +524,27 @@ def test_a_flag_by_expression_waits_for_a_conversion(tmp_path: Path) -> None:
         asyncio.run(source.create_expression_flag('(pl.col("t") > 1)', "f"))
     assert (caught.value.status_code, caught.value.detail) == (409, "converting")
     assert source.flags == []
+
+
+def test_the_allow_list_is_listed_as_it_is_checked(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """``GET /api/flags/allowed`` lists the allow list by kind, each item with what it does, and what may not be written; the names listed are those the check lets through (Issue #414)."""
+    with serve([data]) as client:
+        found = client.get("/api/flags/allowed").json()
+    titles = ["pl の関数", "型", "演算子", "メソッド", ".str のメソッド", ".dt のメソッド", "キーワード引数"]
+    assert [group["title"] for group in found["groups"]] == titles
+    listed = {group["title"]: [item["name"] for item in group["items"]] for group in found["groups"]}
+    assert all(item["text"] for group in found["groups"] for item in group["items"])
+    functions = {n.removeprefix("pl.") for n in listed["pl の関数"]}
+    assert (functions, {n.removeprefix("pl.") for n in listed["型"]}) == (PL_FUNCTIONS, PL_TYPES)
+    assert {n.removeprefix(".") for n in listed["メソッド"]} == METHODS
+    assert {n.removeprefix(".str.") for n in listed[".str のメソッド"]} == NAMESPACES["str"]
+    assert {n.removeprefix(".dt.") for n in listed[".dt のメソッド"]} == NAMESPACES["dt"]
+    assert {n.removesuffix("=") for n in listed["キーワード引数"]} == KEYWORDS
+    assert set(listed["演算子"]) == {"==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "~", "+", "-", "*", "/", "//", "%", "**"}
+    assert len(found["refused"]) == 10
+    assert all(set(row) == {"names", "reason", "instead"} and all(row.values()) for row in found["refused"])
+    assert "mean" in found["refused"][0]["names"]
+    assert "over" in found["refused"][1]["names"]
+    assert "rolling_*" in found["refused"][1]["names"]

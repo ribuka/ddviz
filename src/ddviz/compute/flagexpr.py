@@ -32,6 +32,7 @@ _BINARY: dict[type, Callable] = {
     ast.Pow: operator.pow,
     ast.BitAnd: operator.and_,
     ast.BitOr: operator.or_,
+    ast.BitXor: operator.xor,
 }
 _UNARY: dict[type, Callable] = {ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Invert: operator.invert}
 _COMPARE: dict[type, Callable] = {
@@ -50,6 +51,8 @@ def _value(node: ast.expr) -> object:
         return node.value
     if isinstance(node, ast.List | ast.Tuple):
         return [_value(item) for item in node.elts]
+    if isinstance(node, ast.Dict):
+        return {_value(k): _value(v) for k, v in zip(node.keys, node.values, strict=True)}
     if isinstance(node, ast.Name):
         # The allow list leaves ``pl`` alone.
         return pl

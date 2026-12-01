@@ -1,4 +1,4 @@
-"""Routes of the flag columns (Issue #387, #404): make one from a column and a condition or from an expression, check an expression, and remove one (`ddviz.server.source.Source`)."""
+"""Routes of the flag columns (Issue #387, #404, #414): make one from a column and a condition or from an expression, check an expression, list what an expression may be written with, and remove one (`ddviz.server.source.Source`)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from ddviz.server.models import FlagDeleteRequest, FlagExpressionRequest, FlagRequest
 from ddviz.server.source import Source
+from ddviz.shared.flagallowed import allow_list
 
 
 def flags_router(source: Source) -> APIRouter:
@@ -41,6 +42,11 @@ def flags_router(source: Source) -> APIRouter:
     async def create_expression(request: FlagExpressionRequest) -> dict:
         """Add a flag by expression after the others, its parts written, and return its name."""
         return {"name": await source.create_expression_flag(request.expr, request.name)}
+
+    @router.get("/api/flags/allowed")
+    async def allowed() -> dict:
+        """Return the allow list of the flags by expression, with what each item does and what may not be written."""
+        return allow_list()
 
     @router.post("/api/flags/delete")
     async def delete(request: FlagDeleteRequest) -> dict:

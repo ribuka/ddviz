@@ -1,4 +1,4 @@
-"""JS: flagexpressiondialog.js, the flags by expression (Issue #404; the check mark, Tab and the brackets, Issue #418): what is wrong and where, the dialog's check as typed, Create and its keys, and the flags of a file of the drawing settings made again."""
+"""JS: flagexpressiondialog.js, the flags by expression (Issue #404; the check mark, Tab and the brackets, Issue #418; the list of what may be written, Issue #414): what is wrong and where, the dialog's check as typed, Create and its keys, and the flags of a file of the drawing settings made again."""
 
 from __future__ import annotations
 
@@ -40,7 +40,9 @@ def test_the_problem_and_its_place(js_page: Page) -> None:
 # Opens the dialog on stubs of the server: `/api/flags/check` answers
 # `window.checkAnswer` and records each expression (`window.checked`) and
 # name (`window.checkedNames`); `/api/flags/expression`
-# answers `window.createAnswer` (`[status, body]`) and records each body.
+# answers `window.createAnswer` (`[status, body]`) and records each body;
+# `/api/flags/allowed` answers `window.allowedAnswer` (`[status, body]`),
+# counted in `window.allowedAsked`.
 OPEN = """async () => {
   const { FlagExpressionDialog } = await import("/static/js/flagexpressiondialog.js");
   document.getElementById("expr-under-test")?.remove();
@@ -49,7 +51,17 @@ OPEN = """async () => {
   window.sent = [];
   window.checkAnswer = { ok: true, name: "heat" };
   window.createAnswer = [200, { name: "heat" }];
+  window.allowedAsked = 0;
+  window.allowedAnswer ??= [200, {
+    groups: [{ title: "メソッド", items: [{ name: ".ge", text: "以上（>= と同じ）" }] }],
+    refused: [{ names: "and・or・not", reason: "Python の真偽で、式の値にならない", instead: "&・|・~" }],
+  }];
   window.fetch = async (url, init) => {
+    if (url === "/api/flags/allowed") {
+      window.allowedAsked++;
+      const [status, answer] = window.allowedAnswer;
+      return new Response(JSON.stringify(answer), { status });
+    }
     const body = JSON.parse(init.body);
     if (url === "/api/flags/check") {
       window.checked.push(body.expr);
@@ -308,3 +320,58 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
         }"""
     )
     assert found == [{"name": "f", "detail": "列 t はありません"}]
+
+
+def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Page) -> None:
+    """The ? button by the title opens and closes the list (aria-expanded) above the buttons: the kinds with their items, then what may not be written; it is closed at each opening of the dialog and read once per page (Issue #414)."""
+    root = dialog.locator("#expr-under-test")
+    button = root.locator(".flag-expression-head .flag-help-button")
+    panel = root.locator(".flag-help")
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(button).to_have_attribute("aria-controls", panel.get_attribute("id"))
+    expect(panel).to_be_hidden()
+    button.click()
+    expect(button).to_have_attribute("aria-expanded", "true")
+    expect(panel).to_be_visible()
+    expect(panel.locator(".flag-help-title")).to_have_text(["メソッド", "使えないもの"])
+    expect(panel.locator(".flag-help-item").first).to_have_text(".ge以上（>= と同じ）")
+    expect(panel.locator(".flag-help-refused")).to_have_text("and・or・notPython の真偽で、式の値にならない。代わり：&・|・~")
+    assert root.evaluate("(d) => [...d.children].map((c) => c.className).slice(-2)") == ["flag-help", "join-buttons"]
+    button.click()
+    expect(panel).to_be_hidden()
+    button.click()
+    dialog.evaluate("window.exprDialog.dialog.close(); window.exprDialog.open()")
+    expect(panel).to_be_hidden()
+    expect(button).to_have_attribute("aria-expanded", "false")
+    assert dialog.evaluate("window.allowedAsked") == 1
+
+
+def test_a_list_not_read_is_told_and_read_again(js_page: Page) -> None:
+    """A list the server does not give is told in the panel and read again at the next opening of the dialog (Issue #414)."""
+    js_page.evaluate("window.allowedAnswer = [500, { detail: 'boom' }]")
+    js_page.evaluate(OPEN)
+    root = js_page.locator("#expr-under-test")
+    root.locator(".flag-help-button").click()
+    expect(root.locator(".flag-help")).to_have_text("一覧を読めませんでした：boom")
+    js_page.evaluate("window.allowedAnswer = [200, { groups: [], refused: [] }]")
+    js_page.evaluate("window.exprDialog.dialog.close(); window.exprDialog.open()")
+    root.locator(".flag-help-button").click()
+    expect(root.locator(".flag-help-title")).to_have_text(["使えないもの"])
+    assert js_page.evaluate("window.allowedAsked") == 2
+    js_page.evaluate("delete window.allowedAnswer; document.getElementById('expr-under-test').remove()")
+
+
+def test_the_keys_work_with_the_list_open(dialog: Page) -> None:
+    """With the list open, Ctrl+Enter makes the flag; Escape closes the dialog (Issue #414)."""
+    root = dialog.locator("#expr-under-test")
+    root.locator(".flag-help-button").click()
+    field = root.locator(".flag-expression-text")
+    field.fill('(pl.col("a") > 1)')
+    expect(root.locator(".flag-create")).to_be_enabled()
+    field.press("Control+Enter")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.made") == ["heat"]
+    dialog.evaluate("window.exprDialog.open()")
+    root.locator(".flag-help-button").click()
+    dialog.keyboard.press("Escape")
+    expect(root).not_to_be_visible()

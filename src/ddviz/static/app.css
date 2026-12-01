@@ -2934,6 +2934,52 @@ html.desktop #toasts {
   outline: 1px solid var(--error-border);
 }
 
+/* The title of the dialog of a flag by expression, with the ? button at
+   its right that opens the list of what may be written (flaghelp.js): the
+   list sits above the buttons, scrolled within its height. */
+.flag-expression-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.flag-help-button {
+  width: 1.6em;
+  height: 1.6em;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.flag-help {
+  max-height: 240px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.flag-help-title {
+  margin: 8px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.flag-help-item {
+  display: grid;
+  grid-template-columns: 14em 1fr;
+  gap: 8px;
+}
+
+.flag-help-item code {
+  font-family: Consolas, "Courier New", monospace;
+  overflow-wrap: anywhere;
+}
+
+.flag-help-error {
+  color: var(--error-text);
+}
+
 /* What is fine: a white check in a green circle. */
 .flag-expression-ok {
   width: 1.2em;

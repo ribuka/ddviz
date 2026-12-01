@@ -1,4 +1,4 @@
-"""E2E: the flags by expression (Issue #404, #418): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
+"""E2E: the flags by expression (Issue #404, #414, #418): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, the list of what may be written, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
 
 from __future__ import annotations
 
@@ -83,3 +83,19 @@ def test_a_flag_by_expression_is_made_again_from_the_file(
         expect(page.locator("#toasts .toast")).to_contain_text(
             ["描画設定のフラグを作れませんでした（xa：.system は使えません）"]
         )
+
+
+def test_the_list_shows_a_method_that_makes_a_flag(app_page: Page) -> None:
+    """The ? button lists what may be written, ``.ge`` among the methods; a flag written with it is made (Issue #414)."""
+    page = app_page
+    errors = watch_errors(page)
+    x_and_y(page)
+    dialog = open_dialog(page)
+    dialog.locator(".flag-help-button").click()
+    expect(dialog.locator(".flag-help-item", has_text=".ge")).to_contain_text("以上（>= と同じ）")
+    dialog.locator(".flag-expression-name").fill("x_ge")
+    dialog.locator(".flag-expression-text").fill('pl.col("x").ge(0)')
+    expect(dialog.locator(".flag-expression-ok")).to_be_visible()
+    dialog.locator(".flag-create").click()
+    made(page, "x_ge")
+    assert errors == []
