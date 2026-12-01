@@ -595,6 +595,10 @@ E2E テスト（2026-10-30 決定）：
   - 確かめたこと（trace）：PR #160 の CI（run 43333854168 の最初の試行、`E2E (1/3)`）の `test_the_maximized_filter_pane_scrolls_to_its_end_and_keeps_its_state_on_a_drop` で、x と y のチップを待たずに続けて落とし、3 本目の `facet`（列リストの末尾）の押下が `.filter-resize` に遮られ、押し直した後のドロップでカードが増えなかった（2 枚のまま）。
   - 再現（手元の Windows 11）：最初の押下の位置だけに 30ms で消える覆いを置くと、同じログ（`intercepts pointer events` → `retrying move and down action`）が出て、2 回ともカードが増えなかった。覆いが無ければ通る。y の要約の応答を 0〜225ms 遅らせるだけでは、16 通りとも再現しなかった（欄が伸びる時刻と押下が重なる幅が狭い）。
   - 修正後、手元で対象のテストを続けて 10 回動かし、すべて通った。
+- 結合の E2E の helper（`tests/e2e/test_join_dialog.py` の `run_join`。`test_draw_file.py`・`test_app_menu.py` も使う）は、ダイアログが閉じて完了のトーストが出た後、列リストに結合の印（`#columns .column .joined` の 1 つ目）が出るまで待つ（2026-12-01、Issue #415）。
+  - 理由（原因）：`app.js` の `joinDone` は、トーストを出してから `GET /api/source` と列リストの検索（`GET /api/columns`）をし直す。そのため、トーストの直後に列リストを読むと結合する前のリストのことがある。PR #412 の CI（run 46585760086、`E2E (1/6)`）で、`test_a_join_by_keys_lists_the_joined_columns_marked_and_they_draw` の列名が結合する前の列（`x`・`y`・`label`…）のままで 1 回落ちた。
+  - 印 1 つで足りる理由：列リストは、列が変わると `columns.js` の `showColumns` が `replaceChildren` で全体を一度に描き直し、同じ同期の処理の中で印の `title` も付ける。どの結合でも `_joined` が足されるので、`run_join` を呼ぶテストはどれも印が出る。
+  - 確かめたこと（2026-12-01、手元の Windows 11）：一時的に `join_page` で `page.route("**/api/columns*")` の応答を 1 秒遅らせて（ハンドラで `route.fetch()` の後に `page.wait_for_timeout(1000)`。`time.sleep` ではテストの側も止まって遅れにならなかった）`test_join_dialog.py` を流すと、変更前の `run_join` では 7 件中 4 件（列名を読む 1 件と `joined_marks` を読む 3 件）が落ち、変更後は 7 件とも通った。遅れの無い条件でも `test_join_dialog.py`・`test_draw_file.py`・`test_app_menu.py` はすべて通った。
 - E2E の時間（2026-11-12、手元の Windows 11、全 161 件）：固定の待ちを上のように変える前は 1025 秒（テストの本体 847 秒のうち `wait_for_timeout` が 444 秒。`wait_idle` の 400ms が 528 回で 211 秒、`settle` が 110 秒、ダブルクリックの前が約 75 秒）。変えた後は 673〜678 秒（2 回とも全件成功）。CI（ubuntu-latest）では変える前が 1178〜1336 秒だった。
 
 #### 版（2026-10-30 決定）
