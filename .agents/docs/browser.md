@@ -27,7 +27,7 @@
 - `uv run -m pytest -m e2e --tb=short -q` runs the browser tests in `tests/e2e` with the installed Chrome (`--browser-channel chrome` in `pyproject.toml`).
   - The default `uv run -m pytest` deselects them.
   - Without Chrome: `uv run -m playwright install chrome`.
-- Locally, run only the E2E files related to the change (`uv run -m pytest tests/e2e/<file>.py --tb=short -q`), not the whole suite. Skip local E2E when the change does not touch a path the E2E tests go through.
+- Locally, run only the E2E files related to the change (`uv run -m pytest -m e2e tests/e2e/<file>.py --tb=short -q`; without `-m e2e` the default `addopts` deselects them), not the whole suite. Skip local E2E when the change does not touch a path the E2E tests go through.
   - Why: the whole suite takes over 20 minutes in one local process (about 1,300 seconds for 299 tests on Windows 11, 2026-12-01), while CI runs it on every pull request in 6 parallel jobs (about 5 minutes) and must pass before merging.
 - Keep E2E to the end-to-end flow (load, draw, hover); test the logic in `tests/server` and `tests/compute`.
 - Test the JS logic (axis dialog validation, tick and format attributes, time strings, legend and toast logic) in `tests/js` (marker `js`), not in E2E.
