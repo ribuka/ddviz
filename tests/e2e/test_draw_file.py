@@ -87,7 +87,7 @@ def opened_with(
     settings_store: SettingsStore,
 ) -> Iterator[str]:
     """Serve the input again, opened with the file `content`; leave its page before it stops."""
-    app = make_app(tmp_path, scatter_path, settings_store, False, content, run="again")
+    app = make_app(tmp_path, scatter_path, settings_store, False, content)
     with served(app) as url:
         try:
             yield f"{url}/?token={TOKEN}"
