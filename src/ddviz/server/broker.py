@@ -7,6 +7,10 @@ filter pane's summaries and the share of non-null values), ``"levels"``
 (the index and the searches of a filter card's levels) and ``"check"`` (the
 check of the types of a flag by expression as it is typed). Submitting a
 task to a pool kills the task running in it.
+
+A task of the plot and table pools is heavy: it waits for a machine-wide slot
+and for free memory first (`ddviz.server.admission.Admission`). A newer task
+of the same pool, or a cancel, ends a task still waiting as cancelled.
 """
 
 from __future__ import annotations
@@ -14,11 +18,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import shutil
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Literal
 
+from ddviz.server.admission import HEAVY_POOLS, Admission
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.jobs import WorkerJob
@@ -98,12 +104,16 @@ class TaskBroker:
         # Ends that came before their request waited on them.
         self._ended: dict[tuple[Pool, int], dict] = {}
         self._listeners: set[asyncio.Queue] = set()
+        self._admission: Admission | None = None
+        # The wait of each pool's heavy task not yet let in, to cancel it.
+        self._waits: dict[Pool, threading.Event] = {}
 
     def start(
         self,
         job: WorkerJob,
         log: IO[bytes],
         make_pool: Callable[..., WorkerPool] = WorkerPool,
+        admission: Admission | None = None,
     ) -> None:
         """Start the pools; call from the event loop.
 
@@ -115,17 +125,24 @@ class TaskBroker:
             Where the workers' stderr goes.
         make_pool : callable, optional
             Builds a pool like `WorkerPool`; replaced in tests.
+        admission : Admission, optional
+            Lets the heavy tasks in; None lets every task in at once.
         """
         self._loop = asyncio.get_running_loop()
+        self._admission = admission
         self._pools = {
             pool: make_pool(self._root / name, self._on_event(pool), job, log)
             for pool, name in DIRS.items()
         }
 
     def close(self) -> None:
-        """Kill every worker of the pools."""
+        """Cancel the waits, kill every worker of the pools and give back the slot."""
+        for cancelled in self._waits.values():
+            cancelled.set()
         for workers in self._pools.values():
             workers.close()
+        if self._admission is not None:
+            self._admission.close()
 
     def _on_event(self, pool: Pool) -> Callable[[int, dict], None]:
         """Return the handler of a pool's worker messages (called from reader threads)."""
@@ -167,8 +184,41 @@ class TaskBroker:
         Returns
         -------
         TaskEnd
-            The task's end.
+            The task's end. A heavy task that never started (cancelled while
+            waiting, or refused for too little free memory) has id 0.
         """
+        if self._admission is None or pool not in HEAVY_POOLS:
+            return await self._submit(task, pool)
+        refusal = await self._admit(task, pool)
+        if refusal is not None:
+            return TaskEnd(0, self._root / DIRS[pool] / "0", refusal)
+        try:
+            return await self._submit(task, pool)
+        finally:
+            self._admission.leave()
+
+    async def _admit(self, task: Task, pool: Pool) -> dict | None:
+        """Wait until a heavy task is let in, ending the wait of the pool's earlier task; return its end when it is not."""
+        earlier = self._waits.get(pool)
+        if earlier is not None:
+            earlier.set()
+        cancelled = self._waits[pool] = threading.Event()
+        export = getattr(task, "export", None)
+
+        def notify(stage: str, seconds: int) -> None:
+            message = {"type": "progress", "stage": stage, "seconds": seconds}
+            if export is not None:
+                message["export"] = export
+            self._deliver(pool, 0, message)
+
+        try:
+            return await self._admission.enter(cancelled, notify)
+        finally:
+            if self._waits.get(pool) is cancelled:
+                del self._waits[pool]
+
+    async def _submit(self, task: Task, pool: Pool) -> TaskEnd:
+        """Submit a task to a pool and wait for its end."""
         task_id = await asyncio.to_thread(self._pools[pool].submit, task_to_dict(task))
         out = self._root / DIRS[pool] / str(task_id)
         # The task may have ended before its future was registered.
@@ -182,7 +232,10 @@ class TaskBroker:
             self._waiting.pop((pool, task_id), None)
 
     async def cancel(self, pool: Pool = "plot") -> None:
-        """Kill the task running in a pool, if any."""
+        """End the pool's task still waiting to be let in, and kill the task running in it, if any."""
+        cancelled = self._waits.get(pool)
+        if cancelled is not None:
+            cancelled.set()
         await asyncio.to_thread(self._pools[pool].cancel)
 
     def listen(self) -> asyncio.Queue:

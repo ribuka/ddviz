@@ -23,6 +23,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ddviz.server.admission import Admission
 from ddviz.server.api_drawfile import drawfile_router
 from ddviz.server.api_events import events_router
 from ddviz.server.api_export import export_router
@@ -45,6 +46,7 @@ from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
 from ddviz.shared.inputs import input_label
 from ddviz.workers.jobs import WorkerJob
+from ddviz.workers.slots import HeavySlots
 from ddviz.workers.system_memory import physical_memory
 
 STATIC = Path(__file__).parents[1] / "static"
@@ -126,7 +128,10 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         job = WorkerJob(settings.current.workers.memory_limit(physical_memory()))
         log = open(root / "workers.log", "ab")  # noqa: ASYNC230, SIM115 - kept open while serving
-        broker.start(job, log)
+        server = settings.current.server
+        # One user needs no slot: their tasks never meet another's.
+        slots = HeavySlots(server.max_heavy_jobs if server.max_users > 1 else None)
+        broker.start(job, log, admission=Admission(slots, server))
         meter.job = job
         try:
             yield
