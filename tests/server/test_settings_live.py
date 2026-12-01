@@ -1,4 +1,4 @@
-"""Tests of saved settings reaching a running UI server: the next request or task uses them, without building the server again."""
+"""Tests of saved settings reaching a running UI server: the next request or task uses them, without building the server again; the workers' memory cap waits for the next server."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from ddviz.server import app as app_module
 from ddviz.server import source as source_module
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
+from ddviz.workers.jobs import WorkerJob
 from tests.server.test_app import ENCODING, HIDE_NULLS, SIZE
 
 
@@ -215,3 +217,28 @@ def test_the_next_cleaning_of_the_cache_takes_the_saved_limits(
     assert calls == [(10 * 2**30, 30, kept)]
     source.evict(kept)
     assert calls == [(10 * 2**30, 30, kept), (2**29, 0, kept)]
+
+
+def test_the_memory_cap_is_read_when_the_server_starts(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    store: SettingsStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job of a server takes ``workers.max_memory_ratio`` as it starts; a save waits for the next server (New)."""
+    limits: list[int | None] = []
+
+    class RecordingJob(WorkerJob):
+        def __init__(self, memory_limit: int | None) -> None:
+            limits.append(memory_limit)
+            super().__init__(memory_limit)
+
+    monkeypatch.setattr(app_module, "physical_memory", lambda: 16 * 2**30)
+    monkeypatch.setattr(app_module, "WorkerJob", RecordingJob)
+    store.save({"workers.max_memory_ratio": 0.25})
+    with serve([scatter_path], settings=store):
+        store.save({"workers.max_memory_ratio": 0.75})
+        assert limits == [4 * 2**30]
+    with serve([scatter_path], settings=store):
+        pass
+    assert limits == [4 * 2**30, 12 * 2**30]

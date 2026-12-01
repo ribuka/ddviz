@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from ddviz.workers.jobs import WorkerJob
+from ddviz.workers.jobs import WorkerJob, physical_memory
 
 OnEvent = Callable[[int, dict], None]
 
@@ -51,20 +51,28 @@ def exit_message(code: int, memory_limit: int | None) -> str:
     Returns
     -------
     str
-        The message, in Japanese.
+        The message: in English for a fail-fast abort (the memory cap), in
+        Japanese otherwise.
     """
     if code == _FAIL_FAST:
-        cause = (
-            f"メモリの上限（{memory_limit / 2**30:.1f}GB。物理メモリの半分）を超えたとみられる"
-            if memory_limit
-            else "メモリが足りなかったとみられる"
-        )
         return (
-            f"処理のプロセスが異常終了した（終了コード 0x{code:08X}）。{cause}。"
-            "行数の多いデータでは、集約がメモリの上限を超えることがある"
+            f"The worker process exited abnormally (exit code 0x{code:08X}). "
+            f"{_memory_cause(memory_limit)} "
+            "Aggregating data with many rows can exceed the memory limit."
         )
     shown = f"0x{code:08X}" if code >= 0x80000000 else str(code)
     return f"処理のプロセスが異常終了した（終了コード {shown}）"
+
+
+def _memory_cause(memory_limit: int | None) -> str:
+    """Return the sentence naming the memory cap a fail-fast abort likely exceeded."""
+    if not memory_limit:
+        return "It likely ran out of memory."
+    limit = f"{memory_limit / 2**30:.1f} GB"
+    total = physical_memory()
+    if total:
+        limit += f", {memory_limit / total * 100:.3g}% of physical memory"
+    return f"It likely exceeded the memory limit ({limit})."
 
 
 class _Running:

@@ -90,6 +90,19 @@ def fraction(key: str, value: object) -> float:
     return float(value)
 
 
+def positive_fraction(key: str, value: object) -> float:
+    """Return `value` as a float when it is a number above 0 and up to 1.
+
+    Raises
+    ------
+    ValueError
+        Otherwise, naming `key`.
+    """
+    if not _number(value) or not 0 < value <= 1:
+        raise ValueError(f"{key} needs a number above 0 and up to 1: {value!r}")
+    return float(value)
+
+
 def dpi(key: str, value: object) -> int:
     """Return `value` when it is one of `IMAGE_COPY_DPIS`.
 
@@ -220,6 +233,35 @@ class HoverSettings:
 
 
 @dataclass(frozen=True)
+class WorkersSettings:
+    """Limit of the worker processes.
+
+    Parameters
+    ----------
+    max_memory_ratio : float
+        Share, above 0 and up to 1, of the physical memory the workers may
+        commit together (the cap of their Job Object).
+    """
+
+    max_memory_ratio: float = _setting(0.5, positive_fraction)
+
+    def memory_limit(self, total: int | None) -> int | None:
+        """Return the cap on the workers' memory in bytes.
+
+        Parameters
+        ----------
+        total : int or None
+            Physical memory in bytes; None when unknown (off Windows).
+
+        Returns
+        -------
+        int or None
+            `max_memory_ratio` of `total`; None when `total` is None.
+        """
+        return None if total is None else int(total * self.max_memory_ratio)
+
+
+@dataclass(frozen=True)
 class Settings:
     """All settings of ddviz; each field of a leaf dataclass is a key of the files.
 
@@ -233,12 +275,15 @@ class Settings:
         Limits of the hover files.
     columns : ColumnsSettings
         Limits of the column list.
+    workers : WorkersSettings
+        Limit of the worker processes.
     """
 
     cache: CacheSettings = CacheSettings()
     plot: PlotSettings = PlotSettings()
     hover: HoverSettings = HoverSettings()
     columns: ColumnsSettings = ColumnsSettings()
+    workers: WorkersSettings = WorkersSettings()
 
 
 def setting_keys(cls: type = Settings, prefix: str = "") -> list[str]:

@@ -74,10 +74,11 @@ def _current() -> tuple[list[str], list[str], dict[str, str], list[str]]:
 
 
 def test_the_settings_the_items_and_the_shipped_file_agree() -> None:
-    """Every setting is a Preferences item (none is excluded now) and in config/settings.toml, and neither has others."""
+    """Every setting is a Preferences item or excluded with a reason (only the workers' memory cap now) and in config/settings.toml, and neither has others."""
     defined, items, excluded, shipped = _current()
     assert gaps(defined, items, excluded, shipped) == []
-    assert excluded == {}
+    assert list(excluded) == ["workers.max_memory_ratio"]
+    assert excluded["workers.max_memory_ratio"]
     assert len(items) == len(set(items)) == 9
 
 

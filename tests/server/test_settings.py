@@ -15,6 +15,7 @@ from ddviz.server.settings import (
     LegendSettings,
     PlotSettings,
     Settings,
+    WorkersSettings,
     load_settings,
     local_path,
     setting_keys,
@@ -132,6 +133,31 @@ def test_hover_limit_must_be_a_positive_number(tmp_path: Path, value: str) -> No
     path.write_text(f"[hover]\nmax_temp_gb = {value}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="max_temp_gb"):
         load_settings(path)
+
+
+@pytest.mark.parametrize("value", ["0.25", "1"])
+def test_max_memory_ratio_is_read(tmp_path: Path, value: str) -> None:
+    """``workers.max_memory_ratio`` above 0 and up to 1 is read; without it the default is 0.5."""
+    path = tmp_path / "settings.toml"
+    path.write_text(f"[workers]\nmax_memory_ratio = {value}\n", encoding="utf-8")
+    assert load_settings(path).workers.max_memory_ratio == float(value)
+    assert load_settings(tmp_path / "none.toml").workers.max_memory_ratio == 0.5
+
+
+@pytest.mark.parametrize("value", ["0", "-0.1", "1.5", "nan", "inf", "true", '"0.5"'])
+def test_max_memory_ratio_must_be_above_0_and_up_to_1(tmp_path: Path, value: str) -> None:
+    """A max_memory_ratio that is not a number above 0 and up to 1 is refused, naming the key."""
+    path = tmp_path / "settings.toml"
+    path.write_text(f"[workers]\nmax_memory_ratio = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="workers.max_memory_ratio needs a number above 0 and up to 1"):
+        load_settings(path)
+
+
+def test_the_memory_limit_is_the_ratio_of_the_physical_memory() -> None:
+    """The workers' cap is the ratio of the physical memory, and none when that memory is unknown."""
+    assert WorkersSettings(max_memory_ratio=0.25).memory_limit(16 * 2**30) == 4 * 2**30
+    assert WorkersSettings().memory_limit(16 * 2**30) == 8 * 2**30
+    assert WorkersSettings().memory_limit(None) is None
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "0.5", "1", "1.0"])
@@ -257,12 +283,14 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         "[plot]\nmax_levels = 1\nmax_axis_levels = 1\n"
         "[plot.legend]\ninactive_opacity = 1\n[plot.image_copy]\ndpi = 300\n"
         "[columns]\nmax_listed = 1\nmax_history = 1\n[hover]\nmax_temp_gb = 1\n"
+        "[workers]\nmax_memory_ratio = 1\n"
     )
     local = (
         "[cache]\nmax_gb = 2.5\nmax_unused_days = 0.5\n"
         "[plot]\nmax_levels = 12\nmax_axis_levels = 34\n"
         "[plot.legend]\ninactive_opacity = 0.25\n[plot.image_copy]\ndpi = 96\n"
         "[columns]\nmax_listed = 56\nmax_history = 7\n[hover]\nmax_temp_gb = 0.25\n"
+        "[workers]\nmax_memory_ratio = 0.25\n"
     )
     settings = load_settings(_files(tmp_path, shared, local))
     assert settings == Settings(
@@ -275,10 +303,11 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         ),
         hover=HoverSettings(max_temp_gb=0.25),
         columns=ColumnsSettings(max_listed=56, max_history=7),
+        workers=WorkersSettings(max_memory_ratio=0.25),
     )
     assert settings.cache.max_bytes == int(2.5 * 2**30)
     assert settings.hover.max_temp_bytes == 2**28
-    assert len(setting_keys()) == 9
+    assert len(setting_keys()) == 10
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "1.5", "30"])

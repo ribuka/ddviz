@@ -123,8 +123,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        total = physical_memory()
-        job = WorkerJob(total // 2 if total else None)
+        job = WorkerJob(settings.current.workers.memory_limit(physical_memory()))
         log = open(root / "workers.log", "ab")  # noqa: ASYNC230, SIM115 - kept open while serving
         broker.start(job, log)
         meter.job = job

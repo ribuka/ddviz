@@ -143,7 +143,12 @@ ITEMS = (
 )
 
 #: Settings the dialog does not edit, with the reason.
-EXCLUDED: dict[str, str] = {}
+EXCLUDED: dict[str, str] = {
+    "workers.max_memory_ratio": (
+        "共有サーバーの管理者が settings.toml で決める値で、"
+        "利用者が画面から上げてほかのセッションのメモリを圧迫しないため"
+    ),
+}
 
 
 class Preferences:
