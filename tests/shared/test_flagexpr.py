@@ -68,6 +68,8 @@ ALLOWED = [
     ('pl.col("t").dt.strftime("%Y-%m") + pl.col("t").dt.to_string("%d")', ["t"]),
     ('pl.col("t").dt.truncate("1h").dt.round(every="1d").dt.month_start().dt.month_end().dt.offset_by("1d")', ["t"]),
     ('pl.col("t").dt.epoch(time_unit="s") + pl.col("t").dt.timestamp("ms")', ["t"]),
+    ('(pl.col("t") + pl.duration(weeks=1, days=2, hours=3, minutes=4, seconds=5))', ["t"]),
+    ('(pl.col("t") - pl.duration(milliseconds=1, microseconds=2, nanoseconds=3, time_unit="ns"))', ["t"]),
     ('pl.col("d").dt.total_days() + pl.col("d").dt.total_hours() + pl.col("d").dt.total_minutes() + pl.col("d").dt.total_seconds()', ["d"]),
     ('pl.col("a")', ["a"]),
 ]
@@ -85,7 +87,7 @@ ADDED = {
     "pl": "coalesce all_horizontal any_horizontal min_horizontal max_horizontal sum_horizontal mean_horizontal concat_str format",
     "str": "replace replace_all strip_chars strip_chars_start strip_chars_end len_bytes to_integer strptime to_date to_datetime zfill pad_start pad_end head tail count_matches extract find contains_any reverse",
     "dt": "quarter week ordinal_day millisecond microsecond nanosecond iso_year is_leap_year strftime to_string truncate round month_start month_end offset_by epoch timestamp total_days total_hours total_minutes total_seconds",
-    "keywords": "default return_dtype lower_bound upper_bound format exact n fill_char separator ignore_nulls every time_unit",
+    "keywords": "default return_dtype lower_bound upper_bound format exact n fill_char separator ignore_nulls every time_unit weeks days hours minutes seconds milliseconds microseconds nanoseconds",
 }
 
 

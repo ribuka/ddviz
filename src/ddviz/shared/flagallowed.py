@@ -244,7 +244,15 @@ _KEYWORDS = (
     ("separator", "pl.concat_str の区切り"),
     ("ignore_nulls", "pl.concat_str・pl.*_horizontal で null を除くか"),
     ("every", "dt.truncate・dt.round の間隔"),
-    ("time_unit", "dt.epoch・dt.timestamp の単位"),
+    ("time_unit", "dt.epoch・dt.timestamp・pl.duration の単位"),
+    ("weeks", "pl.duration の週"),
+    ("days", "pl.duration の日"),
+    ("hours", "pl.duration の時間"),
+    ("minutes", "pl.duration の分"),
+    ("seconds", "pl.duration の秒"),
+    ("milliseconds", "pl.duration のミリ秒"),
+    ("microseconds", "pl.duration のマイクロ秒"),
+    ("nanoseconds", "pl.duration のナノ秒"),
 )
 
 # The allow list, by kind in the order of `KINDS`.

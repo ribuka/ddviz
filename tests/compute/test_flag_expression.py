@@ -146,17 +146,26 @@ def test_every_name_of_the_allow_list_is_one_of_polars() -> None:
 
 
 # Expressions of the names Issue #414 added, with the columns of the two files.
+# Expressions of the names Issue #414 added, with the same expression written
+# with polars directly: the values are compared with those it gives.
 PER_ROW = [
-    '(pl.col("a").ge(2) ^ pl.col("b").is_null())',
-    'pl.col("a").clip(1, 3)',
-    'pl.col("s").replace({"x": "X", "y": None})',
-    'pl.col("s").replace_strict(["x", "y"], ["1", "2"], default=pl.col("s"))',
-    'pl.coalesce(pl.col("b"), pl.col("a"))',
-    'pl.concat_str([pl.col("s"), pl.col("a")], separator="-")',
-    'pl.max_horizontal(pl.col("a"), pl.col("b"))',
-    'pl.col("d").str.strptime(pl.Date, "%Y-%m-%d").dt.quarter()',
-    'pl.col("s").str.replace_all("x", "z")',
-    'pl.col("t").dt.truncate("1h")',
+    ('(pl.col("a").ge(2) ^ pl.col("b").is_null())', pl.col("a").ge(2).xor(pl.col("b").is_null())),
+    ('pl.col("a").clip(1, 3)', pl.col("a").clip(1, 3)),
+    ('pl.col("s").replace({"x": "X", "y": None})', pl.col("s").replace({"x": "X", "y": None})),
+    (
+        'pl.col("s").replace_strict(["x", "y"], ["1", "2"], default=pl.col("s"))',
+        pl.col("s").replace_strict(["x", "y"], ["1", "2"], default=pl.col("s")),
+    ),
+    ('pl.coalesce(pl.col("b"), pl.col("a"))', pl.coalesce(pl.col("b"), pl.col("a"))),
+    ('pl.concat_str([pl.col("s"), pl.col("a")], separator="-")', pl.concat_str([pl.col("s"), pl.col("a")], separator="-")),
+    ('pl.max_horizontal(pl.col("a"), pl.col("b"))', pl.max_horizontal(pl.col("a"), pl.col("b"))),
+    (
+        'pl.col("d").str.strptime(pl.Date, "%Y-%m-%d").dt.quarter()',
+        pl.col("d").str.strptime(pl.Date, "%Y-%m-%d").dt.quarter(),
+    ),
+    ('pl.col("s").str.replace_all("x", "z")', pl.col("s").str.replace_all("x", "z")),
+    ('pl.col("t").dt.truncate("1h")', pl.col("t").dt.truncate("1h")),
+    ('(pl.col("t") + pl.duration(hours=1, minutes=30))', pl.col("t") + pl.duration(hours=1, minutes=30)),
 ]
 FILES = [
     {"a": [1.0, 2.0, 3.0], "b": [None, 5.0, 1.0], "s": ["x", "y", "w"], "d": ["2026-01-02", "2026-05-06", None]},
@@ -170,15 +179,17 @@ TIMES = [
 DTYPES = {"a": pl.Float64, "b": pl.Float64, "s": pl.String, "d": pl.String, "t": pl.Datetime}
 
 
-@pytest.mark.parametrize("expr", PER_ROW)
-def test_a_name_added_gives_the_values_of_polars_per_file(tmp_path: Path, expr: str) -> None:
-    """A flag of a name Issue #414 added has, in each file, the values the expression gives applied to that file alone with polars (cast to strings)."""
+@pytest.mark.parametrize(("expr", "direct"), PER_ROW)
+def test_a_name_added_gives_the_values_of_polars_per_file(tmp_path: Path, expr: str, direct: pl.Expr) -> None:
+    """A flag of a name Issue #414 added has, in each file, the values the same expression written with polars gives applied to that file alone (cast to strings)."""
     files = [{**f, "t": t} for f, t in zip(FILES, TIMES, strict=True)]
-    values, columns = flag_expression(expr)
+    columns = flag_expression(expr)[1]
     sources = _parts(tmp_path, {c: [f[c] for f in files] for c in columns}, DTYPES)
     found, _ = _write(tmp_path, expr, sources)
     expected = [
-        pl.DataFrame({c: f[c] for c in columns}, schema={c: DTYPES[c] for c in columns}).select(values.alias("f"))["f"].to_list()
+        pl.DataFrame({c: f[c] for c in columns}, schema={c: DTYPES[c] for c in columns})
+        .select(direct.cast(pl.String).alias("f"))["f"]
+        .to_list()
         for f in files
     ]
     assert found == expected
