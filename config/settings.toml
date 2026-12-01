@@ -55,3 +55,21 @@ max_temp_gb = 2
 # 0 より大きく 1 以下。超えると処理のプロセスが異常終了し、エラーを出す。
 # 次の起動か New から反映する。
 max_memory_ratio = 0.5
+
+[server]
+# ddviz を同時に使える Windows のユーザーの数。同じアカウントの別のセッションでは
+# 起動しない。次の起動から反映する。
+max_users = 1
+# 重い処理（描画・ズーム・結合・選択の表・データの書き出し）を同時に走らせられる
+# ユーザーの数。ほかの人の重い処理が走っている間は、終わるまで待つ。
+# max_users が 2 以上のときは、max_heavy_jobs × workers.max_memory_ratio を 0.9 以下にする。
+# max_users が 1 のときは使わない。次の起動か New から反映する。
+max_heavy_jobs = 1
+# 重い処理を始める直前に求める、空き物理メモリの割合（0〜1）。0 なら確かめない。
+min_free_ratio = 0.05
+# 空きが min_free_ratio 未満のときの扱い。
+# "refuse"：始めずにエラーにする。"wait"：空くまで待つ。
+# "wait_then_run"：low_memory_wait_seconds まで待ち、空かなければそのまま始める。
+low_memory_action = "refuse"
+# "wait_then_run" で待つ秒数（正の数）。
+low_memory_wait_seconds = 30

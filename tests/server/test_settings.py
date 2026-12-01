@@ -14,6 +14,7 @@ from ddviz.server.settings import (
     ImageCopySettings,
     LegendSettings,
     PlotSettings,
+    ServerSettings,
     Settings,
     WorkersSettings,
     load_settings,
@@ -160,6 +161,86 @@ def test_the_memory_limit_is_the_ratio_of_the_physical_memory() -> None:
     assert WorkersSettings().memory_limit(None) is None
 
 
+def test_the_server_settings_take_their_defaults(tmp_path: Path) -> None:
+    """Without ``[server]``, one user, one heavy job, 5% free, refuse, and 30 seconds."""
+    assert load_settings(tmp_path / "none.toml").server == ServerSettings(
+        max_users=1,
+        max_heavy_jobs=1,
+        min_free_ratio=0.05,
+        low_memory_action="refuse",
+        low_memory_wait_seconds=30,
+    )
+
+
+def test_the_server_settings_are_read(tmp_path: Path) -> None:
+    """Every key of ``[server]`` is read as written."""
+    path = tmp_path / "settings.toml"
+    path.write_text(
+        "[workers]\nmax_memory_ratio = 0.3\n"
+        "[server]\nmax_users = 4\nmax_heavy_jobs = 3\nmin_free_ratio = 0\n"
+        'low_memory_action = "wait_then_run"\nlow_memory_wait_seconds = 2.5\n',
+        encoding="utf-8",
+    )
+    assert load_settings(path).server == ServerSettings(4, 3, 0, "wait_then_run", 2.5)
+    path.write_text('[server]\nlow_memory_action = "wait"\nmin_free_ratio = 1\n', encoding="utf-8")
+    assert load_settings(path).server.low_memory_action == "wait"
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("max_users", "0"),
+        ("max_users", "1.5"),
+        ("max_users", "true"),
+        ("max_heavy_jobs", "0"),
+        ("max_heavy_jobs", "1.5"),
+        ("max_heavy_jobs", "true"),
+        ("min_free_ratio", "-0.1"),
+        ("min_free_ratio", "1.5"),
+        ("low_memory_action", '"stop"'),
+        ("low_memory_action", "1"),
+        ("low_memory_wait_seconds", "0"),
+        ("low_memory_wait_seconds", "inf"),
+    ],
+)
+def test_wrong_server_settings_are_refused(tmp_path: Path, key: str, value: str) -> None:
+    """A wrong value of ``[server]`` is refused, naming its key."""
+    path = tmp_path / "settings.toml"
+    path.write_text(f"[server]\n{key} = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"server.{key}"):
+        load_settings(path)
+
+
+@pytest.mark.parametrize(
+    ("users", "jobs", "ratio", "good"),
+    [
+        (2, 2, 0.5, False),
+        (2, 2, 0.45, True),
+        (2, 3, 0.3, True),
+        (1, 1, 1, True),
+        (1, 3, 0.5, True),
+    ],
+)
+def test_the_heavy_jobs_of_a_shared_server_fit_0_9_of_the_memory(
+    tmp_path: Path, users: int, jobs: int, ratio: float, good: bool
+) -> None:
+    """With 2 users or more, max_heavy_jobs × max_memory_ratio must be 0.9 or less; one user is not checked."""
+    path = tmp_path / "settings.toml"
+    path.write_text(
+        f"[workers]\nmax_memory_ratio = {ratio}\n"
+        f"[server]\nmax_users = {users}\nmax_heavy_jobs = {jobs}\n",
+        encoding="utf-8",
+    )
+    if good:
+        assert load_settings(path).server.max_heavy_jobs == jobs
+    else:
+        with pytest.raises(
+            ValueError,
+            match=r"^server\.max_heavy_jobs × workers\.max_memory_ratio needs .*: 2 × 0\.5 = 1$",
+        ):
+            load_settings(path)
+
+
 @pytest.mark.parametrize("value", ["0", "0.0", "0.5", "1", "1.0"])
 def test_inactive_opacity_is_read(tmp_path: Path, value: str) -> None:
     """``plot.legend.inactive_opacity`` from 0 to 1 is read; without it the default is 0.15."""
@@ -284,6 +365,8 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         "[plot.legend]\ninactive_opacity = 1\n[plot.image_copy]\ndpi = 300\n"
         "[columns]\nmax_listed = 1\nmax_history = 1\n[hover]\nmax_temp_gb = 1\n"
         "[workers]\nmax_memory_ratio = 1\n"
+        "[server]\nmax_users = 1\nmax_heavy_jobs = 1\nmin_free_ratio = 0\n"
+        'low_memory_action = "wait"\nlow_memory_wait_seconds = 1\n'
     )
     local = (
         "[cache]\nmax_gb = 2.5\nmax_unused_days = 0.5\n"
@@ -291,6 +374,8 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         "[plot.legend]\ninactive_opacity = 0.25\n[plot.image_copy]\ndpi = 96\n"
         "[columns]\nmax_listed = 56\nmax_history = 7\n[hover]\nmax_temp_gb = 0.25\n"
         "[workers]\nmax_memory_ratio = 0.25\n"
+        "[server]\nmax_users = 3\nmax_heavy_jobs = 2\nmin_free_ratio = 0.1\n"
+        'low_memory_action = "wait_then_run"\nlow_memory_wait_seconds = 9\n'
     )
     settings = load_settings(_files(tmp_path, shared, local))
     assert settings == Settings(
@@ -304,10 +389,11 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         hover=HoverSettings(max_temp_gb=0.25),
         columns=ColumnsSettings(max_listed=56, max_history=7),
         workers=WorkersSettings(max_memory_ratio=0.25),
+        server=ServerSettings(3, 2, 0.1, "wait_then_run", 9),
     )
     assert settings.cache.max_bytes == int(2.5 * 2**30)
     assert settings.hover.max_temp_bytes == 2**28
-    assert len(setting_keys()) == 10
+    assert len(setting_keys()) == 15
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "1.5", "30"])

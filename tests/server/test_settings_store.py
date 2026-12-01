@@ -144,6 +144,18 @@ def test_a_wrong_value_is_refused_and_writes_nothing(
     assert store.current is before
 
 
+def test_a_save_past_the_memory_of_the_heavy_jobs_is_refused(shared: Path) -> None:
+    """A save that makes max_heavy_jobs × max_memory_ratio pass 0.9 on a shared server fails before anything is written."""
+    store = SettingsStore.load(shared)
+    store.save({"server.max_users": 2})
+    before = store.current
+    written = local_path(shared).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="2 × 0.5 = 1"):
+        store.save({"server.max_heavy_jobs": 2})
+    assert local_path(shared).read_text(encoding="utf-8") == written
+    assert store.current is before
+
+
 @pytest.mark.parametrize(
     ("which", "text"),
     [

@@ -55,3 +55,15 @@ def physical_memory() -> int | None:
     """
     status = _status()
     return None if status is None else status.ullTotalPhys
+
+
+def free_memory_ratio() -> float | None:
+    """Return the share of the physical memory that is free now, or None off Windows.
+
+    Returns
+    -------
+    float or None
+        Available over total physical memory, from 0 to 1.
+    """
+    status = _status()
+    return None if status is None else status.ullAvailPhys / status.ullTotalPhys
