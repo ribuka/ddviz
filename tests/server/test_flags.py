@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from ddviz.server.flags import SAME_EXPRESSION
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
 from ddviz.shared.missing import MISSING
@@ -395,28 +396,48 @@ def _check(client: TestClient, expr: str, name: str = "f") -> dict:
         (
             'pl.col("t").mean()',
             "m",
-            {"ok": False, "message": "使えないメソッドです：mean", "start": {"line": 1, "column": 12}, "end": {"line": 1, "column": 16}},
+            {
+                "ok": False,
+                "message": ".mean は使えません（ほかの行を読むため）",
+                "start": {"line": 1, "column": 12},
+                "end": {"line": 1, "column": 16},
+            },
         ),
         (
             '(pl.col("t") > 1).alias("x")',
             "x",
             {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
         ),
-        ('(pl.col("t") > 1)', "x", {"ok": False, "message": "既にある列名です：x", "start": None, "end": None}),
+        ('(pl.col("t") > 1)', "x", {"ok": False, "message": "列名 x はもうあります。Name に別の名前を書いてください", "start": None, "end": None}),
         ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Name に列名を書いてください", "start": None, "end": None}),
-        ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "使えない列名です：\0x", "start": None, "end": None}),
+        ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "この名前は列名にできません：\0x", "start": None, "end": None}),
         (
             '(pl.col("none") > 1)',
             "f",
-            {"ok": False, "message": "列がありません：none", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+            {"ok": False, "message": "列 none はありません", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+        ),
+        (
+            '(pl.col("lable") == "p")',
+            "f",
+            {
+                "ok": False,
+                "message": '列 lable はありません（"label" のことですか？）',
+                "start": {"line": 1, "column": 1},
+                "end": {"line": 1, "column": 16},
+            },
         ),
         (
             '(pl.col("t_ge_10_2") == "a")',
             "f",
-            {"ok": False, "message": "フラグ列は式で使えません：t_ge_10_2", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 20}},
+            {
+                "ok": False,
+                "message": "フラグ列 t_ge_10_2 は式で読めません。元の列で書いてください",
+                "start": {"line": 1, "column": 1},
+                "end": {"line": 1, "column": 20},
+            },
         ),
     ],
-    ids=["ok", "name-spaced", "method", "alias", "name-taken", "name-blank", "name-nul", "no-column", "flag-column"],
+    ids=["ok", "name-spaced", "method", "alias", "name-taken", "name-blank", "name-nul", "no-column", "close-column", "flag-column"],
 )
 def test_an_expression_is_checked_with_its_place(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, name: str, answer: dict
@@ -431,10 +452,11 @@ def test_an_expression_is_checked_with_its_place(
 def test_the_types_of_an_expression_are_checked_in_the_child(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """An expression of the wrong types is told with polars' message, without a place; a date compares with ``pl.date``."""
+    """An expression of the wrong types is told with polars' message after ``型が合いません（polars）：``, without a place; a date compares with ``pl.date``."""
     with serve([data]) as client:
         found = _check(client, '(pl.col("day") >= "2026-01-02")')
         assert found["ok"] is False
+        assert found["message"].startswith("型が合いません（polars）：")
         assert "cannot compare" in found["message"]
         assert (found["start"], found["end"]) == (None, None)
         assert _check(client, '(pl.col("day") >= pl.date(2026, 1, 2))') == {"ok": True, "name": "f"}
@@ -467,7 +489,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
             part.unlink()
         assert _series(client, "heat") == sorted(set(expected))
         again = client.post("/api/flags/expression", json={"expr": f"  {HEAT}\n", "name": "heat2"})
-        assert again.json()["detail"] == "同じフラグがあります：heat"
+        assert again.json()["detail"] == f"{SAME_EXPRESSION}heat"
         saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["heat"]}).json()
         assert saved["source"]["flags"] == [{"kind": "expression", "expr": HEAT, "name": "heat"}]
         assert client.post("/api/flags/delete", json={"name": "heat"}).status_code == 200
@@ -478,7 +500,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
     ("expr", "detail"),
     [
         ('(pl.col("t_ge_10").cast(pl.Int64) > 0)', "conversion from `str` to `i64` failed"),
-        ('pl.col("t").mean()', "使えないメソッドです：mean"),
+        ('pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
         ('(pl.col("day") >= "x")', "cannot compare"),
     ],
     ids=["value", "allow-list", "types"],

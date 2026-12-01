@@ -1,4 +1,4 @@
-"""E2E: the flags by expression (Issue #404): opened with Ctrl+Shift+J, an error told where it is, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
+"""E2E: the flags by expression (Issue #404, #418): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from tests.e2e.test_undo import chip_names, x_and_y
 
 pytestmark = pytest.mark.e2e
 
+UNGROUPED = '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)'
 EXPR = 'pl.when((pl.col("x") > 0) & (pl.col("color") == "a"))\n  .then(pl.lit("pos-a"))\n  .otherwise(pl.lit("other"))'
 
 
@@ -28,16 +29,19 @@ def open_dialog(page: Page) -> Locator:
 
 
 def make(page: Page) -> None:
-    """Make the flag `EXPR` named ``xa`` in its dialog, a wrong expression typed first, and put it on Color."""
+    """Make the flag `EXPR` named ``xa`` in its dialog, wrong expressions typed first (comparisons joined without parentheses told how to write them), and put it on Color."""
     dialog = open_dialog(page)
     field = dialog.locator(".flag-expression-text")
     dialog.locator(".flag-expression-name").fill("xa")
     field.fill('pl.col("x")\n  .mean()')
-    expect(dialog.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：使えないメソッドです：mean")
+    expect(dialog.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：.mean は使えません（ほかの行を読むため）")
     expect(dialog.locator(".flag-create")).to_be_disabled()
     dialog.locator(".flag-expression-problem").click()
     assert field.evaluate("(f) => f.value.slice(f.selectionStart, f.selectionEnd)") == "mean"
+    field.fill('(pl.col("x") > 0 & pl.col("color") == "a")')
+    expect(dialog.locator(".flag-expression-problem")).to_have_text(f"1 行 2 文字目：{UNGROUPED}")
     field.fill(EXPR)
+    expect(dialog.locator(".flag-expression-ok")).to_be_visible()
     expect(dialog.locator(".flag-create")).to_be_enabled()
     dialog.locator(".flag-create").click()
     made(page, "xa")
@@ -77,5 +81,5 @@ def test_a_flag_by_expression_is_made_again_from_the_file(
         assert request.value.post_data_json["encoding"]["color"] is None
         wait_idle(page)
         expect(page.locator("#toasts .toast")).to_contain_text(
-            ["描画設定のフラグを作れませんでした（xa：使えないメソッドです：system）"]
+            ["描画設定のフラグを作れませんでした（xa：.system は使えません）"]
         )

@@ -64,7 +64,7 @@
   --pile-halo: rgb(255 255 255 / 85%);
   --pile-label: #444;
 
-  /* errors and warnings */
+  /* errors and warnings, and what is fine */
   --error: #dc2626;
   --error-text: #b91c1c;
   --error-strong: #7f1d1d;
@@ -73,6 +73,7 @@
   --danger: #c00;
   --warning: #f59e0b;
   --warning-text: #b45309;
+  --ok: #15803d;
 
   /* what floats over the page (menus, toasts) and the table's drawer */
   --shadow-float: 0 4px 12px rgb(0 0 0 / 18%);
@@ -2880,14 +2881,76 @@ html.desktop #toasts {
 
 /* The dialog of a flag by expression (flagexpressiondialog.js): the field
    of the expression, in a fixed-width font, not wrapped, so that the line
-   and the column of an error are those seen. */
-.flag-expression-text {
+   and the column of an error are those seen. The layer behind it
+   (brackets.js) holds the same text, transparent, in the same box, and
+   marks brackets with a background seen through the field. */
+.code-field {
+  position: relative;
+}
+
+.flag-expression-text,
+.code-backdrop {
   box-sizing: border-box;
   width: 100%;
-  resize: vertical;
+  margin: 0;
+  padding: 2px;
   font-family: Consolas, "Courier New", monospace;
   font-size: 12px;
+  line-height: normal;
   white-space: pre;
+}
+
+.flag-expression-text {
+  position: relative;
+  display: block;
+  resize: vertical;
+  background: transparent;
+}
+
+.code-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid transparent;
+  color: transparent;
+  pointer-events: none;
+}
+
+/* Room after the text: the field scrolls further by its scrollbars. */
+.code-backdrop-text {
+  display: inline-block;
+  padding: 0 40px 40px 0;
+}
+
+.code-backdrop .bracket-match {
+  border-radius: 2px;
+  background: var(--accent-bg);
+  outline: 1px solid var(--accent-on-border);
+}
+
+.code-backdrop .bracket-lone {
+  border-radius: 2px;
+  background: var(--error-bg);
+  outline: 1px solid var(--error-border);
+}
+
+/* What is fine: a white check in a green circle. */
+.flag-expression-ok {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.25em;
+}
+
+.flag-expression-ok circle {
+  fill: var(--ok);
+}
+
+.flag-expression-ok path {
+  fill: none;
+  stroke: var(--text-on-color);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .flag-expression-problem {

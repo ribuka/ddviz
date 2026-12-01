@@ -12,6 +12,7 @@ from playwright.sync_api import Page
 
 from ddviz.compute import boxes, joinsummary, levelindex
 from ddviz.server import encoding, figure, plotoptions
+from ddviz.server import flags as server_flags
 from ddviz.shared import flags, missing, palette, scatter
 
 pytestmark = pytest.mark.js
@@ -35,6 +36,11 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         "flagtexts.js",
         "m.TEXT_OPS.map((row) => row.join(':')).sort()",
         sorted(f"{op}:{held}:{other}" for op, (held, other) in flags.TEXT_OPS.items()),
+    ),
+    "flagdialog.js:SAME_FLAGS": (
+        "flagdialog.js",
+        "m.SAME_FLAGS",
+        [server_flags.SAME_FLAG, server_flags.SAME_EXPRESSION],
     ),
     "joindialog.js:UNMATCHED_EXAMPLES": ("joindialog.js", "m.UNMATCHED_EXAMPLES", joinsummary.UNMATCHED_EXAMPLES),
     "plotimage.js:HIDDEN": (

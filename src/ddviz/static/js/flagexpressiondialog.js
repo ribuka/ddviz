@@ -3,12 +3,31 @@
 // /api/flags/check`) and made (`POST /api/flags/expression`), and Ctrl+Shift+J,
 // which opens it. The page (app.js) wires it to `Data → Flag by
 // expression…` of the window's menu (titlebar.js).
+import { BracketLayer } from "./brackets.js";
+import { attachIndent } from "./codeindent.js";
 import { errorText } from "./notice.js";
 import { keyTaken } from "./undo.js";
 
 // How long typing pauses before the expression is checked.
 const CHECK_WAIT_MS = 300;
 const CHECKING = "確かめています…";
+const SVG = "http://www.w3.org/2000/svg";
+
+// Returns the mark of an expression with nothing wrong: a white check in a
+// green circle, read as `問題ありません`.
+function okMark() {
+  const mark = document.createElementNS(SVG, "svg");
+  mark.setAttribute("class", "flag-expression-ok");
+  mark.setAttribute("viewBox", "0 0 16 16");
+  mark.setAttribute("role", "img");
+  mark.setAttribute("aria-label", "問題ありません");
+  const circle = document.createElementNS(SVG, "circle");
+  Object.entries({ cx: 8, cy: 8, r: 8 }).forEach(([key, value]) => circle.setAttribute(key, value));
+  const check = document.createElementNS(SVG, "path");
+  check.setAttribute("d", "M4.5 8.3 7 10.8 11.6 5.6");
+  mark.append(circle, check);
+  return mark;
+}
 
 // Returns the text of what is wrong with an expression, `found` of
 // `/api/flags/check` (`{message, start}`): `<line> 行 <column + 1>
@@ -40,8 +59,9 @@ export function attachFlagExpressionKey(canOpen, open) {
 }
 
 // The dialog of a flag by expression: its name, and the expression without
-// `.alias`. `created(name)` is called once the
-// server made it, after the dialog closed; `answered()` once Create is
+// `.alias`, where Tab indents and the brackets are matched (codeindent.js,
+// brackets.js); an expression with nothing wrong is marked with a check.
+// `created(name)` is called once the server made it, after the dialog closed; `answered()` once Create is
 // answered, made or not (its parts are written under the overlay of a
 // conversion, which no plot result takes away). The expression and the name
 // are checked once typing paused; while they are wrong or unchecked, or the
@@ -93,7 +113,9 @@ export class FlagExpressionDialog {
     this.field = make("textarea", "flag-expression-text");
     Object.assign(this.field, { rows: 6, wrap: "off", spellcheck: false });
     this.field.setAttribute("aria-label", "式");
-    this.field.placeholder = 'pl.when(pl.col("a") > 10)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))';
+    this.field.placeholder = 'pl.when(pl.col("a") > 10)\n    .then(pl.lit("hot"))\n    .otherwise(pl.lit("cold"))';
+    attachIndent(this.field);
+    this.brackets = new BracketLayer(this.field);
     this.problem = make("div", "flag-expression-problem");
     this.error = make("div", "join-error flag-error");
     this.createButton = make("button", "primary flag-create", "Create");
@@ -102,7 +124,7 @@ export class FlagExpressionDialog {
     this.cancelButton.type = "button";
     const buttons = make("div", "join-buttons");
     buttons.append(this.createButton, this.cancelButton);
-    this.dialog.replaceChildren(title, nameRow, this.field, this.problem, this.error, buttons);
+    this.dialog.replaceChildren(title, nameRow, this.brackets.mount(), this.problem, this.error, buttons);
     this.name.addEventListener("input", () => this.typed());
     this.field.addEventListener("input", () => this.typed());
     this.problem.addEventListener("click", () => this.select());
@@ -140,6 +162,7 @@ export class FlagExpressionDialog {
     this.showPlace(null);
     this.problem.textContent = "";
     this.problem.classList.remove("checking");
+    this.brackets.refresh();
     this.update();
     clearTimeout(this.timer);
     if (!this.field.value.trim()) return;
@@ -185,7 +208,8 @@ export class FlagExpressionDialog {
     }
     if (generation !== this.generation) return;
     this.ok = found.ok;
-    this.problem.textContent = found.ok ? "" : problemText(found);
+    if (found.ok) this.problem.replaceChildren(okMark());
+    else this.problem.textContent = problemText(found);
     this.showPlace(!found.ok && found.start && found.end ? { start: found.start, end: found.end } : null);
     this.update();
   }
