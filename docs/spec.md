@@ -430,7 +430,7 @@ API（#344 と #345 が使う）：
 | --- | --- | --- | --- |
 | `desktop` | 窓（pywebview）と異常終了のログ。窓が外へ通信しないようにするのは `offline.py`（2026-11-22。Issue #377。「窓」） | UI | なし |
 | `server` | HTTP の API、グラフの要求（`Encoding`、`plan`）、図、ホバー、列の検索、設定 | UI | `shared`、`workers` |
-| `workers` | 子の起動・タスクの受け渡し・kill（`runner`、`jobs`）と子の入口（`worker`） | UI と子 | なし（`worker` だけ、子が起動した後に `compute` を import する） |
+| `workers` | 子の起動・タスクの受け渡し・kill（`runner`、`jobs`）、物理メモリの総量と空き（`system_memory`）と子の入口（`worker`） | UI と子 | なし（`worker` だけ、子が起動した後に `compute` を import する） |
 | `shared` | 両方のプロセスが使う取り決め：`ScatterSpec`、manifest、配置（`layout`）、集約のキー、系列の色、symbol の形（`shapes`）、列のキャッシュのファイル、入力の Parquet ファイルの列挙と名付け（`inputs`）、フラグ列の名前と値（`flags`）、式のフラグの許可リスト（`flagexpr`。UI のプロセスは polars を使わずに式を検査する）、自然順のキー（`natural`）、カテゴリの帯の半幅（`scatter.BAND`。UI のプロセスの図と子の計算が同じ値を使う）、範囲の余白の割合（`axisscale.RANGE_PADDING`） | UI と子 | なし |
 | `compute` | polars を使う計算：タスク、集約、区間、行の条件、画像化、集計、変換 | 子だけ | `shared` |
 

@@ -44,7 +44,8 @@ from ddviz.server.results import Results
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
 from ddviz.shared.inputs import input_label
-from ddviz.workers.jobs import WorkerJob, physical_memory
+from ddviz.workers.jobs import WorkerJob
+from ddviz.workers.system_memory import physical_memory
 
 STATIC = Path(__file__).parents[1] / "static"
 
