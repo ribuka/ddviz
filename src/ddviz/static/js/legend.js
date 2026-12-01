@@ -357,8 +357,8 @@ export class Legend {
   // Returns the series of the points from the top drawn layer down: as
   // `order`, but of the series of the same activity, those of the missing
   // color level (`isMissingLevel`) sit behind the others, so that a gray
-  // point does not cover the colored ones. The box plots, the smoothing
-  // lines and the piles keep `order`.
+  // point does not cover the colored ones. The box plots and the smoothing
+  // lines keep `order`.
   pointOrder(nSeries) {
     return this.missingBehind(nSeries, (s) => this.inactive.has(s));
   }

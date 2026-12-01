@@ -410,9 +410,8 @@ def test_a_categorical_x_joins_its_levels_in_their_order_and_the_rows_of_one_in_
     assert covered & _at(agg, 1, 5)
     assert covered & _at(agg, 1.5, second / 2)
     assert not covered & _at(agg, 0.5, second / 2)
-    # Lines only: no point, and no pile, but the bins of the hover at the
+    # Lines only: no point, but the bins of the hover at the
     # centers of the bands.
-    assert agg.piles == []
     assert agg.bins.height == 4
     out = tmp_path / "out"
     out.mkdir()

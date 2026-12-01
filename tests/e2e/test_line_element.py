@@ -43,14 +43,14 @@ OVERLAP = {
 AGGREGATIONS = ["Raw (row order)", "Mean", "Median"]
 
 # A categorical X, its rows out of the order of its levels: item_1 has a
-# pile of rows at y 0, item_2 rows at y 10, 0 and 2 in this order (mean 4,
+# stack of rows at y 0 past its band, item_2 rows at y 10, 0 and 2 in this order (mean 4,
 # median 2) and item_10 one at y 0. The lines join item_1, item_2 and
 # item_10 at the centers of their bands, 0, 1 and 2.
-PILE_ROWS = 1000
+STACK_ROWS = 1000
 BANDS = {
-    "g": ["item_10", "item_2", "item_2", "item_2", *["item_1"] * PILE_ROWS],
-    "y": [0.0, 10.0, 0.0, 2.0, *[0.0] * PILE_ROWS],
-    "v": [None] * (PILE_ROWS + 4),
+    "g": ["item_10", "item_2", "item_2", "item_2", *["item_1"] * STACK_ROWS],
+    "y": [0.0, 10.0, 0.0, 2.0, *[0.0] * STACK_ROWS],
+    "v": [None] * (STACK_ROWS + 4),
 }
 
 
@@ -443,7 +443,7 @@ def checked_in_line_menu(page: Page) -> list[str]:
 def test_lines_of_a_categorical_x_join_its_bands_and_aggregate_the_rows_of_one(  # noqa: PLR0915
     app_page: Page,
 ) -> None:
-    """A categorical X takes the lines: alone they draw no pile but keep the rows' hover and selection; Mean and Median beside the width make one point of each X, kept over a zoom and the lines off and on."""
+    """A categorical X takes the lines: alone they draw no point but keep the rows' hover and selection; Mean and Median beside the width make one point of each X, kept over a zoom and the lines off and on."""
     page = app_page
     expect(page.locator("#columns .column").filter(has_text="g")).to_be_visible()
     place(page, "g", "x")
@@ -451,8 +451,10 @@ def test_lines_of_a_categorical_x_join_its_bands_and_aggregate_the_rows_of_one( 
     page.wait_for_function(PAINTED_PIXEL)
     points, line = icon(page, "points"), icon(page, "line")
     expect(line).to_be_enabled()
-    # With the points, item_1's rows are a pile, labeled right of its marker.
-    assert painted_beside(page, 0, 0, 20) > 0
+    # With the points, item_1's rows lie over each other at the center of
+    # its band, with nothing right of them.
+    assert painted(page, 0, 0) > 0
+    assert painted_beside(page, 0, 0, 20) == 0
 
     task = drawn_task(page)
     line.click()
@@ -462,7 +464,7 @@ def test_lines_of_a_categorical_x_join_its_bands_and_aggregate_the_rows_of_one( 
     new_result(page, task)
     wait_idle(page)
     expect(page.locator("#status")).to_contain_text("点は描いていない")
-    # Lines alone: no pile; item_1 (0) to the first row of item_2 (10), its
+    # Lines alone: item_1 (0) to the first row of item_2 (10), its
     # rows in their order, its last (2) to item_10 (0).
     assert painted_beside(page, 0, 0, 20) == 0
     assert painted(page, 0.5, 5) > 0

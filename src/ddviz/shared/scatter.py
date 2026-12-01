@@ -43,8 +43,8 @@ LINE_AGGREGATIONS = ("raw", "mean", "median")
 # the scan makes it (`ddviz.compute.scan.scan_columns`).
 ONE_BAND = "\x00one band"
 # Half the width of a band of a categorical axis, as a part of the step
-# between levels (`ddviz.compute.bands`): the points of a band, its boxes
-# and its piles lie within it.
+# between levels (`ddviz.compute.bands`): the points of a band and its
+# boxes lie within it.
 BAND = 0.4
 
 
@@ -463,7 +463,7 @@ class ScatterSpec:
         the panels of a numeric y (`line_pairs`, `ddviz.compute.lines`), or
         None for no lines. Without points, such a panel draws only the
         lines, though its rows still have their bins for the hover and the
-        selection; a categorical x then draws no piles either.
+        selection; a categorical x then stacks none of them either.
     line_aggregation : str
         How the lines treat the rows of one x (`LINE_AGGREGATIONS`):
         ``"raw"`` joins every row in the order of the rows, ``"mean"`` and

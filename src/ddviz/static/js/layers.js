@@ -4,7 +4,6 @@
 import { axisKey } from "./axiskey.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, seriesColors } from "./colorscale.js";
-import { drawPiles } from "./piles.js";
 import { drawSmooths } from "./smooth.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
@@ -60,8 +59,8 @@ export class ImageLayers {
     this.meta = null;
     this.bitmaps = null;
     // The selection: `{box}` (the box drawn on a panel of `meta`) until its
-    // layer comes, then `{meta, bitmaps, piles}` (the layer, the result it was
-    // aggregated for, and the pixels of the piles with selected rows), or null.
+    // layer comes, then `{meta, bitmaps}` (the layer and the result it was
+    // aggregated for), or null.
     this.selection = null;
     // A new device pixel ratio (a window moved to another screen, or another
     // zoom) changes no axis, so plotly sends no event.
@@ -158,14 +157,6 @@ export function paintLayers(ctx, full, base, { meta, bitmaps, selection, legend 
     // Until the selected rows' layer comes, the box shows them in its panel.
     drawLayer(ctx, full, base, legend, meta, bitmaps, alpha, selection.box);
   }
-  reset();
-  // The piles lie over the points; with a selection, those without
-  // selected rows fade as the points do.
-  const { width: w, height: h } = meta.grid;
-  const piles = meta.piles;
-  const faded = (i) =>
-    !selection?.piles?.has((piles.panel[i] * h + piles.by[i]) * w + piles.bx[i]);
-  drawPiles(ctx, full, meta, alpha, selection ? faded : undefined, dim);
   // The smoothing lines lie over every marker, the selected rows' too, and
   // like the boxes stay at full opacity over a selection. Drawing the
   // layers leaves transforms and opacities behind; start from CSS pixels.

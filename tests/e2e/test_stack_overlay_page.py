@@ -1,4 +1,4 @@
-"""E2E test of the piles of a categorical axis: drawn with their rows, hovered, and turned into points by a zoom."""
+"""E2E test of a stack of a categorical axis past its band: its rows drawn over each other at the center, hovered as points, and moved apart by a zoom."""
 
 from __future__ import annotations
 
@@ -12,21 +12,22 @@ from tests.e2e.test_scatter import SETTLED, place
 
 pytestmark = pytest.mark.e2e
 
-# Rows of the pile: more than four bands' width holds, fewer than one band's.
-PILE = 60
+# Equal rows of level a: more than its band holds over four levels, fewer
+# than it holds zoomed in on it alone.
+STACK = 60
 
 
 @pytest.fixture
 def scatter_path(tmp_path: Path) -> Path:
-    """Write a pile of `PILE` equal rows in level a, among rows alone in four levels."""
+    """Write `STACK` equal rows in level a, among rows alone in four levels."""
     frame = pl.DataFrame(
         {
-            "g": ["a"] * PILE + ["a", "b", "c", "d"] * 5,
-            "y": [1.0] * PILE + [float(v) for v in range(2, 22)],
-            "label": [f"r{i}" for i in range(PILE + 20)],
+            "g": ["a"] * STACK + ["a", "b", "c", "d"] * 5,
+            "y": [1.0] * STACK + [float(v) for v in range(2, 22)],
+            "label": [f"r{i}" for i in range(STACK + 20)],
         }
     )
-    path = tmp_path / "piles.parquet"
+    path = tmp_path / "stacks.parquet"
     frame.write_parquet(path)
     return path
 
@@ -43,8 +44,10 @@ AT = """([x, y]) => {
 }"""
 
 
-def test_a_pile_hovers_with_its_rows_and_a_zoom_parts_it(app_page: Page) -> None:
-    """Equal rows past their band's room show one marker of all their rows; zoomed in on their band, they are points again."""
+def test_a_stack_past_its_band_hovers_as_points_and_a_zoom_parts_it(
+    app_page: Page,
+) -> None:
+    """Equal rows past their band's room lie over each other at its center and hover as a point of all their rows; zoomed in on their band, they stack."""
     page = app_page
     expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     place(page, "g", "x")
@@ -54,9 +57,12 @@ def test_a_pile_hovers_with_its_rows_and_a_zoom_parts_it(app_page: Page) -> None
     at = page.evaluate(AT, [0, 1.0])
     page.mouse.move(at["x"], at["y"])
     label = page.locator("#hover-label")
-    expect(label).to_contain_text(f"重なる点の集まり（{PILE} 行）")
-    expect(label).to_contain_text("g: a")
-    expect(label).not_to_contain_text("行番号")
+    expect(label).to_contain_text(f"このピクセル: {STACK} 行")
+    expect(label).to_contain_text("行番号: ")
+    expect(label).not_to_contain_text("重なる点の集まり")
+    lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
+    assert lines["g"] == "a"
+    assert lines["行番号"] == str(STACK - 1)
 
     page.mouse.move(at["x"], at["y"] - 200)
     with page.expect_response("**/api/view") as response:
@@ -70,8 +76,8 @@ def test_a_pile_hovers_with_its_rows_and_a_zoom_parts_it(app_page: Page) -> None
     at = page.evaluate(AT, [0, 1.0])
 
     page.mouse.move(at["x"], at["y"])
-    expect(label).to_contain_text("行番号: ")
+    expect(label).to_contain_text("このピクセル: 1 行")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    assert int(lines["行番号"]) < PILE
+    assert int(lines["行番号"]) < STACK
     assert lines["y"] == "1"
 

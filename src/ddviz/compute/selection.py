@@ -33,8 +33,8 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
     its facet levels are the panel's, its x and y are in the box, its
     color, symbol, row and col are drawn (`ddviz.compute.missing.drawn_conditions`), and it passes the local filter.
     On a categorical axis, the point drawn for it is in the box: a row
-    alone or of a pile at the center of its band, a row of a stack that
-    fits where its stack puts it (`ddviz.compute.stacks`), as the drawn
+    alone or of a stack that does not fit at the center of its band, a row
+    of a stack that fits where its stack puts it (`ddviz.compute.stacks`), as the drawn
     result placed it (`_stacked`; this reads the data).
     In a panel of box plots without the points
     (`ddviz.shared.scatter.ScatterSpec.draws_points`), its level's band

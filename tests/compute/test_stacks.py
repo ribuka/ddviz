@@ -15,8 +15,6 @@ from ddviz.compute import stacks
 from ddviz.compute.aggregate import COUNT, INDEX, KEY, Aggregation, aggregate
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
-from ddviz.compute.stacked import ROWS
-from ddviz.compute.stacks import KEYS, N
 from ddviz.shared.scatter import BAND, Filter, ScatterSpec, Selection, View
 
 
@@ -90,7 +88,7 @@ def test_rows_of_distinct_values_lie_at_the_center(tmp_path: Path) -> None:
     spec = _spec(tmp_path, frame)
     agg = aggregate(spec)
     points = _points(agg)
-    assert points.height == 25 and agg.pile_bins.height == 0
+    assert points.height == 25 and points["n"].to_list() == [1] * 25
     assert set(points["bx"]) == {math.floor(_center(agg, 0))}
     assert points["by"].to_list() == [_value_bin(agg, v) for v in values]
     swapped = aggregate(replace(spec, x=["y"], y=["g"]))
@@ -126,9 +124,8 @@ def test_values_one_float_cannot_tell_apart_do_not_stack(tmp_path: Path) -> None
     agg = aggregate(_spec(tmp_path, floats))
     points = _points(agg)
     center = math.floor(_center(agg, 0))
-    # Both alone at the center: one bin of their two rows, no pile.
+    # Both alone at the center: one bin of their two rows.
     assert points.filter(pl.col("row") < 2).select("bx", "n").rows() == [(center, 2)]
-    assert agg.pile_bins.height == 0
     assert sorted(points.filter(pl.col("row") >= 2)["bx"]) == [
         math.floor(_center(agg, 0) - 3),
         math.floor(_center(agg, 0) + 3),
@@ -137,8 +134,6 @@ def test_values_one_float_cannot_tell_apart_do_not_stack(tmp_path: Path) -> None
     agg = aggregate(_spec(tmp_path, big))
     points = _points(agg).filter(pl.col("row") > 0)
     assert points.select("bx", "n").rows() == [(math.floor(_center(agg, 0)), 2)]
-
-    assert agg.pile_bins.height == 0
 
 
 def test_two_categorical_axes_stack_in_a_grid(tmp_path: Path) -> None:
@@ -177,8 +172,8 @@ def test_facets_and_series_count_their_stacks_apart_and_together(
     assert points["panel"].to_list() == [0, 1, 0, 1]
 
 
-def test_a_stack_past_the_band_becomes_one_pile(tmp_path: Path) -> None:
-    """At the capacity of the band the points stack; one more row makes a pile of all the rows, and a bigger marker lowers the capacity."""
+def test_a_stack_past_the_band_overlays_its_rows_at_the_center(tmp_path: Path) -> None:
+    """At the capacity of the band the points stack; one more row puts all the rows at the center, as points of their series, and a bigger marker lowers the capacity."""
     probe = aggregate(_spec(tmp_path, pl.DataFrame({"g": ["a"], "y": [0.0]})))
     fits = _capacity(probe, 5)
     frame = pl.DataFrame(
@@ -187,26 +182,29 @@ def test_a_stack_past_the_band_becomes_one_pile(tmp_path: Path) -> None:
     spec = _spec(tmp_path, frame)
     agg = aggregate(spec)
     points = _points(agg)
-    assert points.height == fits
-    assert points["bx"].n_unique() == fits
-    assert set(points["by"]) == {_value_bin(agg, 1.0)}
-    (pair,) = agg.piles
-    assert pair.piles[N].to_list() == [fits + 1]
-    assert agg.pile_bins[COUNT].sum() == fits + 1
-    assert pair.series[ROWS].sum() == fits + 1
+    stacked = points.filter(pl.col("row") < fits)
+    assert stacked.height == fits
+    assert stacked["bx"].n_unique() == fits
+    assert set(stacked["by"]) == {_value_bin(agg, 1.0)}
+    center = (math.floor(_center(agg, 0)), _value_bin(agg, 2.0), fits + 1, 2 * fits)
+    assert points.filter(pl.col("row") >= fits).select("bx", "by", "n", "row").rows() == [
+        center
+    ]
+    assert agg.bins[COUNT].sum() == frame.height
     bigger = aggregate(replace(spec, shape_size=9))
     assert _capacity(bigger, 9) < fits
-    assert bigger.piles[0].piles[N].to_list() == [fits, fits + 1]
+    # Both stacks no longer fit: two bins at the center.
+    assert _points(bigger)["n"].to_list() == [fits, fits + 1]
 
 
-def test_a_zoom_turns_a_pile_into_points_and_back(tmp_path: Path) -> None:
-    """Zoomed in on the level, the band is wider and the pile becomes points; the same view places them alike again."""
+def test_a_zoom_moves_the_rows_at_the_center_apart_and_back(tmp_path: Path) -> None:
+    """Zoomed in on the level, the band is wider and the rows at the center stack; the same view places them alike again."""
     probe = aggregate(_spec(tmp_path, pl.DataFrame({"g": ["a"], "y": [0.0]})))
     n = _capacity(probe, 5) + 3
     frame = pl.DataFrame({"g": ["a", "b"] * n, "y": [1.0] * (2 * n)})
     spec = _spec(tmp_path, frame)
     overview = aggregate(spec)
-    assert [p.piles[N].to_list() for p in overview.piles] == [[n, n]]
+    assert _points(overview)["n"].to_list() == [n, n]
     view = View(
         x_ranges=[[-0.3, 0.3]],
         y_ranges=[list(overview.y_ranges[0])],
@@ -215,8 +213,8 @@ def test_a_zoom_turns_a_pile_into_points_and_back(tmp_path: Path) -> None:
         axis_levels=overview.axis_levels,
     )
     zoomed = aggregate(replace(spec, view=view))
-    assert zoomed.piles[0].piles.height == 0
     assert _points(zoomed).height == n
+    assert _points(zoomed)["n"].to_list() == [1] * n
     again = aggregate(replace(spec, view=view))
     assert _points(again).equals(_points(zoomed))
 
@@ -240,7 +238,7 @@ def test_null_and_non_finite_rows_and_the_filter_leave_their_stacks(
     assert points["row"].to_list() == [1]
     assert points["bx"].to_list() == [math.floor(_center(kept, 0))]
     empty = aggregate(_spec(tmp_path, frame, filters=[Filter("k", range=[5.0, 6.0])]))
-    assert empty.bins.height == 0 and empty.pile_bins.height == 0
+    assert empty.bins.height == 0
 
 
 def test_parts_and_sub_parts_place_the_rows_alike(
@@ -260,9 +258,6 @@ def test_parts_and_sub_parts_place_the_rows_alike(
     monkeypatch.setattr(stacks, "PART_ROWS", 5)
     parted = aggregate(spec)
     assert parted.bins.equals(whole.bins)
-    assert parted.pile_bins.equals(whole.pile_bins)
-    sort = KEYS
-    assert parted.piles[0].piles.sort(sort).equals(whole.piles[0].piles.sort(sort))
 
 
 def _selected(spec: ScatterSpec, agg: Aggregation, selection: Selection) -> list[int]:
@@ -285,10 +280,10 @@ def _selected(spec: ScatterSpec, agg: Aggregation, selection: Selection) -> list
 
 
 def test_a_box_selects_the_points_where_their_stack_puts_them(tmp_path: Path) -> None:
-    """A box over the left points of a stack selects only those; a box around a pile's center selects all its rows."""
+    """A box over the left points of a stack selects only those; a box around the center of a stack past its band selects all its rows."""
     probe = aggregate(_spec(tmp_path, pl.DataFrame({"g": ["a"], "y": [0.0]})))
-    pile = _capacity(probe, 5) + 1
-    frame = pl.DataFrame({"g": ["a"] * (4 + pile), "y": [1.0] * 4 + [2.0] * pile})
+    many = _capacity(probe, 5) + 1
+    frame = pl.DataFrame({"g": ["a"] * (4 + many), "y": [1.0] * 4 + [2.0] * many})
     spec = _spec(tmp_path, frame)
     agg = aggregate(spec)
     scale = agg.grid.width / (agg.x_ranges[0][1] - agg.x_ranges[0][0])
@@ -297,7 +292,7 @@ def test_a_box_selects_the_points_where_their_stack_puts_them(tmp_path: Path) ->
     right = Selection(x="g", y="y", x_range=[0.0, 0.45], y_range=[0.9, 1.1])
     assert _selected(spec, agg, right) == [2, 3]
     around = Selection(x="g", y="y", x_range=[-0.05, 0.05], y_range=[1.5, 2.5])
-    assert _selected(spec, agg, around) == list(range(4, 4 + pile))
+    assert _selected(spec, agg, around) == list(range(4, 4 + many))
     beside = Selection(x="g", y="y", x_range=[0.1, 0.45], y_range=[1.5, 2.5])
     assert _selected(spec, agg, beside) == []
     view = View(
@@ -313,24 +308,13 @@ def test_a_box_selects_the_points_where_their_stack_puts_them(tmp_path: Path) ->
     drawn = _points(agg).filter(pl.col("row") < 2)
     *_, bx = agg.grid.unpack(layer.selected[KEY].to_numpy())
     assert sorted(bx.tolist()) == sorted(drawn["bx"].to_list())
-    assert layer.selected_piles.height == 0
     layer = aggregate(replace(spec, view=view, selection=around), selection_only=True)
-    assert layer.selected.height == 0
-    assert layer.selected_piles[COUNT].sum() == pile
-
-
-def test_too_many_piles_are_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A plot of more piles than the page draws fails with a message."""
-    from ddviz.compute import aggregate as module
-
-    probe = aggregate(_spec(tmp_path, pl.DataFrame({"g": ["a"], "y": [0.0]})))
-    n = _capacity(probe, 5) + 1
-    frame = pl.DataFrame({"g": ["a"] * (2 * n), "y": [1.0] * n + [2.0] * n})
-    monkeypatch.setattr(module, "MAX_PILES", 1)
-    with pytest.raises(ValueError, match="上限"):
-        aggregate(_spec(tmp_path, frame))
+    *_, by, bx = agg.grid.unpack(layer.selected[KEY].to_numpy())
+    assert layer.selected[COUNT].to_list() == [many]
+    assert (bx.tolist(), by.tolist()) == (
+        [math.floor(_center(agg, 0))],
+        [_value_bin(agg, 2.0)],
+    )
 
 
 def test_a_stack_spaces_its_points_by_its_largest_marker(tmp_path: Path) -> None:
@@ -349,7 +333,7 @@ def test_a_stack_spaces_its_points_by_its_largest_marker(tmp_path: Path) -> None
 
 
 def test_temporal_values_stack_by_their_own_values(tmp_path: Path) -> None:
-    """Datetimes a nanosecond apart stay alone; equal ones stack, and a pile of them lies at their value."""
+    """Datetimes a nanosecond apart stay alone; equal ones stack, and those past the band lie at their value."""
     base = datetime(2026, 1, 1, tzinfo=UTC)
     day = base + timedelta(days=1)
     frame = pl.DataFrame(
@@ -386,16 +370,15 @@ def test_temporal_values_stack_by_their_own_values(tmp_path: Path) -> None:
         }
     )
     agg = aggregate(_spec(tmp_path, many, temporal={"y": "datetime"}))
-    (pair,) = agg.piles
-    (pile,) = pair.piles.iter_rows(named=True)
     ms = base.timestamp() * 1000
+    first = _points(agg).row(0, named=True)
+    assert (first["n"], first["by"]) == (n, _value_bin(agg, ms))
 
-    assert pile[N] == n
-    assert pile["by"] == _value_bin(agg, ms)
 
-
-def test_wrapped_panels_place_their_piles_in_their_own_panel(tmp_path: Path) -> None:
-    """With Wrap, a pile lies in the panel of its level, as its points would."""
+def test_wrapped_panels_place_the_rows_at_the_center_in_their_own_panel(
+    tmp_path: Path,
+) -> None:
+    """With Wrap, the rows of a stack past its band lie in the panel of its level, as its stacked points would."""
     probe = aggregate(_spec(tmp_path, pl.DataFrame({"g": ["a"], "y": [0.0]})))
     n = _capacity(probe, 5) * 2
     frame = pl.DataFrame(
@@ -407,11 +390,9 @@ def test_wrapped_panels_place_their_piles_in_their_own_panel(tmp_path: Path) -> 
     )
     spec = _spec(tmp_path, frame, col="w", wrap=True, wrap_cols=1)
     agg = aggregate(spec)
-    (pair,) = agg.piles
-    assert sorted(pair.piles[stacks.PANEL].to_list()) == [0, 1]
-    assert agg.pile_bins[COUNT].sum() == 2 * n
-    panels = {int(p) for p in agg.grid.unpack(agg.pile_bins[KEY].to_numpy())[0]}
-    assert panels == {0, 1}
+    points = _points(agg)
+    assert sorted(points["panel"].to_list()) == [0, 1]
+    assert points["n"].to_list() == [n, n]
 
 
 def test_one_categorical_column_on_both_axes_with_nulls(tmp_path: Path) -> None:
@@ -421,7 +402,6 @@ def test_one_categorical_column_on_both_axes_with_nulls(tmp_path: Path) -> None:
     agg = aggregate(spec)
     points = _points(agg)
     assert points["row"].to_list() == [0, 2, 3]
-    assert agg.pile_bins.height == 0
 
 
 def test_pair_axes_categorical_x_log_y(tmp_path: Path) -> None:
