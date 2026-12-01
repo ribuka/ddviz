@@ -30,6 +30,7 @@
 - Run lint: `uv run -m ruff check .`
 - Run tests: `uv run -m pytest -n 2 --tb=short -q`
 - Run E2E tests (needs Chrome): `uv run -m pytest -m e2e --tb=short -q`
+  - Locally, run only the E2E files related to the change; CI runs the whole suite ([.agents/docs/browser.md](.agents/docs/browser.md), "E2E tests").
 - CI runs all three on every pull request to main.
 
 ## JavaScript
