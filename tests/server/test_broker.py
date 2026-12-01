@@ -343,12 +343,16 @@ def test_wait_then_run_runs_after_its_seconds(tmp_path: Path) -> None:
 
 
 def _entering(
-    slots: _FakeSlots, free: list[float], **server: object
+    slots: _FakeSlots,
+    free: list[float],
+    notify: Callable[[threading.Event, str, int], None] = lambda *_: None,
+    **server: object,
 ) -> tuple[asyncio.Future, threading.Event]:
-    """Start letting a task in through an `Admission`; return the wait and its cancel."""
+    """Start letting a task in through an `Admission`; return the wait and its cancel, which `notify` also gets."""
     admission = Admission(slots, ServerSettings(**server), lambda: free[0], tick=TICK)
     cancelled = threading.Event()
-    return asyncio.ensure_future(admission.enter(cancelled, lambda *_: None)), cancelled
+    entering = admission.enter(cancelled, lambda stage, n: notify(cancelled, stage, n))
+    return asyncio.ensure_future(entering), cancelled
 
 
 def test_a_cancel_wins_over_memory_freed_meanwhile(tmp_path: Path) -> None:
@@ -367,17 +371,21 @@ def test_a_cancel_wins_over_memory_freed_meanwhile(tmp_path: Path) -> None:
 
 
 def test_a_cancel_wins_over_the_end_of_wait_then_run(tmp_path: Path) -> None:
-    """A wait cancelled before its seconds run out is cancelled when they do, not let in."""
+    """A wait cancelled as its seconds run out (at the third second of three) is cancelled, not let in, and gives the slot back."""
+
+    def cancel_at_the_end(cancelled: threading.Event, stage: str, seconds: int) -> None:
+        if stage == "waiting_memory" and seconds == 3:
+            cancelled.set()
 
     async def main() -> None:
         slots = _FakeSlots()
-        entering, cancelled = _entering(
+        entering, _ = _entering(
             slots,
             [0.03],
+            cancel_at_the_end,
             low_memory_action="wait_then_run",
             low_memory_wait_seconds=3,
         )
-        cancelled.set()
         assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
         assert slots.held == 0
 
