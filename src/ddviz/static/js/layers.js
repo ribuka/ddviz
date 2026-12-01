@@ -1,9 +1,11 @@
 // Series image layers drawn on one canvas from plotly's axes, instead of an
 // image trace per panel and series: plotly then only draws the axes, and a
-// legend click redraws the canvas instead of the figure.
+// legend click redraws the canvas instead of the figure. Each layer is drawn
+// from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, seriesColors } from "./colorscale.js";
+import { Composites, compositeKey } from "./composite.js";
 import { drawSmooths } from "./smooth.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
@@ -62,6 +64,8 @@ export class ImageLayers {
     // layer comes, then `{meta, bitmaps}` (the layer and the result it was
     // aggregated for), or null.
     this.selection = null;
+    // The composites of the layers drawn last, which a pan step draws again.
+    this.composites = new Composites();
     // A new device pixel ratio (a window moved to another screen, or another
     // zoom) changes no axis, so plotly sends no event.
     const watchRatio = () => {
@@ -118,15 +122,19 @@ export class ImageLayers {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, full.width, full.height);
     paintLayers(ctx, full, new DOMMatrix([dpr, 0, 0, dpr, 0, 0]), this);
+    this.composites.prune();
   }
 }
 
-// Paints the layers of `state` ({meta, bitmaps, selection, legend}, as
-// ImageLayers holds them) on `ctx`, whose pixels are the figure's CSS pixels
-// (`full`: `gd._fullLayout`) through `base` (a DOMMatrix): the device pixel
-// ratio on screen, the output's scale and offset in a copied image
-// (`plotimage.js`). The canvas is left with `base` and full opacity.
-export function paintLayers(ctx, full, base, { meta, bitmaps, selection, legend }) {
+// Paints the layers of `state` ({meta, bitmaps, selection, legend,
+// composites}, as ImageLayers holds them) on `ctx`, whose pixels are the
+// figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
+// DOMMatrix): the device pixel ratio on screen, the output's scale and
+// offset in a copied image (`plotimage.js`). Each layer of series is drawn
+// from its composite (composite.js), one tile per panel. The canvas is left
+// with `base` and full opacity.
+export function paintLayers(ctx, full, base, state) {
+  const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
     ctx.setTransform(base);
     ctx.globalAlpha = 1;
@@ -135,28 +143,12 @@ export function paintLayers(ctx, full, base, { meta, bitmaps, selection, legend 
   if (!meta || !bitmaps) return;
   ctx.imageSmoothingEnabled = false;
   const alpha = (s) => legend.opacity(s);
-  // With a selection every row fades, and the selected rows are drawn
-  // again on top, in every panel.
-  const dim = selection ? SELECTION_DIM : 1;
-  // The lines joining the points lie under them, and like the smoothing
-  // lines stay at full opacity over a selection. Only the color legend
-  // fades them, and orders them: the symbol levels do not split them.
-  if (bitmaps.lines) {
-    const shapes = meta.color.shapes;
-    const lineAlpha = (s) => legend.colorOpacity(Math.floor(s / shapes));
-    drawLayer(ctx, full, base, legend, meta, bitmaps.lines, lineAlpha, null, false, true);
-  }
-  // The points under box plots fade, so that the boxes stand out.
-  drawLayer(ctx, full, base, legend, meta, bitmaps, (s) => alpha(s) * dim, null, true);
+  paintLines(ctx, full, base, state);
+  paintPoints(ctx, full, base, state);
   reset();
   const order = legend.order(meta.grid.n_series).reverse();
   drawBoxes(ctx, full, meta, seriesColors(meta), alpha, order);
-  if (selection?.bitmaps) {
-    drawLayer(ctx, full, base, legend, selection.meta, selection.bitmaps, alpha);
-  } else if (selection?.box) {
-    // Until the selected rows' layer comes, the box shows them in its panel.
-    drawLayer(ctx, full, base, legend, meta, bitmaps, alpha, selection.box);
-  }
+  paintSelection(ctx, full, base, state);
   // The smoothing lines lie over every marker, the selected rows' too, and
   // like the boxes stay at full opacity over a selection. Drawing the
   // layers leaves transforms and opacities behind; start from CSS pixels.
@@ -165,21 +157,65 @@ export function paintLayers(ctx, full, base, { meta, bitmaps, selection, legend 
   reset();
 }
 
-// Draws one layer: an image per series whose tiles are the panels that
-// `meta` places. With `box` ({panel, x_range, y_range}), only that panel,
-// clipped to the box. With `fade`, the points under box plots fade. With
-// `lines`, the layer is of the lines joining the points (`lineOrder`).
-function drawLayer(ctx, full, base, legend, meta, bitmaps, alpha, box = null, fade = false, lines = false) {
-  const nSeries = meta.grid.n_series;
-  // Bottom layer first: inactive series behind, of the same activity the
-  // missing color level behind the others, later series above earlier ones.
-  const order = (lines ? legend.lineOrder(nSeries) : legend.pointOrder(nSeries)).reverse();
+// Paints the lines joining the points, under them. Like the smoothing lines
+// they stay at full opacity over a selection. Only the color legend fades
+// them, and orders them: the symbol levels do not split them.
+function paintLines(ctx, full, base, { meta, bitmaps, legend, composites }) {
+  if (!bitmaps.lines) return;
+  const shapes = meta.color.shapes;
+  const alpha = (s) => legend.colorOpacity(Math.floor(s / shapes));
+  const order = legend.lineOrder(meta.grid.n_series).reverse();
+  const lines = composites.take("lines", compositeKey(bitmaps.lines, order, alpha));
+  drawTiles(ctx, full, base, meta, () => lines);
+}
+
+// Paints the points. With a selection every row fades, and the selected rows
+// are drawn again on top (`paintSelection`). The points under box plots fade
+// too, so that the boxes stand out: their panels take a composite of their own.
+function paintPoints(ctx, full, base, { meta, bitmaps, selection, legend, composites }) {
+  const dim = selection ? SELECTION_DIM : 1;
+  const alpha = (s) => legend.opacity(s) * dim;
+  const order = legend.pointOrder(meta.grid.n_series).reverse();
+  const points = composites.take("points", compositeKey(bitmaps, order, alpha));
+  const faded = meta.panels.some(underBoxes)
+    ? composites.take("faded", compositeKey(bitmaps, order, (s) => alpha(s) * POINTS_UNDER_BOXES))
+    : null;
+  drawTiles(ctx, full, base, meta, (panel) => (underBoxes(panel) ? faded : points));
+}
+
+// Paints the selected rows over the boxes, at the legend's opacity: their
+// layer, or until it comes, the drawn result's points in the box's panel,
+// clipped to the box.
+function paintSelection(ctx, full, base, { meta, bitmaps, selection, legend, composites }) {
+  const alpha = (s) => legend.opacity(s);
+  if (selection?.bitmaps) {
+    const { meta: selected } = selection;
+    const order = legend.pointOrder(selected.grid.n_series).reverse();
+    const image = composites.take("selected", compositeKey(selection.bitmaps, order, alpha));
+    drawTiles(ctx, full, base, selected, () => image);
+  } else if (selection?.box) {
+    const order = legend.pointOrder(meta.grid.n_series).reverse();
+    const image = composites.take("boxed", compositeKey(bitmaps, order, alpha));
+    drawTiles(ctx, full, base, meta, () => image, selection.box);
+  }
+}
+
+// Whether a panel's points lie under box plots.
+function underBoxes(panel) {
+  return Boolean(panel.points && panel.boxes?.length);
+}
+
+// Draws a composite's tile on each panel that `meta` places: `imageOf(panel)`
+// is the composite (tiles as the series' images), or null for none. With
+// `box` ({panel, x_range, y_range}), only that panel, clipped to the box.
+function drawTiles(ctx, full, base, meta, imageOf, box = null) {
   const { width: w, height: h } = meta.grid;
   meta.panels.forEach((panel, p) => {
     if (box && box.panel !== p) return;
+    const image = imageOf(panel);
     const xa = full[axisKey(panel.xaxis)];
     const ya = full[axisKey(panel.yaxis)];
-    if (!xa || !ya) return;
+    if (!image || !xa || !ya) return;
     const [x0, x1] = meta.x_ranges[panel.x];
     const [y0, y1] = meta.y_ranges[panel.y];
     const left = xa._offset + xa.l2p(x0);
@@ -203,13 +239,8 @@ function drawLayer(ctx, full, base, legend, meta, bitmaps, alpha, box = null, fa
     ctx.translate(left, bottom);
     // Row 0 of a tile is the bottom bin.
     ctx.scale((right - left) / w, (top - bottom) / h);
-    const under = fade && panel.points && panel.boxes?.length ? POINTS_UNDER_BOXES : 1;
-    for (const s of order) {
-      const bitmap = bitmaps[s];
-      if (!bitmap) continue;
-      ctx.globalAlpha = alpha(s) * under;
-      ctx.drawImage(bitmap, sx, sy, w, h, 0, 0, w, h);
-    }
+    ctx.globalAlpha = 1;
+    ctx.drawImage(image, sx, sy, w, h, 0, 0, w, h);
     ctx.restore();
   });
 }
