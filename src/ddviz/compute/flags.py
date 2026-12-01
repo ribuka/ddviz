@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import polars as pl
 
+from ddviz.compute.parts import sink_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.rowfilter import contains_keywords
 from ddviz.compute.temporal import as_number, temporal_kind
-from ddviz.shared.cache import PARTIAL
 from ddviz.shared.flags import RANGE_OP
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import FlagTask
@@ -105,9 +104,6 @@ def run_flag(task: FlagTask, out: Path, emit: Emit) -> None:
         )
         scan = pl.scan_parquet(source)
         flag, present = _flag_expr(task, scan.collect_schema()[task.column])
-        partial = Path(part + PARTIAL)
-        partial.parent.mkdir(parents=True, exist_ok=True)
-        scan.select(flag).sink_parquet(partial)
-        os.replace(partial, part)
+        sink_part(scan.select(flag), part)
         nonnull[part] = scan.select(present.sum()).collect().item()
     write_manifest(out, {"kind": "flag", "nonnull": nonnull})

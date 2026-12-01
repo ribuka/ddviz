@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import ast
 import operator
-import os
 from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 
+from ddviz.compute.parts import sink_part
 from ddviz.compute.progress import Emit
-from ddviz.shared.cache import PARTIAL
 from ddviz.shared.flagexpr import check_expression
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import FlagCheckTask, FlagExpressionTask
@@ -153,9 +152,6 @@ def run_flag_expression(task: FlagExpressionTask, out: Path, emit: Emit) -> None
     for done, part in enumerate(task.parts):
         emit({"type": "progress", "stage": "convert", "column": task.name, "done": done, "total": total})
         frame = pl.concat([pl.scan_parquet(task.sources[c][done]) for c in columns], how="horizontal")
-        partial = Path(part + PARTIAL)
-        partial.parent.mkdir(parents=True, exist_ok=True)
-        _without_nan(frame).with_columns(values.alias(task.name)).select(task.name).sink_parquet(partial)
-        os.replace(partial, part)
+        sink_part(_without_nan(frame).with_columns(values.alias(task.name)).select(task.name), part)
         nonnull[part] = pl.scan_parquet(part).select(pl.col(task.name).is_not_null().sum()).collect().item()
     write_manifest(out, {"kind": "flag-expression", "nonnull": nonnull})
