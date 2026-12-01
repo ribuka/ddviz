@@ -12,6 +12,7 @@ import pytest
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import ConvertTask, task_to_dict
+from ddviz.workers import runner
 from ddviz.workers.jobs import WorkerJob
 from ddviz.workers.runner import WorkerPool, exit_message
 
@@ -154,17 +155,34 @@ def test_a_worker_aborted_past_the_memory_cap_is_told_in_words(tmp_path: Path) -
             workers.close()
             job.close()
     assert message == {"type": "error", "message": exit_message(0xC0000409, 16 * 2**30)}
-    assert "メモリの上限（16.0GB" in message["message"]
+    assert "It likely exceeded the memory limit (16.0 GB" in message["message"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "shown"),
+    [(8 * 2**30, "(8.0 GB, 50% of physical memory)"), (4 * 2**30, "(4.0 GB, 25% of physical memory)")],
+)
+def test_a_fail_fast_abort_names_the_memory_cap_and_its_share(
+    monkeypatch: pytest.MonkeyPatch, limit: int, shown: str
+) -> None:
+    """A fail-fast abort names, in English, the cap in GB and its share of the physical memory."""
+    monkeypatch.setattr(runner, "physical_memory", lambda: 16 * 2**30)
+    assert exit_message(0xC0000409, limit) == (
+        "The worker process exited abnormally (exit code 0xC0000409). "
+        f"It likely exceeded the memory limit {shown}. "
+        "Aggregating data with many rows can exceed the memory limit."
+    )
 
 
 def test_exit_messages_name_the_cause_they_can() -> None:
-    """A fail-fast abort names the memory cap; other codes show themselves, in hex when large."""
-    assert exit_message(0xC0000409, 15 * 2**30 + 2**29) == (
-        "処理のプロセスが異常終了した（終了コード 0xC0000409）。"
-        "メモリの上限（15.5GB。物理メモリの半分）を超えたとみられる。"
-        "行数の多いデータでは、集約がメモリの上限を超えることがある"
+    """Without a cap a fail-fast abort tells of memory in English; other codes show themselves, in hex when large."""
+    message = exit_message(0xC0000409, None)
+    assert message == (
+        "The worker process exited abnormally (exit code 0xC0000409). "
+        "It likely ran out of memory. "
+        "Aggregating data with many rows can exceed the memory limit."
     )
-    assert "メモリが足りなかったとみられる" in exit_message(0xC0000409, None)
+    assert message.isascii()
     assert exit_message(1, None) == "処理のプロセスが異常終了した（終了コード 1）"
     assert exit_message(0xC0000005, None) == (
         "処理のプロセスが異常終了した（終了コード 0xC0000005）"
@@ -177,8 +195,6 @@ def test_a_worker_is_started_without_the_splash(
     """The worker, the same exe, starts with the bootloader's splash turned off."""
     import subprocess
     import types
-
-    from ddviz.workers import runner
 
     started: list[dict] = []
 
