@@ -20,7 +20,6 @@ the summary and the rows of both tables of a dry run
 
 from __future__ import annotations
 
-import os
 import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,9 +29,9 @@ import numpy as np
 import polars as pl
 import polars_helpers as plh
 
+from ddviz.compute.parts import sink_part, write_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
-from ddviz.shared.cache import PARTIAL
 from ddviz.shared.joined import BOTH, INDICATOR, MAP_COLUMN
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import JoinConvertTask, JoinEqualTask, JoinTask
@@ -67,22 +66,6 @@ def _free(name: str, taken: set[str]) -> str:
     while name in taken:
         name = "_" + name
     return name
-
-
-def _write(frame: pl.DataFrame, file: str) -> None:
-    """Write a part under a temporary name, then rename it, so that it appears only once complete."""
-    partial = Path(file + PARTIAL)
-    partial.parent.mkdir(parents=True, exist_ok=True)
-    frame.write_parquet(partial)
-    os.replace(partial, file)
-
-
-def _sink(frame: pl.LazyFrame, file: str) -> None:
-    """Sink a part with the streaming engine under a temporary name, then rename it, as `_write` does."""
-    partial = Path(file + PARTIAL)
-    partial.parent.mkdir(parents=True, exist_ok=True)
-    frame.sink_parquet(partial, engine="streaming")
-    os.replace(partial, file)
 
 
 def _text(row: tuple) -> str:
@@ -296,8 +279,8 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     for rows, map_part, indicator in zip(task.rows, task.maps, task.indicators, strict=True):
         piece = merged.slice(start, rows)
         start += rows
-        _sink(piece.select(pl.col(_ROW).alias(MAP_COLUMN)), map_part)
-        _sink(piece.select(pl.col(INDICATOR).alias(task.indicator)), indicator)
+        sink_part(piece.select(pl.col(_ROW).alias(MAP_COLUMN)), map_part, engine="streaming")
+        sink_part(piece.select(pl.col(INDICATOR).alias(task.indicator)), indicator, engine="streaming")
     shutil.rmtree(out / "merge")
     write_manifest(out, {"kind": "join", "matched": int(matched)})
 
@@ -346,7 +329,7 @@ def run_join_convert(task: JoinConvertTask, out: Path, emit: Emit) -> None:
                 del rows
             else:
                 part = values.slice(starts[i], task.rows[i])
-            _write(part.alias(column).to_frame(), parts[column])
+            write_part(part.alias(column).to_frame(), parts[column])
             nonnull[parts[column]] = len(part) - part.null_count()
             del part
         del values

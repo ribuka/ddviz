@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import polars as pl
 
+from ddviz.compute.parts import sink_part
 from ddviz.compute.progress import Emit
-from ddviz.shared.cache import PARTIAL
 from ddviz.shared.generated import generated_value
 from ddviz.shared.tasks import ConvertTask
 
@@ -99,28 +96,20 @@ def convert_columns(task: ConvertTask, emit: Emit) -> None:
                 }
             )
             done += 1
-            partial = Path(file + PARTIAL)
-            partial.parent.mkdir(parents=True, exist_ok=True)
             kind = task.generated.get(column)
             if kind is not None:
                 if rows is None:
                     rows = scan.select(pl.len()).collect().item()
                 value = generated_value(kind, source)
-                pl.LazyFrame().select(
-                    pl.repeat(value, rows, dtype=pl.String).alias(column)
-                ).sink_parquet(partial)
-                os.replace(partial, file)
+                sink_part(pl.LazyFrame().select(pl.repeat(value, rows, dtype=pl.String).alias(column)), file)
                 continue
             dtype = task.dtypes[column]
             if (column not in present or str(present[column]) != dtype) and not target:
                 target = input_dtypes(task.schema, task.dtypes)
             expr = column_expr(column, dtype, present, target)
             if expr is not None:
-                scan.select(expr).sink_parquet(partial)
+                sink_part(scan.select(expr), file)
             else:
                 if rows is None:
                     rows = scan.select(pl.len()).collect().item()
-                pl.LazyFrame().select(
-                    pl.repeat(None, rows, dtype=target[column]).alias(column)
-                ).sink_parquet(partial)
-            os.replace(partial, file)
+                sink_part(pl.LazyFrame().select(pl.repeat(None, rows, dtype=target[column]).alias(column)), file)
