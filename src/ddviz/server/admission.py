@@ -134,10 +134,16 @@ class Admission:
     async def _wait_for_memory(
         self, cancelled: threading.Event, notify: Notify
     ) -> dict | None:
-        """Return None once enough memory is free (or ``"wait_then_run"`` waited long enough); else the end of the task."""
+        """Return None once enough memory is free (or ``"wait_then_run"`` waited long enough); else the end of the task.
+
+        A cancel wins over letting the task in: it is checked first, also
+        just after the slot was taken.
+        """
         server = self._server
         seconds = 0
         while True:
+            if cancelled.is_set():
+                return {"type": "cancelled"}
             free = self._free_ratio() if server.min_free_ratio > 0 else None
             if free is None or free >= server.min_free_ratio:
                 return None
@@ -151,8 +157,6 @@ class Admission:
                 and seconds >= server.low_memory_wait_seconds
             ):
                 return None
-            if cancelled.is_set():
-                return {"type": "cancelled"}
             await asyncio.sleep(self._tick)
             seconds += 1
             notify("waiting_memory", seconds)

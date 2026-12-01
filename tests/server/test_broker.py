@@ -342,6 +342,63 @@ def test_wait_then_run_runs_after_its_seconds(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def _entering(
+    slots: _FakeSlots, free: list[float], **server: object
+) -> tuple[asyncio.Future, threading.Event]:
+    """Start letting a task in through an `Admission`; return the wait and its cancel."""
+    admission = Admission(slots, ServerSettings(**server), lambda: free[0], tick=TICK)
+    cancelled = threading.Event()
+    return asyncio.ensure_future(admission.enter(cancelled, lambda *_: None)), cancelled
+
+
+def test_a_cancel_wins_over_memory_freed_meanwhile(tmp_path: Path) -> None:
+    """A wait cancelled while memory frees is cancelled, not let in, and holds no slot."""
+
+    async def main() -> None:
+        slots, free = _FakeSlots(), [0.03]
+        entering, cancelled = _entering(slots, free, low_memory_action="wait")
+        await asyncio.sleep(TICK * 3)
+        cancelled.set()
+        free[0] = 0.10
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_a_cancel_wins_over_the_end_of_wait_then_run(tmp_path: Path) -> None:
+    """A wait cancelled before its seconds run out is cancelled when they do, not let in."""
+
+    async def main() -> None:
+        slots = _FakeSlots()
+        entering, cancelled = _entering(
+            slots,
+            [0.03],
+            low_memory_action="wait_then_run",
+            low_memory_wait_seconds=3,
+        )
+        cancelled.set()
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_a_cancel_wins_over_a_slot_taken_meanwhile(tmp_path: Path) -> None:
+    """A slot taken as the wait is cancelled is given back, and the task is not let in."""
+
+    async def main() -> None:
+        # The fake slot is free, so it is taken although the wait is already
+        # cancelled, as a slot freed at the same moment would be.
+        slots = _FakeSlots()
+        entering, cancelled = _entering(slots, [1.0])
+        cancelled.set()
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
 def test_no_minimum_does_not_check_the_memory(tmp_path: Path) -> None:
     """``min_free_ratio`` 0 lets the task in whatever is free."""
 
