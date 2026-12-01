@@ -108,7 +108,8 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
         The expression and where the type of each column it reads is.
     out : pathlib.Path
         Directory to write the result into: the manifest, ``{"ok": true}``
-        or ``{"ok": false, "message"}`` with polars' message.
+        or ``{"ok": false, "message"}`` with polars' message after
+        ``型が合いません（polars）：``.
     emit : callable
         Unused: the check sends no progress.
     """
@@ -119,7 +120,8 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
         values, _ = flag_expression(task.expr)
         _without_nan(pl.LazyFrame(schema=schema)).select(values).collect_schema()
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
-        write_manifest(out, {"kind": "flag-check", "ok": False, "message": _first_paragraph(error)})
+        message = f"型が合いません（polars）：{_first_paragraph(error)}"
+        write_manifest(out, {"kind": "flag-check", "ok": False, "message": message})
         return
     write_manifest(out, {"kind": "flag-check", "ok": True})
 

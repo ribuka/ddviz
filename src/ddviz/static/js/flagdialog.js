@@ -11,8 +11,10 @@ import { FlagValues } from "./flagvalues.js";
 import { plainEnter } from "./keys.js";
 import { errorText } from "./notice.js";
 
-// How the server starts its refusal of a flag of the definition of another.
-const SAME_FLAG = "同じフラグがあります：";
+// How the server starts its refusal of a flag of the definition of another,
+// by condition and by expression (`SAME_FLAG`, `SAME_EXPRESSION` of
+// ddviz.server.flags).
+export const SAME_FLAGS = ["同じフラグがあります：", "同じ式のフラグ列がもうあります："];
 const BLANK_LABEL = "値の文字を入れてください";
 const SAME_LABELS = "両側の値の文字を変えてください";
 
@@ -332,7 +334,7 @@ export async function createFlags(flags) {
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (response.ok) continue;
     const detail = errorText(await response.text(), response.status);
-    if (!detail.startsWith(SAME_FLAG)) refused.push({ name, detail });
+    if (!SAME_FLAGS.some((start) => detail.startsWith(start))) refused.push({ name, detail });
   }
   return refused;
 }

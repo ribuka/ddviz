@@ -7,7 +7,7 @@ and its name are those given, or by default the condition's
 (`flag_texts`) and the first free one of ``<column>_<op>_<v>``, ``..._2``,
 ``..._3`` among every column, as a join names the columns it adds
 (`ddviz.shared.joined.free_name`). A flag by expression is one polars
-expression over columns of the input, named by its ``.alias``
+expression over columns of the input, named apart from it
 (`ddviz.shared.flagexpr`).
 """
 
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from ddviz.shared.flagexpr import ExpressionError, check_expression
+from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.flags import (
     NUMBER_OPS,
     OPS,
@@ -31,6 +31,11 @@ from ddviz.shared.flags import (
 from ddviz.shared.joined import free_name
 from ddviz.shared.keywords import keywords
 
+# The start of the refusal of a flag whose definition another has, by
+# condition and by expression: the page takes a flag of a file of the
+# drawing settings so refused as made (`createFlags` of flagdialog.js).
+SAME_FLAG = "同じフラグがあります："
+SAME_EXPRESSION = "同じ式のフラグ列がもうあります："
 
 @dataclass(frozen=True)
 class Flag:
@@ -265,7 +270,7 @@ def new_flag(
     flag = Flag(column, op, value, chosen, "")
     for other in flags:
         if other.same(flag):
-            raise HTTPException(400, f"同じフラグがあります：{other.name}")
+            raise HTTPException(400, f"{SAME_FLAG}{other.name}")
     named = _column_name(name, flag_name(column, op, value, temporal), set(taken))
     return Flag(column, op, value, chosen, named)
 
@@ -305,17 +310,23 @@ def read_expression_flag(
     for column in checked.columns:
         found = schema.get(column)
         if found is None:
-            raise ExpressionError(f"列がありません：{column}", *checked.places[column])
+            raise ExpressionError(_missing(column, schema), *checked.places[column])
         if found["flag"]:
-            raise ExpressionError(f"フラグ列は式で使えません：{column}", *checked.places[column])
+            raise ExpressionError(f"フラグ列 {column} は式で読めません。元の列で書いてください", *checked.places[column])
     flag = ExpressionFlag(expr, tuple(checked.columns), name)
     for other in flags:
         if other.same(flag):
-            raise ExpressionError(f"同じフラグがあります：{other.name}")
+            raise ExpressionError(f"{SAME_EXPRESSION}{other.name}")
     if not flag.name.strip():
         raise ExpressionError("Name に列名を書いてください")
     if flag.name.startswith("\0"):
-        raise ExpressionError(f"使えない列名です：{flag.name}")
+        raise ExpressionError(f"この名前は列名にできません：{flag.name}")
     if flag.name in taken:
-        raise ExpressionError(f"既にある列名です：{flag.name}")
+        raise ExpressionError(f"列名 {flag.name} はもうあります。Name に別の名前を書いてください")
     return flag
+
+
+def _missing(column: str, schema: dict[str, dict]) -> str:
+    """Return what is told of a column an expression reads that the input lacks, with the column of the input (no flag) it may mean."""
+    meant = close_name(column, (c for c, found in schema.items() if not found["flag"]))
+    return f"列 {column} はありません" + (f"（\"{meant}\" のことですか？）" if meant else "")

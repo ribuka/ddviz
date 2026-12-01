@@ -1,4 +1,4 @@
-"""JS: flagexpressiondialog.js, the flags by expression (Issue #404): what is wrong and where, the dialog's check as typed, Create and its keys, and the flags of a file of the drawing settings made again."""
+"""JS: flagexpressiondialog.js, the flags by expression (Issue #404; the check mark, Tab and the brackets, Issue #418): what is wrong and where, the dialog's check as typed, Create and its keys, and the flags of a file of the drawing settings made again."""
 
 from __future__ import annotations
 
@@ -239,3 +239,72 @@ def test_the_dialog_stays_open_while_create_waits(dialog: Page) -> None:
     assert dialog.evaluate("window.made") == ["heat"]
     dialog.evaluate("window.exprDialog.open()")
     expect(root.locator(".flag-cancel")).to_be_enabled()
+
+
+def test_a_check_marks_an_expression_with_nothing_wrong(dialog: Page) -> None:
+    """Only an answer with nothing wrong shows the green check, without text and read as 問題ありません; typing, checking, a problem and a blank field show none (Issue #418)."""
+    root = dialog.locator("#expr-under-test")
+    problem = root.locator(".flag-expression-problem")
+    mark = problem.locator("svg.flag-expression-ok")
+    field = root.locator(".flag-expression-text")
+    expect(mark).to_have_count(0)
+    field.fill('(pl.col("a") > 1)')
+    expect(mark).to_have_count(1)
+    expect(mark).to_have_attribute("role", "img")
+    expect(mark).to_have_attribute("aria-label", "問題ありません")
+    expect(problem).to_have_text("")
+    field.press("End")
+    field.press_sequentially(" ")
+    expect(mark).to_have_count(0)
+    dialog.evaluate("window.checkAnswer = { ok: false, message: 'x', start: null, end: null }")
+    expect(problem).to_have_text("x")
+    expect(mark).to_have_count(0)
+    dialog.evaluate("window.checkAnswer = { ok: true, name: 'heat' }")
+    field.fill(" ")
+    expect(problem).to_have_text("")
+    expect(mark).to_have_count(0)
+
+
+def test_tab_indents_the_expression_and_is_checked(dialog: Page) -> None:
+    """Tab in the expression's field indents by 4 spaces instead of leaving it, and the text is checked again; the placeholder is indented alike (Issue #418)."""
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    assert "\n    .then(" in field.get_attribute("placeholder")
+    field.fill('pl.when(pl.col("a") > 1)\n.then(pl.lit(1))')
+    expect(root.locator(".flag-create")).to_be_enabled()
+    field.evaluate("(f) => f.setSelectionRange(f.value.indexOf('.then'), f.value.indexOf('.then'))")
+    dialog.keyboard.press("Tab")
+    expect(field).to_be_focused()
+    assert field.input_value() == 'pl.when(pl.col("a") > 1)\n    .then(pl.lit(1))'
+    expect(root.locator(".flag-create")).to_be_enabled()
+    assert dialog.evaluate("window.checked.at(-1)") == 'pl.when(pl.col("a") > 1)\n    .then(pl.lit(1))'
+
+
+def test_the_brackets_of_the_expression_are_marked(dialog: Page) -> None:
+    """The expression's field sits on its bracket layer: the caret's pair is marked, and a bracket left open is marked in red (Issue #418)."""
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    field.focus()
+    field.press_sequentially('pl.col("a")')
+    expect(root.locator(".code-field .code-backdrop .bracket-match")).to_have_count(2)
+    field.press_sequentially(".is_in([1]")
+    expect(root.locator(".code-backdrop .bracket-lone")).to_have_text("(")
+    dialog.evaluate("window.exprDialog.dialog.close(); window.exprDialog.open()")
+    expect(root.locator(".code-backdrop span")).to_have_count(0)
+
+
+def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
+    """`createFlags` takes a flag refused as one of the same definition, by condition or by expression, as made; any other refusal is told (Issue #418)."""
+    found = js_page.evaluate(
+        """async () => {
+          const { createFlags } = await import("/static/js/flagdialog.js");
+          const details = ["同じフラグがあります：c", "同じ式のフラグ列がもうあります：e", "列 t はありません"];
+          window.fetch = async () => new Response(JSON.stringify({ detail: details.shift() }), { status: 400 });
+          return createFlags([
+            { kind: "condition", column: "t", op: "ge", value: 1, labels: ["a", "b"], name: "c" },
+            { kind: "expression", expr: "E", name: "e" },
+            { kind: "expression", expr: "F", name: "f" },
+          ]);
+        }"""
+    )
+    assert found == [{"name": "f", "detail": "列 t はありません"}]

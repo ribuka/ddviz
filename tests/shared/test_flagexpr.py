@@ -11,6 +11,9 @@ from ddviz.shared.flagexpr import (
     check_expression,
 )
 
+IS_IN = "is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください"
+FILL_NULL = "fill_null には 0 のように埋める値を 1 つ書いてください"
+
 #: Expressions written as polars code is, with the columns they read.
 ALLOWED = [
     (
@@ -47,36 +50,91 @@ REFUSED = [
     ('pl.col("a").alias("x")', "列名は Name の欄に書いてください", (1, 12), (1, 17)),
     ('(pl.col("a") > 1)\n  .alias("x")', "列名は Name の欄に書いてください", (2, 3), (2, 8)),
     ('pl.col("a").alias("x").is_null()', "列名は Name の欄に書いてください", (1, 12), (1, 17)),
-    ('pl.col("a").mean()', "使えないメソッドです：mean", (1, 12), (1, 16)),
-    ('pl.col("a").over("b")', "使えないメソッドです：over", (1, 12), (1, 16)),
-    ('pl.col("a").shift()', "使えないメソッドです：shift", (1, 12), (1, 17)),
-    ('pl.col("a").str.contans("x")', "使えないメソッドです：str.contans", (1, 16), (1, 23)),
-    ('pl.col("a").__class__', "使えないメソッドです：__class__", (1, 12), (1, 21)),
-    ('__import__("os").system("x")', "使えないメソッドです：system", (1, 17), (1, 23)),
-    ('os.system("x")', "使えない名前です：os.system", (1, 3), (1, 9)),
-    ('pl.col(os)', "pl.col には列名の文字列を 1 つ書いてください", (1, 0), (1, 10)),
-    ('pl.read_csv("x")', "使えない名前です：pl.read_csv", (1, 3), (1, 11)),
-    ('(pl.col("a") + x)', "使えない名前です：x", (1, 15), (1, 16)),
-    ('pl.col("a", "b")', "pl.col には列名の文字列を 1 つ書いてください", (1, 0), (1, 16)),
-    ('pl.col("^a.*$")', "pl.col に正規表現は書けません", (1, 0), (1, 15)),
-    ('pl.col(pl.Float64)', "pl.col には列名の文字列を 1 つ書いてください", (1, 0), (1, 18)),
-    ('((pl.col("a") > 1) and (pl.col("b") > 1))', "and・or は使えません。& と | を書いてください", (1, 1), (1, 40)),
-    ('(not pl.col("a"))', "not は使えません。~ を書いてください", (1, 1), (1, 16)),
-    ('(1 < pl.col("a") < 3)', "比較は 1 つずつ書いてください（a < b < c、in、is は使えません）", (1, 1), (1, 20)),
-    ('pl.col("a").is_in([1, 2])[0]', "使えない書き方です：Subscript", (1, 0), (1, 28)),
-    ('pl.lit(1)', "pl.col で列を 1 つ以上使ってください", None, None),
-    ('pl.col("a").round(**{"decimals": 1})', "使えない引数です：**", (1, 18), (1, 35)),
-    ('pl.col("a").cast(pl.Int64, wrap=True)', "使えない引数です：wrap", (1, 27), (1, 36)),
-    ('(lambda: 1)()', "使えない書き方です：呼び出し", (1, 0), (1, 13)),
-    ('pl.col("a").round(*[1])', "使えない書き方です：*", (1, 18), (1, 22)),
-    ('pl.col("a").is_in(pl.col("b"))', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 30)),
-    ('pl.col("a").is_in([pl.col("b")])', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 32)),
-    ('pl.col("a").is_in([1], True)', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 28)),
-    ('pl.col("a").is_in([-pl.col("b")])', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 33)),
-    ('pl.col("a").is_in([-"x"])', "is_in には定数のリストを 1 つ書いてください", (1, 0), (1, 25)),
-    ('pl.col("a").fill_null(None, "forward")', "fill_null には値を 1 つ書いてください", (1, 0), (1, 38)),
-    ('pl.col("a").fill_null()', "fill_null には値を 1 つ書いてください", (1, 0), (1, 23)),
-    ('(pl.col("a") @ pl.col("b"))', "使えない演算子です：MatMult", (1, 1), (1, 26)),
+    ('pl.col("a").mean()', ".mean は使えません（ほかの行を読むため）", (1, 12), (1, 16)),
+    ('pl.col("a").over("b")', ".over は使えません（ほかの行を読むため）", (1, 12), (1, 16)),
+    ('pl.col("a").shift()', ".shift は使えません（ほかの行を読むため）", (1, 12), (1, 17)),
+    ('pl.col("a").cum_sum()', ".cum_sum は使えません（ほかの行を読むため）", (1, 12), (1, 19)),
+    ('pl.col("a").rolling_mean(3)', ".rolling_mean は使えません（ほかの行を読むため）", (1, 12), (1, 24)),
+    ('pl.col("a").is_nul()', ".is_nul は使えません。.is_null のことですか？", (1, 12), (1, 18)),
+    ('pl.col("a").str.contans("x")', ".str.contans は使えません。.str.contains のことですか？", (1, 16), (1, 23)),
+    ('pl.col("a").str.to_lower()', ".str.to_lower は使えません。.str.to_lowercase のことですか？", (1, 16), (1, 24)),
+    ('pl.col("a").__class__', ".__class__ は使えません", (1, 12), (1, 21)),
+    ('__import__("os").system("x")', ".system は使えません", (1, 17), (1, 23)),
+    ('os.system("x")', "os.system は使えません", (1, 3), (1, 9)),
+    ('pl.col(os)', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 10)),
+    ('pl.read_csv("x")', "pl.read_csv は使えません", (1, 3), (1, 11)),
+    ('(pl.col("a") + x)', 'x は使えません。列は pl.col("x") と書いてください', (1, 15), (1, 16)),
+    ('pl.col("a", "b")', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 16)),
+    ('pl.col("^a.*$")', 'pl.col に正規表現は書けません。列を 1 つずつ pl.col("…") で書いてください', (1, 0), (1, 15)),
+    ('pl.col(pl.Float64)', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 18)),
+    (
+        '((pl.col("a") > 1) and (pl.col("b") > 1))',
+        "and・or は使えません。( ) で囲んだ条件を &（かつ）・|（または）でつないでください",
+        (1, 1),
+        (1, 40),
+    ),
+    ('(not pl.col("a"))', "not は使えません。条件を反転するときは ~(条件) と書いてください", (1, 1), (1, 16)),
+    (
+        '(pl.col("hoge")>=300 & pl.col("hage")>=300)',
+        '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)',
+        (1, 1),
+        (1, 42),
+    ),
+    (
+        '(pl.col("a") > 1 | pl.col("b") > 1)',
+        '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)',
+        (1, 1),
+        (1, 34),
+    ),
+    (
+        '(1 < pl.col("a") < 3)',
+        "a < b < c とは書けません。(a < b) & (b < c) か .is_between(a, c) と書いてください",
+        (1, 1),
+        (1, 20),
+    ),
+    ('(pl.col("a") in [1])', "in は使えません。.is_in([...]) と書いてください", (1, 1), (1, 19)),
+    ('(pl.col("a") not in [1])', "in は使えません。.is_in([...]) と書いてください", (1, 1), (1, 23)),
+    ('(pl.col("a") is None)', "is は使えません。.is_null()・.is_not_null() か == を書いてください", (1, 1), (1, 20)),
+    ('pl.col("a").is_in([1, 2])[0]', "[ ] の添字は使えません", (1, 0), (1, 28)),
+    ('(pl.col("a") + {1})', "{ } は使えません", (1, 15), (1, 18)),
+    ('(pl.col("a") + {"x": 1})', "{ } は使えません", (1, 15), (1, 23)),
+    ('(pl.col("a") + (lambda: 1))', "lambda は使えません", (1, 16), (1, 25)),
+    (
+        '(pl.col("a") if True else 1)',
+        "a if 条件 else b は使えません。pl.when(条件).then(a).otherwise(b) と書いてください",
+        (1, 1),
+        (1, 27),
+    ),
+    ('pl.col("a").str.contains(f"x")', "f 文字列は使えません", (1, 25), (1, 29)),
+    ('(pl.col("a") + [x for x in [1]])', "この書き方は使えません", (1, 15), (1, 31)),
+    ('(pl.col("a") + ...)', "この値は使えません。文字・数・True・False・None を書いてください", (1, 15), (1, 18)),
+    ('pl.lit(1)', 'pl.col("…") で列を 1 つ以上読んでください（列を読まない式はフラグにできません）', None, None),
+    ('pl.col("a").round(**{"decimals": 1})', "**{...} は使えません", (1, 18), (1, 35)),
+    ('pl.col("a").cast(pl.Int64, wrap=True)', "引数 wrap= は使えません", (1, 27), (1, 36)),
+    ('(lambda: 1)()', "pl. の付かない関数は呼べません", (1, 0), (1, 13)),
+    ('pl.col("a").round(*[1])', "*[...] の展開は使えません", (1, 18), (1, 22)),
+    ('pl.col("a").is_in(pl.col("b"))', IS_IN, (1, 0), (1, 30)),
+    ('pl.col("a").is_in([pl.col("b")])', IS_IN, (1, 0), (1, 32)),
+    ('pl.col("a").is_in([1], True)', IS_IN, (1, 0), (1, 28)),
+    ('pl.col("a").is_in([-pl.col("b")])', IS_IN, (1, 0), (1, 33)),
+    ('pl.col("a").is_in([-"x"])', IS_IN, (1, 0), (1, 25)),
+    ('pl.col("a").fill_null(None, "forward")', FILL_NULL, (1, 0), (1, 38)),
+    ('pl.col("a").fill_null()', FILL_NULL, (1, 0), (1, 23)),
+    (
+        'pl.when(pl.col("a") > 1).then("aaa").otherwise(pl.lit("b"))',
+        '文字の値は pl.lit("aaa") と書いてください（そのままでは列名として読まれます）',
+        (1, 30),
+        (1, 35),
+    ),
+    (
+        'pl.when(pl.col("a") > 1)\n  .then(pl.lit("aaa"))\n  .otherwise("b\\"c")',
+        '文字の値は pl.lit("b\\"c") と書いてください（そのままでは列名として読まれます）',
+        (3, 13),
+        (3, 19),
+    ),
+    ('(pl.col("a") @ pl.col("b"))', "演算子 @ は使えません", (1, 1), (1, 26)),
+    ('(pl.col("a") << 1)', "演算子 << は使えません", (1, 1), (1, 17)),
+    ('(pl.col("a") ^ pl.col("b"))', "演算子 ^ は使えません", (1, 1), (1, 26)),
 ]
 
 
@@ -96,7 +154,7 @@ def test_a_syntax_error_is_told_where_it_is_written() -> None:
     """A syntax error is told at its line and column of the text as written, not of the text read in parentheses."""
     with pytest.raises(ExpressionError) as caught:
         check_expression('pl.when(pl.col("a") > 1)\n  .then(pl.lit("x"))\n  .otherwise(pl.lit(1x))')
-    assert caught.value.message == "invalid decimal literal"
+    assert caught.value.message == "書き方が正しくありません（invalid decimal literal）"
     assert caught.value.start.line == 3
     assert caught.value.start.column >= 20
     assert caught.value.end.column > caught.value.start.column
@@ -105,9 +163,8 @@ def test_a_syntax_error_is_told_where_it_is_written() -> None:
 @pytest.mark.parametrize(
     ("text", "message", "end"),
     [
-        ("pl.", "invalid syntax", (1, 3)),
-        ('pl.col("a")\n  .', "invalid syntax", (2, 3)),
-        ("pl.col(", "'(' was never closed", (1, 7)),
+        ("pl.", "書き方が正しくありません（invalid syntax）", (1, 3)),
+        ('pl.col("a")\n  .', "書き方が正しくありません（invalid syntax）", (2, 3)),
     ],
 )
 def test_an_unfinished_expression_is_told_at_its_end(text: str, message: str, end: tuple[int, int]) -> None:
@@ -116,6 +173,33 @@ def test_an_unfinished_expression_is_told_at_its_end(text: str, message: str, en
         check_expression(text)
     assert caught.value.message == message
     assert caught.value.start == caught.value.end == Position(*end)
+
+
+@pytest.mark.parametrize(
+    ("text", "message", "start", "end"),
+    [
+        ("pl.col(", "( が閉じていません", (1, 6), (1, 7)),
+        ('pl.col("a"', "( が閉じていません", (1, 6), (1, 7)),
+        ('pl.when(pl.col("a(") > 1', "( が閉じていません", (1, 7), (1, 8)),
+        ('pl.when(pl.col("a") == """x\\"""(y"""', "( が閉じていません", (1, 7), (1, 8)),
+        ('pl.when(\n  pl.col("a") > 1\n  .then(pl.lit(1))', "( が閉じていません", (1, 7), (1, 8)),
+        ('pl.col("a"))', ") に対応する開き括弧がありません", (1, 11), (1, 12)),
+        ('pl.col("a") # (\n)', ") に対応する開き括弧がありません", (2, 0), (2, 1)),
+        ('pl.col("a"].is_null()', "括弧の種類が合いません（( と ]）", (1, 10), (1, 11)),
+        ('pl.col("a" 1)', "カンマが抜けていませんか？", (1, 7), (1, 12)),
+        ('pl.col("a)', "文字列の引用符が閉じていません", (1, 7), (1, 8)),
+        ('(pl.col("a") >>> 1)', "書き方が正しくありません（invalid syntax）", (1, 15), (1, 16)),
+    ],
+)
+def test_a_syntax_error_is_told_in_japanese_at_its_bracket(
+    text: str, message: str, start: tuple[int, int], end: tuple[int, int]
+) -> None:
+    """Syntax errors often met are told in Japanese; a bracket left open or closing none is told at that bracket of the text (one character), strings and comments not counted."""
+    with pytest.raises(ExpressionError) as caught:
+        check_expression(text)
+    assert caught.value.message == message
+    assert caught.value.start == Position(*start)
+    assert caught.value.end == Position(*end)
 
 
 def test_a_place_is_counted_in_characters() -> None:
