@@ -28,7 +28,7 @@ from ddviz.desktop.downloads import Downloads
 from ddviz.desktop.messages import show_warning
 from ddviz.desktop.offline import OfflineGuard
 from ddviz.desktop.runlog import RunLog, app_data_dir
-from ddviz.desktop.single_instance import IN_USE_MESSAGE, Outcome, claim, record_window
+from ddviz.desktop.single_instance import Outcome, claim, record_window
 from ddviz.desktop.splash import close_splash
 from ddviz.desktop.titlebar import TitleBar
 from ddviz.desktop.webview2_access import (
@@ -809,6 +809,7 @@ def run_window(
     label: Callable[[list[str]], str],
     preferences: Preferences,
     draw_files: DrawFiles,
+    max_users: int,
 ) -> int:
     """Run the app in its own window until the window closes.
 
@@ -836,6 +837,8 @@ def run_window(
         Reads the files of the drawing settings opened on the chooser and
         writes those saved from the app menu
         (`ddviz.shared.drawfile.DrawFileIO`; the window does not import it).
+    max_users : int
+        Most Windows users who may use the app at once (``server.max_users``).
 
     Returns
     -------
@@ -845,13 +848,13 @@ def run_window(
         input given here is ignored).
     """
     # Before the window and the server: a second run opens neither. The
-    # claim keeps the mutex for the whole process.
-    instance = claim()
+    # claim keeps its mutexes for the whole process.
+    instance = claim(max_users)
     if instance.outcome is Outcome.FRONT:
         close_splash()
         return 0
     if instance.outcome is Outcome.IN_USE:
-        show_warning(IN_USE_MESSAGE)
+        show_warning(instance.message)
         return 1
     # Before the run log: a run that stops here did not end abnormally.
     runtime = _choose_runtime()
