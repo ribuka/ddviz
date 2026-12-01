@@ -25,6 +25,8 @@ pytestmark = pytest.mark.js
         ("    a\n  b\nc", 2, 8, True, "a\nb\nc", (0, 3)),
         # A selection ending at the start of a line leaves that line out.
         ("a\nb\nc", 0, 4, False, "    a\n    b\nc", (0, 11)),
+        ("a\nb", 0, 2, False, "    a\nb", (0, 5)),
+        ("    a\nb", 0, 6, True, "a\nb", (0, 1)),
     ],
 )
 def test_the_edit_of_tab_and_shift_tab(

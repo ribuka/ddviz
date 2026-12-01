@@ -43,11 +43,12 @@ function linesEdit(text, first, last, outdent) {
 // that line out) indents or outdents each line; else Tab puts one step in
 // place of the selection, and Shift+Tab outdents the line of the caret.
 export function indentEdit(text, start, end, outdent) {
-  const last = end > start && lineStart(text, end) === end ? end - 1 : end;
-  const edit = text.slice(start, last).includes("\n") || outdent ? linesEdit(text, start, last, outdent) : null;
+  const lines = text.slice(start, end).includes("\n");
+  const last = lines && lineStart(text, end) === end ? end - 1 : end;
+  const edit = lines || outdent ? linesEdit(text, start, last, outdent) : null;
   if (!edit) return { from: start, to: end, insert: INDENT, selection: [start + INDENT.length, start + INDENT.length] };
   if (edit.insert === text.slice(edit.from, edit.to)) return null;
-  if (text.slice(start, last).includes("\n")) return edit;
+  if (lines) return edit;
   // Shift+Tab within one line: the caret keeps its place in the text.
   const removed = edit.to - edit.from - edit.insert.length;
   const caret = (offset) => Math.max(offset - removed, edit.from);

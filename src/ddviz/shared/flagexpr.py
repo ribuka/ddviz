@@ -232,11 +232,13 @@ def syntax_message(message: str) -> str:
 
 
 def _skip_string(text: str, at: int) -> int:
-    """Return the offset just past the string literal starting at `at` (its quote), or the end of its line when it is not closed."""
+    """Return the offset just past the string literal starting at `at` (its quote), escapes skipped; when it is not closed, the end of its line (of the text, for a triple-quoted one)."""
     quote = text[at]
     if text.startswith(quote * 3, at):
-        end = text.find(quote * 3, at + 3)
-        return len(text) if end < 0 else end + 3
+        i = at + 3
+        while i < len(text) and not text.startswith(quote * 3, i):
+            i += 2 if text[i] == "\\" else 1
+        return min(i + 3, len(text))
     i = at + 1
     while i < len(text) and text[i] not in (quote, "\n"):
         i += 2 if text[i] == "\\" else 1

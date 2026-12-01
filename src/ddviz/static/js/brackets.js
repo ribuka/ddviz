@@ -7,14 +7,15 @@ const OPENING = { "(": ")", "[": "]", "{": "}" };
 const CLOSING = { ")": "(", "]": "[", "}": "{" };
 
 // Returns the offset just past the string literal of `text` starting at `at`
-// (its quote), or the end of its line when it is not closed (as
-// ddviz.shared.flagexpr reads it).
+// (its quote), escapes skipped; when it is not closed, the end of its line
+// (of the text, for a triple-quoted one), as ddviz.shared.flagexpr reads it.
 function skipString(text, at) {
   const quote = text[at];
   const triple = quote.repeat(3);
   if (text.startsWith(triple, at)) {
-    const end = text.indexOf(triple, at + 3);
-    return end < 0 ? text.length : end + 3;
+    let i = at + 3;
+    while (i < text.length && !text.startsWith(triple, i)) i += text[i] === "\\" ? 2 : 1;
+    return Math.min(i + 3, text.length);
   }
   let i = at + 1;
   while (i < text.length && text[i] !== quote && text[i] !== "\n") i += text[i] === "\\" ? 2 : 1;
@@ -64,8 +65,9 @@ export function bracketMarks(text, start, end) {
   const { pairs, lone } = bracketPairs(text);
   let matched = [];
   if (start === end) {
-    const near = [start - 1, start].find((at) => at >= 0 && pairs.has(at));
-    if (near !== undefined) matched = [near, pairs.get(near)].sort((a, b) => a - b);
+    // The bracket next to the caret is chosen first; it may match none.
+    const near = [start - 1, start].find((at) => at >= 0 && "()[]{}".includes(text[at] ?? "x"));
+    if (pairs.has(near)) matched = [near, pairs.get(near)].sort((a, b) => a - b);
   }
   return { matched, lone };
 }

@@ -24,6 +24,9 @@ pytestmark = pytest.mark.js
         ('pl.col("a(")', 7, 7, [6, 11], []),
         ("pl.col('a]') # (\n", 7, 7, [6, 11], []),
         ('(pl.col("a") > """)""")', 1, 1, [0, 22], []),
+        ('pl.col("a") == """x\\"""(y"""', 7, 7, [6, 10], []),
+        # The bracket next to the caret is chosen before its match is looked for.
+        (")()", 1, 1, [], [0]),
         # Those matching none: left open, closing none, of another kind.
         ('pl.when(pl.col("a"', 19, 19, [], [7, 14]),
         ('pl.col("a"))', 0, 0, [], [11]),
