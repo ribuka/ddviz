@@ -83,11 +83,17 @@ def check_keys(page: Page) -> None:
 
 
 def run_join(page: Page, toast: str = JOINED_TOAST) -> None:
-    """Press `確かめる`, then `結合`, and wait for the dialog to close and the toast `toast`."""
+    """Press `確かめる`, then `結合`, and wait for the dialog to close, the toast `toast`, and the mark of the join in the column list.
+
+    The column list may update after the toast. It redraws all its items at
+    once (`replaceChildren` in columns.js), so once one mark shows the whole
+    list is the joined one (Issue #415). Every join adds `_joined`.
+    """
     check_keys(page)
     join_dialog(page).get_by_role("button", name="結合", exact=True).click()
     expect(join_dialog(page)).not_to_be_visible()
     expect(page.locator("#toasts .toast-text").filter(has_text=toast)).to_be_visible()
+    expect(page.locator("#columns .column .joined").first).to_be_visible()
 
 
 def joined_marks(page: Page) -> list[list[str]]:
