@@ -621,6 +621,9 @@ E2E テスト（2026-10-30 決定）：
     | `-n auto`（12） | 270 秒 | main 7d3fa51 |
 
   - 計測（2026-11-30、main fcce91e（PR #400 のマージ後）、Windows 11、12 論理コア）：`uv run -m pytest -n 2 --tb=short -q` を 3 回続けて走らせ、3 回とも 1789 件が通り、失敗は 0 件。pytest の時間は 240.16 秒・238.65 秒・242.06 秒。PR #400（Issue #398）でサーバーの結合のテストのタスクが減ったため、上の表の 266 秒より短い。計測の間に重いプロセスは他に動いていなかった（別のリポジトリの Python のプロセスが 1 つ待機していただけで、CPU の使用率は計測の前に 5%）。
+- ファイルを指定して pytest を走らせるときは、同じディレクトリのファイルを続けて書く（またはディレクトリを指定する。2026-12-01。Issue #416）。`.agents/docs/pytest.md` の「Command」に、理由と悪い例・良い例を書く。
+  - 理由：あるディレクトリのファイルの間に別のディレクトリのファイルを挟むと、pytest は後のファイルにそのディレクトリの `conftest.py` の fixture を渡さず、`fixture '<name>' not found` になる。ddviz のコードではなく pytest 自体の挙動で、テストの誤りと取り違えて調べる時間を無駄にしやすい（PR #411 の作業で踏んだ）。fixture を上のディレクトリの `conftest.py` に移しては直さない（`.agents/docs/coding.md` の「share setup only as widely as the tests that use it」に反する）。
+  - 確かめたこと（2026-12-01、pytest 9.1.1、Windows 11）：`uv run -m pytest tests/server/test_broker.py tests/test_layers.py tests/server/test_settings_live.py` では、`test_settings_live.py` の 10 件が `fixture 'serve' not found`（`serve` は `tests/server/conftest.py` の fixture）でエラーになり、151 件が通った。`tests/server/test_broker.py tests/server/test_settings_live.py tests/test_layers.py` の順では 161 件がすべて通った。`tests/a/conftest.py`（fixture `serve`）・`tests/a/test_1.py`・`tests/test_x.py`・`tests/a/test_2.py`（`serve` を使う）だけの最小の構成でも、`pytest tests/a/test_1.py tests/test_x.py tests/a/test_2.py` で `test_2` が同じエラーになり、`tests/a/test_1.py tests/a/test_2.py tests/test_x.py` の順では 3 件とも通った。
 
 #### リリースの exe（2026-11-02 決定。Issue #71。計測は「CI での exe のビルド」）
 
