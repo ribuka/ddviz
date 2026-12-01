@@ -1,13 +1,13 @@
 """The expressions of the flag columns by expression: what may be written, read without running it (Issue #404).
 
-An expression is one polars expression as ``with_columns`` takes it, ending
-in ``.alias("<name>")``. It is read with `ast` and checked against an allow
-list (`check_expression`) before anything evaluates it: the names, the
-attributes, the operators and the constants written. Nothing else is
-evaluated, so that an expression of a file of the drawing settings someone
-else saved runs no code. The UI process reads it here (it does not import
-polars); the child builds the polars expression from the tree checked
-(`ddviz.compute.flagexpr`).
+An expression is one polars expression as ``with_columns`` takes it, without
+``.alias``: the flag's name is written apart from it. It is read with `ast`
+and checked against an allow list (`check_expression`) before anything
+evaluates it: the names, the attributes, the operators and the constants
+written. Nothing else is evaluated, so that an expression of a file of the
+drawing settings someone else saved runs no code. The UI process reads it
+here (it does not import polars); the child builds the polars expression
+from the tree checked (`ddviz.compute.flagexpr`).
 
 The text is read wrapped in parentheses, so that it may break lines before
 a method as polars code does; a position is told in the text as written:
@@ -46,7 +46,6 @@ METHODS = frozenset(
         "then",
         "when",
         "otherwise",
-        "alias",
         "is_between",
         "is_in",
         "is_null",
@@ -119,9 +118,7 @@ class Checked:
     Attributes
     ----------
     tree : ast.expr
-        The expression without its last ``.alias(...)``.
-    name : str
-        The name ``.alias`` gives.
+        The expression.
     columns : list of str
         The columns ``pl.col`` reads, in the order first written.
     places : dict of str to tuple of Position
@@ -129,7 +126,6 @@ class Checked:
     """
 
     tree: ast.expr
-    name: str
     columns: list[str]
     places: dict[str, tuple[Position, Position]]
 
@@ -161,12 +157,19 @@ class _Text:
 
 
 def _parse(text: str) -> ast.expr:
-    """Return the tree of `text` read wrapped in parentheses, or raise its syntax error at its place as written."""
+    """Return the tree of `text` read wrapped in parentheses, or raise its syntax error at its place as written.
+
+    An error at a wrapping parenthesis (the text ends unfinished, as ``pl.``
+    or ``pl.col(`` while it is typed) is told at the end of the text.
+    """
     lines = text.split("\n")
     try:
         return ast.parse(f"(\n{text}\n)", mode="eval").body
     except SyntaxError as error:
-        line = min(max((error.lineno or 2) - 1, 1), len(lines))
+        if not 2 <= (error.lineno or 2) <= len(lines) + 1:
+            last = Position(len(lines), len(lines[-1]))
+            raise ExpressionError(error.msg, last, last) from error
+        line = (error.lineno or 2) - 1
         column = min(max((error.offset or 1) - 1, 0), len(lines[line - 1]))
         end_line = min(max((error.end_lineno or error.lineno or 2) - 1, line), len(lines))
         end = error.end_offset - 1 if error.end_offset else column + 1
@@ -174,17 +177,6 @@ def _parse(text: str) -> ast.expr:
             end = max(end, column + 1)
         end_column = min(max(end, 0), len(lines[end_line - 1]))
         raise ExpressionError(error.msg, Position(line, column), Position(end_line, end_column)) from error
-
-
-def _alias(body: ast.expr, text: _Text) -> tuple[ast.expr, str]:
-    """Return the expression without its last ``.alias("<name>")``, and the name."""
-    missing = ExpressionError('末尾に .alias("列名") を書いてください')
-    if not (isinstance(body, ast.Call) and isinstance(body.func, ast.Attribute) and body.func.attr == "alias"):
-        raise missing
-    args = body.args
-    if body.keywords or len(args) != 1 or not isinstance(args[0], ast.Constant) or not isinstance(args[0].value, str):
-        raise ExpressionError('.alias には列名の文字列を 1 つ書いてください', *text.span(body))
-    return body.func.value, args[0].value
 
 
 def _constant(node: ast.expr) -> bool:
@@ -258,7 +250,9 @@ class _Checker:
                 raise self.refuse(f"使えないメソッドです：{owner.attr}.{node.attr}", node)
             self.check(owner.value)
             return
-        if node.attr not in METHODS | set(NAMESPACES) or node.attr == "alias":
+        if node.attr == "alias":
+            raise self.refuse("列名は Name の欄に書いてください", node)
+        if node.attr not in METHODS | set(NAMESPACES):
             raise self.refuse(f"使えないメソッドです：{node.attr}", node)
         self.check(owner)
 
@@ -324,25 +318,24 @@ def check_expression(text: str) -> Checked:
     Returns
     -------
     Checked
-        Its tree without the last ``.alias``, its name and the columns it reads.
+        Its tree and the columns it reads.
 
     Raises
     ------
     ExpressionError
         For a blank or too long text, a syntax error, anything the allow
-        list lacks, a missing ``.alias`` or one not last, a ``pl.col`` of
+        list lacks (``.alias`` included), a ``pl.col`` of
         anything but one column's name, and no ``pl.col`` at all.
     """
     if not text.strip():
         raise ExpressionError("式を書いてください")
     if len(text) > MAX_LENGTH:
         raise ExpressionError(f"式は {MAX_LENGTH:,} 文字までにしてください")
-    places = _Text(text)
-    body, name = _alias(_parse(text), places)
-    checker = _Checker(places)
+    body = _parse(text)
+    checker = _Checker(_Text(text))
     checker.check(body)
     if not checker.columns:
         # A part is as long as the file it is of: some column must be read.
         raise ExpressionError("pl.col で列を 1 つ以上使ってください")
     columns = sorted(checker.columns, key=lambda c: (checker.columns[c][0].line, checker.columns[c][0].column))
-    return Checked(body, name, columns, {c: checker.columns[c] for c in columns})
+    return Checked(body, columns, {c: checker.columns[c] for c in columns})

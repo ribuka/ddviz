@@ -310,10 +310,10 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 }
 
 // Returns the request that makes the flag `flag` of a file of the drawing
-// settings: `[url, body]`, one by expression its expression, another its
-// condition, values and name.
+// settings: `[url, body]`, one by expression its expression and name,
+// another its condition, values and name.
 function flagRequest(flag) {
-  if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr })];
+  if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr, name: flag.name })];
   const { column, op, value, labels, name } = flag;
   return ["/api/flags", flagBody({ column, op, value, labels, name })];
 }

@@ -230,11 +230,12 @@ class FlagRequest(BaseModel):
 
 
 class FlagExpressionRequest(BaseModel):
-    """Body of ``POST /api/flags/check`` and ``POST /api/flags/expression``: the expression of a flag (`ddviz.shared.flagexpr`, Issue #404)."""
+    """Body of ``POST /api/flags/check`` and ``POST /api/flags/expression``: the expression of a flag (`ddviz.shared.flagexpr`, Issue #404) and its name."""
 
     model_config = ConfigDict(extra="forbid")
 
     expr: str
+    name: str
 
 
 class FlagDeleteRequest(BaseModel):

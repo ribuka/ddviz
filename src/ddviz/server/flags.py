@@ -88,7 +88,7 @@ class ExpressionFlag:
     columns : tuple of str
         The columns it reads, in the order first written.
     name : str
-        Its name, its ``.alias``.
+        Its name, written apart from the expression.
     """
 
     expr: str
@@ -271,14 +271,16 @@ def new_flag(
 
 
 def read_expression_flag(
-    expr: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag], taken: list[str]
+    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag], taken: list[str]
 ) -> ExpressionFlag:
-    """Return a new flag by expression, refusing an expression that cannot make one; its types are not checked here.
+    """Return a new flag by expression, refusing an expression or a name that cannot make one; its types are not checked here.
 
     Parameters
     ----------
     expr : str
         The expression as written.
+    name : str
+        The name as written, kept white space included.
     schema : dict of str to dict
         Every column of the input by name (`ddviz.server.source.Source.schema`).
     flags : list
@@ -296,7 +298,8 @@ def read_expression_flag(
     ddviz.shared.flagexpr.ExpressionError
         As `check_expression` refuses; for a column the input lacks or a
         flag column it reads (at its ``pl.col``), an expression of another
-        flag, and a name blank, starting with NUL or taken.
+        flag, and a name blank, starting with NUL or taken (no place: the
+        name is not in the expression).
     """
     checked = check_expression(expr)
     for column in checked.columns:
@@ -305,11 +308,13 @@ def read_expression_flag(
             raise ExpressionError(f"列がありません：{column}", *checked.places[column])
         if found["flag"]:
             raise ExpressionError(f"フラグ列は式で使えません：{column}", *checked.places[column])
-    flag = ExpressionFlag(expr, tuple(checked.columns), checked.name)
+    flag = ExpressionFlag(expr, tuple(checked.columns), name)
     for other in flags:
         if other.same(flag):
             raise ExpressionError(f"同じフラグがあります：{other.name}")
-    if not flag.name.strip() or flag.name.startswith("\0"):
+    if not flag.name.strip():
+        raise ExpressionError("Name に列名を書いてください")
+    if flag.name.startswith("\0"):
         raise ExpressionError(f"使えない列名です：{flag.name}")
     if flag.name in taken:
         raise ExpressionError(f"既にある列名です：{flag.name}")

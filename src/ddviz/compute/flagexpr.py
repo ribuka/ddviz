@@ -67,8 +67,8 @@ def _value(node: ast.expr) -> object:
     raise TypeError(type(node).__name__)
 
 
-def flag_expression(text: str) -> tuple[pl.Expr, str, list[str]]:
-    """Return the values of a flag by expression, as strings, with its name and the columns it reads.
+def flag_expression(text: str) -> tuple[pl.Expr, list[str]]:
+    """Return the values of a flag by expression, as strings, with the columns it reads.
 
     Parameters
     ----------
@@ -78,13 +78,13 @@ def flag_expression(text: str) -> tuple[pl.Expr, str, list[str]]:
     Returns
     -------
     tuple
-        The expression cast to a string, the name of its ``.alias``, and
-        the columns its ``pl.col`` read.
+        The expression cast to a string and the columns its ``pl.col``
+        read.
     """
     checked = check_expression(text)
     found = _value(checked.tree)
     values = found if isinstance(found, pl.Expr) else pl.lit(found)
-    return values.cast(pl.String), checked.name, checked.columns
+    return values.cast(pl.String), checked.columns
 
 
 def _without_nan(frame: pl.LazyFrame) -> pl.LazyFrame:
@@ -116,8 +116,8 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
         column: pl.read_parquet_schema(path)[name] for column, (path, name) in task.schemas.items()
     } | dict.fromkeys(task.texts, pl.String)
     try:
-        values, name, _ = flag_expression(task.expr)
-        _without_nan(pl.LazyFrame(schema=schema)).with_columns(values.alias(name)).select(name).collect_schema()
+        values, _ = flag_expression(task.expr)
+        _without_nan(pl.LazyFrame(schema=schema)).select(values).collect_schema()
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         write_manifest(out, {"kind": "flag-check", "ok": False, "message": _first_paragraph(error)})
         return
@@ -142,7 +142,7 @@ def run_flag_expression(task: FlagExpressionTask, out: Path, emit: Emit) -> None
         Receives a ``progress`` message before each part, with ``done`` and
         ``total`` counts.
     """
-    values, name, columns = flag_expression(task.expr)
+    values, columns = flag_expression(task.expr)
     nonnull: dict[str, int] = {}
     total = len(task.parts)
     for done, part in enumerate(task.parts):
@@ -150,7 +150,7 @@ def run_flag_expression(task: FlagExpressionTask, out: Path, emit: Emit) -> None
         frame = pl.concat([pl.scan_parquet(task.sources[c][done]) for c in columns], how="horizontal")
         partial = Path(part + PARTIAL)
         partial.parent.mkdir(parents=True, exist_ok=True)
-        _without_nan(frame).with_columns(values.alias(name)).select(pl.col(name).alias(task.name)).sink_parquet(partial)
+        _without_nan(frame).with_columns(values.alias(task.name)).select(task.name).sink_parquet(partial)
         os.replace(partial, part)
         nonnull[part] = pl.scan_parquet(part).select(pl.col(task.name).is_not_null().sum()).collect().item()
     write_manifest(out, {"kind": "flag-expression", "nonnull": nonnull})

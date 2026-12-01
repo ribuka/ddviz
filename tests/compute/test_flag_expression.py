@@ -13,7 +13,7 @@ from ddviz.compute.flagexpr import run_flag_check, run_flag_expression
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import FlagCheckTask, FlagExpressionTask
 
-HEAT = 'pl.when((pl.col("a") > 10) & (pl.col("b") == "x")).then(pl.lit("hot")).otherwise(pl.lit("cold")).alias("heat")'
+HEAT = 'pl.when((pl.col("a") > 10) & (pl.col("b") == "x")).then(pl.lit("hot")).otherwise(pl.lit("cold"))'
 
 
 def _parts(tmp_path: Path, columns: dict[str, list[list]], dtypes: dict[str, pl.DataType]) -> dict[str, list[str]]:
@@ -52,7 +52,7 @@ def test_a_flag_by_expression_combines_columns_per_file(tmp_path: Path) -> None:
 def test_nan_is_null_and_the_result_a_string(tmp_path: Path) -> None:
     """NaN of a float column is null before the expression, so ``NaN > 1`` is null, not true; a Boolean result is ``true`` or ``false``; a null result is null."""
     sources = _parts(tmp_path, {"a": [[0.0, 2.0, math.nan, None]]}, {"a": pl.Float64})
-    found, manifest = _write(tmp_path, '(pl.col("a") > 1).alias("f")', sources)
+    found, manifest = _write(tmp_path, '(pl.col("a") > 1)', sources)
     assert found == [["false", "true", None, None]]
     assert list(manifest["nonnull"].values()) == [2]
 
@@ -71,7 +71,7 @@ def test_dates_texts_and_numbers(tmp_path: Path) -> None:
     expr = (
         'pl.when(pl.col("t") >= pl.datetime(2026, 10, 31)).then(pl.col("n") * 2)'
         '.when(pl.col("s").str.to_lowercase().str.starts_with("tok")).then(pl.lit("T"))'
-        '.otherwise(pl.lit("other")).alias("f")'
+        '.otherwise(pl.lit("other"))'
     )
     found, _ = _write(tmp_path, expr, sources)
     assert found == [["T", "50"]]
@@ -81,7 +81,7 @@ def test_a_value_that_fails_fails_the_task(tmp_path: Path) -> None:
     """A strict cast of a text that is no number fails on the value: the task raises polars' error."""
     sources = _parts(tmp_path, {"b": [["1", "x"]]}, {"b": pl.String})
     with pytest.raises(pl.exceptions.InvalidOperationError):
-        _write(tmp_path, '(pl.col("b").cast(pl.Int64) > 0).alias("f")', sources)
+        _write(tmp_path, '(pl.col("b").cast(pl.Int64) > 0)', sources)
 
 
 def _check(tmp_path: Path, expr: str) -> dict:
@@ -98,11 +98,11 @@ def _check(tmp_path: Path, expr: str) -> dict:
 @pytest.mark.parametrize(
     ("expr", "ok", "message"),
     [
-        ('((pl.col("a") > 1) & (pl.col("j") == "x")).alias("f")', True, None),
-        ('(pl.col("t") >= pl.datetime(2026, 1, 1)).alias("f")', True, None),
-        ('(pl.col("t") >= "2026-01-01").alias("f")', False, "cannot compare 'date/datetime/time' to a string value"),
-        ('(pl.col("a") + pl.col("j")).alias("f")', False, "arithmetic on dtypes f64 and str is not allowed"),
-        ('pl.col("j").str.year().alias("f")', False, "year"),
+        ('((pl.col("a") > 1) & (pl.col("j") == "x"))', True, None),
+        ('(pl.col("t") >= pl.datetime(2026, 1, 1))', True, None),
+        ('(pl.col("t") >= "2026-01-01")', False, "cannot compare 'date/datetime/time' to a string value"),
+        ('(pl.col("a") + pl.col("j"))', False, "arithmetic on dtypes f64 and str is not allowed"),
+        ('pl.col("j").str.year()', False, "year"),
     ],
     ids=["ok", "datetime", "datetime-text", "number-text", "no-method"],
 )
@@ -118,5 +118,5 @@ def test_the_types_are_checked_without_rows(tmp_path: Path, expr: str, ok: bool,
 def test_a_set_of_signed_numbers(tmp_path: Path) -> None:
     """``is_in`` takes negative numbers of its list (a unary minus of a constant)."""
     sources = _parts(tmp_path, {"a": [[-1.5, 2.0, 1.5]]}, {"a": pl.Float64})
-    found, _ = _write(tmp_path, 'pl.col("a").is_in([-1.5, 2.0]).alias("f")', sources)
+    found, _ = _write(tmp_path, 'pl.col("a").is_in([-1.5, 2.0])', sources)
     assert found == [["true", "true", "false"]]

@@ -2902,6 +2902,15 @@ html.desktop #toasts {
   color: var(--text-hint);
 }
 
+/* What is wrong, when it tells a place: a click selects it in the field. */
+.flag-expression-problem.placed {
+  cursor: pointer;
+}
+
+.flag-expression-problem.placed:hover {
+  text-decoration: underline;
+}
+
 /* A field of the flag's values and name, after its label. */
 .flag-row {
   display: grid;
