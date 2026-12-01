@@ -7,6 +7,7 @@ aborted, and fails the test with its URL (`context`, Issue #377).
 from __future__ import annotations
 
 import os
+import tempfile
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -181,11 +182,16 @@ def make_app(
     settings_store: SettingsStore,
     desktop: bool,
     initial_draw: dict | None,
-    run: str = "run",
 ) -> FastAPI:
-    """Return the UI server of `scatter_path`, with its task outputs in `tmp_path / run`."""
-    root = tmp_path / run
-    root.mkdir()
+    """Return the UI server of `scatter_path`, with its task outputs in a new directory of `tmp_path`.
+
+    Each server gets its own directory, so a test may serve several in turn.
+    On Windows the previous server's directory can outlive it: its
+    `workers.log` is still held for a few milliseconds by the interpreter
+    the venv's `python.exe` launcher started, and the server's removal
+    ignores the error.
+    """
+    root = Path(tempfile.mkdtemp(prefix="run-", dir=tmp_path))
     return create_app(
         [str(scatter_path)],
         False,
