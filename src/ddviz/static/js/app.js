@@ -474,12 +474,20 @@ function showHoverWarning({ files, dropped, kept, limit_gb: limit }) {
     : `${why}この表示ではホバーを出さない`;
 }
 
+// Frees images that are neither drawn (`shownImages`) nor the overview's:
+// the only place in this file that closes the figure's images. Call it after
+// switching the owners, as it reads them at the call.
+function releaseImages(bitmaps) {
+  if (!bitmaps || bitmaps === shownImages || bitmaps === overview?.bitmaps) return;
+  closeImages(bitmaps);
+}
+
 // Draws the images of a result on the canvas and frees the ones it replaces.
 function showImages(meta, bitmaps) {
   const old = shownImages;
   shownImages = bitmaps;
   layers.set(meta, bitmaps);
-  if (old && old !== bitmaps && old !== overview?.bitmaps) closeImages(old);
+  releaseImages(old);
 }
 
 // Keeps `next` as the overview and frees the old overview's images unless drawn.
@@ -487,7 +495,7 @@ function setOverview(next) {
   const old = overview?.bitmaps;
   overview = next;
   showNoRows(next.meta);
-  if (old && old !== shownImages && old !== next.bitmaps) closeImages(old);
+  releaseImages(old);
 }
 
 // Tells, over the plot, that its whole result has no rows: the filter's
@@ -787,7 +795,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   const bitmaps = await fetchImages(meta);
   if (mine !== generation) {
     // A newer request decides; the server holds this result (`serverAhead`).
-    closeImages(bitmaps);
+    releaseImages(bitmaps);
     return null;
   }
   if (!bitmaps) {
@@ -809,7 +817,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   } catch (error) {
     console.error(error);
     settled();
-    if (overview?.bitmaps !== bitmaps) closeImages(bitmaps);
+    releaseImages(bitmaps);
     if (mine !== generation) return null;
     return plotFailed(`図を描けなかった（${error.message}）`, askedSize, restoring, kept);
   } finally {
@@ -1100,7 +1108,7 @@ function isDrawn(meta, layout) {
 // `path` is the endpoint, `body` what it takes besides the size and the
 // filters, `status` the text shown meanwhile, `onFailed` what to put back
 // when the request fails.
-async function requestAgain({ path, body, ranges, whole, status, onFailed = null }) { // noqa: C901, PLR0915
+async function requestAgain({ path, body, ranges, whole, status, onFailed = null }) { // noqa: C901
   const mine = ++generation;
   const size = stageSize();
   requestedSize = size;
@@ -1162,7 +1170,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
   await new Promise((resolve) => setTimeout(resolve));
   const bitmaps = await images;
   if (mine !== generation || !bitmaps) {
-    if (!drawn) closeImages(bitmaps);
+    releaseImages(bitmaps);
     // `fetchImages` told the console of the images it could not get.
     if (!bitmaps) againFailed(mine, "図の画像を読み込めなかった", onFailed);
     return;
@@ -1173,7 +1181,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
   } catch (error) {
     // The images not drawn yet are freed; the state switched before the
     // failure stays (docs/spec.md).
-    if (!drawn && bitmaps !== shownImages && bitmaps !== overview?.bitmaps) closeImages(bitmaps);
+    releaseImages(bitmaps);
     drawFailed(error);
   }
 }
@@ -1633,8 +1641,9 @@ function clearPlot() {
   drawnKey = null;
   legend.clear();
   showImages(null, null);
-  if (overview?.bitmaps) closeImages(overview.bitmaps);
+  const old = overview?.bitmaps;
   overview = null;
+  releaseImages(old);
   current = null;
   autoMeta = null;
   // The next figure starts unlocked over its automatic ranges.
@@ -1749,17 +1758,17 @@ async function recolor() { // noqa: C901
     layerOf ? loadImages(layerOf.layer, shown).catch(() => null) : null,
   ]);
   if (mine !== generation) {
-    for (const b of [overviewImages, shownImages_, layerImages]) closeImages(b);
+    for (const b of [overviewImages, shownImages_, layerImages]) releaseImages(b);
     return;
   }
   if (overviewImages) {
     const old = overview.bitmaps;
     overview.bitmaps = overviewImages;
     if (current === overview.meta) showImages(current, overviewImages);
-    if (old !== shownImages) closeImages(old);
+    releaseImages(old);
   }
   if (shownImages_ && current === shown) showImages(shown, shownImages_);
-  else closeImages(shownImages_);
+  else releaseImages(shownImages_);
   if (layerImages) boxSelection.replaceBitmaps(layerOf, layerImages);
 }
 
