@@ -1,14 +1,19 @@
-r"""One window on the machine: a named mutex, and the window of this session brought to the front.
+r"""Who may run the window: one run per Windows user, and at most ``server.max_users`` users at once.
 
-The window run creates the machine-wide mutex ``Global\ddviz`` before it opens
-the window and holds it until the process ends (the OS releases it, however
-the process ends). Its window records its handle and process id in
-``%LOCALAPPDATA%\ddviz\window.json``. A second run that finds the mutex opens
+Before it opens the window, a run creates the mutex of its account,
+``Global\ddviz-account-<SID>``, and then the first free slot of the users,
+``Global\ddviz-user-<i>`` for ``i`` below ``max_users``. It holds both until the
+process ends (the OS releases them, however the process ends). A slot another
+user holds cannot be opened (``ERROR_ACCESS_DENIED``), which tells it is
+taken. With every slot taken, the app is in use by the most users allowed.
+
+The window records its handle and process id in
+``%LOCALAPPDATA%\ddviz\window.json``. A second run of the same account opens
 nothing: when that file names a live window of a process in its own Windows
 session, it brings the window to the front and ends normally; otherwise
-(another user, or another session of the same account) the app is in use.
-The file is per user and never removed: a stale one names a window that is
-gone or belongs to another process, and is ignored.
+(another session of the same account) the app runs there. The file is per
+user and never removed: a stale one names a window that is gone or belongs to
+another process, and is ignored.
 """
 
 from __future__ import annotations
@@ -29,11 +34,32 @@ from ddviz.desktop.runlog import app_data_dir
 
 _log = logging.getLogger(__name__)
 
-MUTEX_NAME = "Global\\ddviz"
+ACCOUNT_MUTEX_PREFIX = "Global\\ddviz-account-"
+USER_SLOT_PREFIX = "Global\\ddviz-user-"
 
-IN_USE_MESSAGE = (
-    "他のユーザーが使用中です。\n\nしばらくしてから、もう一度起動してください。"
+SAME_ACCOUNT_MESSAGE = (
+    "ddviz is already running in another session of this account.\n\n"
+    "Close it there, or try again later."
 )
+
+
+def limit_message(max_users: int) -> str:
+    """Return the message of a run that finds every slot of the users taken.
+
+    Parameters
+    ----------
+    max_users : int
+        Most users who may use the app at once (``server.max_users``).
+
+    Returns
+    -------
+    str
+        The message, in English.
+    """
+    return (
+        f"ddviz is already in use by the maximum number of users ({max_users}).\n\n"
+        "Try again later."
+    )
 
 #: How long a second run waits for the first to record its window (the first
 #: may still be starting).
@@ -47,6 +73,8 @@ _WM_SYSCOMMAND = 0x0112
 _SC_RESTORE = 0xF120
 _SMTO_ABORTIFHUNG = 0x0002
 _RESTORE_TIMEOUT_MS = 2000
+_TOKEN_QUERY = 0x0008
+_TOKEN_USER = 1
 
 
 class Win32(Protocol):
@@ -57,6 +85,9 @@ class Win32(Protocol):
 
     def close_handle(self, handle: int) -> None:
         """Close a handle."""
+
+    def user_sid(self) -> str | None:
+        """Return the SID of this process's user as a string (``S-1-5-…``); None when unknown."""
 
     def is_window(self, hwnd: int) -> bool:
         """Return whether a window handle names an existing window (``IsWindow``)."""
@@ -77,11 +108,11 @@ class Win32(Protocol):
 class Outcome(enum.Enum):
     """What a run does after the check."""
 
-    #: This run owns the mutex: open the window.
+    #: This run holds its account's mutex and a slot of the users: open the window.
     FIRST = "first"
     #: The window of this session was brought to the front: end normally.
     FRONT = "front"
-    #: Another user or session uses the app: tell the user and end.
+    #: The app cannot run here now: tell the user (`Claim.message`) and end.
     IN_USE = "in_use"
 
 
@@ -93,13 +124,16 @@ class Claim:
     ----------
     outcome : Outcome
         What the run does next.
-    handle : int or None
-        The mutex, held until the process ends, for `Outcome.FIRST` on
-        Windows; None otherwise.
+    handles : tuple of int
+        The mutexes held until the process ends, for `Outcome.FIRST` on
+        Windows; empty otherwise.
+    message : str or None
+        What to tell the user, for `Outcome.IN_USE`.
     """
 
     outcome: Outcome
-    handle: int | None = None
+    handles: tuple[int, ...] = ()
+    message: str | None = None
 
 
 def window_record() -> Path:
@@ -114,18 +148,23 @@ def window_record() -> Path:
 
 
 def claim(
+    max_users: int = 1,
     api: Win32 | None = None,
     record: Path | None = None,
     wait: float = WAIT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> Claim:
-    """Take the mutex, or hand over to the run that has it.
+    """Take the mutex of this account and a slot of the users, or hand over to the run of this account.
 
-    Off Windows, nothing is checked and the run goes on.
+    Off Windows, nothing is checked and the run goes on. A mutex that cannot
+    be created for another reason does not block the app: the error is
+    logged and the run goes on.
 
     Parameters
     ----------
+    max_users : int
+        Most users who may use the app at once (``server.max_users``).
     api : Win32, optional
         The Win32 calls; the real ones by default.
     record : pathlib.Path, optional
@@ -147,18 +186,40 @@ def claim(
         if sys.platform != "win32":
             return Claim(Outcome.FIRST)
         api = _RealWin32()
-    record = record or window_record()
-    handle, error = api.create_mutex(MUTEX_NAME)
-    if handle is not None and error != _ERROR_ALREADY_EXISTS:
-        return Claim(Outcome.FIRST, handle)
-    if handle is not None:
-        api.close_handle(handle)
-    elif error != _ERROR_ACCESS_DENIED:
-        # Neither ours nor someone else's: do not block the app on it.
-        _log.error("cannot create the mutex %s (error %d)", MUTEX_NAME, error)
+    sid = api.user_sid()
+    if sid is None:
+        _log.error("cannot read the SID of this user")
         return Claim(Outcome.FIRST)
-    else:
-        return Claim(Outcome.IN_USE)
+    name = f"{ACCOUNT_MUTEX_PREFIX}{sid}"
+    account, error = api.create_mutex(name)
+    if account is None:
+        _log.error("cannot create the mutex %s (error %d)", name, error)
+        return Claim(Outcome.FIRST)
+    if error == _ERROR_ALREADY_EXISTS:
+        api.close_handle(account)
+        return _hand_over(api, record or window_record(), wait, sleep, clock)
+    for i in range(max_users):
+        name = f"{USER_SLOT_PREFIX}{i}"
+        slot, error = api.create_mutex(name)
+        if slot is not None and error != _ERROR_ALREADY_EXISTS:
+            return Claim(Outcome.FIRST, (account, slot))
+        if slot is not None:
+            api.close_handle(slot)
+        elif error != _ERROR_ACCESS_DENIED:
+            _log.error("cannot create the mutex %s (error %d)", name, error)
+            return Claim(Outcome.FIRST, (account,))
+    api.close_handle(account)
+    return Claim(Outcome.IN_USE, message=limit_message(max_users))
+
+
+def _hand_over(
+    api: Win32,
+    record: Path,
+    wait: float,
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+) -> Claim:
+    """Bring the window of this account's run to the front when it is in this session; otherwise it runs in another."""
     mine = api.session_id(api.current_pid())
     deadline = clock() + wait
     while True:
@@ -167,9 +228,9 @@ def claim(
             if mine is not None and api.session_id(api.window_pid(hwnd)) == mine:
                 api.bring_to_front(hwnd)
                 return Claim(Outcome.FRONT)
-            return Claim(Outcome.IN_USE)
+            return Claim(Outcome.IN_USE, message=SAME_ACCOUNT_MESSAGE)
         if clock() >= deadline:
-            return Claim(Outcome.IN_USE)
+            return Claim(Outcome.IN_USE, message=SAME_ACCOUNT_MESSAGE)
         sleep(_POLL_SECONDS)
 
 
@@ -253,6 +314,31 @@ class _RealWin32:
         u.SendMessageTimeoutW.restype = wintypes.LPARAM
         u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
         u.SetForegroundWindow.restype = wintypes.BOOL
+        self._advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        a = self._advapi32
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.LocalFree.argtypes = [ctypes.c_void_p]
+        k.LocalFree.restype = ctypes.c_void_p
+        a.OpenProcessToken.argtypes = [
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(ctypes.c_void_p),
+        ]
+        a.OpenProcessToken.restype = wintypes.BOOL
+        a.GetTokenInformation.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        a.GetTokenInformation.restype = wintypes.BOOL
+        a.ConvertSidToStringSidW.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_wchar_p),
+        ]
+        a.ConvertSidToStringSidW.restype = wintypes.BOOL
         self._dword = wintypes.DWORD
 
     def create_mutex(self, name: str) -> tuple[int | None, int]:
@@ -264,6 +350,32 @@ class _RealWin32:
     def close_handle(self, handle: int) -> None:
         """Close a handle (`Win32.close_handle`)."""
         self._kernel32.CloseHandle(handle)
+
+    def user_sid(self) -> str | None:
+        """Read the user of this process's token as ``ConvertSidToStringSidW`` writes it (`Win32.user_sid`)."""
+        k, a = self._kernel32, self._advapi32
+        token = ctypes.c_void_p()
+        if not a.OpenProcessToken(k.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
+            return None
+        try:
+            size = self._dword(0)
+            a.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
+            buffer = ctypes.create_string_buffer(size.value)
+            if not a.GetTokenInformation(
+                token, _TOKEN_USER, buffer, size, ctypes.byref(size)
+            ):
+                return None
+            # TOKEN_USER starts with SID_AND_ATTRIBUTES, whose first field is the SID.
+            sid = ctypes.c_void_p.from_buffer(buffer).value
+            text = ctypes.c_wchar_p()
+            if not a.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+                return None
+            try:
+                return text.value
+            finally:
+                k.LocalFree(text)
+        finally:
+            k.CloseHandle(token)
 
     def is_window(self, hwnd: int) -> bool:
         """``IsWindow`` (`Win32.is_window`)."""

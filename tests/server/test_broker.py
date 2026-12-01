@@ -5,9 +5,13 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
+from ddviz.server.admission import Admission, refusal_message
 from ddviz.server.broker import TaskBroker
+from ddviz.server.settings import ServerSettings
 from ddviz.shared.tasks import SchemaTask
 
 TASK = SchemaTask(["data.parquet"])
@@ -30,6 +34,8 @@ class _FakePool:
         self.closed = False
         self.script: list[tuple[dict, bool]] = []
         self.submitted: list[dict] = []
+        #: Seconds before a task that does not end early ends.
+        self.delay = 0.05
 
     def submit(self, task: dict) -> int:
         self.submitted.append(task)
@@ -42,7 +48,7 @@ class _FakePool:
                 self.on_event(task_id, m)
         else:
             threading.Timer(
-                0.05, lambda: [self.on_event(task_id, m) for m in messages]
+                self.delay, lambda: [self.on_event(task_id, m) for m in messages]
             ).start()
         return task_id
 
@@ -53,8 +59,10 @@ class _FakePool:
         self.closed = True
 
 
-def _started(tmp_path: Path) -> tuple[TaskBroker, dict[str, _FakePool]]:
-    """Return a broker started on fake pools, and the pools by name."""
+def _started(
+    tmp_path: Path, admission: Admission | None = None
+) -> tuple[TaskBroker, dict[str, _FakePool]]:
+    """Return a broker started on fake pools (letting heavy tasks in with `admission`), and the pools by name."""
     pools: dict[str, _FakePool] = {}
 
     def make(root: Path, on_event: Callable, *rest: object) -> _FakePool:
@@ -62,7 +70,7 @@ def _started(tmp_path: Path) -> tuple[TaskBroker, dict[str, _FakePool]]:
         return pools[root.name]
 
     broker = TaskBroker(tmp_path)
-    broker.start(None, None, make)
+    broker.start(None, None, make, admission)
     return broker, pools
 
 
@@ -138,3 +146,295 @@ def test_events_after_the_loop_closed_are_dropped(tmp_path: Path) -> None:
 
     on_event = asyncio.run(main())
     on_event(1, {"type": "error", "message": "worker exited with code 1"})
+
+
+# One second of waiting, in the tests.
+TICK = 0.01
+
+
+class _FakeSlots:
+    """A machine-wide slot that is free while `free` is set; a process's tasks share it."""
+
+    def __init__(self) -> None:
+        self.free = threading.Event()
+        self.free.set()
+        self.held = 0
+        self.closed = False
+
+    def acquire(self, cancelled: threading.Event) -> bool:
+        if self.held:
+            self.held += 1
+            return True
+        while not self.free.wait(0.005):
+            if cancelled.is_set():
+                return False
+        self.held = 1
+        return True
+
+    def release(self) -> None:
+        self.held -= 1
+
+    def close(self) -> None:
+        self.closed = True
+
+
+@dataclass(frozen=True)
+class _ExportTask:
+    """A task that writes the plot's data, as the broker sees it: it carries ``export``."""
+
+    KIND: ClassVar[str] = "plot_data"
+    export: str
+
+
+def _admitted(
+    tmp_path: Path, free: list[float], **server: object
+) -> tuple[TaskBroker, dict[str, _FakePool], _FakeSlots]:
+    """Return a broker whose heavy tasks wait for a fake slot and for `free[0]` of the memory."""
+    slots = _FakeSlots()
+    admission = Admission(slots, ServerSettings(**server), lambda: free[0], tick=TICK)
+    broker, pools = _started(tmp_path, admission)
+    return broker, pools, slots
+
+
+def _messages(queue: asyncio.Queue) -> list[dict]:
+    """Return the messages in `queue` so far."""
+    return [queue.get_nowait() for _ in range(queue.qsize())]
+
+
+def test_a_heavy_task_waits_for_the_slot_and_says_so(tmp_path: Path) -> None:
+    """While the slot is taken a plot task is not submitted and says each second how long it has waited; once free, it runs and gives the slot back."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [1.0])
+        queue = broker.listen()
+        slots.free.clear()
+        running = asyncio.ensure_future(broker.run(TASK))
+        await asyncio.sleep(TICK * 10)
+        assert pools["tasks"].submitted == []
+        waiting = _messages(queue)
+        assert len(waiting) >= 3
+        assert waiting[:3] == [
+            {"task": 0, "type": "progress", "stage": "waiting_slot", "seconds": n}
+            for n in (1, 2, 3)
+        ]
+        slots.free.set()
+        end = await running
+        assert (end.task_id, end.type) == (1, "done")
+        assert len(pools["tasks"].submitted) == 1
+        assert slots.held == 0
+        broker.close()
+        assert slots.closed
+
+    asyncio.run(main())
+
+
+def test_a_newer_task_or_a_cancel_ends_a_waiting_task(tmp_path: Path) -> None:
+    """A task still waiting ends as cancelled, with id 0, when a newer task of its pool comes or the pool is cancelled."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [1.0])
+        slots.free.clear()
+        older = asyncio.ensure_future(broker.run(TASK))
+        await asyncio.sleep(TICK * 3)
+        newer = asyncio.ensure_future(broker.run(TASK))
+        end = await asyncio.wait_for(older, 5)
+        assert (end.task_id, end.type) == (0, "cancelled")
+        assert end.out == tmp_path / "tasks" / "0"
+        await asyncio.sleep(TICK * 3)
+        await broker.cancel("plot")
+        end = await asyncio.wait_for(newer, 5)
+        assert (end.task_id, end.type) == (0, "cancelled")
+        assert pools["tasks"].submitted == []
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_only_the_plot_and_table_pools_wait(tmp_path: Path) -> None:
+    """With the slot taken, the summary, levels and check pools still run at once."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [0.0])
+        slots.free.clear()
+        for pool in ("summary", "levels", "check"):
+            end = await asyncio.wait_for(broker.run(TASK, pool), 5)
+            assert end.type == "done"
+            assert len(pools[pool].submitted) == 1
+
+    asyncio.run(main())
+
+
+def test_the_tasks_of_this_process_share_its_slot(tmp_path: Path) -> None:
+    """A table task while this process's plot task runs takes no other slot and does not wait."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [1.0])
+        pools["tasks"].delay = 1.0
+        plot = asyncio.ensure_future(broker.run(TASK))
+        while not pools["tasks"].submitted:
+            await asyncio.sleep(0.005)
+        slots.free.clear()
+        table = await asyncio.wait_for(broker.run(TASK, "table"), 0.8)
+        assert table.type == "done"
+        assert not plot.done()
+        await plot
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_too_little_free_memory_refuses_by_default(tmp_path: Path) -> None:
+    """With 3% free and 5% asked, a heavy task ends with the English error without running, and gives the slot back."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [0.03])
+        end = await broker.run(TASK)
+        assert (end.task_id, end.type) == (0, "error")
+        assert end.error == refusal_message(0.03, 0.05)
+        assert end.error == (
+            "Not enough free memory to start: 3% of physical memory is free, and "
+            "server.min_free_ratio is 5%. Close other applications, or try again later."
+        )
+        assert pools["tasks"].submitted == []
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_wait_waits_until_enough_memory_is_free(tmp_path: Path) -> None:
+    """``"wait"`` keeps waiting, saying so, past any time; once enough is free, the task runs."""
+
+    async def main() -> None:
+        free = [0.03]
+        broker, pools, _ = _admitted(tmp_path, free, low_memory_action="wait")
+        queue = broker.listen()
+        running = asyncio.ensure_future(broker.run(TASK))
+        await asyncio.sleep(TICK * 60)
+        assert pools["tasks"].submitted == []
+        waiting = _messages(queue)
+        assert waiting[0] == {
+            "task": 0, "type": "progress", "stage": "waiting_memory", "seconds": 1
+        }
+        assert waiting[-1]["seconds"] > 30
+        free[0] = 0.10
+        end = await asyncio.wait_for(running, 5)
+        assert end.type == "done"
+
+    asyncio.run(main())
+
+
+def test_wait_then_run_runs_after_its_seconds(tmp_path: Path) -> None:
+    """``"wait_then_run"`` runs the task once it has waited ``low_memory_wait_seconds``, though memory is still short."""
+
+    async def main() -> None:
+        broker, _, _ = _admitted(
+            tmp_path,
+            [0.03],
+            low_memory_action="wait_then_run",
+            low_memory_wait_seconds=30,
+        )
+        queue = broker.listen()
+        end = await asyncio.wait_for(broker.run(TASK), 5)
+        assert end.type == "done"
+        waiting = [m for m in _messages(queue) if m.get("stage") == "waiting_memory"]
+        assert [m["seconds"] for m in waiting] == list(range(1, 31))
+
+    asyncio.run(main())
+
+
+def _entering(
+    slots: _FakeSlots,
+    free: list[float],
+    notify: Callable[[threading.Event, str, int], None] = lambda *_: None,
+    **server: object,
+) -> tuple[asyncio.Future, threading.Event]:
+    """Start letting a task in through an `Admission`; return the wait and its cancel, which `notify` also gets."""
+    admission = Admission(slots, ServerSettings(**server), lambda: free[0], tick=TICK)
+    cancelled = threading.Event()
+    entering = admission.enter(cancelled, lambda stage, n: notify(cancelled, stage, n))
+    return asyncio.ensure_future(entering), cancelled
+
+
+def test_a_cancel_wins_over_memory_freed_meanwhile(tmp_path: Path) -> None:
+    """A wait cancelled while memory frees is cancelled, not let in, and holds no slot."""
+
+    async def main() -> None:
+        slots, free = _FakeSlots(), [0.03]
+        entering, cancelled = _entering(slots, free, low_memory_action="wait")
+        await asyncio.sleep(TICK * 3)
+        cancelled.set()
+        free[0] = 0.10
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_a_cancel_wins_over_the_end_of_wait_then_run(tmp_path: Path) -> None:
+    """A wait cancelled as its seconds run out (at the third second of three) is cancelled, not let in, and gives the slot back."""
+
+    def cancel_at_the_end(cancelled: threading.Event, stage: str, seconds: int) -> None:
+        if stage == "waiting_memory" and seconds == 3:
+            cancelled.set()
+
+    async def main() -> None:
+        slots = _FakeSlots()
+        entering, _ = _entering(
+            slots,
+            [0.03],
+            cancel_at_the_end,
+            low_memory_action="wait_then_run",
+            low_memory_wait_seconds=3,
+        )
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_a_cancel_wins_over_a_slot_taken_meanwhile(tmp_path: Path) -> None:
+    """A slot taken as the wait is cancelled is given back, and the task is not let in."""
+
+    async def main() -> None:
+        # The fake slot is free, so it is taken although the wait is already
+        # cancelled, as a slot freed at the same moment would be.
+        slots = _FakeSlots()
+        entering, cancelled = _entering(slots, [1.0])
+        cancelled.set()
+        assert await asyncio.wait_for(entering, 5) == {"type": "cancelled"}
+        assert slots.held == 0
+
+    asyncio.run(main())
+
+
+def test_no_minimum_does_not_check_the_memory(tmp_path: Path) -> None:
+    """``min_free_ratio`` 0 lets the task in whatever is free."""
+
+    async def main() -> None:
+        broker, _, _ = _admitted(tmp_path, [0.0], min_free_ratio=0)
+        assert (await broker.run(TASK)).type == "done"
+
+    asyncio.run(main())
+
+
+def test_the_wait_of_an_export_carries_its_export(tmp_path: Path) -> None:
+    """The waiting messages of a task that writes the plot's data carry its ``export``, so the save's toast hears them."""
+
+    async def main() -> None:
+        broker, _, slots = _admitted(tmp_path, [1.0])
+        queue = broker.listen()
+        slots.free.clear()
+        running = asyncio.ensure_future(broker.run(_ExportTask("e1"), "table"))
+        while queue.empty():
+            await asyncio.sleep(TICK)
+        assert queue.get_nowait() == {
+            "task": 0,
+            "type": "progress",
+            "stage": "waiting_slot",
+            "seconds": 1,
+            "export": "e1",
+        }
+        slots.free.set()
+        assert (await running).type == "done"
+
+    asyncio.run(main())

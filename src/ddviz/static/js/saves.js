@@ -18,6 +18,7 @@
 // as the page; in the window a button in the title bar opens it, in a
 // browser the mode bar's save menu (`datamenu.js`).
 import { Popup } from "./popup.js";
+import { waitingText } from "./waiting.js";
 
 const FORMATS = { csv: "CSV", parquet: "Parquet" };
 // Share of the bar of the export; the transfer fills the rest.
@@ -70,7 +71,7 @@ export function saveText(save, toast) { // noqa: C901, PLR0912
   if (save.cancelling && RUNNING.has(save.state)) return "中止しています…";
   switch (save.state) {
     case "counting":
-      return "書き出す行を数えています…";
+      return save.waiting ?? "書き出す行を数えています…";
     case "writing":
       return `データを書き出しています（${save.done.toLocaleString()} / ${save.total.toLocaleString()} 行）`;
     case "transfer":
@@ -221,6 +222,8 @@ export class Saves {
   exportProgress(message) {
     const save = this.exporting;
     if (save === null || message.export !== save.id) return;
+    // While the export waits for the machine (Issue #409), its words say so.
+    save.waiting = waitingText(message);
     if (message.total === undefined) {
       save.state = "counting";
     } else {

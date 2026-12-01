@@ -31,6 +31,12 @@ IMAGE_COPY_DPIS = (300, 96)
 GB = 2**30
 # Name of the file beside ``settings.toml`` whose keys win over its own.
 LOCAL_NAME = "settings.local.toml"
+# What a heavy task does when too little memory is free; the first is the
+# default (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
+LOW_MEMORY_ACTIONS = ("refuse", "wait", "wait_then_run")
+# Most share of the physical memory the caps of the users running heavy tasks
+# at once may add up to, on a shared server.
+MAX_HEAVY_MEMORY = 0.9
 
 
 def _number(value: object) -> bool:
@@ -101,6 +107,19 @@ def positive_fraction(key: str, value: object) -> float:
     if not _number(value) or not 0 < value <= 1:
         raise ValueError(f"{key} needs a number above 0 and up to 1: {value!r}")
     return float(value)
+
+
+def low_memory_action(key: str, value: object) -> str:
+    """Return `value` when it is one of `LOW_MEMORY_ACTIONS`.
+
+    Raises
+    ------
+    ValueError
+        Otherwise, naming `key`.
+    """
+    if value not in LOW_MEMORY_ACTIONS or not isinstance(value, str):
+        raise ValueError(f'{key} needs "refuse", "wait" or "wait_then_run": {value!r}')
+    return value
 
 
 def dpi(key: str, value: object) -> int:
@@ -262,6 +281,34 @@ class WorkersSettings:
 
 
 @dataclass(frozen=True)
+class ServerSettings:
+    """Sharing of the machine among its users (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
+
+    Parameters
+    ----------
+    max_users : int
+        Most Windows users who may use ddviz at once.
+    max_heavy_jobs : int
+        Most users whose heavy tasks (the plot and table pools) may run at
+        once; unused with one user.
+    min_free_ratio : float
+        Share, from 0 to 1, of the physical memory that must be free when a
+        heavy task starts; 0 does not check.
+    low_memory_action : str
+        What a heavy task does when less is free: ``"refuse"``, ``"wait"`` or
+        ``"wait_then_run"``.
+    low_memory_wait_seconds : float
+        How long ``"wait_then_run"`` waits before it runs anyway.
+    """
+
+    max_users: int = _setting(1, positive_int)
+    max_heavy_jobs: int = _setting(1, positive_int)
+    min_free_ratio: float = _setting(0.05, fraction)
+    low_memory_action: str = _setting(LOW_MEMORY_ACTIONS[0], low_memory_action)
+    low_memory_wait_seconds: float = _setting(30, positive_number)
+
+
+@dataclass(frozen=True)
 class Settings:
     """All settings of ddviz; each field of a leaf dataclass is a key of the files.
 
@@ -277,6 +324,8 @@ class Settings:
         Limits of the column list.
     workers : WorkersSettings
         Limit of the worker processes.
+    server : ServerSettings
+        Sharing of the machine among its users.
     """
 
     cache: CacheSettings = CacheSettings()
@@ -284,6 +333,7 @@ class Settings:
     hover: HoverSettings = HoverSettings()
     columns: ColumnsSettings = ColumnsSettings()
     workers: WorkersSettings = WorkersSettings()
+    server: ServerSettings = ServerSettings()
 
 
 def setting_keys(cls: type = Settings, prefix: str = "") -> list[str]:
@@ -387,7 +437,31 @@ def settings_from(data: dict, cls: type = Settings, prefix: str = "") -> object:
             found[f.name] = settings_from(data[f.name], type(f.default), f"{key}.")
         else:
             found[f.name] = f.metadata["check"](key, data[f.name])
-    return replace(cls(), **found)
+    settings = replace(cls(), **found)
+    if cls is Settings:
+        check_heavy_memory(settings)
+    return settings
+
+
+def check_heavy_memory(settings: Settings) -> None:
+    """Check that the caps of the users running heavy tasks at once fit `MAX_HEAVY_MEMORY`.
+
+    Only a shared server (``server.max_users`` of 2 or more) is checked: one
+    user's tasks never meet another's.
+
+    Raises
+    ------
+    ValueError
+        When ``server.max_heavy_jobs × workers.max_memory_ratio`` is above it.
+    """
+    server, ratio = settings.server, settings.workers.max_memory_ratio
+    product = server.max_heavy_jobs * ratio
+    if server.max_users >= 2 and product > MAX_HEAVY_MEMORY + 1e-9:
+        raise ValueError(
+            "server.max_heavy_jobs × workers.max_memory_ratio needs to be "
+            f"{MAX_HEAVY_MEMORY:g} or less when server.max_users is 2 or more: "
+            f"{server.max_heavy_jobs} × {ratio:g} = {product:g}"
+        )
 
 
 def settings_path() -> Path:

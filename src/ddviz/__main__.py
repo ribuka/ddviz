@@ -163,6 +163,7 @@ def main() -> int:
             input_label,
             Preferences(settings),
             DrawFileIO(),
+            settings.current.server.max_users,
         )
 
     close_splash()

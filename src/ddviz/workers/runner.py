@@ -12,7 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from ddviz.workers.jobs import WorkerJob, physical_memory
+from ddviz.workers.jobs import WorkerJob
+from ddviz.workers.system_memory import physical_memory
 
 OnEvent = Callable[[int, dict], None]
 

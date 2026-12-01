@@ -148,6 +148,17 @@ EXCLUDED: dict[str, str] = {
         "共有サーバーの管理者が settings.toml で決める値で、"
         "利用者が画面から上げてほかのセッションのメモリを圧迫しないため"
     ),
+    **dict.fromkeys(
+        (
+            "server.max_users",
+            "server.max_heavy_jobs",
+            "server.min_free_ratio",
+            "server.low_memory_action",
+            "server.low_memory_wait_seconds",
+        ),
+        "共有サーバーの管理者が settings.toml で決める値で、"
+        "利用者が画面から変えてほかの利用者の使い方を変えないため",
+    ),
 }
 
 

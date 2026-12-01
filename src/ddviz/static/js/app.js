@@ -70,6 +70,7 @@ import { StickyLabels } from "./sticky.js";
 import { SelectionTable } from "./table.js";
 import { forPlotly } from "./temporal.js";
 import { attachUndoKeys, keyTaken, undoButtons } from "./undo.js";
+import { waitingText } from "./waiting.js";
 import { closeWrapMenu, openWrapMenu, setWrapAuto, setWrapNullRows } from "./wrapmenu.js";
 import { attachZoneMenu } from "./zonemenu.js";
 
@@ -186,7 +187,7 @@ events.onmessage = (event) => {
   // The join of a file of the drawing settings keeps its overlay up while
   // the joined table's columns are read (`joinInitialDraw`).
   if (!joiningInitialDraw) converting.hidden = true;
-  statusLine.show(STAGES[message.stage] ?? "処理中…");
+  statusLine.show(waitingText(message) ?? STAGES[message.stage] ?? "処理中…");
 };
 
 // The overview (whole data range) as the server sent it with the size it was

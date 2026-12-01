@@ -61,20 +61,6 @@ class _ExtendedLimit(ctypes.Structure):
     ]
 
 
-class _MemoryStatus(ctypes.Structure):
-    _fields_ = [
-        ("dwLength", _DWORD),
-        ("dwMemoryLoad", _DWORD),
-        ("ullTotalPhys", ctypes.c_ulonglong),
-        ("ullAvailPhys", ctypes.c_ulonglong),
-        ("ullTotalPageFile", ctypes.c_ulonglong),
-        ("ullAvailPageFile", ctypes.c_ulonglong),
-        ("ullTotalVirtual", ctypes.c_ulonglong),
-        ("ullAvailVirtual", ctypes.c_ulonglong),
-        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-    ]
-
-
 def _kernel32() -> ctypes.WinDLL:
     """Return kernel32 with error reporting and the signatures used here."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -94,29 +80,11 @@ def _kernel32() -> ctypes.WinDLL:
             [handle, ctypes.c_int, ctypes.c_void_p, dword, ctypes.c_void_p],
         ),
         ("CloseHandle", bool_, [handle]),
-        ("GlobalMemoryStatusEx", bool_, [ctypes.c_void_p]),
     ]:
         function = getattr(k32, name)
         function.restype = restype
         function.argtypes = argtypes
     return k32
-
-
-def physical_memory() -> int | None:
-    """Return the physical memory in bytes, or None off Windows.
-
-    Returns
-    -------
-    int or None
-        Total physical memory.
-    """
-    if not _IS_WINDOWS:
-        return None
-    status = _MemoryStatus()
-    status.dwLength = ctypes.sizeof(status)
-    if not _kernel32().GlobalMemoryStatusEx(ctypes.byref(status)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return status.ullTotalPhys
 
 
 class WorkerJob:
