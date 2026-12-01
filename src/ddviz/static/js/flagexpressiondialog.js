@@ -1,5 +1,5 @@
-// The flags by expression (docs/spec.md, "式のフラグ"): the dialog where one
-// polars expression is written, checked as it is typed (`POST
+// The flags by expression (docs/spec.md, "式のフラグ"): the dialog where a
+// name and one polars expression are written, checked as they are typed (`POST
 // /api/flags/check`) and made (`POST /api/flags/expression`), and Ctrl+Shift+J,
 // which opens it. The page (app.js) wires it to `Data → Flag by
 // expression…` of the window's menu (titlebar.js).
@@ -39,11 +39,15 @@ export function attachFlagExpressionKey(canOpen, open) {
   });
 }
 
-// The dialog of a flag by expression. `created(name)` is called once the
+// The dialog of a flag by expression: its name, and the expression without
+// `.alias`. `created(name)` is called once the
 // server made it, after the dialog closed; `answered()` once Create is
 // answered, made or not (its parts are written under the overlay of a
-// conversion, which no plot result takes away). The expression is checked once
-// typing paused; while it is wrong, unchecked or blank, Create is off. A
+// conversion, which no plot result takes away). The expression and the name
+// are checked once typing paused; while they are wrong or unchecked, or the
+// expression is blank, Create is off. Its
+// place is selected in the field only when what is wrong is clicked: an
+// answer never moves the caret while it is typed. A
 // refusal of Create tells the server's reason, and the dialog stays open;
 // Escape and Cancel close it without making one, but not while Create
 // waits: its answer would be dropped with the flag made (PR #406 review).
@@ -58,6 +62,8 @@ export class FlagExpressionDialog {
     this.generation = 0;
     this.timer = null;
     this.ok = false;
+    // Where the expression is wrong (`{start, end}` of the check), or null.
+    this.place = null;
     this.sending = false;
     this.build();
     dialog.addEventListener("close", () => {
@@ -73,16 +79,21 @@ export class FlagExpressionDialog {
     return this.dialog.open;
   }
 
-  // Fills the dialog: the field of the expression, what is wrong, the
-  // server's refusal and the buttons.
+  // Fills the dialog: the field of the name, that of the expression, what
+  // is wrong, the server's refusal and the buttons.
   build() {
     const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
     this.dialog.classList.add("join-dialog", "flag-expression-dialog");
     const title = make("h2", "join-title", "Flag by expression");
+    this.name = make("input", "flag-expression-name");
+    Object.assign(this.name, { type: "text", spellcheck: false, placeholder: "heat" });
+    this.name.setAttribute("aria-label", "列名");
+    const nameRow = make("label", "flag-row", "Name");
+    nameRow.append(this.name);
     this.field = make("textarea", "flag-expression-text");
     Object.assign(this.field, { rows: 6, wrap: "off", spellcheck: false });
     this.field.setAttribute("aria-label", "式");
-    this.field.placeholder = 'pl.when(pl.col("a") > 10)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))\n  .alias("heat")';
+    this.field.placeholder = 'pl.when(pl.col("a") > 10)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))';
     this.problem = make("div", "flag-expression-problem");
     this.error = make("div", "join-error flag-error");
     this.createButton = make("button", "primary flag-create", "Create");
@@ -91,10 +102,15 @@ export class FlagExpressionDialog {
     this.cancelButton.type = "button";
     const buttons = make("div", "join-buttons");
     buttons.append(this.createButton, this.cancelButton);
-    this.dialog.replaceChildren(title, this.field, this.problem, this.error, buttons);
+    this.dialog.replaceChildren(title, nameRow, this.field, this.problem, this.error, buttons);
+    this.name.addEventListener("input", () => this.typed());
     this.field.addEventListener("input", () => this.typed());
-    this.field.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || !event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
+    this.problem.addEventListener("click", () => this.select());
+    // Ctrl+Enter makes the flag from either field; Enter, from the name's
+    // only (in the expression's it breaks the line).
+    this.dialog.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
+      if (event.target !== this.name && !(event.target === this.field && event.ctrlKey)) return;
       event.preventDefault();
       this.create();
     });
@@ -102,22 +118,26 @@ export class FlagExpressionDialog {
     this.cancelButton.addEventListener("click", () => this.dialog.close());
   }
 
-  // Opens the dialog with an empty field.
+  // Opens the dialog with empty fields, the name's focused.
   open() {
+    this.name.value = "";
     this.field.value = "";
+    this.name.disabled = false;
     this.field.disabled = false;
     this.error.textContent = "";
     this.typed();
     this.dialog.showModal();
     this.toasts?.over(this.dialog);
-    this.field.focus();
+    this.name.focus();
   }
 
-  // After the text changed: Create is off until the check answers; the
-  // check is asked once typing paused.
+  // After the expression or the name changed: Create is off until the
+  // check answers; the check is asked once typing paused, unless the
+  // expression is blank.
   typed() {
     this.generation++;
     this.ok = false;
+    this.showPlace(null);
     this.problem.textContent = "";
     this.problem.classList.remove("checking");
     this.update();
@@ -132,9 +152,9 @@ export class FlagExpressionDialog {
     this.cancelButton.disabled = this.sending;
   }
 
-  // Asks whether the expression can make a flag (`確かめています…` in the
-  // hint's color meanwhile); shows what is wrong and selects where, keeping
-  // the focus in the field.
+  // Asks whether the expression and the name can make a flag (`確かめています…` in the
+  // hint's color meanwhile); shows what is wrong, its place kept for
+  // `select`.
   async check(generation) {
     try {
       await this.ask(generation);
@@ -151,7 +171,7 @@ export class FlagExpressionDialog {
       const response = await fetch("/api/flags/check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expr: this.field.value }),
+        body: JSON.stringify({ expr: this.field.value, name: this.name.value }),
       });
       if (generation !== this.generation) return;
       if (!response.ok) {
@@ -166,11 +186,24 @@ export class FlagExpressionDialog {
     if (generation !== this.generation) return;
     this.ok = found.ok;
     this.problem.textContent = found.ok ? "" : problemText(found);
-    if (!found.ok && found.start && found.end) {
-      const text = this.field.value;
-      this.field.setSelectionRange(textOffset(text, found.start), textOffset(text, found.end));
-    }
+    this.showPlace(!found.ok && found.start && found.end ? { start: found.start, end: found.end } : null);
     this.update();
+  }
+
+  // Keeps where the expression is wrong; what is wrong is clickable while
+  // there is one.
+  showPlace(place) {
+    this.place = place;
+    this.problem.classList.toggle("placed", place !== null);
+    this.problem.title = place ? "クリックで式の該当箇所を選択" : "";
+  }
+
+  // Selects where the expression is wrong in the field, focused.
+  select() {
+    if (!this.place) return;
+    const text = this.field.value;
+    this.field.focus();
+    this.field.setSelectionRange(textOffset(text, this.place.start), textOffset(text, this.place.end));
   }
 
   // Makes the flag; closes the dialog and calls `created` once made.
@@ -178,6 +211,7 @@ export class FlagExpressionDialog {
     if (this.sending || !this.ok) return;
     const mine = ++this.generation;
     this.sending = true;
+    this.name.disabled = true;
     this.field.disabled = true;
     this.update();
     this.error.textContent = "";
@@ -185,7 +219,7 @@ export class FlagExpressionDialog {
       const response = await fetch("/api/flags/expression", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expr: this.field.value }),
+        body: JSON.stringify({ expr: this.field.value, name: this.name.value }),
       });
       if (mine !== this.generation) return;
       if (!response.ok) {
@@ -201,6 +235,7 @@ export class FlagExpressionDialog {
       this.sending = false;
       this.answered();
       if (mine === this.generation) {
+        this.name.disabled = false;
         this.field.disabled = false;
         this.update();
       }

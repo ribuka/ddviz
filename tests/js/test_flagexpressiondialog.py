@@ -9,7 +9,7 @@ from playwright.sync_api import Page, expect
 
 pytestmark = pytest.mark.js
 
-HEAT = 'pl.when(pl.col("a") > 1)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))\n  .alias("heat")'
+HEAT = 'pl.when(pl.col("a") > 1)\n  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))'
 
 
 def test_the_problem_and_its_place(js_page: Page) -> None:
@@ -38,12 +38,14 @@ def test_the_problem_and_its_place(js_page: Page) -> None:
 
 
 # Opens the dialog on stubs of the server: `/api/flags/check` answers
-# `window.checkAnswer` and records each expression; `/api/flags/expression`
+# `window.checkAnswer` and records each expression (`window.checked`) and
+# name (`window.checkedNames`); `/api/flags/expression`
 # answers `window.createAnswer` (`[status, body]`) and records each body.
 OPEN = """async () => {
   const { FlagExpressionDialog } = await import("/static/js/flagexpressiondialog.js");
   document.getElementById("expr-under-test")?.remove();
   window.checked = [];
+  window.checkedNames = [];
   window.sent = [];
   window.checkAnswer = { ok: true, name: "heat" };
   window.createAnswer = [200, { name: "heat" }];
@@ -51,6 +53,7 @@ OPEN = """async () => {
     const body = JSON.parse(init.body);
     if (url === "/api/flags/check") {
       window.checked.push(body.expr);
+      window.checkedNames.push(body.name);
       return new Response(JSON.stringify(window.checkAnswer));
     }
     window.sent.push(body);
@@ -75,46 +78,90 @@ def dialog(js_page: Page) -> Iterator[Page]:
 
 
 def test_an_expression_checked_ok_is_made_with_ctrl_enter(dialog: Page) -> None:
-    """Create is off while the field is blank or unchecked; Enter breaks the line; once checked, Ctrl+Enter makes the flag and closes."""
+    """The name is focused first; Create is off while the expression is blank or unchecked; Enter breaks the line; once checked, Ctrl+Enter makes the flag of the name and closes."""
     root = dialog.locator("#expr-under-test")
     field = root.locator(".flag-expression-text")
+    name = root.locator(".flag-expression-name")
+    expect(name).to_be_focused()
+    name.press_sequentially("heat")
     expect(root.locator(".flag-create")).to_be_disabled()
+    assert dialog.evaluate("window.checked") == []
     field.fill('pl.when(pl.col("a") > 1)')
     field.press("End")
     field.press("Enter")
-    field.press_sequentially('  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))\n  .alias("heat")')
+    field.press_sequentially('  .then(pl.lit("hot"))\n  .otherwise(pl.lit("cold"))')
     expect(root.locator(".flag-create")).to_be_enabled()
     assert dialog.evaluate("window.checked.at(-1)") == HEAT
     field.press("Control+Enter")
     expect(root).not_to_be_visible()
-    assert dialog.evaluate("window.sent") == [{"expr": HEAT}]
+    assert dialog.evaluate("window.checkedNames.at(-1)") == "heat"
+    assert dialog.evaluate("window.sent") == [{"expr": HEAT, "name": "heat"}]
     assert dialog.evaluate("window.made") == ["heat"]
 
 
-def test_a_problem_is_told_and_selected(dialog: Page) -> None:
-    """What is wrong is told at its line and column, its place selected in the field; Create stays off."""
+def test_a_name_changed_is_checked_and_its_enter_makes_the_flag(dialog: Page) -> None:
+    """A name typed after the expression is checked again once typing paused; Enter in the name's field makes the flag."""
+    root = dialog.locator("#expr-under-test")
+    name = root.locator(".flag-expression-name")
+    root.locator(".flag-expression-text").fill('(pl.col("a") > 1)')
+    expect(root.locator(".flag-create")).to_be_enabled()
+    dialog.evaluate("window.checkAnswer = { ok: false, message: '既にある列名です：a', start: null, end: null }")
+    name.fill("a")
+    expect(root.locator(".flag-expression-problem")).to_have_text("既にある列名です：a")
+    expect(root.locator(".flag-create")).to_be_disabled()
+    dialog.evaluate("window.checkAnswer = { ok: true, name: 'f' }")
+    name.fill("f")
+    expect(root.locator(".flag-create")).to_be_enabled()
+    assert dialog.evaluate("window.checkedNames.slice(-2)") == ["a", "f"]
+    name.press("Enter")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.sent") == [{"expr": '(pl.col("a") > 1)', "name": "f"}]
+
+
+def test_a_problem_is_told_and_selected_when_clicked(dialog: Page) -> None:
+    """What is wrong is told at its line and column, the caret kept; a click on it selects its place in the field; Create stays off."""
     dialog.evaluate(
         "window.checkAnswer = { ok: false, message: '使えないメソッドです：mean', "
         "start: { line: 2, column: 3 }, end: { line: 2, column: 7 } }"
     )
     root = dialog.locator("#expr-under-test")
     field = root.locator(".flag-expression-text")
-    field.fill('pl.col("a")\n  .mean()\n  .alias("m")')
+    field.fill('pl.col("a")\n  .mean()')
     expect(root.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：使えないメソッドです：mean")
     expect(root.locator(".flag-create")).to_be_disabled()
+    assert field.evaluate("(f) => [f.selectionStart, f.selectionEnd, f.value.length]") == [21, 21, 21]
+    root.locator(".flag-expression-problem").click()
+    expect(field).to_be_focused()
     assert field.evaluate("(f) => f.value.slice(f.selectionStart, f.selectionEnd)") == "mean"
     dialog.evaluate("window.checkAnswer = { ok: false, message: 'cannot compare', start: null, end: null }")
-    field.fill('(pl.col("t") >= "x").alias("f")')
+    field.fill('(pl.col("t") >= "x")')
     expect(root.locator(".flag-expression-problem")).to_have_text("cannot compare")
+    root.locator(".flag-expression-problem").click()
+    assert field.evaluate("(f) => [f.selectionStart, f.selectionEnd]") == [20, 20]
+
+
+def test_typing_goes_on_after_a_problem(dialog: Page) -> None:
+    """A problem told while the expression is typed unfinished moves no caret: what is typed next follows it."""
+    dialog.evaluate(
+        "window.checkAnswer = { ok: false, message: 'invalid syntax', "
+        "start: { line: 1, column: 0 }, end: { line: 1, column: 1 } }"
+    )
+    root = dialog.locator("#expr-under-test")
+    field = root.locator(".flag-expression-text")
+    field.press_sequentially("pl.")
+    expect(root.locator(".flag-expression-problem")).to_have_text("1 行 1 文字目：invalid syntax")
+    field.press_sequentially('col("a")')
+    assert field.input_value() == 'pl.col("a")'
+    dialog.wait_for_function("window.checked.at(-1) === 'pl.col(\"a\")'")
 
 
 def test_typing_drops_the_older_check_and_a_refusal_stays(dialog: Page) -> None:
     """Only the text typed last is checked once typing paused; a refusal of Create is told in the dialog, which stays open; Cancel makes nothing."""
     root = dialog.locator("#expr-under-test")
     field = root.locator(".flag-expression-text")
-    field.press_sequentially('(pl.col("a") > 1).alias("f")', delay=20)
+    field.press_sequentially('(pl.col("a") > 1)', delay=20)
     expect(root.locator(".flag-create")).to_be_enabled()
-    assert dialog.evaluate("window.checked") == ['(pl.col("a") > 1).alias("f")']
+    assert dialog.evaluate("window.checked") == ['(pl.col("a") > 1)']
     dialog.evaluate("window.createAnswer = [400, { detail: 'conversion from `str` to `i64` failed' }]")
     root.locator(".flag-create").click()
     expect(root.locator(".flag-error")).to_have_text("conversion from `str` to `i64` failed")
@@ -162,7 +209,7 @@ def test_a_file_s_flags_by_expression_are_made_again(js_page: Page) -> None:
         }"""
     )
     assert found["asked"] == [
-        ["/api/flags/expression", {"expr": "E"}],
+        ["/api/flags/expression", {"expr": "E", "name": "e"}],
         ["/api/flags", {"column": "t", "op": "ge", "labels": ["a", "b"], "name": "c", "value": 1}],
     ]
     assert found["refused"] == []
@@ -181,7 +228,7 @@ def test_the_dialog_stays_open_while_create_waits(dialog: Page) -> None:
         }"""
     )
     root = dialog.locator("#expr-under-test")
-    root.locator(".flag-expression-text").fill('(pl.col("a") > 1).alias("f")')
+    root.locator(".flag-expression-text").fill('(pl.col("a") > 1)')
     expect(root.locator(".flag-create")).to_be_enabled()
     root.locator(".flag-create").click()
     expect(root.locator(".flag-cancel")).to_be_disabled()

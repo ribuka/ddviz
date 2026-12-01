@@ -518,7 +518,7 @@ def test_parse_refuses_a_threshold_that_is_not_finite(value: str) -> None:
 
 
 #: A flag by expression, as the file's `build` is given it and keeps it (Issue #404).
-EXPRESSION_FLAG = {"kind": "expression", "expr": '(pl.col("t") > 1).alias("f")', "name": "f"}
+EXPRESSION_FLAG = {"kind": "expression", "expr": '(pl.col("t") > 1)', "name": "f"}
 
 
 def test_flags_by_expression_are_written_and_read() -> None:

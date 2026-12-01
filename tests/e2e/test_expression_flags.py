@@ -15,7 +15,7 @@ from tests.e2e.test_undo import chip_names, x_and_y
 
 pytestmark = pytest.mark.e2e
 
-EXPR = 'pl.when((pl.col("x") > 0) & (pl.col("color") == "a"))\n  .then(pl.lit("pos-a"))\n  .otherwise(pl.lit("other"))\n  .alias("xa")'
+EXPR = 'pl.when((pl.col("x") > 0) & (pl.col("color") == "a"))\n  .then(pl.lit("pos-a"))\n  .otherwise(pl.lit("other"))'
 
 
 def open_dialog(page: Page) -> Locator:
@@ -28,12 +28,14 @@ def open_dialog(page: Page) -> Locator:
 
 
 def make(page: Page) -> None:
-    """Make the flag `EXPR` in its dialog, a wrong expression typed first, and put it on Color."""
+    """Make the flag `EXPR` named ``xa`` in its dialog, a wrong expression typed first, and put it on Color."""
     dialog = open_dialog(page)
     field = dialog.locator(".flag-expression-text")
-    field.fill('pl.col("x")\n  .mean()\n  .alias("m")')
+    dialog.locator(".flag-expression-name").fill("xa")
+    field.fill('pl.col("x")\n  .mean()')
     expect(dialog.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：使えないメソッドです：mean")
     expect(dialog.locator(".flag-create")).to_be_disabled()
+    dialog.locator(".flag-expression-problem").click()
     assert field.evaluate("(f) => f.value.slice(f.selectionStart, f.selectionEnd)") == "mean"
     field.fill(EXPR)
     expect(dialog.locator(".flag-create")).to_be_enabled()
@@ -68,7 +70,7 @@ def test_a_flag_by_expression_is_made_again_from_the_file(
         wait_idle(page)
         assert chip_names(page, "color") == ["xa"]
         expect(page.locator(LEGEND_NAMES)).to_have_text(["other", "pos-a"])
-    content["source"]["flags"][0]["expr"] = '__import__("os").system("exit 1").alias("xa")'
+    content["source"]["flags"][0]["expr"] = '__import__("os").system("exit 1")'
     with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
         with page.expect_request("**/api/plot") as request:
             page.goto(url)

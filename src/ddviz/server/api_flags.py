@@ -35,12 +35,12 @@ def flags_router(source: Source) -> APIRouter:
     @router.post("/api/flags/check")
     async def check(request: FlagExpressionRequest) -> dict:
         """Return whether a flag by expression can be made, or what is wrong and where."""
-        return await source.check_expression_flag(request.expr)
+        return await source.check_expression_flag(request.expr, request.name)
 
     @router.post("/api/flags/expression")
     async def create_expression(request: FlagExpressionRequest) -> dict:
         """Add a flag by expression after the others, its parts written, and return its name."""
-        return {"name": await source.create_expression_flag(request.expr)}
+        return {"name": await source.create_expression_flag(request.expr, request.name)}
 
     @router.post("/api/flags/delete")
     async def delete(request: FlagDeleteRequest) -> dict:

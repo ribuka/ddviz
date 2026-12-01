@@ -378,45 +378,53 @@ def test_a_default_name_with_white_space_comes_back_alike(
 
 # ---- flags by expression (Issue #404) ----
 
-HEAT = 'pl.when((pl.col("t") > 10) & (pl.col("label") == "p")).then(pl.lit("hot")).otherwise(pl.lit("cold")).alias("heat")'
+HEAT = 'pl.when((pl.col("t") > 10) & (pl.col("label") == "p")).then(pl.lit("hot")).otherwise(pl.lit("cold"))'
 
 
-def _check(client: TestClient, expr: str) -> dict:
-    response = client.post("/api/flags/check", json={"expr": expr})
+def _check(client: TestClient, expr: str, name: str = "f") -> dict:
+    response = client.post("/api/flags/check", json={"expr": expr, "name": name})
     assert response.status_code == 200, response.text
     return response.json()
 
 
 @pytest.mark.parametrize(
-    ("expr", "answer"),
+    ("expr", "name", "answer"),
     [
-        (HEAT, {"ok": True, "name": "heat"}),
+        (HEAT, "heat", {"ok": True, "name": "heat"}),
+        (HEAT, " heat ", {"ok": True, "name": " heat "}),
         (
-            'pl.col("t").mean().alias("m")',
+            'pl.col("t").mean()',
+            "m",
             {"ok": False, "message": "使えないメソッドです：mean", "start": {"line": 1, "column": 12}, "end": {"line": 1, "column": 16}},
         ),
         (
-            '(pl.col("t") > 1)\n  .alias("x")',
-            {"ok": False, "message": "既にある列名です：x", "start": None, "end": None},
+            '(pl.col("t") > 1).alias("x")',
+            "x",
+            {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
         ),
+        ('(pl.col("t") > 1)', "x", {"ok": False, "message": "既にある列名です：x", "start": None, "end": None}),
+        ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Name に列名を書いてください", "start": None, "end": None}),
+        ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "使えない列名です：\0x", "start": None, "end": None}),
         (
-            '(pl.col("none") > 1).alias("f")',
+            '(pl.col("none") > 1)',
+            "f",
             {"ok": False, "message": "列がありません：none", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
         ),
         (
-            '(pl.col("t_ge_10_2") == "a").alias("f")',
+            '(pl.col("t_ge_10_2") == "a")',
+            "f",
             {"ok": False, "message": "フラグ列は式で使えません：t_ge_10_2", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 20}},
         ),
     ],
-    ids=["ok", "method", "name-taken", "no-column", "flag-column"],
+    ids=["ok", "name-spaced", "method", "alias", "name-taken", "name-blank", "name-nul", "no-column", "flag-column"],
 )
 def test_an_expression_is_checked_with_its_place(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, answer: dict
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, name: str, answer: dict
 ) -> None:
-    """The check tells a name it would take, or what is wrong and where; nothing is made."""
+    """The check tells the name it would take, kept as written, or what is wrong and where (a name's without a place); nothing is made."""
     with serve([data]) as client:
         assert _create(client, "t", "ge", 10) == FLAG
-        assert _check(client, expr) == answer
+        assert _check(client, expr, name) == answer
         assert _names(client) == [*COLUMNS, FLAG]
 
 
@@ -425,11 +433,11 @@ def test_the_types_of_an_expression_are_checked_in_the_child(
 ) -> None:
     """An expression of the wrong types is told with polars' message, without a place; a date compares with ``pl.date``."""
     with serve([data]) as client:
-        found = _check(client, '(pl.col("day") >= "2026-01-02").alias("f")')
+        found = _check(client, '(pl.col("day") >= "2026-01-02")')
         assert found["ok"] is False
         assert "cannot compare" in found["message"]
         assert (found["start"], found["end"]) == (None, None)
-        assert _check(client, '(pl.col("day") >= pl.date(2026, 1, 2)).alias("f")') == {"ok": True, "name": "f"}
+        assert _check(client, '(pl.col("day") >= pl.date(2026, 1, 2))') == {"ok": True, "name": "f"}
 
 
 def _heat(data: Path) -> list[str | None]:
@@ -446,7 +454,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
     """Made, its parts are written at once; it plots, shows in the table, is listed with its expression and kept in the file; its parts removed are written again; removed, it leaves the list."""
     expected = _heat(data)
     with serve([data]) as client:
-        response = client.post("/api/flags/expression", json={"expr": HEAT})
+        response = client.post("/api/flags/expression", json={"expr": HEAT, "name": "heat"})
         assert response.json() == {"name": "heat"}
         listed = _listed(client)
         assert listed["heat"]["flag"] is True
@@ -458,7 +466,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
         for part in (tmp_path / "cache").rglob("c*.parquet"):
             part.unlink()
         assert _series(client, "heat") == sorted(set(expected))
-        again = client.post("/api/flags/expression", json={"expr": f"  {HEAT}\n"})
+        again = client.post("/api/flags/expression", json={"expr": f"  {HEAT}\n", "name": "heat2"})
         assert again.json()["detail"] == "同じフラグがあります：heat"
         saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["heat"]}).json()
         assert saved["source"]["flags"] == [{"kind": "expression", "expr": HEAT, "name": "heat"}]
@@ -469,9 +477,9 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
 @pytest.mark.parametrize(
     ("expr", "detail"),
     [
-        ('(pl.col("t_ge_10").cast(pl.Int64) > 0).alias("bad")', "conversion from `str` to `i64` failed"),
-        ('pl.col("t").mean().alias("m")', "使えないメソッドです：mean"),
-        ('(pl.col("day") >= "x").alias("f")', "cannot compare"),
+        ('(pl.col("t_ge_10").cast(pl.Int64) > 0)', "conversion from `str` to `i64` failed"),
+        ('pl.col("t").mean()', "使えないメソッドです：mean"),
+        ('(pl.col("day") >= "x")', "cannot compare"),
     ],
     ids=["value", "allow-list", "types"],
 )
@@ -480,7 +488,7 @@ def test_an_expression_that_cannot_make_a_flag_is_refused(
 ) -> None:
     """An expression refused by its text, its types or a value it fails on makes no flag (400)."""
     with serve([data]) as client:
-        response = client.post("/api/flags/expression", json={"expr": expr})
+        response = client.post("/api/flags/expression", json={"expr": expr, "name": "f"})
         assert response.status_code == 400
         assert detail in response.json()["detail"]
         assert _names(client) == COLUMNS
@@ -490,6 +498,6 @@ def test_a_flag_by_expression_waits_for_a_conversion(tmp_path: Path) -> None:
     """While the plot pool converts, a flag by expression is not made (409 ``converting``)."""
     source = _source_converting(tmp_path)
     with pytest.raises(HTTPException) as caught:
-        asyncio.run(source.create_expression_flag('(pl.col("t") > 1).alias("f")'))
+        asyncio.run(source.create_expression_flag('(pl.col("t") > 1)', "f"))
     assert (caught.value.status_code, caught.value.detail) == (409, "converting")
     assert source.flags == []

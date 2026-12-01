@@ -1088,7 +1088,7 @@ class Source:
                 schemas[column] = [str(self.cache.dir / SCHEMA), column]
         return schemas, texts
 
-    async def _expression_problem(self, expr: str) -> tuple[ExpressionFlag | None, dict | None]:
+    async def _expression_problem(self, expr: str, name: str) -> tuple[ExpressionFlag | None, dict | None]:
         """Return a new flag by expression, or what is wrong with it: ``{"message", "start", "end"}``.
 
         The text is read and checked here (`read_expression_flag`); its
@@ -1096,7 +1096,7 @@ class Source:
         """
         schema = {c["name"]: c for c in await self.schema()}
         try:
-            flag = read_expression_flag(expr, schema, self.flags, list(schema))
+            flag = read_expression_flag(expr, name, schema, self.flags, list(schema))
         except ExpressionError as error:
             where = [None if p is None else {"line": p.line, "column": p.column} for p in (error.start, error.end)]
             return None, {"message": error.message, "start": where[0], "end": where[1]}
@@ -1108,7 +1108,7 @@ class Source:
             return None, {"message": found["message"], "start": None, "end": None}
         return flag, None
 
-    async def check_expression_flag(self, expr: str) -> dict:
+    async def check_expression_flag(self, expr: str, name: str) -> dict:
         """Return whether a flag by expression can be made (``POST /api/flags/check``, Issue #404).
 
         Returns
@@ -1123,12 +1123,12 @@ class Source:
         fastapi.HTTPException
             409 ``cancelled`` when a newer check killed this one.
         """
-        flag, problem = await self._expression_problem(expr)
+        flag, problem = await self._expression_problem(expr, name)
         if problem is not None:
             return {"ok": False, **problem}
         return {"ok": True, "name": flag.name}
 
-    async def create_expression_flag(self, expr: str) -> str:
+    async def create_expression_flag(self, expr: str, name: str) -> str:
         """Add a flag by expression after the others, its parts written now (Issue #404).
 
         The columns it reads are converted and its parts written in the
@@ -1150,7 +1150,7 @@ class Source:
         await self.schema()
         if self.converting:
             raise HTTPException(409, "converting")
-        flag, problem = await self._expression_problem(expr)
+        flag, problem = await self._expression_problem(expr, name)
         if problem is not None:
             raise HTTPException(400, problem["message"])
         async with self._convert_lock:
