@@ -23,107 +23,71 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from ddviz.shared.flagallowed import (
+    DT_METHOD,
+    KEYWORD,
+    METHOD,
+    OPERATOR,
+    PL_FUNCTION,
+    ROW_METHODS,
+    ROW_PREFIXES,
+    STR_METHOD,
+    TYPE,
+    names,
+)
+
 # The most characters an expression may have.
 MAX_LENGTH = 10_000
-# What ``pl.`` may be followed by: the functions, the values of a date or a
-# time, and the types `cast` takes.
-PL_FUNCTIONS = frozenset({"col", "lit", "when", "datetime", "date", "time", "duration"})
-PL_TYPES = frozenset(
-    {
-        *(f"Int{n}" for n in (8, 16, 32, 64)),
-        *(f"UInt{n}" for n in (8, 16, 32, 64)),
-        "Float32",
-        "Float64",
-        "String",
-        "Boolean",
-        "Date",
-        "Datetime",
-        "Time",
-        "Duration",
-    }
-)
-# The methods of an expression, and those of its ``str`` and ``dt``
-# namespaces: none reads another row (an aggregation, a window or a shift),
-# since a flag's part is written per file.
-METHODS = frozenset(
-    {
-        "then",
-        "when",
-        "otherwise",
-        "is_between",
-        "is_in",
-        "is_null",
-        "is_not_null",
-        "fill_null",
-        "abs",
-        "round",
-        "floor",
-        "ceil",
-        "sqrt",
-        "log",
-        "log10",
-        "exp",
-        "cast",
-    }
-)
-NAMESPACES = {
-    "str": frozenset({"contains", "starts_with", "ends_with", "to_lowercase", "to_uppercase", "len_chars", "slice"}),
-    "dt": frozenset({"year", "month", "day", "hour", "minute", "second", "weekday", "date", "time"}),
+# What the allow list (`ddviz.shared.flagallowed`) lets through, as the
+# check takes it: what ``pl.`` may be followed by (the functions and the
+# types), the methods of an expression and those of its ``str`` and ``dt``
+# namespaces, and the keyword arguments a call may take.
+PL_FUNCTIONS = names(PL_FUNCTION, "pl.")
+PL_TYPES = names(TYPE, "pl.")
+METHODS = names(METHOD, ".")
+NAMESPACES = {"str": names(STR_METHOD, ".str."), "dt": names(DT_METHOD, ".dt.")}
+KEYWORDS = names(KEYWORD, suffix="=")
+# The nodes of the operators by their symbols; those the allow list lists
+# are let through.
+_BINARY_NODES = {
+    "+": ast.Add,
+    "-": ast.Sub,
+    "*": ast.Mult,
+    "/": ast.Div,
+    "//": ast.FloorDiv,
+    "%": ast.Mod,
+    "**": ast.Pow,
+    "&": ast.BitAnd,
+    "|": ast.BitOr,
+    "^": ast.BitXor,
+    "@": ast.MatMult,
+    "<<": ast.LShift,
+    ">>": ast.RShift,
 }
-# The keyword arguments a call may take.
-KEYWORDS = frozenset({"literal", "closed", "strict", "decimals", "base"})
-# The nodes of operators and of the parts of a tree that need no other check.
-_OPERATORS = (
-    ast.Add,
-    ast.Sub,
-    ast.Mult,
-    ast.Div,
-    ast.FloorDiv,
-    ast.Mod,
-    ast.Pow,
-    ast.BitAnd,
-    ast.BitOr,
-)
-_UNARY = (ast.USub, ast.UAdd, ast.Invert)
-_COMPARE = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_UNARY_NODES = {"-": ast.USub, "+": ast.UAdd, "~": ast.Invert}
+_COMPARE_NODES = {"==": ast.Eq, "!=": ast.NotEq, "<": ast.Lt, "<=": ast.LtE, ">": ast.Gt, ">=": ast.GtE}
+_LISTED = names(OPERATOR)
+_OPERATORS = tuple(node for symbol, node in _BINARY_NODES.items() if symbol in _LISTED)
+_UNARY = tuple(node for symbol, node in _UNARY_NODES.items() if symbol in _LISTED)
+_COMPARE = tuple(node for symbol, node in _COMPARE_NODES.items() if symbol in _LISTED)
+# The symbols of the operators the allow list lacks.
+_SYMBOLS = {node: symbol for symbol, node in _BINARY_NODES.items() if symbol not in _LISTED}
 _CONSTANTS = (str, int, float, bool, type(None))
-# The methods that read other rows (an aggregation, a window, a shift, an
-# order), with the prefixes of the names of such families: refused, and told
-# why (a flag's part is written per file).
-ROW_METHODS = frozenset(
-    {
-        "mean",
-        "sum",
-        "max",
-        "min",
-        "median",
-        "std",
-        "var",
-        "quantile",
-        "count",
-        "len",
-        "n_unique",
-        "first",
-        "last",
-        "over",
-        "shift",
-        "diff",
-        "rank",
-        "sort",
-        "unique",
-        "is_duplicated",
-        "is_unique",
-        "forward_fill",
-        "backward_fill",
-        "interpolate",
-        "pct_change",
-    }
-)
-ROW_PREFIXES = ("cum_", "rolling_")
+# The methods whose arguments are checked, by the check (`_Checker._arguments`),
+# those taking a dictionary of constants, and the position of the format of
+# the methods of ``str`` that read a date or a time.
+_ARGUMENTS = {
+    "is_in": "_is_in",
+    "fill_null": "_fill_null",
+    "then": "_text_values",
+    "otherwise": "_text_values",
+    "replace": "_replace",
+    "replace_strict": "_replace",
+}
+_MAPPINGS = frozenset({"replace", "replace_strict"})
+_FORMATS = {"strptime": 1, "to_date": 0, "to_datetime": 0}
 # How close a name must be to one allowed to be told as what was meant.
 CLOSE_CUTOFF = 0.75
-# The symbols of the operators the allow list lacks.
-_SYMBOLS = {ast.MatMult: "@", ast.LShift: "<<", ast.RShift: ">>", ast.BitXor: "^"}
 # What is told of a part of the syntax the allow list lacks, by its node.
 _SYNTAX = {
     "Subscript": "[ ] の添字は使えません",
@@ -317,6 +281,24 @@ def _parse(text: str) -> ast.expr:
         raise ExpressionError(message, start, Position(start.line, start.column + 1)) from error
 
 
+def _constant_list(node: ast.expr) -> bool:
+    """Return whether a node is a list or a tuple of constants."""
+    return isinstance(node, ast.List | ast.Tuple) and all(_constant(e) for e in node.elts)
+
+
+def _constant_dict(node: ast.expr) -> bool:
+    """Return whether a node is a dictionary of constants (no ``**``)."""
+    return isinstance(node, ast.Dict) and all(k is not None and _constant(k) for k in node.keys) and all(_constant(v) for v in node.values)
+
+
+def _namespace(func: ast.Attribute) -> str | None:
+    """Return the namespace (``str`` or ``dt``) a method called is of, or None for a method of an expression."""
+    owner = func.value
+    if isinstance(owner, ast.Attribute) and owner.attr in NAMESPACES and not isinstance(owner.value, ast.Name):
+        return owner.attr
+    return None
+
+
 def _constant(node: ast.expr) -> bool:
     """Return whether a node is a constant, a number signed (``-1``, which is a unary minus of ``1``) included."""
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
@@ -414,33 +396,59 @@ class _Checker:
         for arg in node.args:
             if isinstance(arg, ast.Starred):
                 raise self.refuse("*[...] の展開は使えません", arg)
-            self.check(arg)
+            # A dictionary of constants `_replace` let through.
+            if not (isinstance(arg, ast.Dict) and _namespace(func) is None and func.attr in _MAPPINGS):
+                self.check(arg)
         self.check(func)
 
     def _arguments(self, node: ast.Call) -> None:
-        """Refuse the arguments of a method that would read other rows (PR #406 review), or a column not meant (Issue #418).
+        """Refuse the arguments of a method that would read other rows or differ by file (PR #406 review, Issue #414), or a column not meant (Issue #418).
 
         ``is_in`` of an expression takes the values of every row of the file
-        as its set: it takes a list or a tuple of constants only.
-        ``fill_null`` takes a second positional argument as its strategy
-        (``"forward"`` reads the row before): it takes its value alone.
-        ``then`` and ``otherwise`` read a string as a column's name: a text
-        is written with ``pl.lit``.
+        as its set: it takes a list or a tuple of constants only, as
+        ``replace`` and ``replace_strict`` take constants, lists of them or a
+        dictionary of them. ``fill_null`` takes a second positional argument
+        as its strategy (``"forward"`` reads the row before): it takes its
+        value alone. ``then`` and ``otherwise`` read a string as a column's
+        name: a text is written with ``pl.lit``. ``str.strptime``,
+        ``str.to_date`` and ``str.to_datetime`` without a format take it from
+        the first value of the column: it is written.
         """
-        method = node.func.attr
         if isinstance(node.func.value, ast.Name):
             return
-        if method == "is_in":
-            constants = node.args and isinstance(node.args[0], ast.List | ast.Tuple)
-            if len(node.args) != 1 or not constants or not all(_constant(e) for e in node.args[0].elts):
-                raise self.refuse("is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください", node)
-        if method == "fill_null" and len(node.args) != 1:
+        namespace = _namespace(node.func)
+        method = node.func.attr
+        if namespace is None and method in _ARGUMENTS:
+            getattr(self, _ARGUMENTS[method])(node)
+        if namespace == "str" and method in _FORMATS:
+            self._format(node, _FORMATS[method])
+
+    def _is_in(self, node: ast.Call) -> None:
+        if len(node.args) != 1 or not _constant_list(node.args[0]):
+            raise self.refuse("is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください", node)
+
+    def _fill_null(self, node: ast.Call) -> None:
+        if len(node.args) != 1:
             raise self.refuse("fill_null には 0 のように埋める値を 1 つ書いてください", node)
-        if method in ("then", "otherwise"):
-            for arg in node.args:
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    text = json.dumps(arg.value, ensure_ascii=False)
-                    raise self.refuse(f"文字の値は pl.lit({text}) と書いてください（そのままでは列名として読まれます）", arg)
+
+    def _text_values(self, node: ast.Call) -> None:
+        for arg in node.args:
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                text = json.dumps(arg.value, ensure_ascii=False)
+                raise self.refuse(f"文字の値は pl.lit({text}) と書いてください（そのままでは列名として読まれます）", arg)
+
+    def _replace(self, node: ast.Call) -> None:
+        args = node.args
+        mapping = len(args) == 1 and _constant_dict(args[0])
+        if not mapping and not (1 <= len(args) <= 2 and all(_constant(a) or _constant_list(a) for a in args)):
+            told = f'{node.func.attr} には {{"a": "b"}} のように、定数か、定数のリスト・辞書を書いてください'
+            raise self.refuse(told, node)
+
+    def _format(self, node: ast.Call, at: int) -> None:
+        """Refuse ``str.strptime``, ``str.to_date`` or ``str.to_datetime`` without its format, a string constant at the positional argument `at` or ``format=``."""
+        written = [*node.args[at : at + 1], *(k.value for k in node.keywords if k.arg == "format")]
+        if not any(isinstance(f, ast.Constant) and isinstance(f.value, str) for f in written):
+            raise self.refuse(f'{node.func.attr} には "%Y-%m-%d" のように書式（format）を書いてください', node)
 
     def _col(self, node: ast.Call) -> None:
         """Check ``pl.col("<column>")`` and keep the column."""
