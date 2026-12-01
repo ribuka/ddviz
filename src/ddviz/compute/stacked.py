@@ -3,16 +3,12 @@
 The rows of a pair whose panels draw points are read once to estimate their
 distinct coordinates, once per part to count the stacks
 (`ddviz.compute.stacks.stack_groups`), then once per group of parts (one
-group unless the stacks are many): to describe the stacks, to bin the rows
-at their centers (the rows alone, and the rows of the piles, into bins of
-their own), and to rank and bin the rows of the stacks that fit. The piles
-drawn (one per pixel, `ddviz.compute.stacks.tops`) take one more pass for
-their rows by series.
+group unless the stacks are many): to bin the rows at their centers (the
+rows alone, and the rows of the stacks that do not fit), and to rank and
+bin the rows of the stacks that fit.
 """
 
 from __future__ import annotations
-
-from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
@@ -39,7 +35,6 @@ from ddviz.compute.stacks import (
     key_value,
     ranked,
     stack_groups,
-    tops,
 )
 from ddviz.compute.temporal import temporal_kind, with_numbers
 from ddviz.shared.keys import BinGrid
@@ -48,48 +43,13 @@ from ddviz.shared.shapes import marker
 # Whether a row is among those the bins count (a selection's): the stacks
 # are placed over every drawn row all the same.
 SELECTED = "__selected"
-# Columns of the bins of a pair (`StackedBins`).
+# Columns of the bins of a pair (`stacked_bins`).
 KEY = "__key"
 ROWS = "__rows"
 TOP = "__top"
-_PILE = "__pile"
-# The least and largest color of a drawn pile's rows of a series, for a gradient.
-COLOR_MIN = "__color_min"
-COLOR_MAX = "__color_max"
-# A struct of a drawn pile's values of the `values` columns, by their names:
-# kept apart so that no input column can collide with the columns above.
-VALUES = "__values"
 # The coordinates of x and y as compared, before they are packed into `KEYS`.
 _KX = "__kx"
 _KY = "__ky"
-
-
-@dataclass(frozen=True)
-class StackedBins:
-    """The bins of a pair (`stacked_bins`).
-
-    Parameters
-    ----------
-    bins : polars.DataFrame
-        The bins of the points: `KEY`, its rows (`ROWS`) and the largest
-        row index (`TOP`), of the selected rows.
-    pile_bins : polars.DataFrame
-        The bins of the rows of the piles, at their centers: `KEY` and
-        `ROWS`, of the selected rows.
-    piles : polars.DataFrame or None
-        The pile drawn at each pixel (`ddviz.compute.stacks.tops`); None
-        when not asked for.
-    pile_series : polars.DataFrame or None
-        The rows of each drawn pile by series: its `KEYS`, `SERIES` and
-        `ROWS`, with the least and largest color value (`COLOR_MIN`,
-        `COLOR_MAX`) for a gradient, and the values of the `values` columns
-        as a struct (`VALUES`, when there are any).
-    """
-
-    bins: pl.DataFrame
-    pile_bins: pl.DataFrame
-    piles: pl.DataFrame | None = None
-    pile_series: pl.DataFrame | None = None
 
 
 def marker_boxes(
@@ -243,7 +203,6 @@ def _bin_rows(
     index: str,
     dx: pl.Expr,
     dy: pl.Expr,
-    by: list[str],
 ) -> pl.LazyFrame | pl.DataFrame:
     """Return the bins of the selected rows of a frame placed at their centers plus offsets."""
     bx, b_y = bins_of(x, y, dx, dy)
@@ -251,7 +210,7 @@ def _bin_rows(
     return (
         frame.filter(pl.col(SELECTED))
         .with_columns(key.alias(KEY))
-        .group_by([KEY, *by])
+        .group_by(KEY)
         .agg(pl.len().cast(pl.Int64).alias(ROWS), pl.col(index).max().alias(TOP))
     )
 
@@ -275,11 +234,11 @@ def stacked_bins(
     grid: BinGrid,
     index: str,
     coordinates: Coordinates,
-    color: str | None = None,
-    piles: bool = True,
-    values: tuple[str, ...] = (),
-) -> StackedBins:
+) -> pl.DataFrame:
     """Return the bins of a pair's rows placed by their stacks.
+
+    The rows alone and the rows of the stacks that do not fit lie at their
+    centers; the rows of the stacks that fit move apart.
 
     Parameters
     ----------
@@ -294,73 +253,23 @@ def stacked_bins(
     coordinates : Coordinates
         How the rows' keys hold their coordinates (`stack_frame`).
 
-    color : str or None
-        A gradient's color column, whose least and largest value each drawn
-        pile has by series.
-    piles : bool
-        Whether to find the drawn piles and their rows by series.
-    values : tuple of str
-        Columns whose value (the same in every row of a pile: its axis
-        columns) the drawn piles have by series.
-
     Returns
     -------
-    StackedBins
-        The bins.
+    polars.DataFrame
+        `KEY`, its rows (`ROWS`) and the largest row index (`TOP`), of the
+        selected rows, sorted by key.
     """
-    points, pile_bins, drawn = [], [], []
+    points = []
     for rows, stacks, part in stack_groups(frame, x, y, coordinates):
-        # The rows alone and the rows of the piles stay at their centers.
-        if stacks.height:
-            kinds = stacks.select(*KEYS, FIT).lazy()
-            centered = rows.join(kinds, on=KEYS, how="left").filter(
-                pl.col(FIT).fill_null(False).not_()
+        fitting = stacks.filter(pl.col(FIT)).select(KEYS).lazy()
+        centered = rows.join(fitting, on=KEYS, how="anti")
+        points.append(
+            _bin_rows(centered, grid, x, y, index, pl.lit(0.0), pl.lit(0.0)).collect(
+                engine="streaming"
             )
-        else:
-            centered = rows.with_columns(pl.lit(None, pl.Boolean).alias(FIT))
-        found = _bin_rows(
-            centered.with_columns(pl.col(FIT).is_not_null().alias(_PILE)),
-            grid,
-            x,
-            y,
-            index,
-            pl.lit(0.0),
-            pl.lit(0.0),
-            [_PILE],
-        ).collect(engine="streaming")
-        points.append(found.filter(~pl.col(_PILE)).drop(_PILE))
-        pile_bins.append(found.filter(pl.col(_PILE)).drop(_PILE))
+        )
         for placed in ranked(rows, stacks, part, index, x, y, [SERIES, SELECTED]):
             points.append(
-                _bin_rows(placed, grid, x, y, index, pl.col(DX), pl.col(DY), [])
+                _bin_rows(placed, grid, x, y, index, pl.col(DX), pl.col(DY))
             )
-        if piles:
-            drawn.append(tops(stacks.filter(~pl.col(FIT)), x, y))
-    bins = _merge(points)
-    pile_bins = _merge(pile_bins).drop(TOP)
-    if not piles:
-        return StackedBins(bins, pile_bins)
-    shown = tops(pl.concat(drawn), x, y)
-    if shown.height == 0:
-        return StackedBins(bins, pile_bins, shown, None)
-    extremes = (
-        []
-        if color is None
-        else [
-            # The missing values (`ddviz.shared.missing`) have no color.
-            pl.col(color).cast(pl.Float64).fill_nan(None).min().alias(COLOR_MIN),
-            pl.col(color).cast(pl.Float64).fill_nan(None).max().alias(COLOR_MAX),
-        ]
-    )
-    by_series = (
-        frame.join(shown.select(KEYS).lazy(), on=KEYS, how="semi")
-        .group_by([*KEYS, SERIES])
-        .agg(
-            pl.len().cast(pl.Int64).alias(ROWS),
-            *extremes,
-            *([pl.struct(list(values)).first().alias(VALUES)] if values else []),
-        )
-        .collect(engine="streaming")
-        .sort([*KEYS, SERIES])
-    )
-    return StackedBins(bins, pile_bins, shown, by_series)
+    return _merge(points)

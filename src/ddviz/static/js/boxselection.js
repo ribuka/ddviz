@@ -159,7 +159,7 @@ export class BoxSelection {
     state.layer = layer;
     state.layerBase = meta.task;
     state.held = true;
-    layers.setSelection({ meta, bitmaps, piles: new Set(layer.piles) });
+    layers.setSelection({ meta, bitmaps });
     statusLine.show(`選んだ行：${layer.rows.toLocaleString()} 行（${layer.task_seconds.toFixed(1)} 秒）`);
     // A new filter changes the selected rows: the table starts again.
     const key = filtersKey(meta.filters);

@@ -53,9 +53,6 @@ INDEX = "__idx"
 # panels draw points.
 _OUTLIER = "__outlier"
 
-# Most piles a plot draws (`ddviz.compute.stacks`): the page draws each with
-# its number of rows.
-MAX_PILES = 100_000
 # Rows a pair's bins are aggregated from at a time (`_binned`). The peak of a
 # streaming group_by with many groups grows with its rows: binning x against
 # y with about 700K non-empty bins peaked at 2.34GB on 100M rows and 4.17GB
@@ -63,26 +60,6 @@ MAX_PILES = 100_000
 # about the same time (2.2s and 1.9s on 200M rows). 10M rows at a time
 # peaked a little lower (1.50GB on 200M) but reads the files in more passes.
 ROWS_PER_PASS = 25_000_000
-
-
-@dataclass(frozen=True)
-class Piles:
-    """The piles drawn in the panels of a pair of axis columns (`ddviz.compute.stacked.StackedBins`).
-
-    Parameters
-    ----------
-    x, y : str
-        The pair's columns.
-    piles : polars.DataFrame
-        One pile per pixel (`ddviz.compute.stacks.tops`).
-    series : polars.DataFrame or None
-        The rows of each pile by series; None without piles.
-    """
-
-    x: str
-    y: str
-    piles: pl.DataFrame
-    series: pl.DataFrame | None
 
 
 @dataclass(frozen=True)
@@ -134,14 +111,6 @@ class Aggregation:
     axis_levels : dict
         Levels of each categorical axis column among the rows of the local
         filter, as text: the bands of its axis (`ddviz.compute.bands`).
-    piles : list of Piles
-        The piles drawn in the panels of each pair with a categorical axis
-        whose panels draw points (`ddviz.compute.stacks`); none when only
-        the selection was aggregated.
-    pile_bins : polars.DataFrame or None
-        The rows of the piles in the bins of their centers (`KEY` and
-        `COUNT`), sorted by key: not drawn as points, but rows of their
-        series all the same. None when only the selection was aggregated.
     boxes : list of Boxes
         Box plots of each pair of `ddviz.shared.scatter.ScatterSpec.box_pairs`.
     smooths : list of Smooths
@@ -171,9 +140,6 @@ class Aggregation:
     selected_rows : int or None
         For a spec with a selection, the number of selected rows; a row in
         several panels counts once.
-    selected_piles : polars.DataFrame or None
-        For a spec with a selection, the bins of the selected rows of the
-        piles at their centers (`KEY` and `COUNT`).
     nonpositive : list of tuple of str
         The role (``"x"`` or ``"y"``) and the name of each column on a log
         axis with a finite value that is not positive among the rows of
@@ -195,9 +161,6 @@ class Aggregation:
     cuts: dict[str, dict] = field(default_factory=dict)
     color_range: tuple[float, float] | None = None
     axis_levels: dict[str, list[str]] = field(default_factory=dict)
-    piles: list[Piles] = field(default_factory=list)
-    pile_bins: pl.DataFrame | None = None
-    selected_piles: pl.DataFrame | None = None
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
@@ -425,25 +388,16 @@ def aggregate(
         lines, line_values = _lines(drawn, progress)
     n_rows = _RowCount(spec)
 
-    bins = pile_bins = None
-    piles: list[Piles] = []
+    bins = None
     if not selection_only:
         progress("bins")
-        bins, pile_bins, piles = _all_pairs(
+        bins = _all_pairs(
             drawn,
             boxes_of,
             n_rows,
             filter_conditions(spec.filters),
             filter_columns(spec.filters),
-            True,
         )
-        n_piles = sum(p.piles.height for p in piles)
-        if n_piles > MAX_PILES:
-            raise ValueError(
-                f"同じ座標に重なる点の集まりが {n_piles:,} 個あり、上限の "
-                f"{MAX_PILES:,} 個を超えるため描けない。フィルタで行を絞るか、"
-                "別の列を使う"
-            )
         progress("rows")
         hover = list(dict.fromkeys(spec.hover))
         rows = (
@@ -453,14 +407,12 @@ def aggregate(
             .collect(engine="streaming")
         )
         bins = bins.join(rows, on=INDEX, how="left", maintain_order="left")
-    selected = selected_rows = selected_piles = None
+    selected = selected_rows = None
     if spec.selection is not None:
         progress("selection")
         conditions = selection_filter(spec, INDEX)
         columns = selection_columns(spec)
-        selected, selected_piles, _ = _all_pairs(
-            drawn, boxes_of, n_rows, conditions, columns
-        )
+        selected = _all_pairs(drawn, boxes_of, n_rows, conditions, columns)
         if spec.gradient:
             # The top selected row of each bin colors it, as in the result.
             colors = (
@@ -494,12 +446,9 @@ def aggregate(
         bins=bins,
         selected=selected,
         selected_rows=selected_rows,
-        selected_piles=selected_piles,
         cuts=found.cuts,
         color_range=found.color_range,
         axis_levels=found.axis_levels,
-        piles=piles,
-        pile_bins=pile_bins,
         boxes=boxes,
         smooths=smooths,
         ref_stats=ref_stats,
@@ -646,7 +595,7 @@ def _pair(
         # one. A pair of lines without points keeps the bins of its rows
         # for the hover and the selection, a categorical x's at the centers
         # of its bands; its images leave them out
-        # (`ddviz.compute.tasks.plot`), and it has no piles.
+        # (`ddviz.compute.tasks.plot`), and its rows do not stack.
         if x_col in spec.categorical:
             x = level_index(x_col, found.axis_levels[x_col]).cast(pl.Float64)
         else:
@@ -713,9 +662,8 @@ def _stacked(
     yj: int,
     extra: list[pl.Expr],
     extra_columns: list[str],
-    piles: bool,
-) -> tuple[pl.DataFrame, pl.DataFrame, Piles | None]:
-    """Return the bins, the bins of the piles and the piles of a pair with a categorical axis drawing points (`ddviz.compute.stacked`)."""
+) -> pl.DataFrame:
+    """Return the bins of a pair with a categorical axis drawing points (`ddviz.compute.stacked`)."""
     spec, grid, axes, levels = drawn.spec, drawn.grid, drawn.axes, drawn.found.levels
     x_ranges, y_ranges = drawn.found.x_ranges, drawn.found.y_ranges
     x_col, y_col = spec.x[xi], spec.y[yj]
@@ -744,27 +692,11 @@ def _stacked(
         drawn.marker_box,
         extra,
     )
-    found = stacked_bins(
-        frame,
-        x,
-        y,
-        grid,
-        INDEX,
-        coordinates,
-        spec.color if spec.gradient else None,
-        piles,
-        tuple(dict.fromkeys([x_col, y_col])),
-    )
-
-    bins = found.bins.select(
+    return stacked_bins(frame, x, y, grid, INDEX, coordinates).select(
         KEY,
         pl.col(ROWS).cast(pl.UInt32).alias(COUNT),
         pl.col(TOP).cast(pl.get_index_type()).alias(INDEX),
     )
-    in_piles = found.pile_bins.select(KEY, pl.col(ROWS).cast(pl.UInt32).alias(COUNT))
-    if not piles:
-        return bins, in_piles, None
-    return bins, in_piles, Piles(x_col, y_col, found.piles, found.pile_series)
 
 
 def _all_pairs(
@@ -773,33 +705,24 @@ def _all_pairs(
     n_rows: _RowCount,
     extra: list[pl.Expr],
     extra_columns: list[str],
-    piles: bool = False,
-) -> tuple[pl.DataFrame, pl.DataFrame, list[Piles]]:
-    """Return the bins of every pair, the bins of their piles and, when asked, their piles."""
+) -> pl.DataFrame:
+    """Return the bins of every pair."""
     spec = drawn.spec
     categorical = set(spec.categorical)
     # One query per pair, one after another: the pairs' panels differ, so
     # their keys do too. One query over all pairs was about 10% faster but
     # its peak grew with the pairs (9 pairs of 100M rows: 9.0GB against 4.0GB).
     found = []
-    pile_bins = [pl.DataFrame(schema={KEY: pl.Int64, COUNT: pl.UInt32})]
-    drawn_piles = []
     for yj in range(drawn.axes.ny):
         for xi in range(drawn.axes.nx):
             x_col, y_col = spec.x[xi], spec.y[yj]
             if {x_col, y_col} & categorical and spec.draws_points(x_col, y_col):
-                bins, in_piles, pair_piles = _stacked(
-                    drawn, xi, yj, extra, extra_columns, piles
-                )
-                found.append(bins)
-                pile_bins.append(in_piles)
-                if pair_piles is not None:
-                    drawn_piles.append(pair_piles)
+                found.append(_stacked(drawn, xi, yj, extra, extra_columns))
             else:
                 found.append(
                     _pair(drawn, boxes_of, n_rows, xi, yj, extra, extra_columns)
                 )
-    return pl.concat(found).sort(KEY), pl.concat(pile_bins).sort(KEY), drawn_piles
+    return pl.concat(found).sort(KEY)
 
 
 def _kept(spec: ScatterSpec) -> list[pl.Expr]:

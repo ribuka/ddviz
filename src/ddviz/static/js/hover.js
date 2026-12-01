@@ -4,7 +4,6 @@ import { axisKey } from "./axiskey.js";
 import { boxAt } from "./boxes.js";
 import { seriesColors, valueColor } from "./colorscale.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
-import { pileAt, pileCenter } from "./piles.js";
 import { formatTemporal, linearRange } from "./temporal.js";
 
 const HOVER_DISTANCE = 20;
@@ -127,15 +126,6 @@ export function attachHover(gd, getMeta, legend, onTiming) {
     const meta = getMeta();
     if (!meta) return;
     const mine = epoch;
-    // A pile under the cursor (its marker or its label) answers before the
-    // points near it.
-    const rect = gd.getBoundingClientRect();
-    const alpha = (s) => legend.opacity(s);
-    const pile = pileAt(gd._fullLayout, meta, event.clientX - rect.left, event.clientY - rect.top, alpha);
-    if (pile >= 0) {
-      await showPile(meta, pile, mine);
-      return;
-    }
     const at = locate(gd, meta, event);
     if (!at) {
       hide();
@@ -195,42 +185,6 @@ export function attachHover(gd, getMeta, legend, onTiming) {
     ring.style.left = `${cx}px`;
     ring.style.top = `${cy}px`;
     placeLabel(label, gd, cx, cy);
-  }
-
-  // Shows a pile: the rows that share its coordinates, in all and by series.
-  // It stands for many rows, so no row's other values show.
-  async function showPile(meta, i, mine) {
-    const query = new URLSearchParams({ task: meta.task, i });
-    const body = await (await fetch(`/api/pile?${query}`)).json();
-    if (mine !== epoch) return;
-    const pile = body.pile;
-    const at = pileCenter(gd._fullLayout, meta, i);
-    if (!pile || !at || meta !== getMeta()) {
-      hide();
-      return;
-    }
-    const lines = [`重なる点の集まり（${pile.n.toLocaleString()} 行）`];
-    for (const [k, v] of Object.entries(pile.values)) {
-      lines.push(`${k}: ${formatValue(v, meta.temporal[k])}`);
-    }
-    const named = pile.series.filter(([s]) => seriesName(meta, s) !== "");
-    if (named.length) {
-      lines.push("系列ごとの行数:");
-      for (const [s, n] of named) lines.push(`  ${seriesName(meta, s)}: ${n.toLocaleString()}`);
-    }
-    // A pile of missing color values only has no range of colors.
-    if (pile.color_range && pile.color_range[0] !== null) {
-      const kind = meta.temporal[meta.color.column];
-      const [lo, hi] = pile.color_range.map((v) => formatValue(v, kind));
-      lines.push(`${meta.color.column}: ${lo} 〜 ${hi}`);
-    }
-    label.textContent = lines.join("\n");
-    label.style.background = "var(--pile-label)";
-    label.hidden = false;
-    ring.hidden = false;
-    ring.style.left = `${at.cx}px`;
-    ring.style.top = `${at.cy}px`;
-    placeLabel(label, gd, at.cx, at.cy);
   }
 
   // Shows the numbers of a box plot beside the cursor: no lookup, the meta

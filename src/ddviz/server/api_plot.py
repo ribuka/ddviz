@@ -148,8 +148,7 @@ def plot_router(  # noqa: C901, PLR0915
         """Return the figure of a result; the page fetches its images on their own.
 
         To the meta of `build_figure` (`ddviz.server.figure.FigureMeta`) it
-        adds the task (``task``), the piles the page draws (``piles``), the local
-        filters drawn (``filters``), what the hover holds (``hover``:
+        adds the task (``task``), the local filters drawn (``filters``), what the hover holds (``hover``:
         ``files``, ``dropped``, ``bytes``, ``kept``, and ``limit_gb``, the
         limit `max_hover_bytes` in GB), and
         ``timing``: the seconds of the task (``task_seconds``) and, for
@@ -158,7 +157,6 @@ def plot_router(  # noqa: C901, PLR0915
         """
         result = build_figure(index.manifest)
         result["meta"]["task"] = int(index.out.name)
-        result["meta"]["piles"] = index.piles()
         result["meta"]["filters"] = [asdict(f) for f in index.manifest.spec.filters]
         result["meta"]["hover"] = {
             "files": index.manifest.hover_files,
@@ -416,13 +414,5 @@ def plot_router(  # noqa: C901, PLR0915
         series = [int(s) for s in order.split(",") if s]
         skip = frozenset(int(s) for s in hidden.split(",") if s)
         return {"hit": index.lookup(panel, fx, fy, sx, sy, series, skip)}
-
-    @router.get("/api/pile")
-    async def pile(task: int, i: int) -> dict:
-        """Return what the hover shows of a pile of a result (`HoverIndex.pile`), or that the result is gone."""
-        index = results.opened(task)
-        if index is None:
-            return {"stale": True}
-        return {"pile": index.pile(i)}
 
     return router

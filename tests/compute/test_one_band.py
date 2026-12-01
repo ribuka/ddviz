@@ -73,7 +73,6 @@ def test_one_band_with_points_draws_every_row(
 ) -> None:
     """With the points, every row is drawn in the band, under the boxes."""
     agg = aggregate(replace(band_spec, points=True))
-    assert len(agg.piles) == 1
     assert agg.bins[COUNT].sum() == _drawn(scatter_frame).height
 
 

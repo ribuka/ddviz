@@ -1,4 +1,4 @@
-"""Points of a categorical axis that share their exact coordinates: stacked in their band, or one counted marker.
+"""Points of a categorical axis that share their exact coordinates: stacked in their band, or overlaid at its center.
 
 A row of a pair of axis columns with a categorical axis lies at the center
 of its level's band (`ddviz.compute.bands`). Rows of one facet cell whose
@@ -11,9 +11,8 @@ series:
   move apart along the categorical axis, ordered by their row index: in a
   line centered on the center, or, with two categorical axes, in a grid
   (`grid_shape`).
-- The rows of a stack that does not fit stay at the center and are drawn as
-  one marker of the stack, with its number of rows (a pile): none of them is
-  a point of its series.
+- The rows of a stack that does not fit stay at the center, drawn over
+  each other as points of their series, as rows alone are.
 
 Positions are in pixels of the panel (bin ``i`` spans ``[i, i + 1)``), so
 that the points of a stack lie whole pixels apart. Nothing here holds every
@@ -575,31 +574,3 @@ def bins_of(x: Axis, y: Axis, dx: pl.Expr, dy: pl.Expr) -> tuple[pl.Expr, pl.Exp
     by = (pl.col(PY) + dy).floor().clip(0, y.bins - 1).cast(pl.Int64)
     return bx, by
 
-
-def tops(piles: pl.DataFrame, x: Axis, y: Axis) -> pl.DataFrame:
-    """Return the pile drawn at each pixel: of the piles there, the one of the most rows.
-
-    The piles of other coordinates in the same pixel lie under it; zooming
-    in parts them.
-
-    Parameters
-    ----------
-    piles : polars.DataFrame
-        Stacks that do not fit (`count_stacks`).
-    x, y : Axis
-        The pair's axes.
-
-    Returns
-    -------
-    polars.DataFrame
-        One row per pixel, ordered by panel, ``by`` and ``bx``: the `KEYS`,
-        `N`, `PX`, `PY`, `PANEL` and the pixel's bins ``bx`` and ``by``.
-    """
-    bx, by = bins_of(x, y, pl.lit(0.0), pl.lit(0.0))
-    order = [PANEL, "by", "bx", N, *KEYS]
-    return (
-        piles.with_columns(bx.alias("bx"), by.alias("by"))
-        .sort(order, descending=[o == N for o in order])
-        .unique([PANEL, "by", "bx"], keep="first", maintain_order=True)
-        .select(*KEYS, N, PX, PY, PANEL, "bx", "by")
-    )
