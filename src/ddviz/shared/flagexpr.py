@@ -99,6 +99,9 @@ _FORMATS = {"strptime": 1, "to_date": 0, "to_datetime": 0}
 _SPLITS = {"split": "list", "splitn": "struct"}
 _PIECES = {namespace: split for split, namespace in _SPLITS.items()}
 _AFTER = {"split": ".list.get(n)・.list.first()・.list.last()・.list.len()", "splitn": '.struct.field("field_k")'}
+# The name of a field ``str.splitn`` gives, ``field_<k>`` from 0, read
+# without listing the fields: the count is not bounded.
+_FIELD = re.compile(r"field_(0|[1-9][0-9]*)")
 # How close a name must be to one allowed to be told as what was meant.
 CLOSE_CUTOFF = 0.75
 # What is told of a part of the syntax the allow list lacks, by its node.
@@ -487,9 +490,13 @@ class _Checker:
 
     def _field(self, node: ast.Call, count: int) -> None:
         """Refuse ``struct.field`` of anything but one of the `count` fields ``str.splitn`` gives."""
-        fields = [f"field_{k}" for k in range(count)]
-        if node.keywords or len(node.args) != 1 or not _text_constant(node.args[0]) or node.args[0].value not in fields:
-            told = f'"{fields[0]}"' if count == 1 else f'"{fields[0]}"〜"{fields[-1]}"'
+        args = node.args
+        found = _FIELD.fullmatch(args[0].value) if len(args) == 1 and _text_constant(args[0]) else None
+        # More digits than the count has is out of range, and not read as an
+        # integer (Python refuses over 4,300 digits).
+        k = found.group(1) if found else ""
+        if node.keywords or found is None or len(k) > len(str(count)) or int(k) >= count:
+            told = '"field_0"' if count == 1 else f'"field_0"〜"field_{count - 1}"'
             raise self.refuse(f"struct.field には {told} のどれかを 1 つ書いてください", node)
 
     def _arguments(self, node: ast.Call) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import tracemalloc
+
 import pytest
 
 from ddviz.shared.flagexpr import (
@@ -85,6 +87,7 @@ ALLOWED = [
     ('pl.col("s").str.to_lowercase().str.split("").list.get(+0).str.split("x").list.get(0)', ["s"]),
     ('pl.col("s").str.splitn("/", 3).struct.field("field_2")', ["s"]),
     ('pl.col("s").str.splitn("/", 1).struct.field("field_0").str.len_chars()', ["s"]),
+    ('pl.col("s").str.splitn("/", 1000000).struct.field("field_999999")', ["s"]),
 ]
 
 
@@ -280,6 +283,12 @@ REFUSED = [
         (1, 54),
     ),
     (
+        'pl.col("s").str.splitn("/", 3).struct.field("field_02")',
+        'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください',
+        (1, 0),
+        (1, 55),
+    ),
+    (
         'pl.col("s").str.splitn("/", 1).struct.field(0)',
         'struct.field には "field_0" のどれかを 1 つ書いてください',
         (1, 0),
@@ -376,3 +385,19 @@ def test_the_length_is_bounded() -> None:
     text = 'pl.col("a")' + " " * MAX_LENGTH
     with pytest.raises(ExpressionError, match="10,000 文字まで"):
         check_expression(text)
+
+
+def test_a_field_of_many_is_checked_without_listing_them() -> None:
+    """``struct.field`` of ``str.splitn`` of a large count is checked by its name, not against a list of every field (PR #455 review)."""
+    tracemalloc.start()
+    check_expression('pl.col("s").str.splitn("/", 1000000000).struct.field("field_999999999")')
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 1_000_000
+
+
+def test_a_field_of_too_many_digits_is_refused() -> None:
+    """A field written with more digits than Python reads as an integer is refused as out of range, not raised."""
+    with pytest.raises(ExpressionError) as caught:
+        check_expression(f'pl.col("s").str.splitn("/", 3).struct.field("field_{'9' * 5000}")')
+    assert caught.value.message == 'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください'
