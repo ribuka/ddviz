@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from ddviz.server.auth import COOKIE
 from ddviz.server.broker import TaskBroker
 from ddviz.server.settings import (
+    CacheSettings,
     ColumnsSettings,
     HoverSettings,
     ImageCopySettings,
@@ -885,12 +886,13 @@ def test_symbol_plots_shapes_selects_and_hovers(client: TestClient) -> None:
     assert client.post("/api/plot", json=bad).status_code == 400
 
 
-def _save(client: TestClient, task: int, **body: str) -> Response:
-    """Write the rows of a plot (Parquet, drawn rows and columns unless asked) and fetch the file."""
+def _save(client: TestClient, task: int, **body: object) -> Response:
+    """Write the rows of a plot (Parquet, drawn rows and columns, no filter unless asked) and fetch the file."""
     request = {
         "format": "parquet",
         "rows": "drawn",
         "columns": "drawn",
+        "filters": [],
         "export": "t",
         **body,
     }
@@ -931,25 +933,80 @@ def test_plot_data_saves_the_drawn_rows(
 
     written = client.post(
         f"/api/plot-data/{meta['task']}",
-        json={"format": "csv", "rows": "drawn", "columns": "drawn", "export": "t"},
+        json={"format": "csv", "rows": "drawn", "columns": "drawn", "filters": [], "export": "t"},
     ).json()["file"]
     assert client.get(f"/api/plot-data/file/{written}").status_code == 200
     assert client.get(f"/api/plot-data/file/{written}").status_code == 404
 
 
 def test_plot_data_refuses_bad_requests(client: TestClient) -> None:
-    """A missing or unknown format, rows or columns is 422; a result no longer drawn is 404."""
+    """A missing or unknown format, rows, columns or filters is 422; a filter that does not fit the data is 400; a result no longer drawn is 404."""
     task = _plot(client)["meta"]["task"]
-    good = {"format": "csv", "rows": "drawn", "columns": "drawn", "export": "t"}
+    good = {"format": "csv", "rows": "drawn", "columns": "drawn", "filters": [], "export": "t"}
     for bad in (
         {**good, "format": "xlsx"},
         {**good, "rows": "all"},
         {**good, "columns": "some"},
         {k: v for k, v in good.items() if k != "rows"},
+        {k: v for k, v in good.items() if k != "filters"},
     ):
         response = client.post(f"/api/plot-data/{task}", json=bad)
         assert response.status_code == 422, bad
+    unknown = {**good, "filters": [{"column": "nope", "levels": ["a"]}]}
+    assert client.post(f"/api/plot-data/{task}", json=unknown).status_code == 400
     assert client.post(f"/api/plot-data/{task + 99}", json=good).status_code == 404
+
+
+# A filter the overview is drawn with, and one the page adds while zoomed
+# (Issue #438): the view is aggregated with both, the overview is not.
+COLOR_A = {"column": "color", "levels": ["a"]}
+UPPER_Y = {"column": "y", "range": [0, 5]}
+
+
+def _indices(frame: pl.DataFrame, *conditions: pl.Expr) -> list[int]:
+    """Return the row numbers of the rows of `frame` that meet `conditions`."""
+    return frame.with_row_index().filter(*conditions)["index"].to_list()
+
+
+def test_plot_data_rows_follow_the_filters_asked_not_the_overview(
+    client: TestClient, scatter_frame: pl.DataFrame
+) -> None:
+    """The rows saved are those of the request's filters, though the overview was drawn with others: the drawn rows and the filtered ones."""
+    meta = _plot(client, filters=[COLOR_A])["meta"]
+    view = {**SIZE, "x_ranges": [[-1, 1]], "y_ranges": [None], "filters": [COLOR_A, UPPER_Y]}
+    assert client.post("/api/view", json=view).status_code == 200
+    both = [pl.col("color") == "a", pl.col("y").is_between(0, 5)]
+
+    drawn = _save(client, meta["task"], filters=[COLOR_A, UPPER_Y])
+    table = pl.read_parquet(io.BytesIO(drawn.content))
+    assert table.columns == ["index", "x", "y", "color", "facet"]
+    expected = _indices(scatter_frame, *both, pl.col("x").is_finite())
+    assert table["index"].to_list() == expected
+
+    filtered = _save(client, meta["task"], rows="filtered", filters=[COLOR_A, UPPER_Y])
+    # The null x passes the filter alone.
+    assert pl.read_parquet(io.BytesIO(filtered.content))["index"].to_list() == _indices(
+        scatter_frame, *both
+    )
+
+
+def test_plot_data_reads_a_filter_column_the_overview_does_not(
+    client: TestClient, scatter_frame: pl.DataFrame
+) -> None:
+    """A filter on a column the overview neither draws nor filters on narrows the rows, and the drawn columns hold it in the input's order."""
+    meta = _plot(client)["meta"]
+    label = {"column": "label", "contains": "r1"}
+    response = _save(client, meta["task"], filters=[label])
+    assert response.status_code == 200, response.text
+    table = pl.read_parquet(io.BytesIO(response.content))
+    assert table.columns == ["index", "x", "y", "label", "color", "facet"]
+    expected = _indices(
+        scatter_frame,
+        pl.col("label").str.contains("r1", literal=True),
+        pl.col("x").is_finite(),
+        pl.col("color").is_not_null(),
+    )
+    assert table["index"].to_list() == expected
 
 
 def test_selection_data_saves_the_selected_rows(
@@ -995,16 +1052,42 @@ def test_selection_data_saves_the_selected_rows(
         assert client.post("/api/plot-data/selection", json=bad).status_code == 422
 
 
-def test_plot_data_keeps_an_overview_replaced_while_it_prepares(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_plot_data_keeps_the_parts_it_reads_in_a_full_cache(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
 ) -> None:
-    """An overview replaced while the save looks up its columns keeps its directory until the worker has read it."""
+    """With no room in the column cache, a save keeps the parts it reads: the plot's columns, and those of a filter the plot does not read."""
+    settings = Settings(cache=CacheSettings(max_gb=0))
+    with serve([scatter_path], settings=settings) as limited:
+        meta = _plot(limited)["meta"]
+        plain = _save(limited, meta["task"], rows="filtered")
+        assert plain.status_code == 200, plain.text
+        assert pl.read_parquet(io.BytesIO(plain.content)).height == scatter_frame.height
+        label = {"column": "label", "contains": "r1"}
+        narrowed = _save(limited, meta["task"], filters=[label])
+        assert narrowed.status_code == 200, narrowed.text
+        expected = _indices(
+            scatter_frame,
+            pl.col("label").str.contains("r1", literal=True),
+            pl.col("x").is_finite(),
+            pl.col("color").is_not_null(),
+        )
+        assert pl.read_parquet(io.BytesIO(narrowed.content))["index"].to_list() == expected
+
+
+def test_plot_data_writes_the_rows_asked_of_an_overview_replaced_while_it_prepares(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, scatter_frame: pl.DataFrame
+) -> None:
+    """An overview replaced while the save looks up its columns changes nothing: the task carries the spec of the overview asked for, with the request's filters."""
     meta = _plot(client)["meta"]
     missing = Source.missing
     replaced: list[int] = []
 
     def replace_first(self: Source, columns: list[str]) -> dict[str, list[int]]:
-        if not replaced:
+        # The lookup of the file's columns, not that of the conversion,
+        # which holds the lock the new overview takes too.
+        if not replaced and not self._convert_lock.locked():
             # A new size draws a new overview, which replaces the one saved;
             # its own lookups pass through.
             replaced.append(None)
@@ -1014,10 +1097,11 @@ def test_plot_data_keeps_an_overview_replaced_while_it_prepares(
         return missing(self, columns)
 
     monkeypatch.setattr(Source, "missing", replace_first)
-    response = _save(client, meta["task"])
+    response = _save(client, meta["task"], filters=[COLOR_A])
     assert replaced and replaced[0] != meta["task"]
     assert response.status_code == 200, response.text
-    assert pl.read_parquet(io.BytesIO(response.content)).height == meta["rows"]
+    expected = _indices(scatter_frame, pl.col("color") == "a", pl.col("x").is_finite())
+    assert pl.read_parquet(io.BytesIO(response.content))["index"].to_list() == expected
 
 
 def _hold_exports(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:
@@ -1056,7 +1140,7 @@ def test_an_export_holds_the_table_and_is_cancelled_by_its_token(
     if selected:
         url = "/api/plot-data/selection"
     else:
-        url, body = f"/api/plot-data/{meta['task']}", {**body, "rows": "drawn"}
+        url, body = f"/api/plot-data/{meta['task']}", {**body, "rows": "drawn", "filters": []}
     answer: list[Response] = []
     thread = threading.Thread(target=lambda: answer.append(client.post(url, json=body)))
     thread.start()
@@ -1127,7 +1211,7 @@ def test_an_export_cancelled_before_its_task_never_runs(
 
     monkeypatch.setattr(Source, "missing", cancel_first)
     monkeypatch.setattr(TaskBroker, "run", counted)
-    body = {"format": "csv", "rows": "drawn", "columns": "drawn", "export": "t"}
+    body = {"format": "csv", "rows": "drawn", "columns": "drawn", "filters": [], "export": "t"}
     response = client.post(f"/api/plot-data/{meta['task']}", json=body)
     assert response.status_code == 409
     assert response.json() == {"cancelled": True}

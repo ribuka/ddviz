@@ -111,8 +111,6 @@ def plot_router(  # noqa: C901, PLR0915
         """Run a plot task beside the open results, whose hover files take at most `max_hover_bytes` with theirs; return its result, or None when a newer task killed it."""
         opened = (results.overview, results.view)
         used = sum(i.manifest.hover_bytes for i in opened if i is not None)
-        # Replaced results that a worker still reads are on disk too.
-        used += results.held_bytes
         spec = replace(spec, hover_bytes=max(max_hover_bytes - used, 0))
         started = time.perf_counter()
         end = await broker.run(PlotTask(spec))

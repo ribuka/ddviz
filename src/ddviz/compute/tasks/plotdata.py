@@ -25,7 +25,7 @@ from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import VALUE_BYTES, index_name, write_rows
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
-from ddviz.shared.manifest import PlotManifest, write_manifest
+from ddviz.shared.manifest import write_manifest
 from ddviz.shared.scatter import ONE_BAND, ScatterSpec
 from ddviz.shared.tasks import PlotDataTask
 
@@ -70,8 +70,9 @@ def drawn_rows(spec: ScatterSpec) -> list[pl.Expr]:
     ]
 
 
-def _indices(task: PlotDataTask, spec: ScatterSpec, out: Path) -> pl.LazyFrame:
+def _indices(task: PlotDataTask, out: Path) -> pl.LazyFrame:
     """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
+    spec = task.spec
     if task.rows == "selected":
         # As the selection table reads its pages (`run_table`).
         conditions = selection_filter(spec, INDEX)
@@ -102,11 +103,12 @@ def _indices(task: PlotDataTask, spec: ScatterSpec, out: Path) -> pl.LazyFrame:
 
 
 def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
-    """Write the rows of a plot task's result, or of a selection, as a file (`ddviz.compute.savefile.write_rows`).
+    """Write the rows of a plot, or of a selection, as a file (`ddviz.compute.savefile.write_rows`).
 
-    The selected rows are those of the task's ``selection``, the spec the
-    server had when asked: the selection layer's directory is not read, so
-    a layer replaced meanwhile changes nothing.
+    The rows are those of the task's ``spec``, the spec the server had when
+    asked (the overview's with the page's local filter, or the selection
+    layer's): no result's directory is read, so a result or a layer
+    replaced meanwhile changes nothing.
 
     Progress messages carry the stage ``"export"`` and the task's
     ``export``; once the rows are counted, also ``done`` and ``total``,
@@ -116,20 +118,16 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     Parameters
     ----------
     task : PlotDataTask
-        The result or the selection, the rows and columns, and where to
+        The spec and the rows to write, the columns, and where to
         read them from.
     out : pathlib.Path
         Directory to write the file into; the manifest names it.
     emit : callable
         Receives progress messages.
     """
-    if task.rows == "selected":
-        spec = task.selection
-    else:
-        spec = PlotManifest.read(Path(task.result)).spec
     progress = {"type": "progress", "stage": "export", "export": task.export}
     emit(progress)
-    indices = _indices(task, spec, out)
+    indices = _indices(task, out)
     total = indices.select(pl.len()).collect().item()
     emit({**progress, "done": 0, "total": total})
     reader = ColumnReader(task.source, task.parts, task.columns)

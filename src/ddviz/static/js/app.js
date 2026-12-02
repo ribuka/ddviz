@@ -378,7 +378,11 @@ const DOWNLOAD_DATA = {
   title: "データを保存（CSV / Parquet）",
   icon: Plotly.Icons.disk,
   click: (_, event) =>
-    openDataMenu(event.currentTarget ?? event.target.closest(".modebar-btn"), () => overview?.meta.task ?? null, saves),
+    openDataMenu(
+      event.currentTarget ?? event.target.closest(".modebar-btn"),
+      () => (overview ? { task: overview.meta.task, filters } : null),
+      saves,
+    ),
 };
 // Reset axes of the mode bar, in place of plotly's own (`resetScale2d`),
 // which goes back to the ranges of the figure's first draw: the page puts

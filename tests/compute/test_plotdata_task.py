@@ -55,9 +55,9 @@ def _export(
     parts = {c: spec.files[c] for c in columns if c in spec.files}
     out = tmp_path / f"data-{len(list(tmp_path.glob('data-*')))}"
     out.mkdir()
-    task = PlotDataTask(
-        str(result), file_format, rows, columns, parts, source, "token"
-    )
+    # The spec the server takes from the drawn result.
+    drawn = PlotManifest.read(result).spec
+    task = PlotDataTask(file_format, rows, columns, parts, source, "token", drawn)
     run_plot_data(task, out, (messages if messages is not None else []).append)
     file = out / read_manifest(out)["file"]
     assert sorted(p.name for p in out.iterdir()) == sorted(["manifest.json", file.name])
@@ -155,7 +155,6 @@ def test_selected_rows_are_those_the_selection_table_lists(
     out = tmp_path / "data"
     out.mkdir()
     task = PlotDataTask(
-        str(result),
         file_format,
         "selected",
         columns,

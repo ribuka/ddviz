@@ -118,7 +118,6 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
         LevelIndexTask(["a/g.parquet", "b/g.parquet"], "g", "level-index/1.parquet"),
         LevelSearchTask("level-index/1.parquet", "id 7", "count"),
         PlotDataTask(
-            "tasks/1",
             "csv",
             "drawn",
             ["x", "y"],
@@ -137,6 +136,7 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
                 ),
             ),
             "token",
+            spec,
         ),
     ]
 

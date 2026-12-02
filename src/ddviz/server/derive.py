@@ -227,6 +227,31 @@ def _view(
     )
 
 
+def filtered_spec(
+    spec: ScatterSpec, filters: list[Filter], filter_files: dict[str, list[str]]
+) -> ScatterSpec:
+    """Return a spec of the same plot with another local filter.
+
+    The columns it reads are those of `spec` and the filter's: a column a
+    former filter read stays among them.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The spec of the plot (the overview's).
+    filters : list of Filter
+        Conditions of the local filter.
+    filter_files : dict
+        Parts of each filter column in the column cache.
+
+    Returns
+    -------
+    ScatterSpec
+        The spec with the filter and its columns' files.
+    """
+    return replace(spec, files={**spec.files, **filter_files}, filters=list(filters))
+
+
 def resized_spec(
     manifest: PlotManifest,
     width: int,
@@ -335,9 +360,7 @@ def resized_spec(
     own_cuts = {**_own_cuts(known, filters), **_own_cuts(manifest, filters)}
     cuts = cuts or {}
     return replace(
-        spec,
-        files={**spec.files, **filter_files},
-        filters=list(filters),
+        filtered_spec(spec, filters, filter_files),
         # A scale kept that is the filter's own is none kept.
         color_scale=color_scale if numeric and color_scale != own else None,
         kept_cuts={r: c for r, c in cuts.items() if c != own_cuts.get(r)},
