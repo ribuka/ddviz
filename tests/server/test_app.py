@@ -926,10 +926,10 @@ def test_plot_data_saves_the_drawn_rows(
     assert csv.headers["content-disposition"].endswith('.csv"')
     assert pl.read_csv(io.BytesIO(csv.content)).equals(table)
 
-    # Every column, and every row: the null and infinite x too.
+    # Every column, and every row: the null and infinite x too, last.
     every = _save(client, meta["task"], rows="filtered", columns="all")
     table = pl.read_parquet(io.BytesIO(every.content))
-    assert table.drop("index").equals(scatter_frame)
+    assert table.drop("index").equals(scatter_frame[_indices(scatter_frame)])
 
     written = client.post(
         f"/api/plot-data/{meta['task']}",
@@ -964,8 +964,15 @@ UPPER_Y = {"column": "y", "range": [0, 5]}
 
 
 def _indices(frame: pl.DataFrame, *conditions: pl.Expr) -> list[int]:
-    """Return the row numbers of the rows of `frame` that meet `conditions`."""
-    return frame.with_row_index().filter(*conditions)["index"].to_list()
+    """Return the row numbers of the rows of `frame` that meet `conditions`, in the order a file of a plot of X x holds them: by x, then by row number, rows without an x last."""
+    x = pl.col("x")
+    missing = x.is_null() | ~x.is_finite()
+    return (
+        frame.with_row_index()
+        .filter(*conditions)
+        .sort([missing, pl.when(~missing).then(x), pl.col("index")], nulls_last=True)["index"]
+        .to_list()
+    )
 
 
 def test_plot_data_rows_follow_the_filters_asked_not_the_overview(
@@ -1032,7 +1039,7 @@ def test_selection_data_saves_the_selected_rows(
     drawn = pl.read_csv(io.BytesIO(csv.content))
     assert drawn.columns == ["index", "x", "y", "color", "facet"]
     assert drawn.height == selected["rows"]
-    assert drawn["index"].is_sorted() and drawn["index"].n_unique() == drawn.height
+    assert drawn["x"].is_sorted() and drawn["index"].n_unique() == drawn.height
     assert client.get(f"/api/plot-data/file/{written.json()['file']}").status_code == 404
     # The task's directory is gone once the file is sent.
     assert list((tmp_path / "run" / "table").iterdir()) == []
