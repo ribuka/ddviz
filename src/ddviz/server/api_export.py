@@ -37,7 +37,7 @@ from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, file_name
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import ONE_BAND, ScatterSpec
 from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task
 
 
@@ -73,11 +73,12 @@ def export_router(  # noqa: C901, PLR0915
         """Return the task writing the `rows` of `spec` to a file: ``"all"`` the columns of the input, else those `spec` reads."""
         names = [c["name"] for c in await source.schema()]
         chosen = names if request.columns == "all" else [c for c in names if c in spec.files]
-        # A flag column is not read from the source files: its parts are
-        # written first (`ddviz.server.source.Source.convert_flags`).
-        await source.convert_flags(chosen, "table")
-
-
+        # The parts the task reads from the column cache are written if
+        # missing and kept by the cache's eviction (`Source.convert`): those
+        # of the spec's columns, which pick the rows (a filter's column too),
+        # and of the flag columns, which are not read from the source files.
+        read = [c for c in spec.files if c != ONE_BAND]
+        await source.convert(list(dict.fromkeys([*read, *source.flag_columns(chosen)])), "table")
         missing = await asyncio.to_thread(source.missing, chosen)
         parts = {c: source.parts(c) for c in chosen if c not in missing}
         files = source.source_files([c for c in chosen if c not in parts])
@@ -180,15 +181,10 @@ def export_router(  # noqa: C901, PLR0915
         # Taken now: a newer overview may replace it meanwhile.
         drawn = index.manifest.spec
         filters = await source.filters(request.filters)
-
-        async def make() -> PlotDataTask:
-            """Return the task writing the rows of the overview's plot with the request's filter."""
-            columns = [f.column for f in filters]
-            await source.convert(columns, "table")
-            spec = filtered_spec(drawn, filters, {c: source.parts(c) for c in columns})
-            return await plot_task(request, request.rows, spec)
-
-        return await export(request, make, "")
+        # The filter's parts, which `plot_task` writes if missing.
+        filter_files = {f.column: source.parts(f.column) for f in filters}
+        spec = filtered_spec(drawn, filters, filter_files)
+        return await export(request, lambda: plot_task(request, request.rows, spec), "")
 
     @router.get("/api/plot-data/file/{key}")
     async def plot_data_file(key: str) -> FileResponse:

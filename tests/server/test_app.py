@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from ddviz.server.auth import COOKIE
 from ddviz.server.broker import TaskBroker
 from ddviz.server.settings import (
+    CacheSettings,
     ColumnsSettings,
     HoverSettings,
     ImageCopySettings,
@@ -1051,6 +1052,30 @@ def test_selection_data_saves_the_selected_rows(
         assert client.post("/api/plot-data/selection", json=bad).status_code == 422
 
 
+def test_plot_data_keeps_the_parts_it_reads_in_a_full_cache(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
+) -> None:
+    """With no room in the column cache, a save keeps the parts it reads: the plot's columns, and those of a filter the plot does not read."""
+    settings = Settings(cache=CacheSettings(max_gb=0))
+    with serve([scatter_path], settings=settings) as limited:
+        meta = _plot(limited)["meta"]
+        plain = _save(limited, meta["task"], rows="filtered")
+        assert plain.status_code == 200, plain.text
+        assert pl.read_parquet(io.BytesIO(plain.content)).height == scatter_frame.height
+        label = {"column": "label", "contains": "r1"}
+        narrowed = _save(limited, meta["task"], filters=[label])
+        assert narrowed.status_code == 200, narrowed.text
+        expected = _indices(
+            scatter_frame,
+            pl.col("label").str.contains("r1", literal=True),
+            pl.col("x").is_finite(),
+            pl.col("color").is_not_null(),
+        )
+        assert pl.read_parquet(io.BytesIO(narrowed.content))["index"].to_list() == expected
+
+
 def test_plot_data_writes_the_rows_asked_of_an_overview_replaced_while_it_prepares(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, scatter_frame: pl.DataFrame
 ) -> None:
@@ -1060,9 +1085,9 @@ def test_plot_data_writes_the_rows_asked_of_an_overview_replaced_while_it_prepar
     replaced: list[int] = []
 
     def replace_first(self: Source, columns: list[str]) -> dict[str, list[int]]:
-        # The lookup of the file's columns, not that of the filter's
-        # conversion, which holds the lock the new overview takes too.
-        if not replaced and len(columns) > 1:
+        # The lookup of the file's columns, not that of the conversion,
+        # which holds the lock the new overview takes too.
+        if not replaced and not self._convert_lock.locked():
             # A new size draws a new overview, which replaces the one saved;
             # its own lookups pass through.
             replaced.append(None)
