@@ -27,6 +27,7 @@ from webview.dom import DOMEventHandler
 from ddviz.desktop.downloads import Downloads
 from ddviz.desktop.messages import show_warning
 from ddviz.desktop.offline import OfflineGuard
+from ddviz.desktop.ports import browsable_socket
 from ddviz.desktop.runlog import RunLog, app_data_dir
 from ddviz.desktop.single_instance import Outcome, claim, record_window
 from ddviz.desktop.splash import close_splash
@@ -733,8 +734,7 @@ class _App:
         try:
             paths = list(dict.fromkeys(str(Path(p).resolve()) for p in paths))
             self._window.title = f"ddviz - {self._label(paths)}"
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.bind(("127.0.0.1", 0))
+            sock = browsable_socket()
             port = sock.getsockname()[1]
             token = secrets.token_urlsafe(32)
             config = uvicorn.Config(

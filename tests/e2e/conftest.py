@@ -20,6 +20,7 @@ import uvicorn
 from fastapi import FastAPI
 from playwright.sync_api import APIResponse, BrowserContext, Page, Route
 
+from ddviz.desktop.ports import browsable_socket
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
@@ -151,24 +152,23 @@ def initial_draw() -> dict | None:
 
 @contextmanager
 def served(app: FastAPI) -> Iterator[str]:
-    """Serve `app` in a thread on a free port and yield its URL; stop it after.
+    """Serve `app` in a thread on a free port Chrome opens and yield its URL; stop it after.
 
     A page left open holds the shutdown with its event stream: the server
     cuts its connections after 5 seconds rather than waiting for them. The
     join's 30 seconds bound a server that does not stop at all.
     """
+    sock = browsable_socket()
+    port = sock.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(
-            app, host="127.0.0.1", port=0, log_level="warning", timeout_graceful_shutdown=5
-        )
+        uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
     )
-    thread = threading.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
     thread.start()
     while not server.started:
         if not thread.is_alive():
             raise RuntimeError("the UI server did not start")
         thread.join(0.05)
-    port = server.servers[0].sockets[0].getsockname()[1]
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
