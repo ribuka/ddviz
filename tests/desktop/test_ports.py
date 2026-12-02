@@ -26,12 +26,13 @@ def _record_sockets(monkeypatch: pytest.MonkeyPatch) -> list[socket.socket]:
 
 def test_a_refused_port_is_picked_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """The socket returned is bound to the port judged third; the two refused ones are closed."""
-    real = ports.browsable
     asked: list[int] = []
 
     def first_two_refused(port: int) -> bool:
+        # The third is accepted whatever the OS picked: a real refused port
+        # there would make the test fail by chance.
         asked.append(port)
-        return len(asked) > 2 and real(port)
+        return len(asked) > 2
 
     made = _record_sockets(monkeypatch)
     monkeypatch.setattr(ports, "browsable", first_two_refused)
