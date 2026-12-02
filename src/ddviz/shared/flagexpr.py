@@ -26,12 +26,14 @@ from dataclasses import dataclass
 from ddviz.shared.flagallowed import (
     DT_METHOD,
     KEYWORD,
+    LIST_METHOD,
     METHOD,
     OPERATOR,
     PL_FUNCTION,
     ROW_METHODS,
     ROW_PREFIXES,
     STR_METHOD,
+    STRUCT_METHOD,
     TYPE,
     names,
 )
@@ -40,12 +42,17 @@ from ddviz.shared.flagallowed import (
 MAX_LENGTH = 10_000
 # What the allow list (`ddviz.shared.flagallowed`) lets through, as the
 # check takes it: what ``pl.`` may be followed by (the functions and the
-# types), the methods of an expression and those of its ``str`` and ``dt``
-# namespaces, and the keyword arguments a call may take.
+# types), the methods of an expression and those of its namespaces, and the
+# keyword arguments a call may take.
 PL_FUNCTIONS = names(PL_FUNCTION, "pl.")
 PL_TYPES = names(TYPE, "pl.")
 METHODS = names(METHOD, ".")
-NAMESPACES = {"str": names(STR_METHOD, ".str."), "dt": names(DT_METHOD, ".dt.")}
+NAMESPACES = {
+    "str": names(STR_METHOD, ".str."),
+    "list": names(LIST_METHOD, ".list."),
+    "struct": names(STRUCT_METHOD, ".struct."),
+    "dt": names(DT_METHOD, ".dt."),
+}
 KEYWORDS = names(KEYWORD, suffix="=")
 # The nodes of the operators by their symbols; those the allow list lists
 # are let through.
@@ -86,6 +93,15 @@ _ARGUMENTS = {
 }
 _MAPPINGS = frozenset({"replace", "replace_strict"})
 _FORMATS = {"strptime": 1, "to_date": 0, "to_datetime": 0}
+# The methods of ``str`` giving pieces (a list, a struct), which are no value
+# of a flag: each is written only right before a method of the namespace of
+# its pieces taking one of them, and those only right after it (Issue #444).
+_SPLITS = {"split": "list", "splitn": "struct"}
+_PIECES = {namespace: split for split, namespace in _SPLITS.items()}
+_AFTER = {"split": ".list.get(n)・.list.first()・.list.last()・.list.len()", "splitn": '.struct.field("field_k")'}
+# The name of a field ``str.splitn`` gives, ``field_<k>`` from 0, read
+# without listing the fields: the count is not bounded.
+_FIELD = re.compile(r"field_(0|[1-9][0-9]*)")
 # How close a name must be to one allowed to be told as what was meant.
 CLOSE_CUTOFF = 0.75
 # What is told of a part of the syntax the allow list lacks, by its node.
@@ -292,11 +308,39 @@ def _constant_dict(node: ast.expr) -> bool:
 
 
 def _namespace(func: ast.Attribute) -> str | None:
-    """Return the namespace (``str`` or ``dt``) a method called is of, or None for a method of an expression."""
+    """Return the namespace (``str``, ``list``, ``struct`` or ``dt``) a method called is of, or None for a method of an expression."""
     owner = func.value
     if isinstance(owner, ast.Attribute) and owner.attr in NAMESPACES and not isinstance(owner.value, ast.Name):
         return owner.attr
     return None
+
+
+def _integer(node: ast.expr) -> int | None:
+    """Return the integer a node is, signed (``-1``) included, or None for any other node (``True`` included)."""
+    sign = 1
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+        sign = -1 if isinstance(node.op, ast.USub) else 1
+        node = node.operand
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return sign * node.value
+    return None
+
+
+def _text_constant(node: ast.expr) -> bool:
+    """Return whether a node is a string constant."""
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _split_call(node: ast.expr, method: str) -> bool:
+    """Return whether a node calls `method` of ``str`` (``split`` or ``splitn``)."""
+    return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and _namespace(node.func) == "str" and node.func.attr == method
+
+
+def _misplaced(namespace: str, method: str) -> str:
+    """Return what is told of `method` of ``str`` giving pieces, or of their `namespace`, written where it may not be (Issue #444)."""
+    if namespace == "str":
+        return f".str.{method} の直後に {_AFTER[method]} を書いてください"
+    return f".{namespace}.{method} は .str.{_PIECES[namespace]}(…) の直後にだけ書けます"
 
 
 def _constant(node: ast.expr) -> bool:
@@ -372,6 +416,9 @@ class _Checker:
         if isinstance(owner, ast.Attribute) and owner.attr in NAMESPACES and not isinstance(owner.value, ast.Name):
             if node.attr not in NAMESPACES[owner.attr]:
                 raise self.refuse(_method_refusal(node.attr, NAMESPACES[owner.attr], f".{owner.attr}."), node)
+            # A piece's method and the call giving the pieces go through as a pair (`_piece`) only.
+            if owner.attr in _PIECES or (owner.attr == "str" and node.attr in _SPLITS):
+                raise self.refuse(_misplaced(owner.attr, node.attr), node)
             self.check(owner.value)
             return
         if node.attr == "alias":
@@ -387,6 +434,9 @@ class _Checker:
         if isinstance(func.value, ast.Name) and func.value.id == "pl" and func.attr == "col":
             self._col(node)
             return
+        if _namespace(func) in _PIECES:
+            self._piece(node)
+            return
         self._arguments(node)
         for keyword in node.keywords:
             if keyword.arg not in KEYWORDS:
@@ -400,6 +450,54 @@ class _Checker:
             if not (isinstance(arg, ast.Dict) and _namespace(func) is None and func.attr in _MAPPINGS):
                 self.check(arg)
         self.check(func)
+
+    def _piece(self, node: ast.Call) -> None:
+        """Check a method taking one piece of ``str.split`` (``list.get``, ``first``, ``last``, ``len``) or of ``str.splitn`` (``struct.field``), the call giving the pieces right before it, and what is split (Issue #444).
+
+        The arguments are constants: the separator a string, the count of
+        ``splitn`` an integer from 1, the position of ``list.get`` an integer
+        (from the end when negative), the field of ``struct.field`` one of
+        those ``splitn`` gives.
+        """
+        func = node.func
+        namespace = func.value.attr
+        if func.attr not in NAMESPACES[namespace]:
+            raise self.refuse(_method_refusal(func.attr, NAMESPACES[namespace], f".{namespace}."), func)
+        split = func.value.value
+        if not _split_call(split, _PIECES[namespace]):
+            raise self.refuse(_misplaced(namespace, func.attr), func)
+        count = self._split(split)
+        if namespace == "struct":
+            self._field(node, count)
+        elif func.attr == "get":
+            if node.keywords or len(node.args) != 1 or _integer(node.args[0]) is None:
+                raise self.refuse("list.get には 2 や -1 のように位置の整数を 1 つ書いてください", node)
+        elif node.args or node.keywords:
+            raise self.refuse(f"list.{func.attr} には引数を書きません", node)
+        self.check(split.func.value.value)
+
+    def _split(self, node: ast.Call) -> int:
+        """Check the arguments of ``str.split`` or ``str.splitn``; return the count of the pieces of ``splitn`` (0 for ``split``)."""
+        args = node.args
+        if node.func.attr == "split":
+            if node.keywords or len(args) != 1 or not _text_constant(args[0]):
+                raise self.refuse('split には "/" のように区切りの文字を 1 つ書いてください', node)
+            return 0
+        count = _integer(args[1]) if len(args) == 2 else None
+        if node.keywords or count is None or count < 1 or not _text_constant(args[0]):
+            raise self.refuse('splitn には "/", 3 のように区切りの文字と個数（1 以上の整数）を書いてください', node)
+        return count
+
+    def _field(self, node: ast.Call, count: int) -> None:
+        """Refuse ``struct.field`` of anything but one of the `count` fields ``str.splitn`` gives."""
+        args = node.args
+        found = _FIELD.fullmatch(args[0].value) if len(args) == 1 and _text_constant(args[0]) else None
+        # More digits than the count has is out of range, and not read as an
+        # integer (Python refuses over 4,300 digits).
+        k = found.group(1) if found else ""
+        if node.keywords or found is None or len(k) > len(str(count)) or int(k) >= count:
+            told = '"field_0"' if count == 1 else f'"field_0"〜"field_{count - 1}"'
+            raise self.refuse(f"struct.field には {told} のどれかを 1 つ書いてください", node)
 
     def _arguments(self, node: ast.Call) -> None:
         """Refuse the arguments of a method that would read other rows or differ by file (PR #406 review, Issue #414), or a column not meant (Issue #418).

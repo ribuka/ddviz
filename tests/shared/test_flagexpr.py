@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import tracemalloc
+
 import pytest
 
 from ddviz.shared.flagexpr import (
@@ -17,6 +19,9 @@ from ddviz.shared.flagexpr import (
 
 IS_IN = "is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください"
 FILL_NULL = "fill_null には 0 のように埋める値を 1 つ書いてください"
+SPLIT = 'split には "/" のように区切りの文字を 1 つ書いてください'
+SPLITN = 'splitn には "/", 3 のように区切りの文字と個数（1 以上の整数）を書いてください'
+GET = "list.get には 2 や -1 のように位置の整数を 1 つ書いてください"
 
 #: Expressions written as polars code is, with the columns they read.
 ALLOWED = [
@@ -72,6 +77,17 @@ ALLOWED = [
     ('(pl.col("t") - pl.duration(milliseconds=1, microseconds=2, nanoseconds=3, time_unit="ns"))', ["t"]),
     ('pl.col("d").dt.total_days() + pl.col("d").dt.total_hours() + pl.col("d").dt.total_minutes() + pl.col("d").dt.total_seconds()', ["d"]),
     ('pl.col("a")', ["a"]),
+    # Issue #444: a piece of str.split or str.splitn, taken right after it.
+    ('pl.col("s").str.split("/").list.get(2)', ["s"]),
+    ('pl.col("s").str.split("/").list.get(-1).str.to_uppercase()', ["s"]),
+    (
+        'pl.when(pl.col("s").str.split("/").list.len() > 3)\n  .then(pl.col("s").str.split("/").list.first())\n  .otherwise(pl.col("t").str.split("-").list.last())',
+        ["s", "t"],
+    ),
+    ('pl.col("s").str.to_lowercase().str.split("").list.get(+0).str.split("x").list.get(0)', ["s"]),
+    ('pl.col("s").str.splitn("/", 3).struct.field("field_2")', ["s"]),
+    ('pl.col("s").str.splitn("/", 1).struct.field("field_0").str.len_chars()', ["s"]),
+    ('pl.col("s").str.splitn("/", 1000000).struct.field("field_999999")', ["s"]),
 ]
 
 
@@ -88,11 +104,13 @@ ADDED = {
     "str": "replace replace_all strip_chars strip_chars_start strip_chars_end len_bytes to_integer strptime to_date to_datetime zfill pad_start pad_end head tail count_matches extract find contains_any reverse",
     "dt": "quarter week ordinal_day millisecond microsecond nanosecond iso_year is_leap_year strftime to_string truncate round month_start month_end offset_by epoch timestamp total_days total_hours total_minutes total_seconds",
     "keywords": "default return_dtype lower_bound upper_bound format exact n fill_char separator ignore_nulls every time_unit weeks days hours minutes seconds milliseconds microseconds nanoseconds",
+    # Issue #444.
+    "pieces": "str.split str.splitn list.get list.first list.last list.len struct.field",
 }
 
 
 def test_every_name_added_is_written_and_allowed() -> None:
-    """Each name Issue #414 added is in the allow list and written in some expression that goes through."""
+    """Each name Issue #414 and Issue #444 added is in the allow list and written in some expression that goes through."""
     written = "\n".join(text for text, _ in ALLOWED)
     forms = {
         "methods": (METHODS, lambda n: f".{n}("),
@@ -102,8 +120,13 @@ def test_every_name_added_is_written_and_allowed() -> None:
         "keywords": (KEYWORDS, lambda n: f"{n}="),
     }
     for kind, added in ADDED.items():
-        allowed, form = forms[kind]
         for name in added.split():
+            if kind == "pieces":
+                namespace, method = name.split(".")
+                assert method in NAMESPACES[namespace], name
+                assert f".{name}(" in written, name
+                continue
+            allowed, form = forms[kind]
             assert name in allowed, (kind, name)
             assert form(name) in written, (kind, name)
 
@@ -213,7 +236,64 @@ REFUSED = [
     ('pl.col("s").str.to_date()', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 25)),
     ('pl.col("s").str.to_datetime(strict=False)', 'to_datetime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 41)),
     ('pl.col("s").str.to_date(pl.col("f"))', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 36)),
-    ('pl.col("s").str.split(",")', ".str.split は使えません", (1, 16), (1, 21)),
+    # Issue #444: the pieces of str.split and str.splitn only as one of them, right after.
+    (
+        'pl.col("s").str.split(",")',
+        ".str.split の直後に .list.get(n)・.list.first()・.list.last()・.list.len() を書いてください",
+        (1, 16),
+        (1, 21),
+    ),
+    ('pl.col("s").str.splitn("/", 3)', '.str.splitn の直後に .struct.field("field_k") を書いてください', (1, 16), (1, 22)),
+    (
+        'pl.col("s").str.split(",").is_null()',
+        ".str.split の直後に .list.get(n)・.list.first()・.list.last()・.list.len() を書いてください",
+        (1, 16),
+        (1, 21),
+    ),
+    ('pl.col("s").list.get(0)', ".list.get は .str.split(…) の直後にだけ書けます", (1, 17), (1, 20)),
+    (
+        'pl.col("s").str.splitn("/", 2).list.get(0)',
+        ".list.get は .str.split(…) の直後にだけ書けます",
+        (1, 36),
+        (1, 39),
+    ),
+    (
+        'pl.col("s").str.split("/").struct.field("field_0")',
+        ".struct.field は .str.splitn(…) の直後にだけ書けます",
+        (1, 34),
+        (1, 39),
+    ),
+    ('pl.col("s").str.split("/").list.join("-")', ".list.join は使えません", (1, 32), (1, 36)),
+    ('pl.col("s").str.splitn("/", 2).struct.unnest()', ".struct.unnest は使えません", (1, 38), (1, 44)),
+    ('pl.col("s").str.split_exact("/", 2)', ".str.split_exact は使えません", (1, 16), (1, 27)),
+    ('pl.col("s").str.split("/").list.get(pl.col("a"))', GET, (1, 0), (1, 48)),
+    ('pl.col("s").str.split("/").list.get(1.0)', GET, (1, 0), (1, 40)),
+    ('pl.col("s").str.split("/").list.get(True)', GET, (1, 0), (1, 41)),
+    ('pl.col("s").str.split("/").list.get(1, null_on_oob=False)', GET, (1, 0), (1, 57)),
+    ('pl.col("s").str.split("/").list.first(1)', "list.first には引数を書きません", (1, 0), (1, 40)),
+    ('pl.col("s").str.split(pl.col("a")).list.get(1)', SPLIT, (1, 0), (1, 34)),
+    ('pl.col("s").str.split("/", inclusive=True).list.get(1)', SPLIT, (1, 0), (1, 42)),
+    ('pl.col("s").str.splitn("/", 0).struct.field("field_0")', SPLITN, (1, 0), (1, 30)),
+    ('pl.col("s").str.splitn("/", True).struct.field("field_0")', SPLITN, (1, 0), (1, 33)),
+    ('pl.col("s").str.splitn("/", n=2).struct.field("field_0")', SPLITN, (1, 0), (1, 32)),
+    (
+        'pl.col("s").str.splitn("/", 3).struct.field("field_3")',
+        'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください',
+        (1, 0),
+        (1, 54),
+    ),
+    (
+        'pl.col("s").str.splitn("/", 3).struct.field("field_02")',
+        'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください',
+        (1, 0),
+        (1, 55),
+    ),
+    (
+        'pl.col("s").str.splitn("/", 1).struct.field(0)',
+        'struct.field には "field_0" のどれかを 1 つ書いてください',
+        (1, 0),
+        (1, 46),
+    ),
     ('pl.col("a").sin()', ".sin は使えません。.sign のことですか？", (1, 12), (1, 15)),
     ('pl.col("a").map_elements(1)', ".map_elements は使えません", (1, 12), (1, 24)),
 ]
@@ -305,3 +385,19 @@ def test_the_length_is_bounded() -> None:
     text = 'pl.col("a")' + " " * MAX_LENGTH
     with pytest.raises(ExpressionError, match="10,000 文字まで"):
         check_expression(text)
+
+
+def test_a_field_of_many_is_checked_without_listing_them() -> None:
+    """``struct.field`` of ``str.splitn`` of a large count is checked by its name, not against a list of every field (PR #455 review)."""
+    tracemalloc.start()
+    check_expression('pl.col("s").str.splitn("/", 1000000000).struct.field("field_999999999")')
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert peak < 1_000_000
+
+
+def test_a_field_of_too_many_digits_is_refused() -> None:
+    """A field written with more digits than Python reads as an integer is refused as out of range, not raised."""
+    with pytest.raises(ExpressionError) as caught:
+        check_expression(f'pl.col("s").str.splitn("/", 3).struct.field("field_{'9' * 5000}")')
+    assert caught.value.message == 'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください'
