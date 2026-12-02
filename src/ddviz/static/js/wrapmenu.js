@@ -109,7 +109,7 @@ export function openWrapMenu(event, cols, auto, onApply, { stashed, onStash, sho
   const apply = document.createElement("button");
   apply.type = "submit";
   apply.className = "wrap-menu-apply";
-  apply.textContent = "適用";
+  apply.textContent = "Apply";
   const nullRows = document.createElement("label");
   nullRows.className = "wrap-menu-null-rows";
   const nullBox = document.createElement("input");

@@ -76,7 +76,7 @@ def read_source(page: Page, paths: list[Path], found: str = "2 ファイル・1,
 def check_keys(page: Page) -> None:
     """Press `Dry run`, `結合` off until then, and wait for what the dry run found."""
     dialog = join_dialog(page)
-    expect(dialog.get_by_role("button", name="結合", exact=True)).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Join", exact=True)).to_be_disabled()
     dialog.get_by_role("button", name="Dry run").click()
     expect(dialog.locator(".join-check-table")).to_be_visible()
 
@@ -89,7 +89,7 @@ def run_join(page: Page, toast: str = JOINED_TOAST) -> None:
     list is the joined one (Issue #415). Every join adds `_joined`.
     """
     check_keys(page)
-    join_dialog(page).get_by_role("button", name="結合", exact=True).click()
+    join_dialog(page).get_by_role("button", name="Join", exact=True).click()
     expect(join_dialog(page)).not_to_be_visible()
     expect(page.locator("#toasts .toast-text").filter(has_text=toast)).to_be_visible()
     expect(page.locator("#columns .column .joined").first).to_be_visible()
@@ -196,7 +196,7 @@ def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(
     expect(dialog.locator(".join-error")).to_have_text(detail)
     expect(dialog).to_be_visible()
     expect(key_field(page, 0, 0)).to_be_enabled()
-    expect(dialog.get_by_role("button", name="結合", exact=True)).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Join", exact=True)).to_be_disabled()
 
     pick(page, 0, 0, "lab", "label")
     pick(page, 0, 1, "lab", "label")
@@ -331,7 +331,7 @@ def _save_held_over_the_dialog(page: Page) -> None:
     )
     assert on_top is True
     with page.expect_request("**/api/plot-data/cancel"):
-        toast.get_by_role("button", name="中止").click()
+        toast.get_by_role("button", name="Abort").click()
     _held(page, held).fulfill(status=409, content_type="application/json", body='{"cancelled": true}')
     expect(toast.locator(".save-status")).to_have_text("保存を中止しました")
     page.unroute("**/api/plot-data/join-rows")
@@ -345,7 +345,7 @@ def _cancel_a_held_dry_run(page: Page) -> None:
     dialog.get_by_role("button", name="Dry run").click()
     expect(dialog.locator(".join-spinner")).to_have_attribute("aria-label", "Dry run 中")
     with page.expect_response("**/api/join/cancel") as cancelled:
-        dialog.get_by_role("button", name="中止").click()
+        dialog.get_by_role("button", name="Abort").click()
     assert cancelled.value.status == 204
     _held(page, checks).fulfill(status=409, content_type="application/json", body='{"detail": "cancelled"}')
     expect(dialog.locator(".join-error")).to_have_text("中止しました。")

@@ -193,7 +193,7 @@ def test_stash_in_the_wrap_form_keeps_the_number_to_a_row(app_page: Page) -> Non
     form.get_by_label("指定").check()
     page.locator("#wrap-cols-input").fill("1")
     with page.expect_request("**/api/plot") as request:
-        form.get_by_role("button", name="適用").click()
+        form.get_by_role("button", name="Apply").click()
     assert request.value.post_data_json["wrap_cols"] == 1
     page.wait_for_function(SETTLED)
 
@@ -235,7 +235,7 @@ def test_a_number_applied_while_stashed_survives_a_failed_plot(app_page: Page) -
     chip(page, "wrap").click(button="right")
     form.get_by_label("指定").check()
     page.locator("#wrap-cols-input").fill("1")
-    form.get_by_role("button", name="適用").click()
+    form.get_by_role("button", name="Apply").click()
     expect(form).to_have_count(0)
 
     failed: list[str] = []

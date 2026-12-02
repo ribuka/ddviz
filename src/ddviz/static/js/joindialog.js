@@ -11,11 +11,11 @@
 // save button's menu (`datamenu.js`) saves the rows of both tables with
 // their state (`POST /api/plot-data/join-rows`, as the plot's data is saved:
 // `saves.js`); a change of the keys or the kind drops it. A dry run or a
-// join waits with a spinner and `中止` (`POST /api/join/cancel`).
+// join waits with a spinner and `Abort` (`POST /api/join/cancel`).
 // The page (app.js) opens it from the window's `Data → Join…` or Ctrl+J, and
 // takes the answer of a join.
 // A refused read or join tells the server's reason in the dialog, which
-// stays open; Esc and キャンセル close it without joining, but not while it
+// stays open; Esc and `Cancel` close it without joining, but not while it
 // waits. It starts empty each time it opens: the table the server read stays
 // there until the next read.
 import { showCasts } from "./casts.js";
@@ -130,7 +130,7 @@ export function wasCancelled(answer) {
   }
 }
 
-// Whether `結合` may be pressed: a table read; by keys, both columns of
+// Whether `Join` may be pressed: a table read; by keys, both columns of
 // every pair picked (`keys` of `{left, right}`, null while not picked) and a
 // dry run of these keys (`checked`); and, for the columns picked (`columns`
 // of the names, null while not picked; null for all the columns), at least
@@ -663,7 +663,7 @@ export class JoinDialog {
 
   // The field of the error and the buttons: `Dry run` at the left, what the
   // dialog waits for (a spinner, `中止しています…` once cancelled, and
-  // `中止`), `キャンセル` and `結合`. Returns both.
+  // `Abort`), `Join` and `Cancel`. Returns both.
   buildEnd() {
     this.error = element("div", "join-error");
     this.error.setAttribute("role", "alert");
@@ -672,12 +672,12 @@ export class JoinDialog {
     this.spinner = element("span", "join-spinner");
     this.spinner.setAttribute("role", "status");
     this.busyText = element("span", "join-busy", "中止しています…");
-    this.abortButton = button("join-abort", "中止", () => this.abort());
+    this.abortButton = button("join-abort", "Abort", () => this.abort());
     const wait = element("div", "join-wait");
     wait.append(this.spinner, this.busyText, this.abortButton);
-    this.cancelButton = button("join-cancel", "キャンセル", () => this.dialog.close());
-    this.joinButton = button("join-run primary", "結合", () => this.join());
-    buttons.append(this.checkButton, wait, this.cancelButton, this.joinButton);
+    this.cancelButton = button("join-cancel", "Cancel", () => this.dialog.close());
+    this.joinButton = button("join-run primary", "Join", () => this.join());
+    buttons.append(this.checkButton, wait, this.joinButton, this.cancelButton);
     return [this.error, buttons];
   }
 
@@ -716,7 +716,7 @@ export class JoinDialog {
 
   // The paths or `recursive` edited: once they differ from those read or
   // being read, the table read is not theirs. It goes with its keys and
-  // columns to add, `結合` waits, and the paths given are read after
+  // columns to add, `Join` waits, and the paths given are read after
   // `delay` ms (another edit meanwhile waits again); the answer of a read in
   // flight is dropped. Neither the focus nor the field is touched.
   sourceEdited(delay) {
@@ -858,8 +858,8 @@ export class JoinDialog {
 
   // Enables what may be used now: nothing while it waits; the keys and the
   // columns to add once a table is read; `Dry run` once every key is
-  // picked; the save button and `結合` (`joinReady`) after a dry run, but
-  // neither `Dry run` nor `結合` while a save started here runs.
+  // picked; the save button and `Join` (`joinReady`) after a dry run, but
+  // neither `Dry run` nor `Join` while a save started here runs.
   update() {
     const locked = this.busy;
     const keysOff = locked || !this.read;
@@ -893,8 +893,8 @@ export class JoinDialog {
     for (const chooser of this.chooseButtons) chooser.disabled = locked || this.reading;
   }
 
-  // What the dialog waits for: a spinner named by the wait, and `中止`;
-  // once cancelled, `中止しています…` and `中止` disabled.
+  // What the dialog waits for: a spinner named by the wait, and `Abort`;
+  // once cancelled, `中止しています…` and `Abort` disabled.
   updateWait(locked) {
     this.spinner.hidden = !locked;
     this.spinner.setAttribute("aria-label", this.waiting === "check" ? "Dry run 中" : "結合中");
@@ -951,7 +951,7 @@ export class JoinDialog {
   }
 
   // Posts `body` to `url` with everything waiting for `waiting` (`"check"`
-  // or `"join"`), the spinner and `中止` shown; resolves to the answer once
+  // or `"join"`), the spinner and `Abort` shown; resolves to the answer once
   // it came (`post`), the conversions it ran over (`answered`).
   async wait(waiting, url, body) {
     this.waiting = waiting;
@@ -981,7 +981,7 @@ export class JoinDialog {
   }
 
   // Tries the join by the keys without joining: what it found shows, and
-  // `結合` and the save of the rows may follow.
+  // `Join` and the save of the rows may follow.
   async check() {
     if (this.checkButton.disabled) return;
     const keys = this.keys();
@@ -1023,7 +1023,7 @@ export class JoinDialog {
   }
 
   // Saves the rows of both tables of the dry run as `format`
-  // (`saves.js`), the columns picked; `Dry run` and `結合` wait until it is
+  // (`saves.js`), the columns picked; `Dry run` and `Join` wait until it is
   // written.
   async saveRows(format) {
     if (this.busy || this.checked === null || this.saves.running) return;

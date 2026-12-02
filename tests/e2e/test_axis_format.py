@@ -113,7 +113,7 @@ def test_the_format_of_y_labels_applies_without_aggregating(app_page: Page) -> N
     pick(dialog, "fixed", "0", True)
     dialog.locator("input[name=line]").fill("100000")
     dialog.get_by_role("button", name="追加").click()
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_visible()
     page.wait_for_function("() => document.querySelector('#plot .ytick text') !== null")
     settle(page)

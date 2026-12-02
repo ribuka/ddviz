@@ -197,7 +197,7 @@ def test_a_categorical_axis_sets_the_angle_alone(app_page: Page) -> None:
     assert page.evaluate(f"{FULL}.xaxis.range") == range_before
     urls = record(page)
     angle.fill("45")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     expect(dialog).to_be_visible()
     page.wait_for_function("() => document.getElementById('plot').layout.xaxis.tickangle === 45")
     settle(page)
@@ -205,7 +205,7 @@ def test_a_categorical_axis_sets_the_angle_alone(app_page: Page) -> None:
     assert all("rotate(45" in label["transform"] for label in labels(page, "x")["labels"])
     # The settings of a numeric axis are not kept for a categorical one.
     assert page.evaluate(f"{FULL}.shapes.length") == 0
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
     assert all(AGGREGATING.search(u) for u in urls)
     assert not errors
@@ -269,12 +269,12 @@ def test_apply_ok_enter_cancel_and_esc(app_page: Page) -> None:
     place(page, "n", "x")
     place(page, "small", "y")
     settle(page)
-    dialog = set_angle(page, "x", "30", "適用")
+    dialog = set_angle(page, "x", "30", "Apply")
     expect(dialog).to_be_visible()
     page.wait_for_function("() => document.getElementById('plot').layout.xaxis.tickangle === 30")
     settle(page)
     dialog.locator("input[name=angle]").fill("60")
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
     page.wait_for_timeout(300)
     assert tick_angle(page, "xaxis") == 30
@@ -449,7 +449,7 @@ def test_a_turned_y_sets_the_left_margin(app_page: Page) -> None:
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog.locator("h2")).to_have_text("Y 軸: interest")
     expect(dialog.locator("input[name=angle]")).to_have_value("90")
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
     set_angle(page, "y", "-45")
     settle(page)
@@ -516,10 +516,10 @@ def test_the_strips_of_a_scrolled_grid_turn_their_labels(app_page: Page) -> None
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog.locator("h2")).to_have_text("X 軸: name")
     expect(dialog.locator("input[name=angle]")).to_have_value("60")
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     open_dialog(page, "y")
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog.locator("h2")).to_have_text("Y 軸: interest")
     expect(dialog.locator("input[name=angle]")).to_have_value("-30")
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     assert not errors

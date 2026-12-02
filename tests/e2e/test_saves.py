@@ -101,10 +101,10 @@ def test_a_save_shows_its_progress_and_is_cancelled_from_its_toast(app_page: Pag
     page.keyboard.press("Escape")
 
     with page.expect_request("**/api/plot-data/cancel") as cancelled:
-        toast.get_by_role("button", name="中止").click()
+        toast.get_by_role("button", name="Abort").click()
     assert cancelled.value.post_data_json == {"export": token}
     expect(toast.locator(".save-status")).to_have_text("中止しています…")
-    expect(toast.get_by_role("button", name="中止")).to_be_disabled()
+    expect(toast.get_by_role("button", name="Abort")).to_be_disabled()
     route.fulfill(status=409, content_type="application/json", body='{"cancelled": true}')
     expect(toast.locator(".save-status")).to_have_text("保存を中止しました")
     expect(toast.locator("progress")).to_be_hidden()
@@ -297,7 +297,7 @@ def test_the_windows_saves(app_page: Page) -> None:
     assert dash == pytest.approx(value, abs=0.01)
 
     with page.expect_request("**/api/saves/*/cancel"):
-        toast.get_by_role("button", name="中止").click()
+        toast.get_by_role("button", name="Abort").click()
     page.evaluate("(file) => window.ddvizSaved({file, saved: 'a.csv', size: 1234})", file)
     expect(toast.locator(".save-status")).to_have_text("ダウンロードに保存しました（a.csv）")
     expect(toast.locator("progress")).to_be_hidden()

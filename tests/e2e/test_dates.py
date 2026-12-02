@@ -394,7 +394,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(
     if column == "took":
         expect(dialog.locator(".axis-dialog-unit")).to_have_text(["秒", "秒", "秒"])
     # Left alone, the range applied moves no axis and asks nothing.
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     page.wait_for_timeout(300)
     assert page.evaluate(AXIS, key)["range"] == shown
     assert urls == []
@@ -472,7 +472,7 @@ def test_finer_ticks_of_a_temporal_y_widen_its_margin(app_page: Page) -> None:
     dialog = open_dialog(page, "y")
     dialog.locator("input[name=line]").fill("10:00:10")
     dialog.get_by_role("button", name="追加").click()
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     page.wait_for_timeout(600)
     assert urls == []
     dialog.locator("input[name=dtick]").fill("500")

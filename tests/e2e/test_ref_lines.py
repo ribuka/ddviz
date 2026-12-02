@@ -85,7 +85,7 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
 
     dialog = open_dialog(page, "y")
     add(dialog, "sigma", "2")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     settle(page)
     assert len(plots) == 1
     assert drawn(page) == expected(scatter_frame, 2)
@@ -93,7 +93,7 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
     # Another n is drawn from the statistics the result has.
     dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").click()
     add(dialog, "sigma", "3")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     page.wait_for_function(f"() => ({SHAPES})().some((s) => s[2] === '+3σ')")
     settle(page)
     assert len(plots) == 1

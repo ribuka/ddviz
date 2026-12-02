@@ -97,7 +97,7 @@ def set_opacity(page: Page, percent: str) -> None:
     """Apply the opacity of the inactive series in the dialog, and wait for the redraw."""
     open_preferences(page)
     page.locator(f'.prefs-item[data-key="{OPACITY}"] .prefs-text').fill(percent)
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     page.evaluate(FRAMES)
 
@@ -155,7 +155,7 @@ def test_the_column_list_searches_again_as_it_is(menu_page: Page) -> None:
     open_preferences(page)
     page.locator('.prefs-item[data-key="columns.max_listed"] .prefs-text').fill("3")
     with page.expect_request("**/api/columns?*") as asked:
-        page.get_by_role("button", name="適用").click()
+        page.get_by_role("button", name="Apply").click()
     assert "q=x" in asked.value.url
     assert "kind=numeric" in asked.value.url
     expect(page.locator(".prefs-dialog")).to_have_count(0)
@@ -197,7 +197,7 @@ def test_an_older_column_list_read_late_does_not_cover_the_new_one(menu_page: Pa
     page.wait_for_function("window.releaseBody !== null")
     open_preferences(page)
     page.locator('.prefs-item[data-key="columns.max_listed"] .prefs-text').fill("1")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     expect(page.locator("#columns .column")).to_have_count(shown)
     page.evaluate("window.releaseBody()")
@@ -219,7 +219,7 @@ def test_the_settings_of_the_start_do_not_undo_the_applied_ones(menu_page: Page)
     assert len(held) == 1
     open_preferences(page)
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("4")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     held[0].continue_()
     page.unroute("**/api/settings")
@@ -232,7 +232,7 @@ def test_the_settings_of_the_start_do_not_undo_the_applied_ones(menu_page: Page)
     bar.click(button="right")
     menu = page.locator(".scale-menu")
     menu.get_by_label("区間数").fill("5")
-    menu.get_by_role("button", name="適用").click()
+    menu.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_have_text("2 以上 4 以下の整数を入力してください")
     page.keyboard.press("Escape")
 
@@ -255,7 +255,7 @@ def test_the_limit_of_the_color_bins_follows_at_once(menu_page: Page) -> None:
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("4")
     plots = []
     page.on("request", lambda r: r.url.endswith("/api/plot") and plots.append(r.url))
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     page.evaluate(FRAMES)
     assert plots == []
@@ -263,7 +263,7 @@ def test_the_limit_of_the_color_bins_follows_at_once(menu_page: Page) -> None:
     page.locator("#legend .legend-title").click(button="right")
     menu = page.locator(".scale-menu")
     menu.get_by_label("区間数").fill("5")
-    menu.get_by_role("button", name="適用").click()
+    menu.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_have_text("2 以上 4 以下の整数を入力してください")
     page.keyboard.press("Escape")
 
@@ -322,7 +322,7 @@ def test_the_opacity_of_inactive_series_redraws_at_once(menu_page: Page, drawn: 
     # Cancel leaves the drawing and saves nothing.
     open_preferences(page)
     page.locator(f'.prefs-item[data-key="{OPACITY}"] .prefs-text').fill("60")
-    page.get_by_role("button", name="キャンセル").click()
+    page.get_by_role("button", name="Cancel").click()
     page.evaluate(FRAMES)
     assert page.evaluate(PAINTED_ALPHA) == default
     assert [c for c in calls(page) if c[0] == "save_settings"] == [
@@ -386,7 +386,7 @@ def test_preferences_open_on_the_chooser(page: Page) -> None:
     _serve_page(page, _CHOOSER)
     open_preferences(page)
     page.locator('.prefs-item[data-key="cache.max_gb"] .prefs-text').fill("2.5")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     assert calls(page) == [["settings"], ["save_settings", {"cache.max_gb": 2.5}]]
     assert focused(page) == "…"

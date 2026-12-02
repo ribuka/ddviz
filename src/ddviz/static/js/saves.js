@@ -347,7 +347,7 @@ export class Saves {
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "save-cancel";
-    cancel.textContent = "中止";
+    cancel.textContent = "Abort";
     cancel.addEventListener("click", () => this.cancel(save));
     progress.append(bar, cancel);
     root.append(head, line, progress);

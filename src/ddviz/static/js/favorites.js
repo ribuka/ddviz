@@ -194,7 +194,7 @@ export class FavoritesMenu {
       const prompt = document.createElement("div");
       prompt.className = "favorites-prompt";
       prompt.textContent = CHOOSE_TEXT;
-      menu.append(prompt, this.#menuButton("キャンセル", () => this.#choose(false)));
+      menu.append(prompt, this.#menuButton("Cancel", () => this.#choose(false)));
     } else {
       const save = this.#menuButton(SAVE_TEXT, () => this.#save());
       save.disabled = !this.saveEnabled();

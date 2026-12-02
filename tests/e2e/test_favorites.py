@@ -202,7 +202,7 @@ def test_a_fourth_save_overwrites_the_row_picked(app_page: Page) -> None:
     tag_thumbnails(page)
     pulled.get_by_role("menuitem", name=SAVE).click()
     expect(pulled.get_by_text(CHOOSE)).to_be_visible()
-    expect(pulled.get_by_role("menuitem", name="キャンセル")).to_be_visible()
+    expect(pulled.get_by_role("menuitem", name="Cancel")).to_be_visible()
     page.keyboard.press("Escape")
     expect(pulled.get_by_text(CHOOSE)).to_have_count(0)
     expect(pulled).to_be_visible()

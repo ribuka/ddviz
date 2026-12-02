@@ -78,7 +78,7 @@ def test_the_menu_has_no_fixed_counts_and_shows_the_number_applied(js_page: Page
 def test_apply_and_enter_cut_only_into_a_new_number(js_page: Page) -> None:
     """Apply or Enter closes the menu and cuts into the number typed, the way to cut kept; the number applied already cuts nothing."""
     _open(js_page, {"n": 7, "by": "rows"}, 100)
-    js_page.get_by_role("button", name="適用").click()
+    js_page.get_by_role("button", name="Apply").click()
     expect(js_page.locator(".scale-menu")).to_have_count(0)
     assert js_page.evaluate("window.picked") == []
     _open(js_page, {"n": 7, "by": "rows"}, 100)
@@ -96,7 +96,7 @@ def test_a_wrong_number_shows_the_error_and_cuts_nothing(js_page: Page) -> None:
     _open(js_page, None, 12)
     number = js_page.get_by_label("区間数")
     number.fill("13")
-    js_page.get_by_role("button", name="適用").click()
+    js_page.get_by_role("button", name="Apply").click()
     error = js_page.locator(".scale-menu-count-error")
     expect(error).to_have_text("2 以上 12 以下の整数を入力してください")
     expect(number).to_be_focused()
@@ -132,7 +132,7 @@ def test_without_a_limit_of_2_or_more_the_number_is_off(
     _open(js_page, {"n": 7, "by": "values"}, limit)
     menu = js_page.locator(".scale-menu")
     expect(menu.get_by_label("区間数")).to_be_disabled()
-    expect(menu.get_by_role("button", name="適用")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Apply")).to_be_disabled()
     expect(menu.locator(".scale-menu-count-note")).to_have_text(note)
     menu.get_by_text("連続（グラデーション）").click()
     assert js_page.evaluate("window.picked") == [None]
@@ -150,7 +150,7 @@ def test_the_error_keeps_the_menu_in_the_window(js_page: Page) -> None:
     )
     menu = js_page.locator(".scale-menu")
     js_page.get_by_label("区間数").fill("101")
-    js_page.get_by_role("button", name="適用").click()
+    js_page.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_be_visible()
     box = menu.bounding_box()
     assert box["y"] >= 0
