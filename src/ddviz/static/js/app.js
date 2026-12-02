@@ -34,7 +34,7 @@ import { JOIN_ONCE, JoinDialog, comparingText, joinedText } from "./joindialog.j
 import { ImageLayers, closeImages, loadImages } from "./layers.js";
 import { fitBottom, fitMargin, MARGIN_BOTTOM, MARGIN_LEFT, neededBottom, neededMargin } from "./leftmargin.js";
 import { LeftPane } from "./leftpane.js";
-import { Legend } from "./legend.js";
+import { emptyLevels, Legend } from "./legend.js";
 import { levelText } from "./names.js";
 import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
@@ -413,11 +413,12 @@ const PLOT_CONFIG = {
 // to scroll scrolls: the larger figure drawn while a new size is aggregated
 // would otherwise leave scroll bars over a grid that fits. The legend shows
 // its levels (`Legend.set`: other series than the legend's start with every
-// level active), unless `legend` is false: the legend then stays as it is,
-// for a result that only stands in until another comes.
+// level active) with the marks of the levels without rows (`emptyLevels`),
+// unless `legend` is false: the legend then stays as it is, for a result
+// that only stands in until another comes.
 function setCurrent(meta, { legend: withLegend = true } = {}) {
   current = meta;
-  if (withLegend) legend.set(meta);
+  if (withLegend) legend.set(meta, emptyLevels(meta, overviewOf(meta)));
   elementBar.setPointsText(markerSizeText(meta));
   elementBar.setLineText(meta.line_width === null ? null : `${meta.line_width} px`);
   stage.classList.toggle("scrolls", meta.scroll);
@@ -492,6 +493,13 @@ function showImages(meta, bitmaps) {
   shownImages = bitmaps;
   layers.set(meta, bitmaps);
   releaseImages(old);
+}
+
+// Returns the meta of the overview when it is of the filter of a result (its
+// meta), whose marks of the levels without rows a view keeps
+// (`emptyLevels`); null for a view of another filter.
+function overviewOf(meta) {
+  return overview !== null && filtersKey(overview.meta.filters) === filtersKey(meta.filters) ? overview.meta : null;
 }
 
 // Keeps `next` as the overview and frees the old overview's images unless drawn.

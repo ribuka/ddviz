@@ -281,6 +281,18 @@ class View:
         it shows. A column whose given range is of other levels than those
         the view draws takes its automatic range instead (the bands of the
         levels drawn); one left out keeps the range given.
+    empty_levels : dict of str to list of int or None
+        For a view of another filter than the overview's, the index of each
+        level without a row among the rows of the local filter, of the
+        ``"color"`` and ``"symbol"`` roles (those of
+        `ScatterSpec.kept_level_roles`; none for the others), known from a
+        view of that filter: the legend marks them
+        (``static/js/legend.js``). None when not known, or for the
+        overview's filter, whose legend marks the levels the overview draws
+        nothing of.
+    find_empty_levels : bool
+        Whether the worker finds ``empty_levels`` over the rows of the
+        local filter.
     """
 
     x_ranges: list[list[float] | None]
@@ -300,6 +312,8 @@ class View:
     find_color_scale: bool = False
     find_cuts: list[str] = field(default_factory=list)
     range_levels: dict[str, list[str]] = field(default_factory=dict)
+    empty_levels: dict[str, list[int]] | None = None
+    find_empty_levels: bool = False
 
 
 @dataclass(frozen=True)
@@ -621,6 +635,29 @@ class ScatterSpec:
             elif role not in kept:
                 roles.append(role)
         return roles
+
+    def kept_level_roles(self) -> list[str]:
+        """Return the categorical color and symbol roles whose levels are those of every row by the user's setting.
+
+        Returns
+        -------
+        list of str
+            ``"color"`` with `keep_unfiltered_color_levels` and ``"symbol"``
+            with `keep_unfiltered_symbol_levels`, for a column neither a
+            gradient nor cut into intervals: their levels stay those of
+            every row whatever the local filter, so some may have no row
+            among those it keeps.
+        """
+        numeric = {"color"} if self.gradient else set()
+        numeric |= set(self.binned)
+        return [
+            role
+            for role, keep in (
+                ("color", self.keep_unfiltered_color_levels),
+                ("symbol", self.keep_unfiltered_symbol_levels),
+            )
+            if keep and getattr(self, role) is not None and role not in numeric
+        ]
 
     def filters_color(self) -> bool:
         """Return whether the color levels are found over the rows of the local filter.

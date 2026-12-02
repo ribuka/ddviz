@@ -246,6 +246,43 @@ def test_kept_color_levels_stay_with_another_filter(manifest: PlotManifest) -> N
     assert selected.keep_unfiltered_color_levels
 
 
+def test_a_view_of_another_filter_finds_the_kept_levels_without_rows_unless_known(
+    manifest: PlotManifest,
+) -> None:
+    """A view of another filter than the overview's asks the worker for the kept color levels without rows, unless a view of that filter gives them; the overview's filter, the overview and the levels of the filter ask for none."""
+    kept = replace(
+        manifest, spec=replace(manifest.spec, keep_unfiltered_color_levels=True)
+    )
+    filters = [Filter(column="label", levels=["r1"])]
+    files = {"label": ["l.parquet"]}
+
+    def view(of: PlotManifest, given: list, **options: object) -> object:
+        return resized_spec(of, 400, 300, given, files, [[0, 1]], [[0, 1]], **options).view
+
+    other = view(kept, filters, zoomed=True)
+    assert other.find_empty_levels
+    assert other.empty_levels is None
+    # The overview's filter: the legend keeps the overview's marks.
+    same = view(kept, [], zoomed=True)
+    assert not same.find_empty_levels
+    assert same.empty_levels is None
+    # The overview of another filter marks what it draws nothing of.
+    whole = view(kept, filters)
+    assert not whole.find_empty_levels
+    assert whole.empty_levels is None
+    # A view of that filter gives them to the next views.
+    known = replace(
+        kept,
+        spec=replace(kept.spec, filters=filters),
+        empty_levels={"color": [0, 2], "symbol": []},
+    )
+    taken = view(kept, filters, zoomed=True, known=known)
+    assert not taken.find_empty_levels
+    assert taken.empty_levels == {"color": [0, 2], "symbol": []}
+    # Levels of the rows of the filter have rows: none to find.
+    assert not view(manifest, filters, zoomed=True).find_empty_levels
+
+
 def test_the_automatic_ranges_come_from_a_result_of_the_filter(
     manifest: PlotManifest,
 ) -> None:

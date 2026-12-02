@@ -420,6 +420,13 @@ class FigureMeta(TypedDict):
     # color level ``s // shapes`` (of ``series``) and symbol level
     # ``s % shapes``.
     symbol: dict | None
+    # For a view of another filter than the overview's, the color levels
+    # (of ``series``) and symbol levels without a row among the rows of the
+    # filter, of the roles that keep the levels of every row: the legend
+    # marks them (``static/js/legend.js``). None for the overview and the
+    # views of its filter, whose legend marks what the overview draws
+    # nothing of (`ddviz.shared.scatter.View.empty_levels`).
+    empty_levels: dict[str, list[int]] | None
     # Size in pixels of the markers of every series
     # (`ddviz.shared.shapes.marker`); a symbol level may have its own
     # (`symbol.sizes`).
@@ -722,6 +729,7 @@ def _meta(
         cut_columns={r: getattr(spec, r) for r in drawn_cuts(manifest)},
         cuts_kept=bool(spec.kept_cuts),
         symbol=_symbol(manifest),
+        empty_levels=manifest.empty_levels,
         marker_size=spec.shape_size,
         line_width=spec.line_width,
         line_aggregation=None if spec.line_width is None else spec.line_aggregation,

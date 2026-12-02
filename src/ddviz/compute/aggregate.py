@@ -18,7 +18,7 @@ from ddviz.compute.boxes import (
     is_outlier,
     outlier_position,
 )
-from ddviz.compute.found import Found, find
+from ddviz.compute.found import Found, empty_levels, find
 from ddviz.compute.foundranges import LogAxes, log_axes
 from ddviz.compute.lines import VALUE as LINE_VALUE
 from ddviz.compute.lines import LinePixels, line_frame, line_pixels
@@ -144,6 +144,12 @@ class Aggregation:
         The role (``"x"`` or ``"y"``) and the name of each column on a log
         axis with a finite value that is not positive among the rows of
         the local filter: rows not drawn in its panels.
+    empty_levels : dict or None
+        For a view of another filter than the overview's, the index of each
+        level without a row among the rows of the filter of the color and
+        symbol roles that keep the levels of every row
+        (`ddviz.compute.found.empty_levels`); None otherwise, and when only
+        the selection was aggregated.
     """
 
     grid: BinGrid
@@ -167,6 +173,7 @@ class Aggregation:
     nonpositive: list[tuple[str, str]] = field(default_factory=list)
     lines: LinePixels | None = None
     line_values: pl.Series | None = None
+    empty_levels: dict[str, list[int]] | None = None
 
 
 def _bin_expr(value: pl.Expr, bounds: tuple[float, float], n: int) -> pl.Expr:
@@ -455,6 +462,9 @@ def aggregate(
         nonpositive=logs.nonpositive,
         lines=lines,
         line_values=line_values,
+        empty_levels=None
+        if selection_only
+        else empty_levels(spec, roles, found.all_levels, progress),
     )
 
 

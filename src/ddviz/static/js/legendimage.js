@@ -1,8 +1,8 @@
 // The legend drawn on a canvas, for a copied graph image (`plotimage.js`):
 // the entries the page's legend shows (`Legend.entries`, legend.js), every
 // one of them, laid out as app.css lays them out in the side pane. A name
-// longer than `MAX_WIDTH` ends in "…", as in the side pane.
-import { EMPTY_NOTE } from "./legend.js";
+// longer than `MAX_WIDTH` ends in "…", as in the side pane; that of a level
+// without rows is grayed and struck through, as there.
 import { shapeCanvas } from "./shapepanel.js";
 
 // The side pane's font (app.css, body) and colors (`--text`,
@@ -26,6 +26,9 @@ const BAR = 160;
 const BAR_MARGIN = 6;
 const STRIP = 16;
 const TICKS_LEFT = BAR_MARGIN + STRIP + 6;
+// Thickness of the line through a level's name without rows (app.css,
+// `line-through`).
+const STRIKE = 1;
 // Widest a legend gets; longer names are cut.
 export const MAX_WIDTH = 360;
 const SIDE = 4;
@@ -48,9 +51,7 @@ export function legendLayout(ctx, entries) {
       y += 2 + LINE + TITLE_GAP;
     } else if (entry.type === "item") {
       ctx.font = `13px ${FONT}`;
-      const note = entry.empty ? ` ${EMPTY_NOTE}` : "";
-      const room = MAX_WIDTH - NAME_LEFT - SIDE - ctx.measureText(note).width;
-      const text = fitText(ctx, entry.text, room) + note;
+      const text = fitText(ctx, entry.text, MAX_WIDTH - NAME_LEFT - SIDE);
       width = Math.max(width, NAME_LEFT + ctx.measureText(text).width + SIDE);
       rows.push({ entry, y, height: ITEM, text });
       y += ITEM;
@@ -60,11 +61,6 @@ export function legendLayout(ctx, entries) {
       width = Math.max(width, TICKS_LEFT + ticks + BAR_MARGIN);
       rows.push({ entry, y: y + 4, height: BAR, text: null });
       y += 4 + BAR + 4;
-    } else {
-      ctx.font = `13px ${FONT}`;
-      width = Math.max(width, ctx.measureText(EMPTY_NOTE).width + 2 * SIDE);
-      rows.push({ entry, y, height: ITEM, text: EMPTY_NOTE });
-      y += ITEM;
     }
     previous = entry;
   }
@@ -99,6 +95,9 @@ export function drawLegend(ctx, layout, x, y) {
       ctx.font = `13px ${FONT}`;
       ctx.fillStyle = entry.empty ? EMPTY : TEXT;
       ctx.fillText(text, x + NAME_LEFT, middle);
+      if (entry.empty) {
+        ctx.fillRect(x + NAME_LEFT, Math.round(middle) - STRIKE / 2, ctx.measureText(text).width, STRIKE);
+      }
     } else if (entry.type === "bar") {
       const left = x + BAR_MARGIN;
       const barTop = y + top;
@@ -119,10 +118,6 @@ export function drawLegend(ctx, layout, x, y) {
       ctx.textBaseline = "bottom";
       ctx.fillText(lo, x + TICKS_LEFT, barTop + height);
       ctx.textBaseline = "middle";
-    } else {
-      ctx.font = `13px ${FONT}`;
-      ctx.fillStyle = EMPTY;
-      ctx.fillText(text, x + SIDE, middle);
     }
   }
   ctx.restore();

@@ -106,3 +106,55 @@ def test_point_order_puts_the_missing_level_behind_the_series_of_the_same_activi
     # A real "(null)" string is an ordinary level.
     assert result["text"]["points"] == result["text"]["order"] == [1, 0]
     assert result["none"]["points"] == result["none"]["order"] == [1, 0, 2]
+
+
+def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_another_filter(js_page: Page) -> None:
+    """`emptyLevels` takes the levels the overview of the filter draws nothing of, whatever a view of its levels draws, or else the levels the server found; an item marked has its name alone and the reason in its tooltip."""
+    result = js_page.evaluate(
+        """async () => {
+          const { emptyLevels, Legend } = await import("/static/js/legend.js");
+          const meta = (images, found = null) => ({
+            series: ["a", "b", "c"],
+            symbol: { column: "s", levels: ["p", "q"], kernels: [[[1]], [[1]]] },
+            colors: Array(3).fill("#123456"),
+            color: { column: "g", kind: "levels", shapes: 2 },
+            images,
+            line_images: [],
+            panels: [],
+            grid: { n_series: 6 },
+            empty_levels: found,
+          });
+          // The overview draws a with p and b with p: c and q have no rows.
+          const overview = meta([{}, null, {}, null, null, null]);
+          // A view draws a with p alone.
+          const view = meta([{}, null, null, null, null, null]);
+          const sets = (empty) => ({ color: [...empty.color], shape: [...empty.shape] });
+          const element = document.createElement("div");
+          document.body.append(element);
+          const legend = new Legend(element, () => {}, () => {}, () => {});
+          legend.set(view, emptyLevels(view, overview));
+          const items = [...element.querySelectorAll(".legend-item")].map((item) => ({
+            empty: item.classList.contains("empty"),
+            text: item.textContent,
+            title: item.title,
+          }));
+          element.remove();
+          return {
+            overview: sets(emptyLevels(overview, overview)),
+            view: sets(emptyLevels(view, overview)),
+            other: sets(emptyLevels(meta(view.images, { color: [1], symbol: [0] }), null)),
+            none: sets(emptyLevels(view, null)),
+            // Intervals of another scale (kept by the lock): the same indexes are other levels.
+            rescaled: sets(emptyLevels({ ...view, color: { ...view.color, scale: { breaks: [0, 1] } } }, overview)),
+            items,
+          };
+        }"""
+    )
+    assert result["overview"] == {"color": [2], "shape": [1]}
+    assert result["view"] == result["overview"]
+    assert result["other"] == {"color": [1], "shape": [0]}
+    assert result["none"] == {"color": [], "shape": []}
+    assert result["rescaled"] == {"color": [], "shape": []}
+    assert [i["empty"] for i in result["items"]] == [False, False, True, False, True]
+    assert [i["text"] for i in result["items"]] == ["a", "b", "c", "p", "q"]
+    assert result["items"][2]["title"] == "c\n全体の範囲に描く行が無い"

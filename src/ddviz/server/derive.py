@@ -130,6 +130,8 @@ def _view(
     role_cuts: dict[str, dict] | None = None,
     axis_levels: dict[str, list[str]] | None = None,
     range_levels: dict[str, list[str]] | None = None,
+    empty_levels: dict[str, list[int]] | None = None,
+    find_empty_levels: bool = False,
 ) -> View:
     """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines and statistics of the reference lines.
 
@@ -164,6 +166,9 @@ def _view(
     same filter are those of other panels when the cuts or the axis levels
     differ from the result's: the worker finds them again. A zoom keeps the
     statistics of the overview, so that the lines stay where they are.
+    The levels without rows of the roles that keep the levels of every row
+    are `empty_levels`, or found by the worker with `find_empty_levels`
+    (`ddviz.shared.scatter.View.empty_levels`).
     """
     levels = manifest.all_levels
     cuts, color_range = manifest.cuts, manifest.color_range
@@ -223,6 +228,8 @@ def _view(
         find_axis_levels=find_axis_levels,
         find_color_scale=numeric and scale is None,
         find_cuts=find_cuts,
+        empty_levels=empty_levels,
+        find_empty_levels=find_empty_levels,
         range_levels=dict(range_levels or {}),
     )
 
@@ -266,6 +273,7 @@ def resized_spec(
     color_scale: dict | None = None,
     cuts: dict[str, dict] | None = None,
     range_levels: dict[str, list[str]] | None = None,
+    zoomed: bool = False,
 ) -> ScatterSpec:
     """Return the spec of the overview for other ranges, size or filter, reusing its levels.
 
@@ -289,6 +297,12 @@ def resized_spec(
     unless it is that of the filter. The cuts of the numeric symbol, row
     and col columns (`drawn_cuts`) are found so too, role by role, or kept
     by the page (`cuts`, `ddviz.shared.scatter.ScatterSpec.kept_cuts`).
+    A view of another filter than the overview's (`zoomed`) tells the
+    levels without a row among the rows of its filter of the color and
+    symbol roles that keep the levels of every row
+    (`ddviz.shared.scatter.View.empty_levels`): those of `known`, or else
+    found by the worker. The legend marks them; the overview's own marks
+    are of the levels it draws nothing of (``static/js/legend.js``).
 
     Parameters
     ----------
@@ -323,6 +337,9 @@ def resized_spec(
         whose range it gives (`ddviz.server.plotoptions.parse_range_levels`):
         a range of other levels than those drawn becomes the automatic one
         (`ddviz.shared.scatter.View.range_levels`).
+    zoomed : bool, optional
+        Whether the spec is of a view of the ranges the page gives, not of
+        the overview.
 
     Returns
     -------
@@ -342,9 +359,12 @@ def resized_spec(
     same = spec.filters == filters
     filter_levels = None
     auto = manifest if same else None
+    known_empty = None
     if known is not None and known.spec.filters == filters:
         filter_levels = {r: known.all_levels[r] for r in spec.levels_of_filter()}
         auto = known
+        known_empty = known.empty_levels
+    other_view = zoomed and not same
     # The one band is no column: it is the same for every filter. So are the
     # levels of every row of an axis column that keeps them: the view does
     # not find them again among the rows of its filter.
@@ -379,6 +399,8 @@ def resized_spec(
             own_cuts | cuts,
             known_axes,
             range_levels,
+            known_empty if other_view else None,
+            other_view and known_empty is None and bool(spec.kept_level_roles()),
         ),
     )
 

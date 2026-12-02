@@ -35,6 +35,13 @@ ROWS = 3000
 KEEP = '.zone-menu [data-item="keep-levels"]'
 NULL_ROWS = '.zone-menu [data-item="null-rows"]'
 LEGEND_NAMES = "#legend .legend-item .legend-name"
+# The items marked without rows (Issue #449).
+EMPTY_ITEMS = "#legend .legend-item.empty"
+# Whether each item is marked without rows, and the line and color of its name.
+NAME_STYLES = """() => [...document.querySelectorAll('#legend .legend-item')].map((item) => {
+  const style = getComputedStyle(item.querySelector('.legend-name'));
+  return { empty: item.classList.contains('empty'), line: style.textDecorationLine, color: style.color };
+})"""
 # The background of each color item's swatch.
 SWATCHES = """() => [...document.querySelectorAll('#legend .legend-item .swatch')].map(
   (s) => getComputedStyle(s).backgroundColor)"""
@@ -243,6 +250,64 @@ def test_the_levels_of_the_filter_and_the_menu_item(app_page: Page) -> None:
     assert errors == []
 
 
+def test_a_zoom_and_a_pan_mark_no_level_without_rows(app_page: Page) -> None:
+    """A zoom and a pan that leave 20 of the 30 levels without rows in the view mark none of them, and keep the colors (Issue #449)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="half")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "s", "color")
+    expect(page.locator(LEGEND_NAMES)).to_have_count(30)
+    colors = page.evaluate(SWATCHES)
+    # Rows 0 to 9 have s1 to s10; rows 1000 to 1009, s11 to s20.
+    zoom(page, 0, 9.5)
+    expect(page.locator(EMPTY_ITEMS)).to_have_count(0)
+    assert page.evaluate(SWATCHES) == colors
+    zoom(page, 1000, 1009.5)
+    expect(page.locator(EMPTY_ITEMS)).to_have_count(0)
+    assert page.evaluate(SWATCHES) == colors
+    assert errors == []
+
+
+def test_kept_marks_are_struck_through_and_stay_over_a_zoom(app_page: Page) -> None:
+    """On, the 25 levels the filter leaves out are grayed and struck through without a note; a zoom that leaves 2 of the 5 others without rows in the view keeps those marks, and another filter while zoomed brings its own with the view (Issue #449)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="half")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "s", "color")
+    every = [f"s{i}" for i in range(1, 31)]
+    add_filter(page, "s")
+    kept = ["s2", "s4", "s6", "s8", "s10"]
+    tick(page, "s", kept)
+    open_color_menu(page)
+    with page.expect_response("**/api/plot") as plotted:
+        page.locator(KEEP).click()
+    assert plotted.value.ok
+    page.wait_for_function(SETTLED)
+    marked = page.locator(f"{EMPTY_ITEMS} .legend-name")
+    expect(marked).to_have_text([level for level in every if level not in kept])
+    expect(page.locator("#legend")).not_to_contain_text("行なし")
+    styles = page.evaluate(NAME_STYLES)
+    assert all(s["line"] == "line-through" for s in styles if s["empty"])
+    assert all(s["line"] == "none" for s in styles if not s["empty"])
+    assert {s["color"] for s in styles if s["empty"]}.isdisjoint(
+        s["color"] for s in styles if not s["empty"]
+    )
+
+    # Rows 0 to 5 have s1 to s6: s8 and s10 have no rows in the view.
+    zoom(page, 0, 5.5)
+    expect(marked).to_have_text([level for level in every if level not in kept])
+    with page.expect_response("**/api/view") as answered:
+        box(page, "s", "s10").uncheck()
+    assert answered.value.ok
+    page.wait_for_function(SETTLED)
+    expect(marked).to_have_text([level for level in every if level not in kept[:-1]])
+    assert errors == []
+
+
 def test_kept_levels_keep_the_colors_of_every_row(app_page: Page) -> None:
     """On, the 30 levels stay with the 25 the filter leaves out marked without rows, in their colors of every row; the setting stays over a removed column and a zoom, and a reload turns it off."""
     page = app_page
@@ -271,7 +336,7 @@ def test_kept_levels_keep_the_colors_of_every_row(app_page: Page) -> None:
     page.wait_for_function(SETTLED)
     expect(page.locator(LEGEND_NAMES)).to_have_text(every)
     items = page.locator("#legend .legend-item")
-    expect(items.filter(has_text="（行なし）")).to_have_count(25)
+    expect(page.locator(EMPTY_ITEMS)).to_have_count(25)
     for level in kept:
         expect(items.filter(has=page.get_by_text(level, exact=True))).not_to_have_class(
             re.compile(r"\bempty\b")
