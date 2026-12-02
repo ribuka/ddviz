@@ -485,7 +485,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `api_source.py`、`api_plot.py`、`api_selection.py` | エンドポイント（列、描画とホバー、範囲選択と表）。部品を引数に取って `APIRouter` を返す |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |
-| `exporting.py` | 走っているデータの保存の書き出し（`Exporting`）：表のページを断るか、中止をプールの kill にするか（2026-11-15。Issue #194） |
+| `exporting.py` | 走っているデータの保存の書き出し（`Exporting`）：表のページを断るか、中止をプールの kill にするか。書き出しのタスクは `Exporting.run` を通る（2026-11-15。Issue #194。`Exporting.run` は 2026-12-02。Issue #436） |
 | `flags.py`、`api_flags.py` | フラグ列の定義（`Flag`、式のフラグの `ExpressionFlag`）、作るときの検査と名前（`check_condition`、`check_labels`、`new_flag`。Issue #403。`read_expression_flag`。Issue #404）と、そのエンドポイント（`POST /api/flags`、`POST /api/flags/delete`、`POST /api/flags/check`、`POST /api/flags/expression`、`GET /api/flags/allowed`（Issue #414））。列を持つのは `Source`（2026-11-29。Issue #387。「フラグ列」） |
 | `joining.py` | 走っている結合のドライランか結合（`Joining`）：中止の印と、そのタスクをプールに渡しているか。各段のタスクは `Joining.run` を通る（2026-11-22。Issue #379。`exporting.py` と同じ形だが、印を見る場所と止め方が違うので別にした） |
 | `api_saves.py` | 窓が保存したファイルの操作（開く、フォルダーに表示、転送の中止）のエンドポイントと、窓が渡す `SaveActions` の型。窓のサーバーだけ（2026-11-15。Issue #194） |

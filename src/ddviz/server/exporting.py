@@ -4,10 +4,14 @@ The export runs in the table's pool, and a task given to that pool kills the
 one running (`ddviz.server.broker`): while an export runs, the pages of the
 selection table are refused (``GET /api/table`` answers 409 ``exporting``)
 so that the graph can be used without killing it. The page cancels its
-export by its token (``POST /api/plot-data/cancel``).
+export by its token (``POST /api/plot-data/cancel``). The export's task goes
+through `Exporting.run`.
 """
 
 from __future__ import annotations
+
+from ddviz.server.broker import Pool, TaskBroker, TaskEnd
+from ddviz.shared.tasks import Task
 
 
 class Exporting:
@@ -55,3 +59,34 @@ class Exporting:
             return False
         self.cancelled = True
         return self.submitted
+
+    async def run(self, broker: TaskBroker, task: Task, pool: Pool) -> TaskEnd | None:
+        """Run the export's task, unless the export is cancelled.
+
+        Parameters
+        ----------
+        broker : TaskBroker
+            Runs the task.
+        task : Task
+            The export's task.
+        pool : str
+            The pool to run it in.
+
+        Returns
+        -------
+        TaskEnd or None
+            Its end; None when the export was cancelled before the task was
+            given (the task does not run) or while it ran, whatever its end
+            (its output is removed).
+        """
+        if self.cancelled:
+            return None
+        self.submitted = True
+        try:
+            end = await broker.run(task, pool)
+        finally:
+            self.submitted = False
+        if self.cancelled:
+            end.discard()
+            return None
+        return end
