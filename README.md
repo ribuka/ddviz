@@ -42,7 +42,8 @@ Windows のリポジトリのルートで実行します。
 uv run --group build packaging/build.py
 ```
 
-- PyInstaller（onedir）で exe を作り、`dist\ddviz\` に出力します。設定は `dist\ddviz\config\`、WebView2 の SDK のライセンスと通知（`LICENSE-WebView2-SDK.txt`・`NOTICE.txt`）は `ddviz.exe` の横に置かれます。ネットからは何も取りません。
+- PyInstaller（onedir）で exe を作り、`dist\ddviz\` に出力します。設定は `dist\ddviz\config\`、WebView2 の SDK と .NET Standard の互換用の DLL のライセンスと通知（`LICENSE-WebView2-SDK.txt`・`LICENSE-NETStandard.txt`・`THIRD-PARTY-NOTICES-NETStandard.txt`・`NOTICE.txt`）は `ddviz.exe` の横に置かれます。ネットからは何も取りません。
+- .NET Framework 4.6.2（Windows Server 2016 の標準）でも窓を開けるよう、.NET Standard の互換用の DLL（`packaging\netfx\`）を pythonnet の `Python.Runtime.dll` の横に入れます。
 - WebView2 のランタイムは同梱しません。`ddviz.exe` は、横に `webview2\` のフォルダ（固定版）があればそれを、無ければ PC にインストールされた WebView2 のランタイムを使います。
 - 配布するときは `dist\ddviz` フォルダごと zip にして渡します。起動は `ddviz.exe` です。
 
