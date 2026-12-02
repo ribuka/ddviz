@@ -608,6 +608,14 @@ E2E テスト（2026-10-30 決定）：
 - ページを再読み込みした後は、列の一覧の行が出る（`expect(page.locator("#columns .column").first).to_be_visible()`）のを待ってから列の検索欄を操作する（`test_search_history.py` の `reload_bound`。2026-12-02。Issue #434 の PR の CI で `test_search_history.py::test_placing_a_found_column_keeps_its_keyword` が 3 回続けて落ちた）。`app.js` は先頭で `await fetch("/api/initial-draw")` してから検索欄に履歴などのハンドラを付けるので、`page.reload()` が返る（load イベント）時点では付いていないことがある。そこで `focus()` すると、focus のハンドラが無いので履歴の `GET /api/search-history` が出ず、一覧が出ない。CI の失敗のトレースでは、`reload` の完了の 5ms 後に `focus`、その後に最初の `/api/columns` が出ていた。`/api/initial-draw` を 700ms 遅らせると、待たないテストは履歴が 0 件、列を待つテストは 1 件になり、手元で再現した。
 - E2E の時間（2026-11-12、手元の Windows 11、全 161 件）：固定の待ちを上のように変える前は 1025 秒（テストの本体 847 秒のうち `wait_for_timeout` が 444 秒。`wait_idle` の 400ms が 528 回で 211 秒、`settle` が 110 秒、ダブルクリックの前が約 75 秒）。変えた後は 673〜678 秒（2 回とも全件成功）。CI（ubuntu-latest）では変える前が 1178〜1336 秒だった。
 
+#### README と文書の書き方（2026-12-03 決定）
+
+- README、`docs/`、agent 向けの文書（`AGENTS.md`、`.agents/docs/`）の書き方は `.agents/docs/docs.md` に書く。`AGENTS.md` には、いつ読むかを添えたリンクだけを置く（「Docs」の節）。
+  - root の README には、何か・どう試すか（コピペで動くコマンド）・詳細はどこか（`docs/` へのリンク）だけを書く。使い方はコメント付きのコードブロックで示し、本文は箇条書きにする。
+  - 理由：root の README に仕様書並みの細部を書くと、伝えたいことが埋もれる（ユーザー判断）。openai/codex（README は Quickstart と `docs/` へのリンクだけ）、biomejs/biome（AGENTS.md は全タスク共通のルールだけで、詳細は skill に分ける）、adobe/ai-repo-harness-guide（重複させずにリンクする）、astral-sh/uv（AGENTS.md が 1 行ずつの箇条書き）の書き方を参考にした。
+- `.agents/docs/docs.md` には ddviz 固有の内容を書かない。理由：ほかのリポジトリにもそのままコピーして使う（ユーザー判断）。`~/.claude/CLAUDE.md` に書く案は、Claude Code 以外の agent から読めないので採らない。
+- `docs/spec.md` は決定の記録で、理由や確かめたことを 1 項目に詳しく書く。`.agents/docs/docs.md` の「1 項目 1 行」より、この文書の書き方（`AGENTS.md`）を優先する（`.agents/docs/docs.md` の冒頭の「リポジトリ固有の決まりが優先」）。
+
 #### 版（2026-10-30 決定）
 
 - 版はリポジトリの直下の `VERSION` の 1 か所にだけ書く。`pyproject.toml` は `dynamic = ["version"]` にし、hatch が `VERSION` から読む。

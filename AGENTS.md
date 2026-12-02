@@ -38,6 +38,10 @@
 - Coding rules: [.agents/docs/js.md](.agents/docs/js.md)
 - Run JS unit tests (needs Chrome): `uv run -m pytest -m js --tb=short -q`
 
+## Docs
+
+- Writing READMEs and docs (read before editing any README.md, a file under docs/, AGENTS.md, or a file under .agents/docs/): [.agents/docs/docs.md](.agents/docs/docs.md)
+
 ## Github
 
 - Commit: [.agents/docs/commit.md](.agents/docs/commit.md)
