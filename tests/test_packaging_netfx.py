@@ -18,9 +18,9 @@ NETFX = PACKAGING / "netfx"
 
 # The files of build/net461/lib in the nupkg of NETStandard.Library.NETFramework
 # 2.0.0-preview2-25405-01: the SHA-256 of the lines
-# "<name> <SHA-256 of the file>\n", sorted by name.
+# "<name> <SHA-256 of the file>\n", sorted by name (code point order).
 _N_DLLS = 96
-_SET_SHA256 = "d03f3e84ea78344610a4817dc22f4db32008c069170a12ecd2a03b6ef37fd306"
+_SET_SHA256 = "4bebb1709f1a0b7b9d5737bf3d0d6aa080b3fa1b4d244fa4521f4dac2907985c"
 _NOTICES = (
     "LICENSE-WebView2-SDK.txt",
     "LICENSE-NETStandard.txt",
@@ -30,10 +30,14 @@ _NOTICES = (
 
 
 def _set_digest(folder: Path) -> str:
-    """Return the SHA-256 of the names and SHA-256s of the DLLs in `folder`."""
+    """Return the SHA-256 of the names and SHA-256s of the DLLs in `folder`.
+
+    The lines are sorted by name as a string: paths sort without case on
+    Windows and with it elsewhere.
+    """
     lines = "".join(
         f"{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}\n"
-        for p in sorted(folder.glob("*.dll"))
+        for p in sorted(folder.glob("*.dll"), key=lambda p: p.name)
     )
     return hashlib.sha256(lines.encode()).hexdigest()
 
