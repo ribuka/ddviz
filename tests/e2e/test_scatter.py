@@ -256,7 +256,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     # A good number with blanks and leading zeros, by the apply button: one to a row.
     field.fill(" 01 ")
     expect(error).to_be_hidden()
-    form.get_by_role("button", name="適用").click()
+    form.get_by_role("button", name="Apply").click()
     expect(form).to_have_count(0)
     wait_top_row(page, 1)
     page.wait_for_function(SETTLED)
@@ -1116,7 +1116,7 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
     expect(number).to_have_value("4")
     # A wrong number keeps the menu with the error, and asks nothing.
     number.fill("101")
-    menu.get_by_role("button", name="適用").click()
+    menu.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_have_text(
         "2 以上 100 以下の整数を入力してください"
     )
@@ -1153,7 +1153,7 @@ def test_the_number_of_intervals_goes_up_to_the_setting(app_page: Page) -> None:
     bar.click(button="right")
     menu = page.locator(".scale-menu")
     menu.get_by_label("区間数").fill("13")
-    menu.get_by_role("button", name="適用").click()
+    menu.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_have_text(
         "2 以上 12 以下の整数を入力してください"
     )
@@ -1174,7 +1174,7 @@ def _number_is_off(page: Page, note: str) -> None:
     bar.click(button="right")
     menu = page.locator(".scale-menu")
     expect(menu.get_by_label("区間数")).to_be_disabled()
-    expect(menu.get_by_role("button", name="適用")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Apply")).to_be_disabled()
     expect(menu.locator(".scale-menu-count-note")).to_have_text(note)
     expect(menu.get_by_text("連続（グラデーション）", exact=True)).to_be_enabled()
     page.keyboard.press("Escape")
@@ -1319,7 +1319,7 @@ def test_points_are_circles_sized_by_the_legend_and_the_color_bar(
     box = menu.bounding_box()
     assert box["y"] >= 0 and box["y"] + box["height"] <= 240
     expect(menu.get_by_text("15 px", exact=True)).not_to_be_in_viewport()
-    for item in (menu.get_by_label("区間数"), menu.get_by_role("button", name="適用")):
+    for item in (menu.get_by_label("区間数"), menu.get_by_role("button", name="Apply")):
         item.scroll_into_view_if_needed()
         expect(item).to_be_in_viewport()
 
@@ -1911,7 +1911,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     dialog.locator("input[name=line]").fill("0.25")
     dialog.get_by_role("button", name="追加").click()
     expect(dialog.locator(".axis-dialog-line")).to_have_count(1)
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     expect(page.locator("#status")).to_contain_text("表示範囲に")
     page.wait_for_function(SETTLED)
     expect(dialog).to_be_visible()
@@ -1947,7 +1947,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     field.fill("-0.5")
     field.press("Enter")
     expect(dialog.locator(".axis-dialog-line-value")).to_have_text(["-0.5"])
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     page.wait_for_function(
         f"{full}.shapes.length === 2 && {full}.shapes.every((s) => s.y0 === -0.5)"
     )
@@ -2018,7 +2018,7 @@ def test_the_strips_of_a_scrolled_grid_open_the_axis_dialog(app_page: Page) -> N
         ]
         # The fields hold the very numbers of the range.
         assert values == shown
-        dialog.get_by_role("button", name="キャンセル").click()
+        dialog.get_by_role("button", name="Cancel").click()
         expect(dialog).to_have_count(0)
 
 
@@ -2027,7 +2027,7 @@ def apply_color_bins(page: Page, opener: Locator, text: str) -> None:
     opener.click(button="right")
     menu = page.locator(".scale-menu")
     menu.get_by_label("区間数").fill(text)
-    menu.get_by_role("button", name="適用").click()
+    menu.get_by_role("button", name="Apply").click()
     expect(menu).to_have_count(0)
 
 
@@ -2194,7 +2194,7 @@ def dialog_at(page: Page, x: float, y: float) -> str | None:
         return None
     expect(dialog).to_have_count(1)
     title = dialog.locator("h2").inner_text()
-    dialog.get_by_role("button", name="キャンセル").click()
+    dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
     return title
 

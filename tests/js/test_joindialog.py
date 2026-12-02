@@ -872,7 +872,7 @@ def test_the_columns_to_keep_leave_the_dry_run(dialog: Page) -> None:
 
 
 def _wait_state(page: Page) -> dict:
-    """Return the wait at the bottom: its spinner's name when shown, its text, whether `中止` is hidden and disabled, whether `キャンセル` is disabled, and the field of the error with whether it is a notice."""
+    """Return the wait at the bottom: its spinner's name when shown, its text, whether `Abort` is hidden and disabled, whether `Cancel` is disabled, and the field of the error with whether it is a notice."""
     return page.evaluate(
         """() => {
           const dialog = document.getElementById("join-under-test");
@@ -914,14 +914,14 @@ def _release(page: Page, status: int, body: dict | None = None) -> None:
 
 
 def _abort(page: Page, cancels: int) -> None:
-    """Press `中止` and wait for its `cancels`-th cancel to be sent."""
+    """Press `Abort` and wait for its `cancels`-th cancel to be sent."""
     page.locator("#join-under-test .join-abort").click()
     page.wait_for_function(f"window.cancels === {cancels}")
 
 
 @pytest.mark.parametrize("kind", list(WAITS))
 def test_a_wait_is_cancelled_and_the_dialog_stays(dialog: Page, kind: str) -> None:
-    """While a dry run or a join waits, `中止` sends the cancel and waits for its answer: a cancelled one brings the fields back, told plainly, the dialog open; キャンセル and Esc do nothing meanwhile.
+    """While a dry run or a join waits, `Abort` sends the cancel and waits for its answer: a cancelled one brings the fields back, told plainly, the dialog open; `Cancel` and Esc do nothing meanwhile.
 
     A cancelled dry run leaves none, `結合` off; a cancelled join leaves the dry run before, `結合` on.
     """
@@ -957,7 +957,7 @@ def test_a_wait_is_cancelled_and_the_dialog_stays(dialog: Page, kind: str) -> No
 
 @pytest.mark.parametrize("kind", list(WAITS))
 def test_a_wait_cancelled_too_late_ends_as_it_answers(dialog: Page, kind: str) -> None:
-    """A dry run or a join that answers done after `中止` was sent is taken as done: the dry run shows, the join closes the dialog."""
+    """A dry run or a join that answers done after `Abort` was sent is taken as done: the dry run shows, the join closes the dialog."""
     page = dialog
     _checked(page)
     _hold(page, kind)
@@ -973,7 +973,7 @@ def test_a_wait_cancelled_too_late_ends_as_it_answers(dialog: Page, kind: str) -
 
 
 def test_a_cancel_the_server_did_not_take_may_be_sent_again(dialog: Page) -> None:
-    """A cancel that does not reach the server gives `中止` back; a refused wait then shows its reason in red."""
+    """A cancel that does not reach the server gives `Abort` back; a refused wait then shows its reason in red."""
     page = dialog
     _checked(page)
     page.evaluate("window.cancelFails = true")
@@ -1068,10 +1068,10 @@ def test_closing_the_dialog_or_dropping_the_dry_run_closes_the_save_menu(dialog:
 
 
 def test_dry_run_is_at_the_left_of_the_buttons_and_hidden_by_rows(dialog: Page) -> None:
-    """`Dry run` is the first of the buttons at the bottom, before キャンセル and 結合; `行の順で並べる` hides it (Issue #451)."""
+    """`Dry run` is the first of the buttons at the bottom, before `Join` and `Cancel`; `行の順で並べる` hides it (Issue #451)."""
     page = dialog
     shown = """() => [...document.querySelectorAll("#join-under-test .join-buttons button")]
       .filter((b) => b.checkVisibility()).map((b) => b.textContent)"""
-    assert page.evaluate(shown) == ["Dry run", "キャンセル", "結合"]
+    assert page.evaluate(shown) == ["Dry run", "Join", "Cancel"]
     page.locator("#join-under-test .join-kinds input[value=rows]").check()
-    assert page.evaluate(shown) == ["キャンセル", "結合"]
+    assert page.evaluate(shown) == ["Join", "Cancel"]

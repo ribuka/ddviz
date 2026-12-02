@@ -2776,7 +2776,7 @@ html.desktop #toasts {
   border-top: 1px solid var(--border-separator);
 }
 
-/* What the dialog waits for, with its 中止 (Issue #379). */
+/* What the dialog waits for, with its Abort (Issue #379). */
 .join-wait {
   flex: 1;
   display: flex;

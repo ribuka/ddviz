@@ -19,12 +19,12 @@
 // close it and drop the edits. Nothing is previewed while typing.
 (() => {
   const TITLE = "設定";
-  const APPLY = "適用";
-  const CANCEL = "キャンセル";
+  const APPLY = "Apply";
+  const CANCEL = "Cancel";
   const SAVE_FAILED = "設定を保存できませんでした：";
   // After a save whose redraw failed: the file is saved, the page is not.
   const APPLIED_PARTLY = "設定は保存しました。ただし表示を更新できませんでした：";
-  const RETRY = "もう一度「適用」を押すと、表示の更新をやり直します。";
+  const RETRY = "もう一度「Apply」を押すと、表示の更新をやり直します。";
   const INTEGER = /^\d+$/;
   const DECIMAL = /^(\d+(\.\d*)?|\.\d+)$/;
 

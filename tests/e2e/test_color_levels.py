@@ -517,7 +517,7 @@ def test_a_higher_limit_saved_draws_the_refused_filter(
 
     open_preferences(page)
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("200")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-dialog")).to_have_count(0)
     assert settings_store.current.plot.max_levels == 200
 

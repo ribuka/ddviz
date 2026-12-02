@@ -66,7 +66,7 @@ function countForm(n, maxLevels, onApply) {
   const apply = document.createElement("button");
   apply.type = "submit";
   apply.className = "scale-menu-count-apply";
-  apply.textContent = "適用";
+  apply.textContent = "Apply";
   const error = document.createElement("div");
   error.className = "scale-menu-count-error";
   error.setAttribute("role", "alert");

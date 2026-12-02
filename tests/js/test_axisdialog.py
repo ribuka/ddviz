@@ -333,7 +333,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(page: Page, kind: st
         expect(dialog.locator(".axis-dialog-unit")).to_have_text(["秒", "秒", "秒"])
     else:
         expect(dialog.locator(".axis-dialog-unit")).to_have_text([""])
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert applied(page)[0]["range"] == SHOWN[kind]
 
     dialog.locator("input[name=min]").fill(low)
@@ -600,13 +600,13 @@ def test_wrong_calendar_intervals_and_the_minor_check(page: Page) -> None:  # no
     unit.select_option("month")
     dtick.fill("0")
     expect(check).to_be_disabled()
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     expect(error).to_have_text(COUNT_ERROR)
     assert applied(page) == []
     dtick.fill(" 3 ")
     expect(check).to_be_enabled()
     check.check()
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     expect(error).to_have_text("")
     assert applied(page)[-1]["settings"]["minor"] == 3
 
@@ -625,7 +625,7 @@ def test_wrong_calendar_intervals_and_the_minor_check(page: Page) -> None:  # no
     expect(minor).to_have_value("")
     minor.fill("7")
     dtick.fill("1")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     settings = applied(page)[-1]["settings"]
     assert (settings["dtick"], settings["unit"], settings["minor"]) == (1, "week", 7)
     unit.select_option("month")
@@ -636,7 +636,7 @@ def test_wrong_calendar_intervals_and_the_minor_check(page: Page) -> None:  # no
     unit.select_option("month")
     # An interval of 1 applied takes the check off.
     dtick.fill("1")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert applied(page)[-1]["settings"]["minor"] is None
     dtick.fill("3")
     expect(check).not_to_be_checked()
@@ -737,7 +737,7 @@ def test_the_pencil_edits_a_value_keeping_its_line(page: Page) -> None:
     expect(second.locator("input[type=color]")).to_have_value("#ff0000")
     expect(second.locator("select")).to_have_value("dot")
 
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     lines = applied(page)[-1]["settings"]["lines"]
     assert [line["value"] for line in lines] == [1, 2.5, 3]
     assert lines[1] == {"type": "value", "value": 2.5, "color": "#ff0000", "dash": "dot"}
@@ -788,7 +788,7 @@ def test_a_click_that_commits_the_edit_still_lands(page: Page) -> None:
     field.fill("7")
     rows.first.get_by_role("button", name="削除").click()
     expect(line_values(dialog)).to_have_text(["5"])
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert [line["value"] for line in applied(page)[-1]["settings"]["lines"]] == [5]
 
 
@@ -796,7 +796,7 @@ def test_a_temporal_line_left_as_written_keeps_its_value(page: Page) -> None:
     """A Time line below a microsecond, edited and left as written, keeps its very value by Enter and by leaving the field."""
     dialog = open_dialog(page, kind="time", range=[0, DAY_MS])
     add_lines(dialog, "00:00:00.123456789")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     exact = applied(page)[-1]["settings"]["lines"][0]["value"]
     assert exact == pytest.approx(123.456789, abs=1e-9)
     assert exact != pytest.approx(123.457, abs=1e-9)
@@ -806,7 +806,7 @@ def test_a_temporal_line_left_as_written_keeps_its_value(page: Page) -> None:
     pencil.click()
     dialog.locator("input[name=dtick]").click()
     expect(dialog.locator("input.axis-dialog-line-input")).to_have_count(0)
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert applied(page)[-1]["settings"]["lines"][0]["value"] == exact
 
 
@@ -842,7 +842,7 @@ def test_a_wrong_value_keeps_the_field_and_applies_nothing(page: Page) -> None:
     assert rows.first.evaluate("(row) => row.lastElementChild.className") == "axis-dialog-error"
     expect(field).to_be_visible()
     expect(line_values(dialog)).to_have_text(["2"])
-    for name in ["適用", "OK"]:
+    for name in ["Apply", "OK"]:
         dialog.get_by_role("button", name=name).click()
         assert applied(page) == []
         expect(dialog).to_be_visible()
@@ -867,7 +867,7 @@ def test_a_wrong_value_keeps_the_field_and_applies_nothing(page: Page) -> None:
     rows.nth(1).get_by_role("button", name="削除").click()
     expect(rows).to_have_count(1)
     expect(field).to_have_count(0)
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert [line["value"] for line in applied(page)[-1]["settings"]["lines"]] == [1.5]
 
 
@@ -909,7 +909,7 @@ def test_a_temporal_line_is_edited_as_it_is_added(page: Page, kind: str) -> None
     expect(field).to_have_value(listed)
     field.fill(other)
     field.press("Enter")
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert applied(page)[-1]["settings"]["lines"] == [{"value": pytest.approx(moved, abs=1e-3), **LINE}]
 
 
@@ -951,7 +951,7 @@ def test_lines_of_each_kind_are_added_in_order(page: Page) -> None:
         ("value", "1.5"),
     )
     expect(line_values(dialog)).to_have_text(["平均 ± 3σ", "平均", "分位 95%", "分位 50%", "1.5"])
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     lines = applied(page)[-1]["settings"]["lines"]
     assert [(line["type"], line["value"]) for line in lines] == [
         ("sigma", 3), ("sigma", 0), ("quantile", 95), ("quantile", 50), ("value", 1.5),
@@ -980,7 +980,7 @@ def test_a_wrong_number_of_a_statistic_adds_nothing(page: Page, kind: str, text:
     expect(line_error(dialog)).to_have_text(error)
     expect(dialog.locator(".axis-dialog-line")).to_have_count(0)
     expect(dialog.locator("input[name=line]")).to_have_value(text)
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     assert applied(page)[-1]["settings"]["lines"] == []
 
 
@@ -1042,7 +1042,7 @@ def test_the_pencil_edits_the_number_of_a_statistic(page: Page) -> None:
         field.fill(right)
         field.press("Enter")
         expect(line_values(dialog).nth(row)).to_have_text(listed)
-    dialog.get_by_role("button", name="適用").click()
+    dialog.get_by_role("button", name="Apply").click()
     lines = applied(page)[-1]["settings"]["lines"]
     assert [(line["type"], line["value"]) for line in lines] == [("sigma", 2), ("quantile", 50)]
 

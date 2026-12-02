@@ -104,7 +104,7 @@ def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
     expect(groups.nth(1).locator(".prefs-item")).to_have_count(2)
     expect(groups.nth(2).locator(".prefs-item")).to_have_count(2)
     expect(groups.nth(3).locator(".prefs-item")).to_have_count(1)
-    expect(dialog.get_by_role("button")).to_have_text(["適用", "キャンセル"])
+    expect(dialog.get_by_role("button")).to_have_text(["Apply", "Cancel"])
 
 
 def test_the_slider_and_the_number_follow_each_other(page: Page, tmp_path: Path) -> None:
@@ -121,7 +121,7 @@ def test_the_slider_and_the_number_follow_each_other(page: Page, tmp_path: Path)
     expect(slider).to_have_value("7")
     text.fill("15")
     text.fill("23")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert _calls(page)[0] == ["save", {OPACITY: 0.23}]
 
@@ -133,7 +133,7 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
     _open(page, tmp_path, {OPACITY: 0.123})
     text = _text(page, OPACITY)
     expect(text).to_have_value("12.3")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert _calls(page) == []
     _open(page, tmp_path, {OPACITY: 0.07})
@@ -143,12 +143,12 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
     page.keyboard.press("Escape")
     _open(page, tmp_path, {OPACITY: 0.123})
     text.fill("12.5")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-item.invalid .prefs-error")).to_have_text(
         "0 以上 100 以下の整数（%）を入力してください"
     )
     text.fill("12")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert _calls(page)[0] == ["save", {OPACITY: 0.12}]
 
@@ -222,7 +222,7 @@ def test_a_wrong_input_saves_nothing_and_takes_the_focus(
     _text(page, "columns.max_listed").fill("0")
     _text(page, "plot.max_levels").fill("2.5")
     _text(page, "hover.max_temp_gb").fill("1.5")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     errors = page.locator(".prefs-item.invalid")
     expect(errors).to_have_count(2)
     expect(errors.locator(".prefs-error")).to_have_text(
@@ -234,7 +234,7 @@ def test_a_wrong_input_saves_nothing_and_takes_the_focus(
     assert _calls(page) == []
     _text(page, "plot.max_levels").fill("12")
     _text(page, "columns.max_listed").fill(" 1000 ")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert _calls(page)[0] == ["save", {"plot.max_levels": 12, "hover.max_temp_gb": 1.5}]
     assert _calls(page)[1][:2] == ["apply", ["plot.max_levels", "hover.max_temp_gb"]]
@@ -246,7 +246,7 @@ def test_an_apply_without_changes_closes_and_saves_nothing(
     """Apply with nothing changed, or values typed as they were, closes without saving or applying."""
     _open(page, tmp_path)
     _text(page, "cache.max_gb").fill("10.0")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert _calls(page) == []
 
@@ -275,7 +275,7 @@ def test_cancel_escape_and_a_press_outside_drop_the_edits(
     _open(page, tmp_path)
     _text(page, "columns.max_history").fill("5")
     if how == "cancel":
-        page.get_by_role("button", name="キャンセル").click()
+        page.get_by_role("button", name="Cancel").click()
     elif how == "escape":
         page.keyboard.press("Escape")
     else:
@@ -324,9 +324,9 @@ def test_a_save_in_flight_is_not_sent_twice(page: Page, tmp_path: Path) -> None:
     page.evaluate("window.saveDelay = 300")
     text = _text(page, "columns.max_history")
     text.fill("5")
-    page.get_by_role("button", name="適用").click()
-    expect(page.get_by_role("button", name="適用")).to_be_disabled()
-    expect(page.get_by_role("button", name="キャンセル")).to_be_disabled()
+    page.get_by_role("button", name="Apply").click()
+    expect(page.get_by_role("button", name="Apply")).to_be_disabled()
+    expect(page.get_by_role("button", name="Cancel")).to_be_disabled()
     press_plain_enter(text)
     page.keyboard.press("Escape")
     page.wait_for_function("window.prefsClosed")
@@ -340,12 +340,12 @@ def test_a_failed_save_keeps_the_edits_and_tells_why(page: Page, tmp_path: Path)
         "window.saveAnswers = [{ error: '設定を保存できませんでした：denied' }]"
     )
     _text(page, "columns.max_history").fill("5")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-message")).to_have_text("設定を保存できませんでした：denied")
     expect(_text(page, "columns.max_history")).to_have_value("5")
-    expect(page.get_by_role("button", name="適用")).to_be_enabled()
+    expect(page.get_by_role("button", name="Apply")).to_be_enabled()
     assert [c[0] for c in _calls(page)] == ["save"]
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     assert [c[0] for c in _calls(page)] == ["save", "save", "apply"]
 
@@ -357,13 +357,13 @@ def test_a_failed_redraw_says_the_save_is_done_and_retries(
     _open(page, tmp_path)
     page.evaluate("window.applyFails = 'redraw broke'")
     _text(page, OPACITY).fill("40")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     message = page.locator(".prefs-message")
     expect(message).to_contain_text("設定は保存しました。ただし表示を更新できませんでした：redraw broke")
-    expect(message).to_contain_text("もう一度「適用」を押すと、表示の更新をやり直します。")
+    expect(message).to_contain_text("もう一度「Apply」を押すと、表示の更新をやり直します。")
     assert "保存できませんでした" not in message.inner_text()
     page.evaluate("window.applyFails = null")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     calls = _calls(page)
     assert [c[0] for c in calls] == ["save", "apply", "apply"]
@@ -392,7 +392,7 @@ def test_values_the_save_read_again_are_applied_too(page: Page, tmp_path: Path) 
     values = {**state["values"], "columns.max_history": 5, OPACITY: 0.8}
     page.evaluate("(values) => { window.saveAnswers = [{ values }]; }", values)
     _text(page, "columns.max_history").fill("5")
-    page.get_by_role("button", name="適用").click()
+    page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")
     calls = _calls(page)
     assert calls[0] == ["save", {"columns.max_history": 5}]

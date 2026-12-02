@@ -1034,8 +1034,8 @@ export function openAxisDialog({ title, kind = "number", range, settings, drawn 
   button("OK", () => {
     if (apply()) dialog.close();
   }).classList.add("primary");
-  button("キャンセル", () => dialog.close());
-  button("適用", apply);
+  button("Cancel", () => dialog.close());
+  button("Apply", apply);
   dialog.append(buttons);
 
   // Enter in a field of the range or ticks, or in the angle, is OK; Esc is
