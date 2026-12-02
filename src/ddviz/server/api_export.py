@@ -15,10 +15,8 @@ it and leaves no file.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractContextManager
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
@@ -26,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from ddviz.server.broker import TaskBroker, TaskEnd
+from ddviz.server.derive import filtered_spec
 from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
 from ddviz.server.models import (
@@ -38,10 +37,8 @@ from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, file_name
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
-from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, SourceFiles, Task
-
-# Makes the task of the columns of a file, their parts and their source files.
-TaskOf = Callable[[list[str], dict[str, list[str]], SourceFiles], PlotDataTask]
+from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task
 
 
 def export_router(  # noqa: C901, PLR0915
@@ -70,10 +67,12 @@ def export_router(  # noqa: C901, PLR0915
     # Files of the plot's data written and not fetched yet, by their id.
     exports: dict[str, tuple[TaskEnd, str]] = {}
 
-    async def plot_task(columns: str, drawn: dict[str, list[str]], task_of: TaskOf) -> PlotDataTask:
-        """Return the task of a file of the plot's data: ``"all"`` the columns of the input, else those of `drawn`, the plot's."""
+    async def plot_task(
+        request: PlotDataRequest | SelectionDataRequest, rows: str, spec: ScatterSpec
+    ) -> PlotDataTask:
+        """Return the task writing the `rows` of `spec` to a file: ``"all"`` the columns of the input, else those `spec` reads."""
         names = [c["name"] for c in await source.schema()]
-        chosen = names if columns == "all" else [c for c in names if c in drawn]
+        chosen = names if request.columns == "all" else [c for c in names if c in spec.files]
         # A flag column is not read from the source files: its parts are
         # written first (`ddviz.server.source.Source.convert_flags`).
         await source.convert_flags(chosen, "table")
@@ -82,34 +81,33 @@ def export_router(  # noqa: C901, PLR0915
         missing = await asyncio.to_thread(source.missing, chosen)
         parts = {c: source.parts(c) for c in chosen if c not in missing}
         files = source.source_files([c for c in chosen if c not in parts])
-        return task_of(chosen, parts, files)
+        return PlotDataTask(
+            request.format, rows, chosen, parts, files, request.export, spec
+        )
 
     async def export(
         request: PlotDataRequest | SelectionDataRequest | JoinRowsRequest,
-        held: AbstractContextManager,
         make: Callable[[], Awaitable[Task]],
         kind: str,
     ) -> dict | JSONResponse:
         """Write a file of rows in the table's pool and return its id and name (`ddviz.server.plotdata.file_name`, with `kind`).
 
-        `make` returns the task, after the first await; `held` is entered
-        from then until the worker has read what it reads. A file not
-        fetched is removed when the next one is written. While it is
-        written, the table's pages are refused (`Exporting`); an export
-        cancelled by ``POST /api/plot-data/cancel`` answers 409
-        ``{"cancelled": true}`` and leaves no file.
+        `make` returns the task, after the first await. A file not fetched
+        is removed when the next one is written. While it is written, the
+        table's pages are refused (`Exporting`); an export cancelled by
+        ``POST /api/plot-data/cancel`` answers 409 ``{"cancelled": true}``
+        and leaves no file.
         """
         exporting.begin(request.export)
         try:
-            with held:
-                data = await make()
-                for end, _ in exports.values():
-                    end.discard()
-                exports.clear()
-                if exporting.cancelled:
-                    return JSONResponse({"cancelled": True}, status_code=409)
-                exporting.submitted = True
-                end = await broker.run(data, "table")
+            data = await make()
+            for end, _ in exports.values():
+                end.discard()
+            exports.clear()
+            if exporting.cancelled:
+                return JSONResponse({"cancelled": True}, status_code=409)
+            exporting.submitted = True
+            end = await broker.run(data, "table")
             if exporting.cancelled:
                 end.discard()
                 return JSONResponse({"cancelled": True}, status_code=409)
@@ -144,28 +142,7 @@ def export_router(  # noqa: C901, PLR0915
         if layer is None:
             raise HTTPException(409, "no selection")
         spec = layer.spec
-
-        def task_of(
-            columns: list[str], parts: dict[str, list[str]], files: SourceFiles
-        ) -> PlotDataTask:
-            """Return the task writing the selected rows of the columns."""
-            return PlotDataTask(
-                str(layer.out),
-                request.format,
-                "selected",
-                columns,
-                parts,
-                files,
-                request.export,
-                spec,
-            )
-
-        return await export(
-            request,
-            contextlib.nullcontext(),
-            lambda: plot_task(request.columns, spec.files, task_of),
-            SELECTED,
-        )
+        return await export(request, lambda: plot_task(request, "selected", spec), SELECTED)
 
     # Before ``/api/plot-data/{task}`` too.
     @router.post("/api/plot-data/join-rows", response_model=None)
@@ -181,43 +158,37 @@ def export_router(  # noqa: C901, PLR0915
             """Return the task writing the rows."""
             return await source.join_rows_task(request.format, request.columns, request.export)
 
-        return await export(request, contextlib.nullcontext(), make, JOIN_ROWS)
+        return await export(request, make, JOIN_ROWS)
 
     @router.post("/api/plot-data/{task}", response_model=None)
     async def plot_data(task: int, request: PlotDataRequest) -> dict | JSONResponse:
         """Write the rows of the overview as a CSV or Parquet file (`ddviz.compute.tasks.plotdata`) and return its id and name.
 
         The overview, not the view: the file holds the whole plot whatever
-        the zoom. A worker of the table's pool writes it, sending its progress
-        to ``/api/events`` with the page's ``export``; the page then fetches
-        it from ``/api/plot-data/file/{id}``.
+        the zoom. Its rows are those of the request's local filter, the
+        page's when the save was asked, not the overview's: the page keeps
+        an overview of an older filter while zoomed or under the lock of the
+        axes, and until the overview of a new filter comes (Issue #438). A
+        filter that does not fit the data is 400. A worker of the table's
+        pool writes it, sending its progress to ``/api/events`` with the
+        page's ``export``; the page then fetches it from
+        ``/api/plot-data/file/{id}``.
         """
         index = results.overview
         if index is None or index.out.name != str(task):
             raise HTTPException(404, "stale")
+        # Taken now: a newer overview may replace it meanwhile.
+        drawn = index.manifest.spec
+        filters = await source.filters(request.filters)
 
-        def task_of(
-            columns: list[str], parts: dict[str, list[str]], files: SourceFiles
-        ) -> PlotDataTask:
-            """Return the task writing the overview's rows of the columns."""
-            return PlotDataTask(
-                str(index.out),
-                request.format,
-                request.rows,
-                columns,
-                parts,
-                files,
-                request.export,
-            )
+        async def make() -> PlotDataTask:
+            """Return the task writing the rows of the overview's plot with the request's filter."""
+            columns = [f.column for f in filters]
+            await source.convert(columns, "table")
+            spec = filtered_spec(drawn, filters, {c: source.parts(c) for c in columns})
+            return await plot_task(request, request.rows, spec)
 
-        # A newer overview may replace it from the first await until the
-        # worker has read it: keep its directory.
-        return await export(
-            request,
-            results.hold(index),
-            lambda: plot_task(request.columns, index.manifest.spec.files, task_of),
-            "",
-        )
+        return await export(request, make, "")
 
     @router.get("/api/plot-data/file/{key}")
     async def plot_data_file(key: str) -> FileResponse:

@@ -170,7 +170,7 @@ def test_several_files_add_their_source_and_name(
         meta = plot_body(client, {**XY, "color": "filename"})["meta"]
         written = client.post(
             f"/api/plot-data/{meta['task']}",
-            json={"format": "parquet", "rows": "drawn", "columns": "all", "export": "t"},
+            json={"format": "parquet", "rows": "drawn", "columns": "all", "filters": [], "export": "t"},
         )
         assert written.status_code == 200, written.text
         saved = client.get(f"/api/plot-data/file/{written.json()['file']}")

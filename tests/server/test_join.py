@@ -124,7 +124,7 @@ def _expected(left: Path, right: Path, keys: list[str]) -> pl.DataFrame:
 
 def _save(client: TestClient, task: int, file_format: str) -> pl.DataFrame:
     """Save every column of a plot's drawn rows and read the file back."""
-    request = {"format": file_format, "rows": "drawn", "columns": "all", "export": "t"}
+    request = {"format": file_format, "rows": "drawn", "columns": "all", "filters": [], "export": "t"}
     written = client.post(f"/api/plot-data/{task}", json=request)
     assert written.status_code == 200, written.text
     content = client.get(f"/api/plot-data/file/{written.json()['file']}").content

@@ -93,13 +93,13 @@ def test_the_plot_data_holds_the_rows_at_the_center_once(
     out = tmp_path / "data"
     out.mkdir()
     task = PlotDataTask(
-        str(index.out),
         "parquet",
         "drawn",
         list(stack_spec.files),
         dict(stack_spec.files),
         SourceFiles([], [], "", {}, {}),
         "token",
+        index.manifest.spec,
     )
     run_plot_data(task, out, lambda _: None)
     saved = pl.read_parquet(out / read_manifest(out)["file"])

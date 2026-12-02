@@ -73,13 +73,14 @@ class PlotRequest(BaseModel):
 
 
 class PlotDataRequest(BaseModel):
-    """Body of ``POST /api/plot-data/{task}``: the file's format, its rows and columns (`ddviz.shared.tasks.PlotDataTask`), and the page's token for the progress."""
+    """Body of ``POST /api/plot-data/{task}``: the file's format, its rows and columns (`ddviz.shared.tasks.PlotDataTask`), the page's local filter the rows are chosen by (`ddviz.server.plan.parse_filters`), and the page's token for the progress."""
 
     model_config = ConfigDict(extra="forbid")
 
     format: Literal["csv", "parquet"]
     rows: Literal["drawn", "filtered"]
     columns: Literal["drawn", "all"]
+    filters: list[dict]
     export: str
 
 

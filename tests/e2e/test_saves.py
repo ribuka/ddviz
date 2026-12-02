@@ -16,6 +16,12 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
+from tests.e2e.test_axis_freeze import add_filter as add_range_filter
+from tests.e2e.test_axis_freeze import hold as hold_requests
+from tests.e2e.test_axis_freeze import set_range
+from tests.e2e.test_color_levels import add_filter as add_levels_filter
+from tests.e2e.test_color_levels import box, tick
+from tests.e2e.test_kept_ranges import settle, zoom
 from tests.e2e.test_scatter import box_select, place
 
 pytestmark = pytest.mark.e2e
@@ -328,6 +334,53 @@ def test_the_windows_saves(app_page: Page) -> None:
     )
     button.click()
     expect(panel).to_have_count(0)
+
+
+def save_filtered_rows(page: Page) -> list[int]:
+    """Save `All filtered rows` as a CSV from the mode bar and return the row indices of the file."""
+    menu = open_menu(page)
+    menu.locator('[aria-labelledby="data-menu-rows"] [data-value="filtered"]').click()
+    with page.expect_download() as info:
+        menu.get_by_role("button", name="CSV").click()
+    return pl.read_csv(info.value.path())["index"].to_list()
+
+
+def indices(frame: pl.DataFrame, *conditions: pl.Expr) -> list[int]:
+    """Return the row numbers of the rows of `frame` that meet `conditions`."""
+    return frame.with_row_index().filter(*conditions)["index"].to_list()
+
+
+def test_a_save_takes_a_filter_changed_while_zoomed(
+    app_page: Page, scatter_frame: pl.DataFrame
+) -> None:
+    """A filter changed while zoomed is aggregated as a view and leaves the overview of the older filter: the save still takes it (Issue #438)."""
+    page = app_page
+    draw(page)
+    add_levels_filter(page, "color")
+    tick(page, "color", ["a"])
+    zoom(page, {"xaxis.range": [-1, 1]})
+    add_range_filter(page, "y")
+    set_range(page, "y", "0", "100")
+    expected = indices(scatter_frame, pl.col("color") == "a", pl.col("y") >= 0)
+    assert save_filtered_rows(page) == expected
+
+
+def test_a_save_takes_a_filter_whose_overview_has_not_come(
+    app_page: Page, scatter_frame: pl.DataFrame
+) -> None:
+    """A save asked before the overview of a new filter comes, as when a typed bound is committed by the click on the save button, takes the new filter (Issue #438)."""
+    page = app_page
+    draw(page)
+    add_levels_filter(page, "color")
+    release = hold_requests(page, "**/api/overview")
+    with page.expect_request("**/api/overview"):
+        box(page, "color", "a").check()
+    try:
+        saved = save_filtered_rows(page)
+    finally:
+        release()
+    settle(page)
+    assert saved == indices(scatter_frame, pl.col("color") == "a")
 
 
 # The export of the selected rows (`POST /api/plot-data/selection`).

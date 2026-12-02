@@ -114,14 +114,17 @@ function saveMenu(heading, choices, saves, request) {
   return menu;
 }
 
-// Opens the menu under `anchor` (the mode bar's button). `task` returns the
-// task of the overview drawn, or null without a plot; `saves` runs the saves
-// (`saves.js`).
-export function openDataMenu(anchor, task, saves) {
+// Opens the menu under `anchor` (the mode bar's button). `drawn` returns
+// `{task, filters}`, the task of the overview drawn and the page's local
+// filter, or null without a plot; the rows are chosen by that filter, not
+// the overview's, which is older while zoomed or under the lock of the axes,
+// and until the overview of a new filter comes (Issue #438). `saves` runs
+// the saves (`saves.js`).
+export function openDataMenu(anchor, drawn, saves) {
   const menu = saveMenu("データを保存", CHOICES, saves, () => {
-    const drawn = task();
-    if (drawn === null) return { error: "グラフがありません" };
-    return { url: `/api/plot-data/${drawn}`, fields: { ...picked } };
+    const plot = drawn();
+    if (plot === null) return { error: "グラフがありません" };
+    return { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
   });
   if (!saves.desktop) {
     const history = document.createElement("button");

@@ -464,15 +464,12 @@ class PlotDataTask:
 
     Parameters
     ----------
-    result : str
-        The plot task's output directory; for ``"selected"`` rows, the
-        selection layer's, which the worker does not read.
     file_format : str
         ``"csv"`` or ``"parquet"``.
     rows : str
-        ``"drawn"``: the rows the plot draws; ``"filtered"``: the rows the
-        local filter keeps; ``"selected"``: the rows the selection of
-        `selection` picks (`ddviz.compute.selection.selection_filter`).
+        ``"drawn"``: the rows the plot of `spec` draws; ``"filtered"``: the
+        rows its local filter keeps; ``"selected"``: the rows its selection
+        picks (`ddviz.compute.selection.selection_filter`).
     columns : list of str
         The columns of the file, in order, after the row index.
     parts : dict of str to list of str
@@ -482,20 +479,21 @@ class PlotDataTask:
         The source files.
     export : str
         Token the page gave, carried by the progress messages.
-    selection : ScatterSpec or None
-        For ``"selected"`` rows, the selection layer's spec with its
-        selection, as the server had it when asked; None otherwise.
+    spec : ScatterSpec
+        The spec whose rows to write, as the server had it when asked: the
+        overview's with the page's local filter for ``"drawn"`` and
+        ``"filtered"`` rows, the selection layer's with its selection for
+        ``"selected"`` ones. The worker reads no result's directory.
     """
 
     KIND: ClassVar[str] = "plot_data"
-    result: str
     file_format: str
     rows: str
     columns: list[str]
     parts: dict[str, list[str]]
     source: SourceFiles
     export: str
-    selection: ScatterSpec | None = None
+    spec: ScatterSpec
 
 
 @dataclass(frozen=True)
@@ -633,9 +631,8 @@ def task_from_dict(data: dict) -> Task:
     if cls is None:
         raise ValueError(f"unknown task kind: {data['kind']}")
     values = {f.name: data[f.name] for f in fields(cls)}
-    for key in ("spec", "selection"):
-        if values.get(key) is not None:
-            values[key] = ScatterSpec.from_dict(values[key])
+    if values.get("spec") is not None:
+        values["spec"] = ScatterSpec.from_dict(values["spec"])
     for key in ("source", "left_files", "right_files"):
         if key in values:
             values[key] = SourceFiles.from_dict(values[key])
