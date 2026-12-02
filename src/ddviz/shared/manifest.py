@@ -142,6 +142,10 @@ class PlotManifest:
         The role and the name of each column on a log axis with a value
         not positive among the rows of the local filter
         (`ddviz.compute.aggregate.Aggregation.nonpositive`).
+    empty_levels : dict or None
+        For a view of another filter than the overview's, the index of each
+        color and symbol level without a row among the rows of the filter
+        (`ddviz.shared.scatter.View.empty_levels`); None otherwise.
     """
 
     spec: ScatterSpec
@@ -169,6 +173,7 @@ class PlotManifest:
     smooths: list[Smooths] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     nonpositive: list[list[str]] = field(default_factory=list)
+    empty_levels: dict[str, list[int]] | None = None
 
     def write(self, out: Path) -> None:
         """Write the manifest into a task's directory (`write_manifest`)."""
@@ -216,6 +221,7 @@ class PlotManifest:
             smooths=[Smooths(**k) for k in data["smooths"]],
             ref_stats=[RefStats(**r) for r in data["ref_stats"]],
             nonpositive=[list(p) for p in data["nonpositive"]],
+            empty_levels=data["empty_levels"],
         )
 
 

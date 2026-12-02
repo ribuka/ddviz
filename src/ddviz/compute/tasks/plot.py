@@ -237,6 +237,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         smooths=agg.smooths,
         ref_stats=agg.ref_stats,
         nonpositive=[list(p) for p in agg.nonpositive],
+        empty_levels=agg.empty_levels,
     ).write(out)
 
 

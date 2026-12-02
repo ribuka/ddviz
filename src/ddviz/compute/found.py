@@ -188,3 +188,41 @@ def find(  # noqa: PLR0915
         known_smooths=known_smooths,
         known_ref_stats=known_ref_stats,
     )
+
+
+def empty_levels(
+    spec: ScatterSpec,
+    roles: dict[str, str | None],
+    levels: dict[str, list],
+    progress: Callable[[str], None],
+) -> dict[str, list[int]] | None:
+    """Return the levels a view of another filter than the overview's marks without rows in the legend.
+
+    Those are the levels without a row among the rows of the local filter
+    of the roles that keep the levels of every row
+    (`ddviz.shared.scatter.View.empty_levels`): found when the view asks
+    for them (`ddviz.compute.foundlevels.levels_without_rows`), else those
+    it knows.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The plot, with its view, if any.
+    roles : dict
+        The column of each role, None for a role without one.
+    levels : dict
+        The levels of each role (`Found.all_levels`).
+    progress : callable
+        Called with the name of the stage as it starts.
+
+    Returns
+    -------
+    dict or None
+        The index of each such level of ``"color"`` and ``"symbol"``; None
+        for the overview and the views that neither ask for nor know them.
+    """
+    view = spec.view
+    if view is None or not view.find_empty_levels:
+        return None if view is None else view.empty_levels
+    progress("filtered_levels")
+    return foundlevels.levels_without_rows(spec, roles, levels)

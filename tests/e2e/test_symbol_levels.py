@@ -30,6 +30,21 @@ def open_symbol_menu(page: Page) -> None:
     expect(page.locator(".zone-menu")).to_be_visible()
 
 
+def test_a_zoom_marks_no_shape_without_rows(app_page: Page) -> None:
+    """A zoom that leaves 20 of the 30 shapes without rows in the view marks none of them (Issue #449)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="half")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "s", "symbol")
+    expect(page.locator(SHAPE_NAMES)).to_have_count(30)
+    # Rows 0 to 9 have s1 to s10.
+    zoom(page, 0, 9.5)
+    expect(page.locator(f"{SHAPE_ITEMS}.empty")).to_have_count(0)
+    assert errors == []
+
+
 def test_kept_symbol_levels_stay_in_the_legend_without_rows(app_page: Page) -> None:
     """On, the 30 shapes stay with the 28 the filter leaves out marked without rows; off again, they go; a numeric symbol has no item."""
     page = app_page
@@ -54,7 +69,7 @@ def test_kept_symbol_levels_stay_in_the_legend_without_rows(app_page: Page) -> N
     assert plotted.value.request.post_data_json["keep_unfiltered_color_levels"] is False
     page.wait_for_function(SETTLED)
     expect(page.locator(SHAPE_NAMES)).to_have_text([f"s{i}" for i in range(1, 31)])
-    expect(page.locator(SHAPE_ITEMS).filter(has_text="（行なし）")).to_have_count(28)
+    expect(page.locator(f"{SHAPE_ITEMS}.empty")).to_have_count(28)
     open_symbol_menu(page)
     expect(page.locator(KEEP)).to_have_class("scale-menu-item checked")
 
@@ -64,7 +79,7 @@ def test_kept_symbol_levels_stay_in_the_legend_without_rows(app_page: Page) -> N
     assert plotted.value.ok
     page.wait_for_function(SETTLED)
     expect(page.locator(SHAPE_NAMES)).to_have_text(["s1", "s2"])
-    expect(page.locator(SHAPE_ITEMS).filter(has_text="（行なし）")).to_have_count(0)
+    expect(page.locator(f"{SHAPE_ITEMS}.empty")).to_have_count(0)
 
     # A numeric column on Symbol, cut into intervals: no item.
     move(page, "symbol", "#columns")

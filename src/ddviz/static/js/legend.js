@@ -2,11 +2,13 @@
 // it. Clicks fade series instead of hiding them, as flat-pca's plot_legend.js:
 // a click toggles a level; a right click makes only that level active, or
 // every level again when only it already is. The image layers (layers.js)
-// and the hover follow its state. A level without rows in the drawn result
-// (outside the view, or left out by the filter when the color levels are
-// those of every row: zonemenu.js) stays, marked as empty, so that the colors
-// of the others do not move. A result of other levels (another filter) starts
-// with every level active (`set`).
+// and the hover follow its state. A level without rows over the whole ranges
+// of the filter (left out by the filter when the levels are those of every
+// row: zonemenu.js) stays, its name grayed and struck through, so that the
+// colors of the others do not move (`emptyLevels`). A zoom, a pan or a new
+// size marks none of the levels it leaves without rows: the legend stays as
+// the overview's, as in other tools. A result of other levels (another
+// filter) starts with every level active (`set`).
 //
 // With a symbol beside the color (`meta.symbol`), the color levels and
 // the symbol levels (marker shapes) are two legends, each toggled on its
@@ -40,8 +42,43 @@ import { formatTemporal } from "./temporal.js";
 
 // Until the settings come.
 const INACTIVE_OPACITY = 0.15;
-// Beside a level without rows, and under a gradient's bar without them.
-export const EMPTY_NOTE = "（行なし）";
+
+// Returns the levels of a result (its meta) that draw nothing, each
+// legend's indexes (`{color, shape}` sets): no series of theirs has an
+// image, a box plot or a smoothing line, and they have no lines. They have
+// no rows over the result's ranges.
+export function drawnNothing(meta) {
+  const drawn = new Set(meta.images.flatMap((image, i) => (image === null ? [] : [i])));
+  // The lines of color level `c` (`meta.line_images`) are of its first series.
+  (meta.line_images ?? []).forEach((image, c) => {
+    if (image !== null) drawn.add(c * meta.color.shapes);
+  });
+  for (const panel of meta.panels) {
+    for (const box of panel.boxes) drawn.add(box[1]);
+    for (const line of panel.smooths) drawn.add(line[0]);
+  }
+  const shapes = meta.color.shapes;
+  const hasColor = new Set([...drawn].map((s) => Math.floor(s / shapes)));
+  const hasShape = new Set([...drawn].map((s) => s % shapes));
+  return {
+    color: new Set(meta.series.flatMap((_, i) => (hasColor.has(i) ? [] : [i]))),
+    shape: new Set((meta.symbol?.levels ?? []).flatMap((_, i) => (hasShape.has(i) ? [] : [i]))),
+  };
+}
+
+// Returns the levels the legend marks without rows for a result (its meta),
+// as `drawnNothing`: those the overview of the result's filter draws
+// nothing of (`overview`, its meta; the result itself for an overview), so
+// that a zoom, a pan or a new size changes no mark. A view of another
+// filter than the overview's (`overview` null) marks the levels the server
+// found without a row among the rows of its filter (`meta.empty_levels`:
+// only of a color or symbol column that keeps the levels of every row), and
+// none without them.
+export function emptyLevels(meta, overview) {
+  if (overview !== null) return drawnNothing(overview);
+  const found = meta.empty_levels ?? { color: [], symbol: [] };
+  return { color: new Set(found.color), shape: new Set(found.symbol) };
+}
 
 export class Legend {
   // `element` holds the items; `onChange` runs after each click, `onMenu`
@@ -82,8 +119,9 @@ export class Legend {
 
   // Shows the levels of a result (its meta): the color column is the title
   // (none for a single color, which shows no color legend).A result of the same levels keeps their
-  // state. Its images (one per series) mark the levels without rows.
-  set(meta) {
+  // state. `empty` marks the levels without rows (`emptyLevels`); by
+  // default those the result draws nothing of, for an overview.
+  set(meta, empty = drawnNothing(meta)) {
     const shapes = meta.symbol?.levels ?? [];
     const same = (a, b) => a.length === b.length && a.every((s, i) => s === b[i]);
     if (!same(meta.series, this.series) || !same(shapes, this.shapes)) {
@@ -96,29 +134,7 @@ export class Legend {
     this.series = meta.series;
     this.shapes = shapes;
     this.update();
-    this.setEmpty(meta);
-  }
-
-  // Marks the levels of a result (its meta) that draw nothing: no series of
-  // theirs has an image, a box plot or a smoothing line, and they have no
-  // lines. They have no rows.
-  setEmpty(meta) {
-    const drawn = new Set(meta.images.flatMap((image, i) => (image === null ? [] : [i])));
-    // The lines of color level `c` (`meta.line_images`) are of its first series.
-    (meta.line_images ?? []).forEach((image, c) => {
-      if (image !== null) drawn.add(c * meta.color.shapes);
-    });
-    for (const panel of meta.panels) {
-      for (const box of panel.boxes) drawn.add(box[1]);
-      for (const line of panel.smooths) drawn.add(line[0]);
-    }
-    const shapes = meta.color.shapes;
-    const hasColor = new Set([...drawn].map((s) => Math.floor(s / shapes)));
-    const hasShape = new Set([...drawn].map((s) => s % shapes));
-    this.empty = {
-      color: new Set(meta.series.flatMap((_, i) => (hasColor.has(i) ? [] : [i]))),
-      shape: new Set(this.shapes.flatMap((_, i) => (hasShape.has(i) ? [] : [i]))),
-    };
+    this.empty = empty;
     this.render();
   }
 
@@ -145,8 +161,9 @@ export class Legend {
   // - `{type: "item", legend, i, text, color, kernel, inactive, empty}`: a
   //   level's item, its marker a disc of `color` or the shape `kernel`;
   // - `{type: "bar", stops, ticks, inactive}`: a gradient's color bar, the
-  //   colors from its low end up and the ticks from the top down;
-  // - `{type: "note"}`: the gradient's level has no rows.
+  //   colors from its low end up and the ticks from the top down.
+  // An item marked `empty` has no rows (`emptyLevels`): its name is grayed
+  // and struck through.
   entries() {
     if (!this.meta) return [];
     const entries = this.color.kind === "gradient" ? this.barEntries() : this.colorEntries();
@@ -201,20 +218,14 @@ export class Legend {
       ticks: [hi, (lo + hi) / 2, lo].map((value) => formatTick(value, this.color.temporal)),
       inactive: this.off.color.has(0),
     };
-    const entries = [this.titleEntry(), bar];
-    if (this.empty.color.has(0)) entries.push({ type: "note" });
-    return [...entries, ...missingEntries()];
+    return [this.titleEntry(), bar, ...missingEntries()];
   }
 
   // Returns the element of an entry (`entries`).
   node(entry) {
     if (entry.type === "title") return this.titleNode(entry);
     if (entry.type === "item") return this.itemNode(entry);
-    if (entry.type === "bar") return this.barNode(entry);
-    const note = document.createElement("div");
-    note.className = "legend-item empty";
-    note.textContent = EMPTY_NOTE;
-    return note;
+    return this.barNode(entry);
   }
 
   // The title; for a numeric column, a right click opens the scale's menu.
@@ -258,9 +269,8 @@ export class Legend {
     name.className = "legend-name";
     name.textContent = text;
     item.title = empty ? `${text}
-表示範囲とフィルタの条件に合う行が無い` : text;
+全体の範囲に描く行が無い` : text;
     item.append(marker, name);
-    if (empty) item.append(` ${EMPTY_NOTE}`);
     item.addEventListener("click", () => this.toggle(kind, i));
     item.addEventListener("contextmenu", (event) => {
       event.preventDefault();

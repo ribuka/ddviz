@@ -226,6 +226,7 @@ def plot_router(  # noqa: C901, PLR0915
                 color_scale=color_scale,
                 cuts=cuts,
                 range_levels=range_levels,
+                zoomed=x_ranges is not None,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error

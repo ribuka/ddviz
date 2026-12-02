@@ -329,6 +329,52 @@ def levels_among_filter(
     return sorted(found, key=natural_key), has_null
 
 
+def levels_without_rows(
+    spec: ScatterSpec, roles: dict[str, str | None], levels: dict[str, list]
+) -> dict[str, list[int]]:
+    """Return the index of each level without a row among the rows of the local filter, of the roles that keep the levels of every row.
+
+    The roles are those of `ScatterSpec.kept_level_roles`; each column is
+    read once (`levels_among_filter`). The missing level
+    (`ddviz.shared.missing.MISSING`) has no row when those rows have no
+    null value.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The plot, with its local filter.
+    roles : dict
+        The column of each role, None for a role without one.
+    levels : dict
+        The levels of each role, of every row for those roles.
+
+    Returns
+    -------
+    dict of str to list of int
+        The indexes, for ``"color"`` and ``"symbol"``: none for a role that
+        does not keep its levels.
+    """
+    out: dict[str, list[int]] = {"color": [], "symbol": []}
+    found: dict[str, tuple[list[str], bool]] = {}
+    for role in spec.kept_level_roles():
+        role_levels = [str(v) for v in levels[role]]
+        normal = [v for v in role_levels if v != MISSING]
+        column = roles[role]
+        if column not in found:
+            # The rows of the filter are among every row, whose levels
+            # these are: theirs never pass them.
+            got = levels_among_filter(spec, column, len(normal))
+            found[column] = (normal, True) if got is None else got
+        present, has_null = found[column]
+        present_set = set(present)
+        out[role] = [
+            i
+            for i, v in enumerate(role_levels)
+            if (not has_null if v == MISSING else v not in present_set)
+        ]
+    return out
+
+
 def has_missing(spec: ScatterSpec, columns: list[str]) -> dict[str, bool]:
     """Return whether each numeric column has a null or NaN value among the rows of the local filter (every row without a filter).
 

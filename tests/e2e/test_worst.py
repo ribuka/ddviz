@@ -11,6 +11,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, Route, expect
 
+from tests.e2e.test_color_levels import KEEP, add_filter, open_color_menu, tick
 from tests.e2e.test_notice import drop
 from tests.e2e.test_scatter import SETTLED, drawn_task, new_result, place
 
@@ -83,6 +84,30 @@ def test_long_names_end_in_an_ellipsis_inside_their_boxes(app_page: Page) -> Non
     expect(long_item).to_have_attribute("title", LONG_LEVEL)
     assert overflows(names.nth(2))
     assert inside(long_item, page.locator("#side"))
+
+
+def test_a_long_level_without_rows_stays_on_one_line(app_page: Page) -> None:
+    """A long level the filter leaves without rows, kept in the legend, ends in "…" struck through, its item as high as the others (Issue #449)."""
+    page = app_page
+    expect(page.locator("#columns .column").first).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "g", "color")
+    add_filter(page, "g")
+    tick(page, "g", ["b"])
+    open_color_menu(page)
+    with page.expect_response("**/api/plot") as plotted:
+        page.locator(KEEP).click()
+    assert plotted.value.ok
+    page.wait_for_function(SETTLED)
+    items = page.locator("#legend .legend-item")
+    expect(items.locator(".legend-name")).to_have_text(["（空文字列）", "b", LONG_LEVEL])
+    long_item = items.nth(2)
+    expect(long_item).to_have_class(re.compile(r"\bempty\b"))
+    assert overflows(long_item.locator(".legend-name"))
+    kept, marked = items.nth(1).bounding_box(), long_item.bounding_box()
+    assert kept is not None and marked is not None
+    assert abs(marked["height"] - kept["height"]) <= 1
 
 
 def test_a_filter_that_leaves_no_rows_is_told(app_page: Page) -> None:

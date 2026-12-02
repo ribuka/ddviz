@@ -1153,8 +1153,14 @@ body.filter-reordering * {
   opacity: 0.35;
 }
 
+/* A level without rows over the whole ranges of the filter (legend.js,
+   `emptyLevels`): its name grayed and struck through. */
 .legend-item.empty {
   color: var(--text-placeholder);
+}
+
+.legend-item.empty .legend-name {
+  text-decoration: line-through;
 }
 
 /* The marker of an item; a right click on it opens
