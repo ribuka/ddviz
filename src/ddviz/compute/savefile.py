@@ -267,13 +267,20 @@ class _Chunks:
 
 def _write_csv(chunks: _Chunks, path: Path, received: Callable[[int], None]) -> None:
     """Write the chunks as a CSV, reporting the rows written after each."""
+    cut = (chunk for chunk, _ in chunks.cuts(CHUNK_BYTES, MAX_CHUNK_ROWS))
+    _write_csv_tables(chunks.tables(cut), path, received)
+
+
+def _write_csv_tables(
+    tables: Iterable[pl.DataFrame], path: Path, received: Callable[[int], None]
+) -> None:
+    """Write tables of the same columns one after another as a CSV, reporting the rows written after each."""
     done = 0
     # The texts of the nested and binary columns, found from the first
-    # chunk: every chunk has its types.
+    # table: every table has its types.
     texts: list[pl.Expr] | None = None
     with path.open("wb") as csv:
-        cut = (chunk for chunk, _ in chunks.cuts(CHUNK_BYTES, MAX_CHUNK_ROWS))
-        for i, table in enumerate(chunks.tables(cut)):
+        for i, table in enumerate(tables):
             if texts is None:
                 texts = [
                     e for c, d in table.schema.items() if (e := _csv_value(c, d)) is not None
@@ -321,12 +328,26 @@ def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None])
         chunks.rows.slice(start, rows).collect()
         for start, rows in zip(starts, sizes, strict=True)
     )
-    group = _row_group_rows(sizes, most)
+    _write_parquet_tables(tables, path, _row_group_rows(sizes, most), chunks.total, received)
+
+
+def _write_parquet_tables(
+    tables: Iterable[pl.DataFrame],
+    path: Path,
+    group: int | None,
+    total: int,
+    received: Callable[[int], None],
+) -> None:
+    """Write tables of the same columns, `total` rows, one after another as a Parquet file, reporting the rows the sink received.
+
+    The row groups have `group` rows (`sink_chunks`), or are the tables
+    when it is None (`write_chunks`).
+    """
     if group is None:
         write_chunks(tables, path, received)
     else:
         sink_chunks(tables, path, group, received)
-    received(chunks.total)
+    received(total)
 
 
 def write_rows(

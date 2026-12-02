@@ -104,12 +104,45 @@ def joined_rows(
     polars.DataFrame
         `INDEX` and the columns, in the order of `index`.
     """
+    found = right_rows(joined, index, spans)
+    return joined_values(joined, columns, found, read_right, measure)
+
+
+def joined_values(
+    joined: JoinedFiles,
+    columns: list[str],
+    found: pl.DataFrame,
+    read_right: ReadRight,
+    measure: Measure | None = None,
+) -> pl.DataFrame:
+    """Return the values of columns a join added for rows whose rows of the joined table are known, with the row index.
+
+    Parameters
+    ----------
+    joined : JoinedFiles
+        The join and where its columns are.
+    columns : list of str
+        Columns among ``joined.columns``.
+    found : polars.DataFrame
+        Rows of the input (`INDEX`) and their rows of the joined table
+        (`MAP_COLUMN`, UInt64, null for none), in any order (`right_rows`).
+    read_right : callable
+        Reads rows of the joined table (`ReadRight`).
+    measure : callable, optional
+        With it, the bytes of the values of variable size instead of the
+        values, as `joined_rows` gives them.
+
+    Returns
+    -------
+    polars.DataFrame
+        `INDEX` and the columns, in the order of `found`.
+    """
     # Named apart from the joined table's columns.
-    found = right_rows(joined, index, spans).rename({INDEX: _LEFT, MAP_COLUMN: _MAP})
+    found = found.rename({INDEX: _LEFT, MAP_COLUMN: _MAP})
     held = list(dict.fromkeys(s for c in columns if (s := joined.columns[c]) is not None))
     if held:
         wanted = found[_MAP].drop_nulls().unique().sort()
-        values = read_right(held, wanted.cast(index.dtype))
+        values = read_right(held, wanted.cast(found[_LEFT].dtype))
         # Under names of their own: a column of the joined table may have
         # the name of one of the row indices.
         found = found.join(

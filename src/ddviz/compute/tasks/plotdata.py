@@ -70,24 +70,27 @@ def drawn_rows(spec: ScatterSpec) -> list[pl.Expr]:
     ]
 
 
-def _indices(task: PlotDataTask, out: Path) -> pl.LazyFrame:
-    """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
+def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
+    """Return the conditions of the rows of the file, on the columns of the column cache, and the columns they read."""
     spec = task.spec
     if task.rows == "selected":
         # As the selection table reads its pages (`run_table`).
-        conditions = selection_filter(spec, INDEX)
-        read = selection_columns(spec)
-    elif task.rows == "drawn":
-        conditions = drawn_rows(spec)
+        return selection_filter(spec, INDEX), selection_columns(spec)
+    if task.rows == "drawn":
         roles = [spec.color, spec.symbol, spec.row, spec.col]
         read = [
             c
             for c in dict.fromkeys([*spec.x, *spec.y, *roles, *filter_columns(spec.filters)])
             if c is not None and c != ONE_BAND
         ]
-    else:
-        conditions = filter_conditions(spec.filters)
-        read = filter_columns(spec.filters)
+        return drawn_rows(spec), read
+    return filter_conditions(spec.filters), filter_columns(spec.filters)
+
+
+def _indices(task: PlotDataTask, out: Path) -> pl.LazyFrame:
+    """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
+    spec = task.spec
+    conditions, read = _row_conditions(task)
     if conditions:
         rows = out / "rows.parquet"
         scan_columns({c: spec.files[c] for c in read}, INDEX).filter(
