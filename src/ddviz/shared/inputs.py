@@ -10,6 +10,7 @@ letters without case.
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from ddviz.shared.natural import natural_key
@@ -135,15 +136,55 @@ def parquet_files(paths: list[Path], recursive: bool = False) -> list[Path]:
     path = paths[0]
     if not path.is_dir():
         return [path]
-    found = []
+    found = _folder_files(path, recursive)
+    return sorted(found, key=lambda f: path_key(relative_name(f, path)))
+
+
+def _folder_files(path: Path, recursive: bool) -> Iterator[Path]:
+    """Yield the Parquet files of a folder in the order they are found.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        The folder.
+    recursive : bool
+        Also look in its subfolders.
+
+    Yields
+    ------
+    pathlib.Path
+        Each file ending in ``.parquet`` (any case), without those whose
+        name or folder starts with ``_`` or ``.``.
+    """
     for folder, dirs, names in os.walk(path):
         dirs[:] = [d for d in dirs if recursive and not d.startswith(_HIDDEN)]
-        found += [
-            Path(folder) / name
-            for name in names
-            if name.lower().endswith(SUFFIX) and not name.startswith(_HIDDEN)
-        ]
-    return sorted(found, key=lambda f: path_key(relative_name(f, path)))
+        for name in names:
+            if name.lower().endswith(SUFFIX) and not name.startswith(_HIDDEN):
+                yield Path(folder) / name
+
+
+def has_parquet_files(paths: list[str], recursive: bool) -> bool:
+    """Return whether an input has a Parquet file to read, as `parquet_files` finds them.
+
+    Stops at the first file found, so that a large folder is not listed.
+
+    Parameters
+    ----------
+    paths : list of str
+        The input: a Parquet file or folder, or several Parquet files.
+    recursive : bool
+        For a folder, also look in its subfolders.
+
+    Returns
+    -------
+    bool
+        For one folder, whether it has a file `parquet_files` reads; True
+        for anything else (files, several paths, a path that does not
+        exist), which this does not check.
+    """
+    if len(paths) != 1 or not Path(paths[0]).is_dir():
+        return True
+    return next(_folder_files(Path(paths[0]), recursive), None) is not None
 
 
 def input_name(paths: list[Path]) -> tuple[str, int]:

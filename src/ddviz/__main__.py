@@ -154,13 +154,14 @@ def main() -> int:
         from ddviz.desktop.window import run_window
         from ddviz.server.preferences import Preferences
         from ddviz.shared.drawfile import DrawFileIO
-        from ddviz.shared.inputs import input_label
+        from ddviz.shared.inputs import has_parquet_files, input_label
 
         return run_window(
             paths or None,
             args.recursive,
             lambda *a: make_app(settings, *a),
             input_label,
+            has_parquet_files,
             Preferences(settings),
             DrawFileIO(),
             settings.current.server.max_users,

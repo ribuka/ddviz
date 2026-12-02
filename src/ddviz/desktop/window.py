@@ -231,6 +231,27 @@ DROP_UNREADABLE = "Could not check the dropped files. Check the files and try ag
 DROP_ONE_DRAW_FILE = "Drop only one drawing settings file."
 #: Shown on the chooser when the dialog's files have one of the drawing settings and anything else.
 CHOOSE_ONE_DRAW_FILE = "Select only one drawing settings file."
+
+
+def no_parquet_message(path: str, recursive: bool) -> str:
+    """Return the chooser's error for a folder without a Parquet file to read.
+
+    Parameters
+    ----------
+    path : str
+        The folder's absolute path, as it was picked.
+    recursive : bool
+        Whether its subfolders were looked in too.
+
+    Returns
+    -------
+    str
+        The message, which names the subfolders when they were looked in.
+    """
+    where = f'"{path}" or its subfolders' if recursive else f'"{path}"'
+    return f"No .parquet files in {where}."
+
+
 #: The kinds of files of the chooser's dialog.
 OPEN_FILE_TYPES = ("Parquet (*.parquet)", "Drawing settings (*.json)", "All files (*.*)")
 #: Covers the chooser with the spinner once an input is to open (`_App._open_chosen`).
@@ -372,6 +393,7 @@ class _App:
         recursive: bool,
         make_app: Callable[[list[str], bool, str, dict | None], object],
         label: Callable[[list[str]], str],
+        has_parquet: Callable[[list[str], bool], bool],
         draw_files: DrawFiles,
     ) -> None:
         self._window = window
@@ -379,6 +401,7 @@ class _App:
         self._recursive = recursive
         self._make_app = make_app
         self._label = label
+        self._has_parquet = has_parquet
         self._draw_files = draw_files
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
@@ -494,7 +517,8 @@ class _App:
         settings for the data picked next, until another file of them
         replaces them or `forget_draw` drops them. When the input is known
         but the table joined is not found, the chooser asks for that table
-        (`_picked`). A file that cannot be read tells why and leaves the
+        (`_picked`). A file that cannot be read, or whose data found is a
+        folder without a Parquet file to read, tells why and leaves the
         chooser as it was.
 
         Parameters
@@ -506,6 +530,9 @@ class _App:
             draw = self._draw_files.read(json_path)
         except ValueError as error:
             self._show_error(str(error))
+            return
+        if not draw.missing and not self._has_parquet(draw.found, draw.recursive):
+            self._show_error(no_parquet_message(draw.found[0], draw.recursive))
             return
         content = draw.content
         if draw.join_found:
@@ -531,6 +558,9 @@ class _App:
         input waits: the chooser asks for that table, and the data picked
         next is that table, which the input then opens with.
 
+        A folder without a Parquet file to read (`has_parquet`) opens
+        nothing and tells so; the settings and the input waiting stay.
+
         Parameters
         ----------
         paths : list of str
@@ -538,6 +568,9 @@ class _App:
         recursive : bool
             For a folder, also read the files in its subfolders.
         """
+        if not self._has_parquet(paths, recursive):
+            self._show_error(no_parquet_message(paths[0], recursive))
+            return
         if self._waiting is not None:
             (opened, opened_recursive), self._waiting = self._waiting, None
             self._pending = _with_join(self._pending, paths, recursive)
@@ -807,6 +840,7 @@ def run_window(
     recursive: bool,
     make_app: MakeApp,
     label: Callable[[list[str]], str],
+    has_parquet: Callable[[list[str], bool], bool],
     preferences: Preferences,
     draw_files: DrawFiles,
     max_users: int,
@@ -829,6 +863,11 @@ def run_window(
     label : callable
         Names an input in the window's title
         (`ddviz.shared.inputs.input_label`; the window does not import it).
+    has_parquet : callable
+        Whether an input picked on the chooser has a Parquet file to read,
+        given its paths and whether to read its subfolders; the chooser
+        opens no folder without one
+        (`ddviz.shared.inputs.has_parquet_files`; the window does not import it).
     preferences : Preferences
         The settings of the Preferences dialog, which the app menu opens on
         the chooser and on the input's page; they outlive the UI servers,
@@ -869,7 +908,7 @@ def run_window(
                 "問題が続く場合は、このログを開発者に送ってください。"
             )
         _log.info("using %s", runtime)
-        if not _run(paths, recursive, make_app, label, preferences, draw_files):
+        if not _run(paths, recursive, make_app, label, has_parquet, preferences, draw_files):
             return 1
         log.finish()
         return 0
@@ -997,6 +1036,7 @@ def _run(
     recursive: bool,
     make_app: MakeApp,
     label: Callable[[list[str]], str],
+    has_parquet: Callable[[list[str], bool], bool],
     preferences: Preferences,
     draw_files: DrawFiles,
 ) -> bool:
@@ -1028,6 +1068,7 @@ def _run(
         recursive,
         lambda p, r, t, d: make_app(p, r, t, frontend.pids, True, downloads, d),
         label,
+        has_parquet,
         draw_files,
     )
     api.app = app

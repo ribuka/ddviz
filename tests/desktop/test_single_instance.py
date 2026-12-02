@@ -319,7 +319,7 @@ class _NoLog:
 def _run_window(paths: list[str] | None, max_users: int = 1) -> int:
     """Run the window path with a dummy app."""
     return window.run_window(
-        paths, False, lambda *a: None, lambda p: "x", None, None, max_users
+        paths, False, lambda *a: None, lambda p: "x", lambda p, r: True, None, None, max_users
     )
 
 
