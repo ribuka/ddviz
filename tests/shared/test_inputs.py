@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from ddviz.shared.inputs import input_name, parquet_files, path_key, unique
+from ddviz.shared.inputs import (
+    has_parquet_files,
+    input_name,
+    parquet_files,
+    path_key,
+    unique,
+)
 
 
 def test_natural_order_compares_numbers_by_value() -> None:
@@ -90,3 +96,35 @@ def test_a_path_given_twice_counts_once(tmp_path: Path) -> None:
     """Repeats go, keeping the first; on Windows, case does not tell paths apart."""
     a, b = tmp_path / "a.parquet", tmp_path / "b.parquet"
     assert unique([a, b, a]) == [a, b]
+
+
+@pytest.mark.parametrize(
+    ("names", "recursive", "expected"),
+    [
+        ([], False, False),
+        (["data.txt"], False, False),
+        (["_data.parquet", ".data.parquet"], False, False),
+        (["DATA.PARQUET"], False, True),
+        (["sub/data.parquet"], False, False),
+        (["sub/data.parquet"], True, True),
+        (["_tmp/data.parquet"], True, False),
+    ],
+    ids=["empty", "txt", "hidden", "upper", "sub", "sub-recursive", "hidden-folder"],
+)
+def test_a_folder_has_parquet_files_as_they_are_listed(
+    tmp_path: Path, names: list[str], recursive: bool, expected: bool
+) -> None:
+    """A folder has Parquet files exactly when `parquet_files` lists some (Issue #445)."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    for name in names:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).touch()
+    found = has_parquet_files([str(folder)], recursive)
+    assert found is bool(parquet_files([folder], recursive)) is expected
+
+
+def test_files_are_not_checked(tmp_path: Path) -> None:
+    """An input of one file or several files has Parquet files, whatever their names."""
+    assert has_parquet_files([str(tmp_path / "data.txt")], False)
+    assert has_parquet_files([str(tmp_path / "a.parquet"), str(tmp_path / "b.parquet")], True)
