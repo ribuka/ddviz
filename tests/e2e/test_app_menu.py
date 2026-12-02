@@ -320,8 +320,10 @@ def test_data_join_opens_the_dialog_until_the_join(menu_page: Page, join_paths: 
     expect(dialog).to_be_visible()
     assert popups(page) == []
 
-    dialog.locator(".join-paths").fill(str(join_paths[0].parent))
-    dialog.get_by_role("button", name="読む").click()
+    # The window's dialog has no field of the paths: its OS dialog gives them.
+    expect(dialog.locator(".join-paths")).to_have_count(0)
+    page.evaluate("(chosen) => { window.joinChosen = chosen; }", [str(join_paths[0].parent)])
+    dialog.get_by_role("button", name="フォルダ…").click()
     expect(dialog.locator(".join-source-result")).to_have_text("2 ファイル・1,500 行・5 列")
     pick(page, 0, 0, "lab", "label")
     run_join(page)
@@ -331,18 +333,19 @@ def test_data_join_opens_the_dialog_until_the_join(menu_page: Page, join_paths: 
     page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     assert popups(page) == []
-    assert calls(page) == []
+    assert calls(page) == ["choose_join:folder"]
 
 
 def test_the_join_dialogs_buttons_read_what_the_os_dialog_chose(
     menu_page: Page, join_paths: list[Path]
 ) -> None:
-    """`ファイル…` and `フォルダ…` call the window's `choose_join` and read the paths it returns; a closed dialog changes nothing (Issue #344)."""
+    """`ファイル…` and `フォルダ…` call the window's `choose_join`, list the paths it returns and read them; the subfolders' check reads them again at once; a closed dialog changes nothing (Issue #344, #451)."""
     page = menu_page
     page.wait_for_function("window.ddvizCanJoin()")
     page.keyboard.press("Control+j")
     dialog = join_dialog(page)
-    paths = dialog.locator(".join-paths")
+    expect(dialog.locator(".join-paths")).to_have_count(0)
+    listed = dialog.locator(".join-paths-list")
     result = dialog.locator(".join-source-result")
     files = dialog.get_by_role("button", name="ファイル…")
     folder = dialog.get_by_role("button", name="フォルダ…")
@@ -353,24 +356,28 @@ def test_the_join_dialogs_buttons_read_what_the_os_dialog_chose(
     page.wait_for_function("window.desktopCalls.length === 1")
     folder.click()
     page.wait_for_function("window.desktopCalls.length === 2")
-    expect(paths).to_have_value("")
+    expect(listed).to_have_text("未選択")
     expect(result).to_have_text("")
 
     page.evaluate("(chosen) => { window.joinChosen = chosen; }", [str(p) for p in join_paths])
     files.click()
-    expect(paths).to_have_value("\n".join(str(p) for p in join_paths))
+    expect(listed.locator(".join-path")).to_have_text([str(p) for p in join_paths])
+    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+
+    # The check reads the paths listed again at once, without `読む`.
+    with page.expect_response("**/api/join/source"):
+        dialog.locator(".join-recursive").check()
     expect(result).to_have_text("2 ファイル・1,500 行・5 列")
 
     page.evaluate("(chosen) => { window.joinChosen = chosen; }", [str(join_paths[0].parent)])
-    dialog.locator(".join-recursive").check()
     folder.click()
-    expect(paths).to_have_value(str(join_paths[0].parent))
+    expect(listed.locator(".join-path")).to_have_text([str(join_paths[0].parent)])
     expect(result).to_have_text("2 ファイル・1,500 行・5 列")
 
     page.evaluate("window.joinChosen = null")
     files.click()
     page.wait_for_function("window.desktopCalls.length === 5")
-    expect(paths).to_have_value(str(join_paths[0].parent))
+    expect(listed.locator(".join-path")).to_have_text([str(join_paths[0].parent)])
     expect(result).to_have_text("2 ファイル・1,500 行・5 列")
     assert calls(page) == [
         "choose_join:files",
@@ -381,6 +388,7 @@ def test_the_join_dialogs_buttons_read_what_the_os_dialog_chose(
     ]
     assert [json.loads(r) for r in reads] == [
         {"paths": [str(p) for p in join_paths], "recursive": False},
+        {"paths": [str(p) for p in join_paths], "recursive": True},
         {"paths": [str(join_paths[0].parent)], "recursive": True},
     ]
 

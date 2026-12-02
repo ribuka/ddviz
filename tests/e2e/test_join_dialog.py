@@ -1,4 +1,4 @@
-"""E2E: the join dialog, opened with Ctrl+J, joins another table to the input (Issue #344), all its columns or some (Issue #358), maybe but those of the same values (Issue #359), after a dry run whose rows of both tables it saves (Issue #379).
+"""E2E: the join dialog, opened with Ctrl+J, joins another table to the input (Issue #344), all its columns or some (Issue #358), maybe but those of the same values (Issue #359), after a dry run whose rows of both tables it saves (Issue #379), its paths read without `読む`, the dry run's answer as a table and its save from a menu (Issue #451).
 
 The input is `scatter_path` (2,003 rows, ``label`` unique); the table to
 join is `join_paths` (conftest.py).
@@ -67,23 +67,22 @@ def pick_added(page: Page, row: int, typed: str, name: str) -> None:
 
 
 def read_source(page: Page, paths: list[Path], found: str = "2 ファイル・1,500 行・5 列") -> None:
-    """Enter `paths` in the dialog, read them and wait for the table read, `found`."""
+    """Enter `paths` in the dialog and wait for the table read once the typing pauses, `found`."""
     dialog = join_dialog(page)
     dialog.locator(".join-paths").fill("\n".join(str(p) for p in paths))
-    dialog.get_by_role("button", name="読む").click()
     expect(dialog.locator(".join-source-result")).to_have_text(found)
 
 
 def check_keys(page: Page) -> None:
-    """Press `確かめる`, `結合` off until then, and wait for what the dry run found."""
+    """Press `Dry run`, `結合` off until then, and wait for what the dry run found."""
     dialog = join_dialog(page)
     expect(dialog.get_by_role("button", name="結合", exact=True)).to_be_disabled()
-    dialog.get_by_role("button", name="確かめる").click()
-    expect(dialog.locator(".join-check-line").first).to_be_visible()
+    dialog.get_by_role("button", name="Dry run").click()
+    expect(dialog.locator(".join-check-table")).to_be_visible()
 
 
 def run_join(page: Page, toast: str = JOINED_TOAST) -> None:
-    """Press `確かめる`, then `結合`, and wait for the dialog to close, the toast `toast`, and the mark of the join in the column list.
+    """Press `Dry run`, then `結合`, and wait for the dialog to close, the toast `toast`, and the mark of the join in the column list.
 
     The column list may update after the toast. It redraws all its items at
     once (`replaceChildren` in columns.js), so once one mark shows the whole
@@ -177,9 +176,8 @@ def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(
     dialog = join_dialog(page)
     page.keyboard.press("Control+j")
     missing = tmp_path / "missing.parquet"
-    dialog.locator(".join-paths").fill(str(missing))
     with page.expect_response("**/api/join/source") as answered:
-        dialog.get_by_role("button", name="読む").click()
+        dialog.locator(".join-paths").fill(str(missing))
     detail = answered.value.json()["detail"]
     assert answered.value.status == 400
     result = dialog.locator(".join-source-result")
@@ -191,7 +189,7 @@ def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(
     pick(page, 0, 0, "colo", "color")
     expect(key_field(page, 0, 1)).to_have_value("color")
     with page.expect_response("**/api/join/check") as answered:
-        dialog.get_by_role("button", name="確かめる").click()
+        dialog.get_by_role("button", name="Dry run").click()
     detail = answered.value.json()["detail"]
     assert answered.value.status == 400
     assert detail.startswith("結合する表でキーが重複しています：3 組")
@@ -257,18 +255,32 @@ def test_columns_of_the_same_values_are_left_out(join_page: Page, equal_paths: l
     ]
 
 
-def _found(scatter_path: Path, join_paths: list[Path]) -> tuple[list[str], list[list[str]], pl.DataFrame]:
-    """Return the lines and the table a dry run by ``label`` shows, and the rows of both tables a save holds with the keys, found apart with polars."""
+def _share(part: int, whole: int) -> str:
+    """Return a cell of the dry run's table: `part` with its share of `whole`, "1,500 (75.0%)"."""
+    return f"{part:,} ({part / whole * 100:.1f}%)"
+
+
+def _found(
+    scatter_path: Path, join_paths: list[Path]
+) -> tuple[list[list[str]], str, list[list[str]], pl.DataFrame]:
+    """Return the table of both tables, the heading and the table of the keys a dry run by ``label`` shows, and the rows of both tables a save holds with the keys, found apart with polars."""
     left = pl.read_parquet(scatter_path).select("label")
     right = pl.concat([pl.read_parquet(p).select("label") for p in join_paths])
     unmatched = left.join(right, on="label", how="anti")
     rows, matched = left.height, left.height - unmatched.height
     right_matched = right.height - right.join(left, on="label", how="anti").height
-    lines = [
-        f"元の表：{rows:,} 行のうち {matched:,} 行（{matched / rows * 100:.1f}%）が結合できます。{rows - matched:,} 行は結合できません。",
-        f"結合する表：{right.height:,} 行のうち {right_matched:,} 行（{right_matched / right.height * 100:.1f}%）が元の表の行と一致します。{right.height - right_matched:,} 行は一致しません。",
-        f"元の表で結合できなかったキー（{unmatched.height:,} 組。行の多い順に最大 20 組）",
+    both = [
+        ["", "both", "left_only", "right_only", "total"],
+        ["left (元の表)", _share(matched, rows), _share(rows - matched, rows), "---", f"{rows:,}"],
+        [
+            "right (結合する表)",
+            _share(right_matched, right.height),
+            "---",
+            _share(right.height - right_matched, right.height),
+            f"{right.height:,}",
+        ],
     ]
+    heading = f"元の表で結合できなかったキー（{unmatched.height:,} 組。行の多い順に最大 20 組）"
     first = unmatched.group_by("label").len().sort(["len", "label"], descending=[True, False], nulls_last=True)
     table = [["label", "行数"], *([v if v is not None else "null", f"{n:,}"] for v, n in first.head(20).rows())]
     mine = left.with_row_index("index")
@@ -286,7 +298,7 @@ def _found(scatter_path: Path, join_paths: list[Path]) -> tuple[list[str], list[
     saved = full.sort(["index", "index_joined"], nulls_last=True).select(
         state.alias("_joined"), "index", "index_joined", "label", "label_joined", "filename_joined"
     )
-    return lines, table, saved
+    return both, heading, table, saved
 
 
 def _texts(frame: pl.DataFrame) -> pl.DataFrame:
@@ -308,7 +320,8 @@ def _save_held_over_the_dialog(page: Page) -> None:
     dialog = join_dialog(page)
     held: list[Route] = []
     page.route("**/api/plot-data/join-rows", lambda route: held.append(route))
-    dialog.get_by_role("button", name="Parquet").click()
+    dialog.get_by_role("button", name="行の一覧を保存").click()
+    dialog.locator(".data-menu").get_by_role("button", name="Parquet").click()
     toast = page.locator("#toasts .toast-save").filter(has=page.locator(".save-badge", has_text="Parquet"))
     expect(toast.locator(".save-name")).to_have_text("Parquet を書き出しています")
     box = toast.bounding_box()
@@ -329,8 +342,8 @@ def _cancel_a_held_dry_run(page: Page) -> None:
     dialog = join_dialog(page)
     checks: list[Route] = []
     page.route("**/api/join/check", lambda route: checks.append(route))
-    dialog.get_by_role("button", name="確かめる").click()
-    expect(dialog.locator(".join-busy")).to_have_text("確かめています…")
+    dialog.get_by_role("button", name="Dry run").click()
+    expect(dialog.locator(".join-spinner")).to_have_attribute("aria-label", "Dry run 中")
     with page.expect_response("**/api/join/cancel") as cancelled:
         dialog.get_by_role("button", name="中止").click()
     assert cancelled.value.status == 204
@@ -344,24 +357,23 @@ def _cancel_a_held_dry_run(page: Page) -> None:
 def test_a_dry_run_tells_what_matches_saves_the_rows_and_is_cancelled_before_the_join(
     join_page: Page, scatter_path: Path, join_paths: list[Path]
 ) -> None:
-    """`確かめる` tells the rows of both tables that match and the keys that do not; the rows of both tables save as a CSV, the save's toast pressable over the dialog; a dry run cancelled tells it with the dialog open, and another one joins."""
+    """`Dry run` tells in a table the rows of both tables that match and the keys that do not; the rows of both tables save as a CSV from the save button's menu, the save's toast pressable over the dialog; a dry run cancelled tells it with the dialog open, and another one joins."""
     page = join_page
     dialog = join_dialog(page)
-    lines, table, saved = _found(scatter_path, join_paths)
+    both, heading, table, saved = _found(scatter_path, join_paths)
     page.keyboard.press("Control+j")
     read_source(page, join_paths)
     pick(page, 0, 0, "lab", "label")
     check_keys(page)
-    expect(dialog.locator(".join-check-line")).to_have_text(lines[:2])
-    expect(dialog.locator(".join-unmatched-heading")).to_have_text(lines[2:])
-    cells = dialog.locator(".join-unmatched table").evaluate(
-        "(t) => [...t.rows].map((r) => [...r.cells].map((c) => c.textContent))"
-    )
-    assert cells == table
+    cells = "(t) => [...t.rows].map((r) => [...r.cells].map((c) => c.textContent))"
+    assert dialog.locator(".join-check-table").evaluate(cells) == both
+    expect(dialog.locator(".join-unmatched-heading")).to_have_text([heading])
+    assert dialog.locator(".join-unmatched table").evaluate(cells) == table
 
     # The rows of both tables, by the keys, as a CSV.
+    dialog.get_by_role("button", name="行の一覧を保存").click()
     with page.expect_download() as downloaded:
-        dialog.get_by_role("button", name="CSV").click()
+        dialog.locator(".data-menu").get_by_role("button", name="CSV").click()
     assert re.fullmatch(r"scatter_join_rows_\d{8}-\d{6}\.csv", downloaded.value.suggested_filename)
     content = Path(downloaded.value.path()).read_bytes()
     found = pl.read_csv(io.BytesIO(content.removeprefix("﻿".encode())), infer_schema=False)

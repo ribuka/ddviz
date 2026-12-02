@@ -257,3 +257,26 @@ def test_openunder_escape_closes_and_drops_the_anchor(under: Page) -> None:
     under.keyboard.press("Escape")
     assert under.evaluate(STATE) == {"open": False, "same": False, "inPage": False, "closed": 1}
     assert under.evaluate("() => window.popup.anchor") is None
+
+
+def test_openunder_puts_the_popup_in_the_anchor_s_dialog(under: Page) -> None:
+    """Under an anchor in the page, the popup goes in `document.body`; under one in a modal dialog, in that dialog, in front of it."""
+    assert under.evaluate("() => window.box.parentElement === document.body")
+    found = under.evaluate(
+        """() => {
+          const dialog = document.createElement("dialog");
+          const anchor = document.createElement("button");
+          anchor.textContent = "save";
+          dialog.append(anchor);
+          document.body.append(dialog);
+          dialog.showModal();
+          window.popup.openUnder(window.box, anchor);
+          const rect = window.box.getBoundingClientRect();
+          const parent = window.box.parentElement === dialog;
+          const front = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === window.box;
+          window.popup.close();
+          dialog.remove();
+          return { parent, front };
+        }"""
+    )
+    assert found == {"parent": True, "front": True}

@@ -1,26 +1,37 @@
 // The dialog of the join (docs/spec.md, "横の結合"): it reads the table to
-// join (`POST /api/join/source`), takes the kind and, for a join by keys,
-// the pairs of keys picked from the columns of both tables, the columns to
-// add (all, maybe but those named like the input's, or but those of the
-// same values too, or those picked), and
-// joins (`POST /api/join`). By keys, it joins only after a dry run of the
-// keys (`確かめる`, `POST /api/join/check`), which tells the rows of both
-// tables that match and the keys that match none, and lets the rows of both
-// tables be saved with their state (`POST /api/plot-data/join-rows`, as the
-// plot's data is saved: `saves.js`); a change of the keys or the kind drops
-// it. A dry run or a join waits with `中止` (`POST /api/join/cancel`).
-// The page (app.js) opens it from the window's `Data → 結合…` or Ctrl+J, and
+// join (`POST /api/join/source`) as soon as its paths are given (picked with
+// the window's OS dialog, or in a browser typed in a field and read once the
+// typing pauses), its columns cast told behind a warning, takes the kind
+// and, for a join by keys, the pairs of keys picked from the columns of both
+// tables, the columns to add (all, maybe but those named like the input's,
+// or but those of the same values too, or those picked), and joins
+// (`POST /api/join`). By keys, it joins only after a dry run of the keys
+// (`Dry run`, `POST /api/join/check`), whose table tells the rows of both
+// tables that match and whose lists the keys that match none, and whose
+// save button's menu (`datamenu.js`) saves the rows of both tables with
+// their state (`POST /api/plot-data/join-rows`, as the plot's data is saved:
+// `saves.js`); a change of the keys or the kind drops it. A dry run or a
+// join waits with a spinner and `中止` (`POST /api/join/cancel`).
+// The page (app.js) opens it from the window's `Data → Join…` or Ctrl+J, and
 // takes the answer of a join.
 // A refused read or join tells the server's reason in the dialog, which
 // stays open; Esc and キャンセル close it without joining, but not while it
 // waits. It starts empty each time it opens: the table the server read stays
 // there until the next read.
-import { castRows, castsText } from "./casts.js";
+import { showCasts } from "./casts.js";
+import { closeDataMenu, openJoinRowsMenu } from "./datamenu.js";
 import { plainEnter } from "./keys.js";
 import { errorText } from "./notice.js";
 import { placeUnder } from "./popup.js";
 
 const SEARCH_DELAY_MS = 150;
+
+// How long the typed paths wait after the last input before they are read.
+export const READ_DELAY_MS = 500;
+
+// The save button's disk (Plotly.Icons.disk), as the selection table's.
+const DISK =
+  '<svg viewBox="0 0 857.1 857.1" aria-hidden="true"><path transform="matrix(1 0 0 -1 0 850)" d="m214-7h429v214h-429v-214z m500 0h72v500q0 8-6 21t-11 20l-157 156q-5 6-19 12t-22 5v-232q0-22-15-38t-38-16h-322q-22 0-37 16t-16 38v232h-72v-714h72v232q0 22 16 38t37 16h465q22 0 38-16t15-38v-232z m-214 518v178q0 8-5 13t-13 5h-107q-7 0-13-5t-5-13v-178q0-8 5-13t13-5h107q7 0 13 5t5 13z m357-18v-518q0-22-15-38t-38-16h-750q-23 0-38 16t-16 38v750q0 22 16 38t38 16h517q23 0 50-12t42-26l156-157q16-15 27-42t11-49z"/></svg>';
 
 // Told by Ctrl+J after the join (`app.js`).
 export const JOIN_ONCE = "結合は 1 回だけです。やり直すには File → New で開き直してください。";
@@ -66,20 +77,32 @@ export function comparingText(message) {
 // (`ddviz.compute.joinsummary.UNMATCHED_EXAMPLES`).
 export const UNMATCHED_EXAMPLES = 20;
 
-// The share of `part` in `whole` after a count of `part` rows, as
-// `joinedText` gives it: "（74.9%）"; nothing for no rows.
-function shareText(part, whole) {
-  return whole > 0 ? `（${((part / whole) * 100).toFixed(1)}%）` : "";
+// The heading of the table of a dry run: the names of its rows, then the
+// rows' states (`_joined`'s values) and their total.
+export const CHECK_HEADS = ["", "both", "left_only", "right_only", "total"];
+
+// The cells of the counts of a table's rows (`[both, left_only, right_only,
+// total]`, null for a state the table has none of, "---"): each count with
+// its share of the total to one decimal, as `joinedText` gives it,
+// "1,500 (75.0%)"; no share when the total is 0, and none for the total.
+function countCells(counts) {
+  const total = counts[3];
+  const cell = (n) => {
+    if (n === null) return "---";
+    return total > 0 ? `${n.toLocaleString()} (${((n / total) * 100).toFixed(1)}%)` : n.toLocaleString();
+  };
+  return [...counts.slice(0, 3).map(cell), total.toLocaleString()];
 }
 
-// The two lines of a dry run's answer (`{rows, matched, right_rows,
-// right_matched}`): the rows of the input that join, and those of the joined
-// table that match a row of the input.
-export function checkText(answer) {
-  const count = (n) => n.toLocaleString();
+// The rows of the table of a dry run's answer (`{rows, matched, right_rows,
+// right_matched}`), under `CHECK_HEADS`: the input's rows that join and do
+// not, and the joined table's rows that match a row of the input and do not.
+export function checkRows(answer) {
+  const left = [answer.matched, answer.rows - answer.matched, null, answer.rows];
+  const right = [answer.right_matched, null, answer.right_rows - answer.right_matched, answer.right_rows];
   return [
-    `元の表：${count(answer.rows)} 行のうち ${count(answer.matched)} 行${shareText(answer.matched, answer.rows)}が結合できます。${count(answer.rows - answer.matched)} 行は結合できません。`,
-    `結合する表：${count(answer.right_rows)} 行のうち ${count(answer.right_matched)} 行${shareText(answer.right_matched, answer.right_rows)}が元の表の行と一致します。${count(answer.right_rows - answer.right_matched)} 行は一致しません。`,
+    ["left (元の表)", ...countCells(left)],
+    ["right (結合する表)", ...countCells(right)],
   ];
 }
 
@@ -292,17 +315,19 @@ export class ColumnField {
 }
 
 // The section `保持する列` of the dialog (`element`): all the columns of the
-// joined table, with those named like the input's left out when of the same
-// values and kept renamed otherwise, or left out (the radios of `元の表と同じ
-// 名前の列：`), or those picked, one a line. `onChange()` is called at every
-// change of the choice.
+// joined table (the radios of `結合する表の列：`), with those named like the
+// input's left out when of the same values and kept renamed otherwise, or
+// left out (the radios of `元の表と同じ名前の列：`, their label as wide), or
+// those picked, one a line. `onChange()` is called at every change of the
+// choice.
 export class AddedColumns {
   constructor(onChange) {
     this.onChange = onChange;
     this.picked = false;
     this.rows = [];
     this.element = element("section", "join-section join-added");
-    const modes = element("div", "join-added-modes");
+    const modes = element("div", "join-added-modes join-choice");
+    modes.append(element("span", "join-added-modes-label join-choice-label", "結合する表の列："));
     this.modeInputs = [];
     for (const [value, text] of [
       ["all", "すべての列"],
@@ -320,8 +345,8 @@ export class AddedColumns {
       label.append(radio, ` ${text}`);
       modes.append(label);
     }
-    this.sameNames = element("div", "join-same-names");
-    this.sameNames.append(element("span", "join-same-names-label", "元の表と同じ名前の列："));
+    this.sameNames = element("div", "join-same-names join-choice");
+    this.sameNames.append(element("span", "join-same-names-label join-choice-label", "元の表と同じ名前の列："));
     this.sameInputs = [];
     for (const [value, text] of [
       ["skip_equal", "中身が違えば保持"],
@@ -414,9 +439,10 @@ export class AddedColumns {
 
 // The join dialog in `dialog` (an empty `<dialog>`). `choose(kind)`, given
 // in the window only, asks for the table with the OS dialog (`"files"` or
-// `"folder"`) and resolves to its paths or null; `joined(answer, kind,
-// sameNames)` takes the answer of a join and the `same_names` sent, once the
-// dialog is closed; `answered()` is called at every answer of
+// `"folder"`) and resolves to its paths or null: the window lists the paths
+// picked, a browser (no `choose`) has a field to type them in; `joined(answer,
+// kind, sameNames)` takes the answer of a join and the `same_names` sent,
+// once the dialog is closed; `answered()` is called at every answer of
 // `POST /api/join/check` and `POST /api/join`, done, refused or cancelled:
 // the conversions of the keys it ran are over. `saves` (`saves.js`) saves
 // the rows of both tables; `toasts` (`notice.js`) are shown above the dialog
@@ -431,15 +457,24 @@ export class JoinDialog {
     this.toasts = toasts;
     this.kind = "key";
     this.rows = [];
+    // The paths picked with the OS dialog (the window's).
+    this.chosen = [];
     // Whether the table is read or being read.
     this.read = false;
     this.reading = false;
+    // The read waiting for the typing to pause.
+    this.readTimer = null;
+    // The answer of the read with columns cast (`GET /api/join/source`), or
+    // null: its warning shows them.
+    this.castsFound = null;
     // What the dialog waits for: `"check"` (a dry run) or `"join"`, or null;
     // and whether its cancel was sent.
     this.waiting = null;
     this.cancelling = false;
     // The dry run of the keys in the fields: `{keys, answer}`, or null.
     this.checked = null;
+    // The columns of the rows of both tables to save (`datamenu.js`).
+    this.rowsPicked = { columns: "key" };
     // Whether a save of the rows of both tables started here runs. It
     // outlives a close of the dialog.
     this.saving = false;
@@ -451,17 +486,22 @@ export class JoinDialog {
     dialog.addEventListener("cancel", (event) => {
       if (this.busy) event.preventDefault();
     });
+    // Esc closes neither the dialog while it waits, nor it but the save's
+    // menu; the dialog of the columns cast closes by itself.
     dialog.addEventListener(
       "keydown",
       (event) => {
-        if (this.busy && event.key === "Escape") event.preventDefault();
+        if (event.key !== "Escape" || this.castsDialog.open) return;
+        if (this.busy || this.dialog.querySelector(":scope > .data-menu")) event.preventDefault();
       },
       true,
     );
     dialog.addEventListener("close", () => {
       this.generation++;
+      clearTimeout(this.readTimer);
       for (const row of this.rows) for (const field of [row.left, row.right]) field.close();
       this.added.close();
+      closeDataMenu();
     });
   }
 
@@ -478,7 +518,7 @@ export class JoinDialog {
     this.reset();
     this.dialog.showModal();
     this.toasts?.over(this.dialog);
-    this.paths.focus();
+    (this.paths ?? this.chooseButtons[0])?.focus();
   }
 
   // Fills the dialog with its sections, in order.
@@ -492,49 +532,76 @@ export class JoinDialog {
     dialog.replaceChildren(title, ...sections, ...this.buildEnd());
   }
 
-  // The section of the table to join: its paths, the choice of its
-  // subfolders, `読む`, and what was read. Returns the section.
+  // The section of the table to join: in the window the buttons of the OS
+  // dialog, the choice of its subfolders and the list of the paths picked;
+  // in a browser the field of its paths over that choice; then what was
+  // read, with the warning of its columns cast. Returns the section.
   buildSource() {
     const source = element("section", "join-section join-source");
-    this.paths = element("textarea", "join-paths");
-    Object.assign(this.paths, { rows: 3, spellcheck: false, placeholder: "Parquet のファイルかフォルダのパス（1 行に 1 つ）" });
-    this.paths.addEventListener("input", () => this.sourceEdited());
     const controls = element("div", "join-source-controls");
     this.chooseButtons = [];
-    if (this.choose !== null) {
-      for (const [kind, text] of [
-        ["files", "ファイル…"],
-        ["folder", "フォルダ…"],
-      ]) {
-        const chooser = button(`join-choose join-choose-${kind}`, text, () => this.chooseSource(kind));
-        this.chooseButtons.push(chooser);
-        controls.append(chooser);
-      }
+    for (const [kind, text] of this.choose === null ? [] : [["files", "ファイル…"], ["folder", "フォルダ…"]]) {
+      const chooser = button(`join-choose join-choose-${kind}`, text, () => this.chooseSource(kind));
+      this.chooseButtons.push(chooser);
+      controls.append(chooser);
     }
     const recursiveLabel = element("label", "join-recursive-label");
     this.recursive = element("input", "join-recursive");
     this.recursive.type = "checkbox";
-    this.recursive.addEventListener("change", () => this.sourceEdited());
+    this.recursive.addEventListener("change", () => this.sourceEdited(0));
     recursiveLabel.append(this.recursive, " フォルダのサブフォルダの Parquet も読む");
-    this.readButton = button("join-read", "読む", () => this.readSource());
-    controls.append(recursiveLabel, this.readButton);
-    this.sourceResult = element("div", "join-source-result");
+    controls.append(recursiveLabel);
+    const paths = this.choose === null ? this.buildPathsField() : this.buildPathsList();
+    const read = element("div", "join-source-line");
+    this.sourceResult = element("span", "join-source-result");
     this.sourceResult.setAttribute("role", "status");
-    this.casts = element("div", "join-casts");
-    this.casts.hidden = true;
-    this.castsText = element("p", "join-casts-text");
-    const castsList = element("div", "casts-list");
-    const table = element("table");
-    const head = element("thead");
-    const headRow = element("tr");
-    for (const text of ["列", "ファイルでの型", "読む型"]) headRow.append(element("th", "", text));
-    head.append(headRow);
-    this.castsBody = element("tbody");
-    table.append(head, this.castsBody);
-    castsList.append(table);
-    this.casts.append(this.castsText, castsList);
-    source.append(element("h3", "", "結合するデータ"), this.paths, controls, this.sourceResult, this.casts);
+    this.castsButton = button("join-casts-warning", "", () => showCasts(this.castsDialog, this.castsFound));
+    this.castsButton.title = "型を揃えた列があります";
+    this.castsButton.setAttribute("aria-label", "型を揃えた列があります");
+    read.append(this.sourceResult, this.castsButton);
+    const parts = this.choose === null ? [paths, controls] : [controls, paths];
+    source.append(element("h3", "", "結合するデータ"), ...parts, read, this.buildCastsDialog());
     return source;
+  }
+
+  // The field of the paths (a browser's): read once the typing pauses.
+  buildPathsField() {
+    this.paths = element("textarea", "join-paths");
+    Object.assign(this.paths, { rows: 3, spellcheck: false, placeholder: "Parquet のファイルかフォルダのパス（1 行に 1 つ）" });
+    this.paths.addEventListener("input", () => this.sourceEdited(READ_DELAY_MS));
+    this.pathsList = null;
+    return this.paths;
+  }
+
+  // The list of the paths picked (the window's), not to be edited.
+  buildPathsList() {
+    this.paths = null;
+    this.pathsList = element("div", "join-paths-list");
+    this.pathsList.setAttribute("aria-label", "結合するデータのパス");
+    return this.pathsList;
+  }
+
+  // Shows the paths picked in the list, one a line, or `未選択`.
+  showChosen() {
+    if (this.pathsList === null) return;
+    const none = this.chosen.length === 0;
+    this.pathsList.classList.toggle("join-paths-none", none);
+    if (none) this.pathsList.textContent = "未選択";
+    else this.pathsList.replaceChildren(...this.chosen.map((path) => element("div", "join-path", path)));
+  }
+
+  // The dialog of the columns cast, over the join's: as Load's (`#casts`,
+  // casts.js), closed by `OK` or Esc alone. Returns it.
+  buildCastsDialog() {
+    this.castsDialog = element("dialog", "join-casts-dialog");
+    this.castsDialog.setAttribute("aria-label", "型を揃えた列");
+    const list = element("div", "casts-list");
+    list.append(table("", ["列", "ファイルでの型", "読む型"], []));
+    const form = element("form");
+    form.method = "dialog";
+    form.append(element("button", "", "OK"));
+    this.castsDialog.append(element("p", "casts-text"), list, form);
+    return this.castsDialog;
   }
 
   // The section of the kind of the join. Returns the section.
@@ -577,55 +644,50 @@ export class JoinDialog {
     return this.keysSection;
   }
 
-  // The section of the dry run: `確かめる`, what it found, and the save of
-  // the rows of both tables. Returns the section.
+  // The section of the dry run's answer: its heading with the save button
+  // of the rows of both tables at the right, then its tables. Returns the
+  // section.
   buildCheck() {
     this.checkSection = element("section", "join-section join-check");
-    this.checkButton = button("join-check-run", "確かめる", () => this.check());
+    const head = element("div", "join-check-head");
+    this.saveButton = button("join-rows-save", "", () => this.openRowsMenu());
+    this.saveButton.innerHTML = DISK;
+    this.saveButton.title = "行の一覧を保存（CSV / Parquet）";
+    this.saveButton.setAttribute("aria-label", "行の一覧を保存");
+    head.append(element("h3", "", "Dry run の結果"), this.saveButton);
     this.checkResult = element("div", "join-check-result");
     this.checkResult.setAttribute("role", "status");
-    const save = element("div", "join-rows-save");
-    save.append(element("span", "join-rows-label", "行の一覧を保存："));
-    this.rowsInputs = [];
-    for (const [value, text] of [
-      ["key", "Key columns"],
-      ["all", "All columns"],
-    ]) {
-      const label = element("label", "join-rows-columns");
-      const radio = element("input");
-      Object.assign(radio, { type: "radio", name: "join-rows-columns", value });
-      this.rowsInputs.push(radio);
-      label.append(radio, ` ${text}`);
-      save.append(label);
-    }
-    this.saveButtons = [
-      ["csv", "CSV"],
-      ["parquet", "Parquet"],
-    ].map(([format, text]) => button(`join-rows-save-${format}`, text, () => this.saveRows(format)));
-    save.append(...this.saveButtons);
-    this.checkSection.append(this.checkButton, this.checkResult, save);
+    this.checkSection.append(head, this.checkResult);
     return this.checkSection;
   }
 
-  // The field of the error and the buttons. Returns both.
+  // The field of the error and the buttons: `Dry run` at the left, what the
+  // dialog waits for (a spinner, `中止しています…` once cancelled, and
+  // `中止`), `キャンセル` and `結合`. Returns both.
   buildEnd() {
     this.error = element("div", "join-error");
     this.error.setAttribute("role", "alert");
     const buttons = element("div", "join-buttons");
-    this.busyText = element("span", "join-busy");
+    this.checkButton = button("join-check-run", "Dry run", () => this.check());
+    this.spinner = element("span", "join-spinner");
+    this.spinner.setAttribute("role", "status");
+    this.busyText = element("span", "join-busy", "中止しています…");
     this.abortButton = button("join-abort", "中止", () => this.abort());
     const wait = element("div", "join-wait");
-    wait.append(this.busyText, this.abortButton);
+    wait.append(this.spinner, this.busyText, this.abortButton);
     this.cancelButton = button("join-cancel", "キャンセル", () => this.dialog.close());
     this.joinButton = button("join-run primary", "結合", () => this.join());
-    buttons.append(wait, this.cancelButton, this.joinButton);
+    buttons.append(this.checkButton, wait, this.cancelButton, this.joinButton);
     return [this.error, buttons];
   }
 
   // Empties every field, as each open starts.
   reset() {
     this.generation++;
-    this.paths.value = "";
+    clearTimeout(this.readTimer);
+    if (this.paths !== null) this.paths.value = "";
+    this.chosen = [];
+    this.showChosen();
     this.recursive.checked = false;
     this.read = false;
     this.reading = false;
@@ -633,35 +695,48 @@ export class JoinDialog {
     this.waiting = null;
     this.cancelling = false;
     this.showSource("", false);
-    this.casts.hidden = true;
+    this.showCastsButton(null);
     this.kind = "key";
     for (const radio of this.kindInputs) radio.checked = radio.value === "key";
-    for (const radio of this.rowsInputs) radio.checked = radio.value === "key";
+    this.rowsPicked.columns = "key";
     this.resetPicks();
     this.showError("");
     this.update();
   }
 
-  // The paths and `recursive` in the fields, as a read sends them.
+  // The paths given: those picked (the window), or those of the field.
+  sourcePaths() {
+    return this.paths === null ? this.chosen : parsePaths(this.paths.value);
+  }
+
+  // The paths and `recursive` given, as a read sends them.
   sourceKey() {
-    return JSON.stringify([parsePaths(this.paths.value), this.recursive.checked]);
+    return JSON.stringify([this.sourcePaths(), this.recursive.checked]);
   }
 
   // The paths or `recursive` edited: once they differ from those read or
-  // being read, the table read is not theirs. Its keys and columns to add go
-  // and `結合` waits
-  // for another `読む`; the answer of a read in flight is dropped.
-  sourceEdited() {
-    if ((this.read || this.reading) && this.sourceKey() !== this.readKey) {
-      this.generation++;
-      this.read = false;
-      this.reading = false;
-      this.readKey = null;
-      this.resetPicks();
-      this.showSource("", false);
-      this.casts.hidden = true;
+  // being read, the table read is not theirs. It goes with its keys and
+  // columns to add, `結合` waits, and the paths given are read after
+  // `delay` ms (another edit meanwhile waits again); the answer of a read in
+  // flight is dropped. Neither the focus nor the field is touched.
+  sourceEdited(delay) {
+    clearTimeout(this.readTimer);
+    if (this.sourceKey() !== this.readKey) {
+      if (this.read || this.reading || this.readKey !== null) this.dropSource();
+      if (this.sourcePaths().length) this.readTimer = setTimeout(() => this.readSource(), delay);
     }
     this.update();
+  }
+
+  // Drops the table read or being read, and what follows from it.
+  dropSource() {
+    this.generation++;
+    this.read = false;
+    this.reading = false;
+    this.readKey = null;
+    this.resetPicks();
+    this.showSource("", false);
+    this.showCastsButton(null);
   }
 
   // Empties the keys, the dry run and the columns to add, as a table read
@@ -687,11 +762,11 @@ export class JoinDialog {
     this.update();
   }
 
-  // Drops the dry run and what it found.
+  // Drops the dry run, what it found and the menu of its save.
   clearCheck() {
     this.checked = null;
     this.checkResult.replaceChildren();
-    this.checkResult.hidden = true;
+    closeDataMenu();
   }
 
   // Adds a pair of keys, empty, at the end.
@@ -751,41 +826,48 @@ export class JoinDialog {
     this.sourceResult.classList.toggle("join-failed", failed);
   }
 
+  // Shows the warning of the columns cast of `found` (the answer of a read),
+  // when it has some; hides it for null.
+  showCastsButton(found) {
+    this.castsFound = found?.casts.length ? found : null;
+    this.castsButton.hidden = this.castsFound === null;
+    if (this.castsFound === null && this.castsDialog.open) this.castsDialog.close();
+  }
+
   // Tells in the field under the sections an error (red), or a notice.
   showError(text, notice = false) {
     this.error.textContent = text;
     this.error.classList.toggle("join-notice", notice);
   }
 
-  // Shows what the dry run found: its two lines, and a table of the sets of
-  // keys of each table matching none, when there are.
+  // Shows what the dry run found: the table of the rows of both tables, and
+  // a table of the sets of keys of each table matching none, when there are.
   showCheck() {
     const { keys, answer } = this.checked;
-    const shown = checkText(answer).map((line) => element("p", "join-check-line", line));
+    const shown = [table("join-check-table", CHECK_HEADS, checkRows(answer))];
     for (const side of ["left", "right"]) {
       const found = answer[`${side}_unmatched`];
       if (found.sets < 1) continue;
       shown.push(element("p", "join-unmatched-heading", unmatchedHeading(side, found.sets)));
-      shown.push(unmatchedTable(side, [...keys.map((key) => key[side]), "行数"], unmatchedRows(found)));
+      const box = element("div", `join-unmatched join-unmatched-${side}`);
+      box.append(table("", [...keys.map((key) => key[side]), "行数"], unmatchedRows(found)));
+      shown.push(box);
     }
     this.checkResult.replaceChildren(...shown);
-    this.checkResult.hidden = false;
   }
 
   // Enables what may be used now: nothing while it waits; the keys and the
-  // columns to add once a table is read; `確かめる` once every key is
-  // picked; the save of the rows and `結合` (`joinReady`) after a dry run,
-  // but neither `確かめる` nor `結合` while a save started here runs.
+  // columns to add once a table is read; `Dry run` once every key is
+  // picked; the save button and `結合` (`joinReady`) after a dry run, but
+  // neither `Dry run` nor `結合` while a save started here runs.
   update() {
     const locked = this.busy;
     const keysOff = locked || !this.read;
-    this.paths.disabled = locked;
-    this.recursive.disabled = locked;
-    for (const chooser of this.chooseButtons) chooser.disabled = locked || this.reading;
-    this.readButton.disabled = locked || this.reading || parsePaths(this.paths.value).length === 0;
+    this.updateSource(locked);
     for (const radio of this.kindInputs) radio.disabled = locked;
-    this.keysSection.hidden = this.kind === "rows";
-    this.checkSection.hidden = this.kind === "rows";
+    const byRows = this.kind === "rows";
+    this.keysSection.hidden = byRows;
+    this.checkSection.hidden = byRows || this.checked === null;
     for (const row of this.rows) {
       row.left.disabled = keysOff;
       row.right.disabled = keysOff;
@@ -794,21 +876,35 @@ export class JoinDialog {
     this.addButton.disabled = keysOff;
     this.added.show(keysOff);
     const keys = this.keys();
+    this.checkButton.hidden = byRows;
     this.checkButton.disabled = keysOff || this.saving || !keysPicked(keys);
-    // One save at a time, wherever it started (`saves.js`).
-    const saveOff = locked || this.saving || this.checked === null || this.saves.running;
-    for (const control of [...this.rowsInputs, ...this.saveButtons]) control.disabled = saveOff;
+    this.saveButton.disabled = locked || this.checked === null;
     this.cancelButton.disabled = locked;
-    this.busyText.hidden = !locked;
-    this.busyText.textContent = this.cancelling ? "中止しています…" : this.waiting === "check" ? "確かめています…" : "結合しています…";
-    this.abortButton.hidden = !locked;
-    this.abortButton.disabled = this.cancelling;
+    this.updateWait(locked);
     const ready = joinReady(this.read, this.kind, keys, this.added.columns(), this.checked !== null);
     this.joinButton.disabled = locked || this.saving || !ready;
   }
 
-  // Asks for the table with the OS dialog: the paths chosen replace the
-  // field's and are read; a closed dialog changes nothing.
+  // The fields of the table to join: they wait while the dialog does, and
+  // the OS dialog while a table is read.
+  updateSource(locked) {
+    if (this.paths !== null) this.paths.disabled = locked;
+    this.recursive.disabled = locked;
+    for (const chooser of this.chooseButtons) chooser.disabled = locked || this.reading;
+  }
+
+  // What the dialog waits for: a spinner named by the wait, and `中止`;
+  // once cancelled, `中止しています…` and `中止` disabled.
+  updateWait(locked) {
+    this.spinner.hidden = !locked;
+    this.spinner.setAttribute("aria-label", this.waiting === "check" ? "Dry run 中" : "結合中");
+    this.busyText.hidden = !(locked && this.cancelling);
+    this.abortButton.hidden = !locked;
+    this.abortButton.disabled = this.cancelling;
+  }
+
+  // Asks for the table with the OS dialog: the paths chosen replace those
+  // listed and are read; a closed dialog changes nothing.
   async chooseSource(kind) {
     const mine = this.generation;
     let paths;
@@ -819,22 +915,25 @@ export class JoinDialog {
       return;
     }
     if (mine !== this.generation || !paths?.length) return;
-    this.paths.value = paths.join("\n");
+    this.chosen = paths;
+    this.showChosen();
     this.readSource();
   }
 
-  // Reads the table of the paths, in place of one read before; the keys and
-  // the columns to add start again empty.
+  // Reads the table of the paths given, in place of one read or being read
+  // before, whose answer is dropped; the keys and the columns to add start
+  // again empty. The focus stays where it is.
   async readSource() {
-    const paths = parsePaths(this.paths.value);
-    if (!paths.length || this.busy || this.reading) return;
+    clearTimeout(this.readTimer);
+    const paths = this.sourcePaths();
+    if (!paths.length || this.busy) return;
     const mine = ++this.generation;
     this.readKey = this.sourceKey();
     this.reading = true;
     this.read = false;
     this.resetPicks();
     this.showSource("読んでいます…", false);
-    this.casts.hidden = true;
+    this.showCastsButton(null);
     this.showError("");
     this.update();
     const answer = await post("/api/join/source", { paths, recursive: this.recursive.checked });
@@ -844,21 +943,16 @@ export class JoinDialog {
       const found = JSON.parse(answer.text);
       this.read = true;
       this.showSource(sourceText(found), false);
-      if (found.casts.length) {
-        this.castsText.textContent = castsText(found.files, found.casts);
-        this.castsBody.replaceChildren(...castRows(found.casts));
-        this.casts.hidden = false;
-      }
+      this.showCastsButton(found);
     } else {
       this.showSource(errorText(answer.text, answer.status), true);
     }
     this.update();
-    this.refocus(this.readButton);
   }
 
   // Posts `body` to `url` with everything waiting for `waiting` (`"check"`
-  // or `"join"`), `中止` shown; resolves to the answer once it came (`post`),
-  // the conversions it ran over (`answered`).
+  // or `"join"`), the spinner and `中止` shown; resolves to the answer once
+  // it came (`post`), the conversions it ran over (`answered`).
   async wait(waiting, url, body) {
     this.waiting = waiting;
     this.cancelling = false;
@@ -921,16 +1015,22 @@ export class JoinDialog {
     }
   }
 
+  // Opens the menu of the save of the rows of both tables under its button
+  // (`datamenu.js`): the columns (`rowsPicked`) and the format.
+  openRowsMenu() {
+    if (this.saveButton.disabled) return;
+    openJoinRowsMenu(this.saveButton, this.saves, this.rowsPicked, (format) => this.saveRows(format));
+  }
+
   // Saves the rows of both tables of the dry run as `format`
-  // (`saves.js`), the columns of the radios; `確かめる` and `結合` wait
-  // until it is written.
+  // (`saves.js`), the columns picked; `Dry run` and `結合` wait until it is
+  // written.
   async saveRows(format) {
-    if (this.saveButtons[0].disabled) return;
-    const columns = this.rowsInputs.find((radio) => radio.checked).value;
+    if (this.busy || this.checked === null || this.saves.running) return;
     this.saving = true;
     this.update();
     try {
-      await this.saves.start(format, { url: "/api/plot-data/join-rows", fields: { columns } });
+      await this.saves.start(format, { url: "/api/plot-data/join-rows", fields: { columns: this.rowsPicked.columns } });
     } finally {
       this.saving = false;
       this.update();
@@ -955,11 +1055,10 @@ export class JoinDialog {
   }
 }
 
-// The table of the sets of keys of `side` matching none, with `names` as
-// its heading and `rows` as its cells, in a box of its own height.
-function unmatchedTable(side, names, rows) {
-  const box = element("div", `join-unmatched join-unmatched-${side}`);
-  const table = element("table");
+// A table of class `className` with `names` as its heading and `rows` as its
+// cells. Returns it.
+function table(className, names, rows) {
+  const made = element("table", className);
   const head = element("thead");
   const headRow = element("tr");
   for (const name of names) headRow.append(element("th", "", name));
@@ -970,7 +1069,6 @@ function unmatchedTable(side, names, rows) {
     for (const cell of cells) row.append(element("td", "", cell));
     body.append(row);
   }
-  table.append(head, body);
-  box.append(table);
-  return box;
+  made.append(head, body);
+  return made;
 }
