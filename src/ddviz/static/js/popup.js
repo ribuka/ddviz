@@ -77,11 +77,13 @@ export class Popup {
   }
 
   // Closes the popup open, appends `element` to the page and places it
-  // under `anchor` (`placeUnder`). A press on `anchor` does not close it:
-  // the anchor's own click decides (see `anchor`).
+  // under `anchor` (`placeUnder`). An anchor in a `<dialog>` gets it in that
+  // dialog, so that it shows over the modal dialog (its top layer). A press
+  // on `anchor` does not close it: the anchor's own click decides (see
+  // `anchor`).
   openUnder(element, anchor, options = {}) {
     this.close();
-    document.body.append(element);
+    (anchor.closest("dialog") ?? document.body).append(element);
     placeUnder(element, anchor, options);
     this.#element = element;
     this.#anchor = anchor;

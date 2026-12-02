@@ -44,9 +44,9 @@ function close() {
   popup.close();
 }
 
-// Returns a group of radios of a choice, which change `picked` and keep the
-// menu open.
-function radioGroup(choice) {
+// Returns a group of radios of a choice, which change `picked` (the choices
+// the caller holds) and keep the menu open.
+function radioGroup(choice, picked) {
   const group = document.createElement("div");
   group.className = "data-menu-group";
   group.setAttribute("role", "radiogroup");
@@ -80,11 +80,11 @@ function separator() {
   return line;
 }
 
-// Returns a new menu with its heading, the radios of `choices` and a
-// separator, then a button of each format, which closes the menu and starts
-// the save of what `request` returns (`Saves.start`); while an export runs,
-// the formats are disabled and a note says why.
-function saveMenu(heading, choices, saves, request) {
+// Returns a new menu with its heading, the radios of `choices` (their values
+// in `picked`) and a separator, then a button of each format, which closes
+// the menu and calls `start(format)`; while an export runs, the formats are
+// disabled and a note says why.
+function saveMenu(heading, choices, picked, saves, start) {
   close();
   saves.closeHistory();
   const menu = document.createElement("div");
@@ -92,7 +92,7 @@ function saveMenu(heading, choices, saves, request) {
   const head = document.createElement("div");
   head.className = "scale-menu-heading";
   head.textContent = heading;
-  menu.append(head, ...choices.map(radioGroup), separator());
+  menu.append(head, ...choices.map((choice) => radioGroup(choice, picked)), separator());
   for (const [format, text] of FORMATS) {
     const button = document.createElement("button");
     button.type = "button";
@@ -101,7 +101,7 @@ function saveMenu(heading, choices, saves, request) {
     button.disabled = saves.running;
     button.addEventListener("click", () => {
       close();
-      saves.start(format, request());
+      start(format);
     });
     menu.append(button);
   }
@@ -121,10 +121,13 @@ function saveMenu(heading, choices, saves, request) {
 // and until the overview of a new filter comes (Issue #438). `saves` runs
 // the saves (`saves.js`).
 export function openDataMenu(anchor, drawn, saves) {
-  const menu = saveMenu("データを保存", CHOICES, saves, () => {
+  const menu = saveMenu("データを保存", CHOICES, picked, saves, (format) => {
     const plot = drawn();
-    if (plot === null) return { error: "グラフがありません" };
-    return { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
+    const request =
+      plot === null
+        ? { error: "グラフがありません" }
+        : { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
+    saves.start(format, request);
   });
   if (!saves.desktop) {
     const history = document.createElement("button");
@@ -147,9 +150,8 @@ export function openDataMenu(anchor, drawn, saves) {
 // history item: the mode bar's menu or the title bar opens it.
 export function openSelectionDataMenu(anchor, saves) {
   const columns = CHOICES.filter((c) => c.key === "columns");
-  const menu = saveMenu("選んだ行を保存", columns, saves, () => ({
-    url: "/api/plot-data/selection",
-    fields: { columns: picked.columns },
-  }));
+  const menu = saveMenu("選んだ行を保存", columns, picked, saves, (format) =>
+    saves.start(format, { url: "/api/plot-data/selection", fields: { columns: picked.columns } }),
+  );
   popup.openUnder(menu, anchor, { align: "right", gap: 4 });
 }
