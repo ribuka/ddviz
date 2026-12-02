@@ -237,9 +237,11 @@ def _key(task: PlotDataTask, rows: pl.LazyFrame) -> _Key:
         text = pl.col(column).cast(pl.String)
         found = rows.select(text.unique()).collect(engine="streaming").to_series()
         levels = sorted(found.drop_nulls().to_list(), key=natural_key)
-        value = text.replace_strict(
-            {level: i for i, level in enumerate(levels)}, default=None, return_dtype=pl.UInt32
-        )
+        # The rank of a level: the physical value of an enum of the levels in
+        # order. `replace_strict` with the ranks took 6.7GB on 100M rows of
+        # texts, streaming; the enum 1.1GB. A text not among the levels, of a
+        # row the conditions drop, has none.
+        value = text.cast(pl.Enum(levels), strict=False).to_physical().cast(pl.UInt32)
         return _Key(value, value.is_null(), pl.UInt32, len(levels))
     value = pl.col(column)
     missing = value.is_null()
