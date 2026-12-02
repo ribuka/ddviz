@@ -17,6 +17,7 @@ import pytest
 import webview
 from fastapi import FastAPI
 
+from ddviz.desktop import ports
 from ddviz.desktop.window import (
     _CHOOSER,
     _CLOSING,
@@ -120,6 +121,34 @@ def test_the_window_shows_the_server_and_closing_stops_it(tmp_path: Path) -> Non
     assert not window.destroyed
     # The loading page has its own spinner: the chooser's cover is not asked for.
     assert window.scripts == []
+
+
+def test_a_port_chrome_refuses_is_not_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the first port picked is one Chrome refuses, the server listens on another one."""
+    real = ports.browsable
+    asked: list[int] = []
+
+    def first_refused(port: int) -> bool:
+        asked.append(port)
+        return port != asked[0] and real(port)
+
+    monkeypatch.setattr(ports, "browsable", first_refused)
+    window = _FakeWindow()
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, DrawFileIO())
+    app.start()
+    try:
+        assert app.port is not None
+        assert app.port != asked[0]
+        assert window.url is not None
+        assert window.url.startswith(f"http://127.0.0.1:{app.port}/?token=")
+        with urllib.request.urlopen(window.url) as response:
+            paths, _, _ = json.load(response)
+        assert paths == [str(tmp_path)]
+    finally:
+        app.stop()
+    assert not app.failed
 
 
 def test_a_server_that_stops_by_itself_closes_the_window() -> None:

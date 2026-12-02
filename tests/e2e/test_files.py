@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 
 import polars as pl
 import pytest
-import uvicorn
 from playwright.sync_api import Page, expect
 
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
-from tests.e2e.conftest import TOKEN
+from tests.e2e.conftest import TOKEN, served
 from tests.e2e.test_scatter import PAINTED_PIXEL, place
 
 pytestmark = pytest.mark.e2e
@@ -37,19 +35,8 @@ def app_url(tmp_path: Path, folder_path: Path) -> Iterator[str]:
         SettingsStore(Settings()),
         TOKEN,
     )
-    server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    while not server.started:
-        if not thread.is_alive():
-            raise RuntimeError("the UI server did not start")
-        thread.join(0.05)
-    port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(30)
+    with served(app) as url:
+        yield url
 
 
 def test_several_files_load_draw_and_hover_as_one_table(
