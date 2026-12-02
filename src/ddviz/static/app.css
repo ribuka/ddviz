@@ -2582,10 +2582,56 @@ html.desktop #toasts {
   flex: 1;
 }
 
-.join-source-result {
+.join-source-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: 1.4em;
   margin-top: 4px;
+}
+
+.join-source-result {
   font-variant-numeric: tabular-nums;
+}
+
+/* The window's paths picked, not to be edited: one a line, 6 lines at most
+   before it scrolls. */
+.join-paths-list {
+  max-height: calc(6 * 1.4em + 4px);
+  overflow: auto;
+  margin-top: 4px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-light);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.join-paths-list.join-paths-none {
+  color: var(--text-hint);
+}
+
+/* The warning of the columns cast: the footer's amber triangle
+   (.notice-warning::before), as a button that opens their dialog. */
+.join-casts-warning {
+  padding: 0;
+  border: none;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+}
+
+.join-casts-warning::before {
+  content: "!" / "";
+  display: inline-block;
+  width: 16px;
+  height: 14px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--warning);
+  color: var(--text-on-color);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
 }
 
 .join-source-result.join-failed,
@@ -2594,25 +2640,36 @@ html.desktop #toasts {
   white-space: pre-wrap;
 }
 
-.join-casts p {
-  margin: 4px 0;
+/* The columns cast, over the join's dialog: as Load's (#casts). */
+.join-casts-dialog {
+  max-width: 640px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
 }
 
-.join-casts .casts-list {
-  max-height: 160px;
+.join-casts-dialog .casts-list {
+  max-height: 50vh;
   overflow: auto;
 }
 
-.join-casts table {
+.join-casts-dialog table {
   border-collapse: collapse;
   width: 100%;
 }
 
-.join-casts th,
-.join-casts td {
+.join-casts-dialog th,
+.join-casts-dialog td {
   padding: 2px 8px;
   border-bottom: 1px solid var(--border-light);
   text-align: left;
+}
+
+.join-casts-dialog form {
+  margin-top: 10px;
+  text-align: right;
 }
 
 .join-kind {
@@ -2647,12 +2704,23 @@ html.desktop #toasts {
   padding: 0;
 }
 
-.join-added-mode {
-  margin-right: 16px;
+/* A line of radios of the columns to keep, after its label; both labels
+   are as wide, so that their radios line up. */
+.join-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  margin: 2px 0;
 }
 
-.join-same-name {
-  margin-left: 8px;
+.join-choice[hidden] {
+  display: none;
+}
+
+.join-choice-label {
+  flex: none;
+  width: 12em;
 }
 
 /* A column to add: its field and ×, as a pair of keys lines them. */
@@ -2720,8 +2788,27 @@ html.desktop #toasts {
   color: var(--text-hint);
 }
 
+.join-spinner {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: join-spin 0.8s linear infinite;
+}
+
+@keyframes join-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.join-spinner[hidden],
 .join-busy[hidden],
-.join-abort[hidden] {
+.join-abort[hidden],
+.join-check-run[hidden] {
   display: none;
 }
 
@@ -2730,19 +2817,55 @@ html.desktop #toasts {
   color: var(--text);
 }
 
-/* The dry run (Issue #379): 確かめる, what it found, and the save of the
-   rows of both tables. Each table of the keys matching none scrolls in a box
-   of its own height, so that the dialog does not grow too tall. */
+/* The dry run's answer (Issue #379, #451): its heading with the save button
+   of the rows of both tables at the right, the table of the rows of both
+   tables, and the keys matching none. Each table of the keys matching none
+   scrolls in a box of its own height, so that the dialog does not grow too
+   tall. */
+.join-check-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.join-check-head h3 {
+  margin: 0;
+}
+
+/* The save button's disk, as the selection table's (.table-save). */
+.join-rows-save {
+  padding: 0 6px;
+}
+
+.join-rows-save svg {
+  width: 0.9em;
+  height: 0.9em;
+  vertical-align: -0.1em;
+  fill: currentColor;
+}
+
 .join-check-result {
   margin-top: 4px;
   font-variant-numeric: tabular-nums;
 }
 
-.join-check-result[hidden] {
-  display: none;
+.join-check-table {
+  border-collapse: collapse;
+  width: 100%;
 }
 
-.join-check-line,
+.join-check-table th,
+.join-check-table td {
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border-light);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.join-check-table td:first-child {
+  text-align: left;
+}
+
 .join-unmatched-heading {
   margin: 4px 0;
 }
@@ -2770,14 +2893,6 @@ html.desktop #toasts {
   position: sticky;
   top: 0;
   background: var(--bg);
-}
-
-.join-rows-save {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
 }
 
 .join-buttons .primary {

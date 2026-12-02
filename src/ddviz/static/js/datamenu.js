@@ -1,6 +1,8 @@
 // The menus that save rows of the plot (`ddviz.compute.tasks.plotdata`) as a
 // CSV or a Parquet file: the mode bar's download button saves the plot's rows,
-// the selection table's save button the selected rows. Radios pick the rows
+// the selection table's save button the selected rows, and the join dialog's
+// save button the rows of both tables of its dry run (its own radios of the
+// columns, `joindialog.js`). Radios pick the rows
 // (drawn, or every row the filter keeps; the mode bar's menu only) and the
 // columns (drawn, or all; both menus share them), kept by the page until it
 // is reloaded. A format closes the menu and starts the save (`saves.js`),
@@ -154,4 +156,29 @@ export function openSelectionDataMenu(anchor, saves) {
     saves.start(format, { url: "/api/plot-data/selection", fields: { columns: picked.columns } }),
   );
   popup.openUnder(menu, anchor, { align: "right", gap: 4 });
+}
+
+// The join dialog's columns of the rows of both tables (`POST
+// /api/plot-data/join-rows`): the key columns, or all.
+const JOIN_COLUMNS = {
+  key: "columns",
+  heading: "Columns",
+  options: [
+    ["key", "Key columns"],
+    ["all", "All columns"],
+  ],
+};
+
+// Opens the menu of the join dialog's save button under `anchor`, in that
+// dialog (`Popup.openUnder`): the radios of the columns, whose choice
+// `picked.columns` the dialog holds, and the formats, which call
+// `start(format)`.
+export function openJoinRowsMenu(anchor, saves, picked, start) {
+  const menu = saveMenu("行の一覧を保存", [JOIN_COLUMNS], picked, saves, start);
+  popup.openUnder(menu, anchor, { align: "right", gap: 4 });
+}
+
+// Closes the menu, when one is open.
+export function closeDataMenu() {
+  close();
 }
