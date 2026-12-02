@@ -10,6 +10,17 @@ from ddviz.server.settings import ColumnsSettings, Settings
 pytestmark = pytest.mark.e2e
 
 
+def reload_bound(page: Page) -> None:
+    """Reload `page` and wait until its script has bound the search box.
+
+    The script binds the box after it has fetched `/api/initial-draw` (a
+    top-level `await`), which the load event does not wait for: a focus
+    before that opens no history. A listed column shows that it is bound.
+    """
+    page.reload()
+    expect(page.locator("#columns .column").first).to_be_visible()
+
+
 def test_placing_a_found_column_keeps_its_keyword(app_page: Page) -> None:
     """Placing a column keeps the keyword; focusing the box offers it back, and × and the last row remove."""
     page = app_page
@@ -52,7 +63,7 @@ def test_placing_a_found_column_keeps_its_keyword(app_page: Page) -> None:
     expect(columns).to_have_count(1)
 
     # The history stays with the input after a reload.
-    page.reload()
+    reload_bound(page)
     search.focus()
     expect(words).to_have_text(["X", "lab"])
     words.first.click()
