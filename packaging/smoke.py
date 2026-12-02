@@ -2,10 +2,12 @@ r"""Check that the built exe can run a worker task: ``dist\ddviz\ddviz.exe``.
 
 Run from the repository root with ``uv run packaging/smoke.py`` after
 ``packaging/build.py``, or ``uv run packaging/smoke.py <exe>`` for an exe
-elsewhere (an unzipped release). It checks that the notices of the WebView2
-SDK are next to the exe and that no WebView2 Runtime is. It then writes a small Parquet file, starts
-``ddviz.exe --worker`` and has it count the non-null values (polars and
-pyarrow, inside the exe), then checks the counts. It also has workers write
+elsewhere (an unzipped release). It checks that the notices are next to the
+exe, that no WebView2 Runtime is, and that the .NET Standard support files of
+``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``. It then
+writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
+the non-null values (polars and pyarrow, inside the exe), then checks the
+counts. It also has workers write
 the index of a column's levels and search it (the filter card's candidates,
 `ddviz.compute.levelindex`), and checks what they found, and has one join
 two tables by keys (polars-helpers, `ddviz.compute.join`). Last, it copies the
@@ -32,7 +34,15 @@ EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
-NOTICES = ("LICENSE-WebView2-SDK.txt", "NOTICE.txt")
+NOTICES = (
+    "LICENSE-WebView2-SDK.txt",
+    "LICENSE-NETStandard.txt",
+    "THIRD-PARTY-NOTICES-NETStandard.txt",
+    "NOTICE.txt",
+)
+#: The .NET Standard support files that the build puts in PYTHONNET_RUNTIME.
+NETFX = ROOT / "packaging" / "netfx"
+PYTHONNET_RUNTIME = Path("_internal") / "pythonnet" / "runtime"
 
 
 def run_worker(exe: Path, task: dict) -> list[dict]:
@@ -149,13 +159,16 @@ def check_join(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected join: {found}, {rows}, {indicator}")
 
 
-def check_layout(folder: Path) -> None:
-    """Fail unless the folder has the notices and no bundled WebView2 Runtime.
+def check_layout(folder: Path, netfx: Path = NETFX) -> None:
+    """Fail unless the folder has the notices, the .NET Standard support files and no WebView2 Runtime.
 
     Parameters
     ----------
     folder : pathlib.Path
         The folder of the exe.
+    netfx : pathlib.Path
+        The folder of the support files whose copies must be next to
+        pythonnet's ``Python.Runtime.dll``, byte for byte.
     """
     for name in NOTICES:
         path = folder / name
@@ -163,6 +176,13 @@ def check_layout(folder: Path) -> None:
             raise RuntimeError(f"missing or empty: {path}")
     if (folder / "webview2").exists():
         raise RuntimeError(f"a WebView2 Runtime is bundled: {folder / 'webview2'}")
+    dlls = sorted(netfx.glob("*.dll"))
+    if not dlls:
+        raise RuntimeError(f"no .NET Standard support files in {netfx}")
+    for dll in dlls:
+        copy = folder / PYTHONNET_RUNTIME / dll.name
+        if not copy.is_file() or copy.read_bytes() != dll.read_bytes():
+            raise RuntimeError(f"missing or changed: {copy}")
 
 
 def main(argv: list[str]) -> int:

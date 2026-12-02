@@ -1,5 +1,5 @@
 # PyInstaller spec of ddviz: a onedir build, run by packaging/build.py.
-# The WebView2 runtime and config/ are copied next to the exe by build.py.
+# config/ and the notices are copied next to the exe by build.py.
 from pathlib import Path
 
 from PyInstaller.utils.hooks import copy_metadata
@@ -10,8 +10,15 @@ src = root / "src"
 a = Analysis(
     [str(src / "ddviz" / "__main__.py")],
     pathex=[str(src)],
-    # The package's metadata: the app menu's Version reads it.
-    datas=[(str(src / "ddviz" / "static"), "ddviz/static"), *copy_metadata("ddviz")],
+    # The package's metadata: the app menu's Version reads it. The .NET
+    # Standard 2.0 support files for .NET Framework 4.6.1-4.7.0 go next to
+    # pythonnet's Python.Runtime.dll, which loads them from its own folder:
+    # without them, .NET Framework 4.6.2 (Windows Server 2016) cannot load it.
+    datas=[
+        (str(src / "ddviz" / "static"), "ddviz/static"),
+        *copy_metadata("ddviz"),
+        (str(root / "packaging" / "netfx" / "*.dll"), "pythonnet/runtime"),
+    ],
     # The worker imports these inside functions, after the protocol starts;
     # polars_helpers is the join's (ddviz.compute.join) and the schema's
     # (ddviz.compute.tasks.columns).

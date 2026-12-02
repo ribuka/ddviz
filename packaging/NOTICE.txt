@@ -11,6 +11,13 @@ uses the WebView2 Runtime installed on the PC, or a WebView2 Runtime
 ddviz.exe. The WebView2 Runtime is licensed to you by Microsoft under its
 own terms.
 
+This package includes the .NET Standard 2.0 support files for .NET
+Framework 4.6.1 to 4.7.0 (netstandard.dll and 95 other DLLs in
+_internal\pythonnet\runtime) from NETStandard.Library.NETFramework
+2.0.0-preview2-25405-01, Copyright (c) .NET Foundation and Contributors,
+licensed under the MIT license in LICENSE-NETStandard.txt. Its third-party
+notices are in THIRD-PARTY-NOTICES-NETStandard.txt.
+
 This package includes plotly.js 4.1.1 (plotly-4.1.1.min.js) from Plotly,
 Inc., licensed under the MIT license:
 

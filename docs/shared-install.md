@@ -4,6 +4,20 @@ ddviz の zip には、WebView2 のランタイムは入っていません。`dd
 
 Windows Server 2016 など、WebView2 の入っていない PC では、管理者が WebView2 の固定版ランタイムを取り、`ddviz.exe` の横に置きます。`ddviz.exe` は、横に `webview2` のフォルダがあれば、インストール済みのランタイムより先にそれを使います。どちらも無いときは、起動時に入手方法をメッセージボックスで示して終了します。
 
+## .NET Framework の版
+
+`ddviz.exe` は、窓を開くのに .NET Framework（pythonnet）を使います。
+
+- 推奨：4.8 以上。pythonnet が推奨する範囲（4.7.2 以上）です。Windows 11 には最初から入っています。
+- 4.6.2〜4.7.x（Windows Server 2016 の標準は 4.6.2）：足りない部品（.NET Standard の互換用の DLL）を ddviz に同梱して、そのままで動くようにしています。4.6.2 の Windows Server 2016 で、主な操作を確かめました。ただし、窓やダイアログでエラーが出る場合は .NET Framework 4.8 を入れてください（インストールには再起動が要ります）。
+- 版の確かめ方（コマンド プロンプト）：
+
+  ```bat
+  reg query "HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" /v Release
+  ```
+
+  表示される `Release` の値（16 進数）が `0x60632`（394802）以上なら 4.6.2 以上、`0x80ea8`（528040）以上なら 4.8 以上です。
+
 ## 固定版を置く
 
 1. https://developer.microsoft.com/microsoft-edge/webview2/ の「Fixed Version」で、版と「x64」を選んで「Download」を押します。出てくる Microsoft の利用条件を読んで同意し、`.cab` を取ります。

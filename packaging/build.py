@@ -3,7 +3,9 @@ r"""Build the ddviz folder for distribution: ``dist\ddviz``.
 Run from the repository root with ``uv run --group build packaging/build.py``.
 It builds the exe with PyInstaller (onedir) and copies ``config`` (without
 the local settings, ``settings.local.toml``, which the Preferences of the
-app write) and the notices of the WebView2 SDK next to the exe. The WebView2 Runtime is not
+app write) and the notices of the WebView2 SDK and of the .NET Standard
+support files (``packaging/netfx``, which ddviz.spec puts next to pythonnet's
+``Python.Runtime.dll``) next to the exe. The WebView2 Runtime is not
 bundled: the exe uses the one installed on the PC, or a fixed-version runtime
 that an administrator places in ``webview2`` next to the exe.
 """
@@ -23,7 +25,12 @@ DIST = ROOT / "dist" / "ddviz"
 
 # The notices shipped next to the exe, copied byte for byte (CRLF, for Notepad
 # on Server 2016).
-NOTICES = ("LICENSE-WebView2-SDK.txt", "NOTICE.txt")
+NOTICES = (
+    "LICENSE-WebView2-SDK.txt",
+    "LICENSE-NETStandard.txt",
+    "THIRD-PARTY-NOTICES-NETStandard.txt",
+    "NOTICE.txt",
+)
 # The local settings of this checkout, which the distribution leaves out:
 # it ships the shared ``settings.toml`` alone.
 LOCAL_SETTINGS = "settings.local.toml"

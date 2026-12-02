@@ -8,7 +8,7 @@
 | --- | --- |
 | 実行形態 | exe 単体。オフライン環境で動作する。exe 1 ファイルでなくてもよく、フォルダ（zip）で配布してよい（2026-10-26 ユーザー回答） |
 | 対象 OS | Windows 11、Windows Server 2016 |
-| Server 2016 の環境 | Edge・WebView2 Runtime が無く、追加のインストールもしない前提。必要なものはすべて ddviz に同梱する（WebView2 の固定版だけは、2026-11-02 ユーザー判断で同梱をやめ、管理者が置く。「リリースの exe」）。RDP で複数のユーザーが同時にログインするオフラインの共有サーバーを想定する。延長サポートが終わる 2027-01 以降も対応する（いずれも 2026-10-26 ユーザー回答） |
+| Server 2016 の環境 | Edge・WebView2 Runtime が無く、追加のインストールもしない前提。必要なものはすべて ddviz に同梱する（WebView2 の固定版だけは、2026-11-02 ユーザー判断で同梱をやめ、管理者が置く。「リリースの exe」）。.NET Framework は組み込みの 4.6.2 のままで動くよう、pythonnet が要る互換用の DLL を同梱する（2026-12-03。「.NET Framework 4.6.2 への対応」）。RDP で複数のユーザーが同時にログインするオフラインの共有サーバーを想定する。延長サポートが終わる 2027-01 以降も対応する（いずれも 2026-10-26 ユーザー回答） |
 | メモリ | 16GB RAM の PC で問題なく動くこと |
 | 入力 | Parquet ファイル、Parquet を格納したフォルダ、または複数の Parquet ファイルを指定して Load する（フォルダは 2026-10-30 実装。複数のファイルは 2026-11-02 実装（Issue #72）。「入力がフォルダのとき」） |
 | データ置き場 | ローカル SSD。ネットワークドライブは想定しない |
@@ -159,7 +159,7 @@ UI に送るデータの量は、データの行数ではなく画面の大き�
 
 | 観点 | htmx 案・SPA 案 | PySide6 + pyqtgraph 案 |
 | --- | --- | --- |
-| Server 2016 での表示 | WebView2 の固定版ランタイムを同梱し、pywebview（pythonnet と .NET Framework 4.6.2 以上が要る）で窓を開く（2026-11-02 に同梱をやめ、Server 2016 では管理者が exe の横に置く形にした。「リリースの exe」） | Qt の DLL を同梱するだけ。ただし 1607 は公式の対象外 |
+| Server 2016 での表示 | WebView2 の固定版ランタイムを同梱し、pywebview（pythonnet と .NET Framework が要る。PyPI の pythonnet は 4.6.2 では動かず、互換用の DLL を同梱して対応した。2026-12-03。「.NET Framework 4.6.2 への対応」）で窓を開く（2026-11-02 に同梱をやめ、Server 2016 では管理者が exe の横に置く形にした。「リリースの exe」） | Qt の DLL を同梱するだけ。ただし 1607 は公式の対象外 |
 | RDP の共有サーバー | localhost のポートは、同じ機械の他のユーザーからも見える。ランダムなポートとトークンによる認証が要る（「UI のサーバーと使い捨てプロセスの通信」の「認証」）。WebView2 のユーザーデータは、各ユーザーの LOCALAPPDATA に置く | ポートを開かないので問題なし |
 | 使い捨てプロセスとの連携 | 1 リクエストを 1 タスクにし、サーバーが子プロセスを起動して PNG を受け取る。操作が来たら古い子を kill する。進捗は SSE で送る | QProcess のシグナルで終了と進捗を受け取り、kill する。差は小さい |
 | 軸・ズーム・パン | 自前の JS で書く | pyqtgraph の ImageItem と軸、ズームとパンが最初から使える |
@@ -168,7 +168,7 @@ UI に送るデータの量は、データの行数ではなく画面の大き�
 - UI のプロセスは polars を import せず、子プロセスから画像を受け取るだけなので、使い捨てプロセスとの連携のしやすさは、どの案でも大差ない。
 - Python も、2027-01 以降の版は Server 2016 を外す可能性がある（PEP 11 は、Microsoft がサポートを終えた OS を外す方針）。どの案でも Python のバージョンは固定する。
 
-Server 2016 の実機も VM も、試す環境は無い（2026-10-26 ユーザー回答）。そのため、Qt 6 が 1607 で動くかを出荷前に確かめられない。
+Server 2016 の実機も VM も、試す環境は無い（2026-10-26 ユーザー回答）。そのため、Qt 6 が 1607 で動くかを出荷前に確かめられない。（2026-12-01 に、v0.2.2 の zip を初めて実機の Server 2016 に持ち込めた。Issue #443。「.NET Framework 4.6.2 への対応」）
 
 決定：htmx 案（2026-10-26）。画面は後に htmx を使わない形にした（「htmx を使わない理由」）。描画には plotly.js を同梱し、WebView2 の固定版ランタイムを同梱して pywebview で窓を開く（2026-11-02 に同梱をやめ、Server 2016 では管理者が exe の横に置く形にした。「リリースの exe」）。理由：試す環境が無いなら、Server 2016 を公式にサポートしている WebView2 の経路を選ぶほうが安全なため。Web 案で余分に要るもの（固定版ランタイム、pythonnet、localhost の認証）は、手間は増えるが動作は読める。当初は PySide6 案を推したが、それは実機で確認できることが前提だった。
 
@@ -648,14 +648,15 @@ E2E テスト（2026-10-30 決定）：
   - 残すもの：`src/`、`config/`、`packaging/`、`scripts/`、`pyproject.toml`、`uv.lock`、`.python-version`、`VERSION`、`README.md`、`docs/shared-install.md`、`.gitignore`。理由：ソースのアーカイブを展開して `scripts\build.bat`（`uv run --group build packaging/build.py`）で exe を作れるようにする。`docs/shared-install.md` は README が参照する、使う人向けの手順。`docs/spec.md`（設計の決定と理由）と `docs/benchmarks/`（開発中の計測の記録）は開発者向けで、使う人には要らない（flat-pca は `docs/` を残すが、ddviz では外す）。
 - 2 つのリリースの実行が重ならないよう、`release.yml` に `concurrency: release`（取り消さない）を付ける。
 - 確かめ方（`packaging/smoke.py`）：小さな Parquet を書き、`ddviz.exe --worker` に nonnull のタスクを渡して、`ready` から `done` までのメッセージと結果の件数を確かめる。polars と pyarrow を exe の中で動かす。窓は開かない（CI の runner に画面が無い）。`uv run packaging/smoke.py <exe>` で、展開した zip の exe も確かめられる。
-  - 続いて、印を付けた DLL の解除と .NET の読み込みを確かめる（2026-11-15。Issue #207。`packaging/desktop_check.py`・`packaging/zone_mark.py`）。配布フォルダを、リポジトリの `tmp\exe-smoke\` の下に実行ごとに作るフォルダへコピーし（元の `dist\ddviz` は変えない）、コピーの `_internal` の DLL すべて（今は 32 個。`Python.Runtime.dll`・`Microsoft.Web.WebView2.Core.dll`・`Microsoft.Web.WebView2.WinForms.dll` が無ければ失敗）に `[ZoneTransfer]\r\nZoneId=3\r\n` の `Zone.Identifier` を書いて読み戻し、コピーの `ddviz.exe --check-desktop-runtime` を 120 秒の制限で動かす。終了コード 0 と、標準出力が `{"type":"desktop_runtime_ok"}` の 1 行だけであることを確かめ、印がすべて消え、DLL の SHA-256 が印を付ける前と同じことを確かめ、印の無い状態でもう一度動かす。印を付けられない・時間切れ（`subprocess.run` が子を kill する）・非ゼロ・成功の行が無いときは失敗。最後に、その実行のフォルダだけを消す。単体テストは `tests/test_packaging_smoke.py`（`subprocess.run` を差し替える）。
+  - 続いて、印を付けた DLL の解除と .NET の読み込みを確かめる（2026-11-15。Issue #207。`packaging/desktop_check.py`・`packaging/zone_mark.py`）。配布フォルダを、リポジトリの `tmp\exe-smoke\` の下に実行ごとに作るフォルダへコピーし（元の `dist\ddviz` は変えない）、コピーの `_internal` の DLL すべて（今は 130 個。.NET Standard の互換用の 96 個を含む。2026-12-03。`Python.Runtime.dll`・`Microsoft.Web.WebView2.Core.dll`・`Microsoft.Web.WebView2.WinForms.dll` が無ければ失敗）に `[ZoneTransfer]\r\nZoneId=3\r\n` の `Zone.Identifier` を書いて読み戻し、コピーの `ddviz.exe --check-desktop-runtime` を 120 秒の制限で動かす。終了コード 0 と、標準出力が `{"type":"desktop_runtime_ok"}` の 1 行だけであることを確かめ、印がすべて消え、DLL の SHA-256 が印を付ける前と同じことを確かめ、印の無い状態でもう一度動かす。印を付けられない・時間切れ（`subprocess.run` が子を kill する）・非ゼロ・成功の行が無いときは失敗。最後に、その実行のフォルダだけを消す。単体テストは `tests/test_packaging_smoke.py`（`subprocess.run` を差し替える）。
   - `--check-desktop-runtime`（`src/ddviz/desktop/runtime_check.py`。`--help` に出さない。パスや `--recursive`・`--port` と併用すると argparse のエラー）は、通常の起動と同じ解除をしてから `webview.platforms.winforms`、`webview.platforms.edgechromium` の順に import し、.NET の AppDomain に `Microsoft.Web.WebView2.Core` と `Microsoft.Web.WebView2.WinForms` のアセンブリが読み込まれたことを確かめる。窓・UI サーバー・worker・実行中の目印・単一起動の確認は使わない。失敗は標準エラーにパスと例外を出して終了コード 1 で、メッセージボックスは出さない（CI が待たない）。
   - この確かめが保証するのは、手で印を付けた同梱 DLL を exe が解除することと、実際の exe の中で pythonnet と WebView2 の SDK が読み込めることまで。ブラウザでの zip のダウンロード、Explorer による印の引き継ぎ、WebView2 の窓の生成と画面の表示は含まない。
 - zip には WebView2 の固定版ランタイムを入れない（2026-11-02 ユーザー判断。Issue #84）。配布でのオフラインの共有サーバー（WebView2 の無い Server 2016）への対応を、必須の要件から外す。理由：固定版の再配布には、下の 4 つの条件が付く。固定版が要るのは WebView2 の無い Server 2016 だけで、Windows 11 と更新の当たった Windows 10 には Evergreen 版が最初から入っている。Server 2016 では、その組織の管理者が Microsoft のページで条件に同意して固定版を取り、exe の横に置けば済む（手順は `docs/shared-install.md`）。ddviz の開発者は Microsoft のランタイムを再配布しない。zip も小さくなる。それまでの案は、初回起動時の同意画面で同意を取ることだった（通知だけでは「同意させる」として弱い）が、同梱をやめたので要らない。
 - `packaging/build.py` は、最初に `dist\ddviz` の各ファイルを書き込みで開けるか試し（`busy_files`）、開けないファイルがあれば PyInstaller を動かさず、そのファイル名と「`ddviz.exe` を閉じて」を出して終了コード 1 で終える（2026-11-14 決定）。理由：`dist\ddviz` の exe を開いたままビルドすると、PyInstaller の `--clean` が、解析とビルドを全部終えた後に古い DLL（`ClrLoader.dll` など）を消せず `PermissionError` で落ち、待った時間が無駄になった。フォルダの rename は確かめに使えない：実行中の exe のあるフォルダでも rename は通った（2026-11-14、Windows 11 Pro 26200）。確かめたこと（同日）：`dist\ddviz\ddviz.exe --worker` を動かしている間、820 個のファイルのうち 26 個（`.pyd` など）が開けず、確かめは 0.06 秒、`build.py` は 0.19 秒で終了コード 1 で終わった。終わった後は 0 個。窓を開いた `ddviz.exe`（本体と worker の 5 プロセス）では 36 個。テストは `tests/test_packaging_build.py`。
-- `packaging/build.py` は、ネットから何も取らない（Microsoft のダウンロードの URL もリポジトリから無くなった）。PyInstaller の後に、`config\` と次の 2 つのファイルを `ddviz.exe` と同じ階層へバイト列のままコピーする。2 つとも UTF-8（BOM なし）、改行は CRLF（`.gitattributes` の `packaging/*.txt text eol=crlf`）。理由：Server 2016 のメモ帳は LF だけの改行を正しく表示しない（1809 で対応）。`packaging/smoke.py` は、2 つが空でなくあることと、`webview2\` が無いことも確かめる。
+- `packaging/build.py` は、ネットから何も取らない（Microsoft のダウンロードの URL もリポジトリから無くなった）。PyInstaller の後に、`config\` と次の 4 つのファイルを `ddviz.exe` と同じ階層へバイト列のままコピーする。4 つとも UTF-8（BOM なし）、改行は CRLF（`.gitattributes` の `packaging/*.txt text eol=crlf`）。理由：Server 2016 のメモ帳は LF だけの改行を正しく表示しない（1809 で対応）。`packaging/smoke.py` は、4 つが空でなくあることと、`webview2\` が無いこと、`packaging/netfx` の DLL がすべて `_internal\pythonnet\runtime\` にバイト列のまま入っていること（「.NET Framework 4.6.2 への対応」）も確かめる。
   - `LICENSE-WebView2-SDK.txt`：pywebview が exe に入れる WebView2 の SDK の DLL のライセンス。NuGet の `Microsoft.Web.WebView2` 1.0.3856.49 の nupkg の `LICENSE.txt`（BSD 3-Clause）を、改行だけ CRLF にしたもの。BSD はバイナリの配布で条文の同梱を求める。`tests/test_packaging_notice.py` が、改行を LF に戻した SHA-256 で nupkg のものと同じことを確かめる。
-  - `NOTICE.txt`：英語、ASCII の文字だけ。SDK の版と、配布フォルダに実際に入っている DLL の名前（`Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.WinForms.dll`、`WebView2Loader.dll`）、ランタイムは同梱しないこと、同梱の plotly.js の版と MIT の条文（MIT は条文の同梱を求める。min.js の先頭は短い表記だけのため）。pywebview を上げて SDK の版が変わったら、2 つのファイルとテストのハッシュを直す。plotly.js を上げたら版を直す。
+  - `LICENSE-NETStandard.txt`・`THIRD-PARTY-NOTICES-NETStandard.txt`：同梱する .NET Standard の互換用の DLL（「.NET Framework 4.6.2 への対応」）の MIT の条文と第三者の通知。NuGet の `NETStandard.Library.NETFramework` 2.0.0-preview2-25405-01 の nupkg の `LICENSE.TXT`・`THIRD-PARTY-NOTICES.TXT` そのもの（元から CRLF。通知には `©` など非 ASCII の文字が 4 行ある）。`tests/test_packaging_notice.py` が、SHA-256 で nupkg のものと同じことを確かめる。
+  - `NOTICE.txt`：英語、ASCII の文字だけ。SDK の版と、配布フォルダに実際に入っている DLL の名前（`Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.WinForms.dll`、`WebView2Loader.dll`）、ランタイムは同梱しないこと、.NET Standard の互換用の DLL の入手元・置き場所・ライセンスの 2 つのファイル、同梱の plotly.js の版と MIT の条文（MIT は条文の同梱を求める。min.js の先頭は短い表記だけのため）。pywebview を上げて SDK の版が変わったら、2 つのファイルとテストのハッシュを直す。plotly.js を上げたら版を直す。
 - 起動時のランタイムの選び方（exe のとき。`src/ddviz/desktop/window.py` の `_choose_runtime`。開発環境では何もしない）：
   1. `ddviz.exe` の横に `webview2\` があれば、それを使う（`WEBVIEW2_RUNTIME_PATH`）。権限の確認と付与（「WebView2 の固定版の権限」）も行う。ログに `using the WebView2 Runtime in <フォルダ>` を出す。
   2. 無ければ、PC にインストールされた WebView2 のランタイム（Evergreen 版）を探し、見つかれば `WEBVIEW2_RUNTIME_PATH` を設定せずに進む（pywebview がそれを使う）。ログに `using the installed WebView2 Runtime <版>` を出す。
@@ -698,6 +699,33 @@ WebView2 の固定版の再配布の条件（2026-11-02 確認。同梱をやめ
 - それまでは ScanCode LicenseDB の第三者の写し（`ms-edge-webview2`）で読んでいた。Microsoft の「Distribute your app and the WebView2 Runtime」には条件が書かれていない。
 - これらの条件を避けるため、固定版を同梱しないことにした（上）。同梱をやめた後も、pywebview が exe に入れる SDK の DLL は残る。そのライセンスは BSD 3-Clause（NuGet の `Microsoft.Web.WebView2` 1.0.3856.49 の `LICENSE.txt`）で、条文を同梱する（上の `LICENSE-WebView2-SDK.txt`）。
 - pywebview、pythonnet、polars など、Python のパッケージのライセンスの同梱は別に扱う。
+
+#### .NET Framework 4.6.2 への対応（2026-12-03 決定。Issue #443）
+
+- 経緯：v0.2.2 の zip を初めて実機の Windows Server 2016 に持ち込んだところ（2026-12-01）、exe が窓の前に `RuntimeError: Failed to resolve Python.Runtime.Loader.Initialize from ...\_internal\pythonnet\runtime\Python.Runtime.dll` で落ちた。v0.1.2 の `Zone.Identifier`（「同梱 DLL の Mark of the Web の解除」）と同じ例外だが、0.2.2 は印を解除してから進むので別の原因。
+- 原因：そのサーバーの .NET Framework は 4.6.2（`HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full` の `Release` が 394802）で、Server 2016 に最初から入っている版。PyPI の pythonnet 3.2.1 の `Python.Runtime.dll` は .NET Standard 2.0 向け（`Python.Runtime.deps.json` の `runtimeTarget`）で、.NET Framework が .NET Standard 2.0 の DLL を追加のファイルなしで読めるのは 4.7.1 から。
+  - pythonnet の文書（https://pythonnet.github.io/pythonnet/python.html の「Loading a Runtime」）は、.NET Framework を「4.6.1 以上、4.7.2 以上を推奨」とし、4.6 系には `--net46-support` でビルドし直した wheel を使う。その設定は、`net461` 向けのダミーのプロジェクト（`src/compat/Python.Runtime.Compat.csproj`）をビルドして、MSBuild が足す .NET Standard の互換用の DLL を `pythonnet/runtime` に置くもの（pythonnet 3.2.1 の sdist の `setup.py`）。PyPI の wheel（`py3-none-any`）には入っていない。
+  - 以前の spec の「pythonnet と .NET Framework 4.6.2 以上が要る」（「Server 2016 と使い捨てプロセスの観点での比較」）は pywebview の資料の値で、pythonnet の wheel では足りなかった。
+- 決定：.NET Standard の互換用の DLL（4.6.1〜4.7.0 向けの一式、96 個、約 2.9MB）を `packaging/netfx/` に置き、`packaging/ddviz.spec` が `_internal\pythonnet\runtime\`（`Python.Runtime.dll` の横）に入れる。管理者の作業（.NET Framework 4.8 のインストール）は求めない。動作条件は次のとおり（2026-12-03 ユーザー判断。利用者向けは `docs/shared-install.md`）。
+  - 推奨は 4.8 以上。pythonnet が推奨する範囲（4.7.2 以上）で、Server 2016 で入れられる最新の版。Windows 11 には最初から入っている。
+  - 4.6.2〜4.7.x：同梱の DLL で動くようにし、4.6.2 の Server 2016 の実機で主な操作を確かめた。PyPI の wheel を上流の `--net46-support` と違う入手元の DLL で補った形なので、動かない機能があれば 4.8 を入れてもらう。
+  - 理由：実際に使うサーバーが 4.6.2 で、4.8 を入れるには RDP で何人も使う共有サーバーの再起動が要る。「追加のインストールをしない」前提（「要件」の Server 2016 の環境）も保てる。3 つ（実機で足りなかった分）でなく一式にするのは、試していない機能で別の DLL が足りなくなるおそれを減らすため。上流の `--net46-support` も一式を置く。
+  - 対象の OS では 4.6.2 より古い版は無い（Server 2016 は 4.6.2 が組み込みで、4.x は上書きで更新されるため戻せない。Windows 11 は 4.8 以上）。そのため、起動時に版を確かめてメッセージを出す処理は入れない。
+- 入手元：NuGet の `NETStandard.Library.NETFramework` 2.0.0-preview2-25405-01（nupkg の SHA-256 `c0371dcecd0d683f533883060477a7d1f84616160569ba387315b870790f7055`）の `build/net461/lib/*.dll` をそのまま置く。96 個すべてに Microsoft Corporation の有効な Authenticode の署名がある（2026-12-03、PowerShell 7 の `Get-AuthenticodeSignature`）。`tests/test_packaging_netfx.py` が、ファイル名と SHA-256 の一覧のハッシュで nupkg のものと同じことを確かめる。
+  - ライセンスは MIT（nupkg の `LICENSE.TXT`）。条文と第三者の通知を `ddviz.exe` の横に置く（上の `LICENSE-NETStandard.txt`・`THIRD-PARTY-NOTICES-NETStandard.txt`）。
+  - 使わなかった入手元：同じ一式の正式版は、.NET SDK と NuGet の `Microsoft.NET.Build.Extensions` 2.2.101 の `net461/lib` にある（上流の `--net46-support` が使うのもこれ）。ライセンスは「Microsoft .NET Library」の条項で、再配布には、配布する人と利用者に同等以上に Microsoft を守る条件へ同意させることと、Microsoft の補償が付く。WebView2 の固定版の同梱をやめた理由（上の「WebView2 の固定版の再配布の条件」）と同じ種類の条件なので使わない。単独のパッケージでは、`System.ValueTuple` 4.5.0 は MIT だが、`System.Runtime.InteropServices.RuntimeInformation` 4.3.0 はライセンスへの同意を求める。
+  - プレビュー版と正式版の比較（2026-12-03。PowerShell 7 の `System.Reflection.Metadata` で、アセンブリの版・参照・型の振り向け先・型の定義・IL を比べた）：96 個はバイト列ではすべて違う（署名などで 24〜32 バイト）。中身は 93 個が同じで、違うのは実装を持つ 3 個（`System.Diagnostics.Tracing.dll`、`System.IO.Compression.dll`、`System.Net.Http.dll`）。実機で足りなかった 3 個（下）は同じ。正式版には `netfx.force.conflicts.dll`（ビルド時だけ使い、MSBuild も出力に入れない）が加わる。
+  - `net462/lib` などの上の版向けの差し替え（MSBuild が対象の版に応じて使う）は使わない。上流の `--net46-support`（`net461` 向け）と同じく `net461` の一式にした。
+- 置き場所：clr-loader 0.3.1 の `ClrLoader.dll` は `Python.Runtime.dll` を `LoadFrom` で読み、依存する DLL は `Python.Runtime.dll` と同じフォルダから見つかる（実機で確かめた。下）。`_internal` の中なので、Mark of the Web の解除（「同梱 DLL の Mark of the Web の解除」）の対象にもなる。exe の `.config`（バインドの振り替え）は無くても動いた。
+- 4.7.1 以降の環境：本体の GAC に同じ名前と版のアセンブリがあり、そちらが使われる。確かめたこと（2026-12-03、Windows 11 Pro 26200、.NET Framework 4.8.1）：開発環境の `pythonnet/runtime` に一式を置いて pythonnet を読むと、`netstandard` 2.0.0.0・`System.ValueTuple` 4.0.0.0・`System.Runtime.InteropServices.RuntimeInformation` 4.0.0.0 はどれも `C:\WINDOWS\Microsoft.Net\assembly\GAC_MSIL\` から読まれた。一式を入れてビルドした exe で `packaging/smoke.py`（印を付けた 130 個の DLL の解除と `--check-desktop-runtime`）が通った。
+  - 4.7.0 は試していない。本体に `ValueTuple` があり `netstandard.dll` が無いので、同梱の `netstandard.dll` が同梱の `System.ValueTuple.dll` を指し、型が二重になる。対象の OS（Windows 11、Server 2016）には 4.7.0 の組み込みが無い。
+- 確かめたこと（実機。2026-12-01〜02、Windows Server 2016、.NET Framework 4.6.2）：同じサーバーの別のアプリのフォルダにあった互換用の DLL を、v0.2.2 の `_internal\pythonnet\runtime\` に 1 つずつ入れ、`ddviz.exe --check-desktop-runtime` の標準エラー（pythonnet の `Loader.Initialize` が .NET の例外を書く。窓の起動ではコンソールが無く消える）で次に足りない DLL を見た。
+  - 何も入れない：`Failed to resolve Python.Runtime.Loader.Initialize`（`Python.Runtime.dll` を読めない）。
+  - `netstandard.dll` を入れる：`Failed to initialize Python.Runtime.dll`。`FileNotFoundException: System.Runtime.InteropServices.RuntimeInformation, Version=0.0.0.0`（`LibraryLoader.get_Instance`）。
+  - さらに `System.Runtime.InteropServices.RuntimeInformation.dll`：`FileNotFoundException: System.ValueTuple, Version=0.0.0.0`（`TypeManager..cctor`）。
+  - さらに `System.ValueTuple.dll`：`desktop_runtime_ok`。ふつうの起動で窓が開き、選択の画面の `Open files…`・`Open folder…`、読み込みと描画、ズーム、`… → Edit → Preferences…` と「適用」、グラフ画像のコピー、データの保存（保存のダイアログ）が動いた。窓を開いている間の `ddviz.exe` は 6 個（本体と 5 つのプールの待機中の worker）で、窓を閉じると 6 個とも消え、次の起動で異常終了の表示は出ず、ログに例外は無かった。
+  - 入れた 3 個の SHA-256 は、`netstandard.dll` が正式版（`Microsoft.NET.Build.Extensions` 2.2.101）と同じ。ほかの 2 個は、プレビュー版・正式版・単独のパッケージ（`System.ValueTuple` 4.3.0〜4.5.0、`RuntimeInformation` 4.3.0）のどれとも違った（別のビルド）。同梱するプレビュー版の一式そのものは、実機では試していない（「未確認事項」）。
+  - そのサーバーでは、src から `uv run -m ddviz <フォルダ> --recursive --port N` で起動し、Chrome で画面を開けた（pythonnet を使わない）。Server 2016 の標準ブラウザは IE11 だが、そのサーバーには Chrome が入っていた。
 
 #### Python の版と CPU の前提（2026-10-30）
 
@@ -3847,6 +3875,7 @@ Windows 11 の実際の WebView2 の窓（開発環境の `uv run` で起動し�
 - [ ] 実データの 1 ファイルあたりの列数、行グループ数、容量、ファイルの分け方。サンプルは無い（2026-10-26 ユーザー回答）ため、合成データで計測した。設計は、これらの値に依存しないようにする
 - [ ] WebView2 の固定版ランタイム、pywebview、pythonnet が、Windows Server 2016 の RDP セッションで動くか。試す環境は無いため、公式のサポート情報で確認する。WebView2 と Python 3.13 は、公式には Server 2016 を対象にしている（「最小構成の exe」）。RDP のセッションでの動作は未確認
 - [ ] 固定版 120 以降の権限（「WebView2 の固定版の権限」）が Server 2016 の実機で効くか。実機も VM も無く、手元の Windows 11 では権限が無くても動くため、判定と付与の処理は単体テストと、Windows 11 の一時フォルダへの実際の付与と読み戻しでだけ確かめた。未確認の点：2 つの SID を付けた固定版 156 が Server 2016 で実際に描画できるか（2 つで足りるか）。Server 2016 の Python が返すビルド番号が 14393 か。Server 2016 の `C:\Program Files` に 2 つの SID（特に ALL RESTRICTED APPLICATION PACKAGES）が継承する形で付いているか（付いていれば、管理者がその下にコピーするだけで動く）。管理者が付けた後、一般ユーザーの確認が DACL を読めて通るか。中のファイルに、フォルダからの継承を断った ACL が残っている場合は確認で見落とす（フォルダの DACL だけを読むため）
+- [ ] 同梱した .NET Standard の互換用の DLL の一式（`NETStandard.Library.NETFramework` 2.0.0-preview2-25405-01）で、.NET Framework 4.6.2 の Server 2016 の実機で窓が開くか。実機で試したのは別のアプリにあった 3 個で、中身はこの一式と同じだがファイルは違う（「.NET Framework 4.6.2 への対応」）。Join・ホバー・検索など、実機で試していない窓まわりの操作も同じ
 - [ ] Server 2016 で動く WebView2 固定版の最新版はどれか。今は固定版 156.0.4314.50（2026-10-28）。Python は 3.13 に固定した（共有サーバーで動く実績あり。「Python の版と CPU の前提」）
 - [x] ズームで集約し直した画像に差し替えるときの速度：image トレース 500 本の `Plotly.react` は exe で 0.54〜0.80 秒で、大半は 100 パネルの軸の描き直しだった。画像を canvas に移し、軸を描き直さずに画像だけを差し替えて 17〜24ms になった（「画像の層の持ち方の比較」）
 - [x] exe（PyInstaller）で pyarrow が動くか（非 null の割合のタスク）：動く。`packaging/smoke.py` が exe の worker に nonnull のタスクを実行させ、手元と CI で通った（2026-11-02。「CI での exe のビルド」）
