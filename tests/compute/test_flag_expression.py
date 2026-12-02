@@ -13,9 +13,11 @@ from ddviz.compute.flagexpr import flag_expression, run_flag_check, run_flag_exp
 from ddviz.shared.flagallowed import (
     ALLOWED,
     DT_METHOD,
+    LIST_METHOD,
     METHOD,
     PL_FUNCTION,
     STR_METHOD,
+    STRUCT_METHOD,
     TYPE,
 )
 from ddviz.shared.manifest import read_manifest
@@ -137,6 +139,8 @@ def test_every_name_of_the_allow_list_is_one_of_polars() -> None:
         TYPE: ((pl,), "pl."),
         METHOD: ((pl.col("a"), pl.when(True), pl.when(True).then(1)), "."),
         STR_METHOD: ((pl.col("a").str,), ".str."),
+        LIST_METHOD: ((pl.col("a").list,), ".list."),
+        STRUCT_METHOD: ((pl.col("a").struct,), ".struct."),
         DT_METHOD: ((pl.col("a").dt,), ".dt."),
     }
     for item in ALLOWED:
@@ -193,3 +197,38 @@ def test_a_name_added_gives_the_values_of_polars_per_file(tmp_path: Path, expr: 
         for f in files
     ]
     assert found == expected
+
+
+# Issue #444: the pieces of str.split and str.splitn in two files, with their
+# values per file; a piece lacking is null (list.get raises in polars by
+# default), the last field of splitn has the rest.
+PATHS = [["a/b/c/d", "x/y", "/lead/z", "", None], ["p/q/r"]]
+PIECES = [
+    ('pl.col("p").str.split("/").list.get(2)', [["c", None, "z", None, None], ["r"]]),
+    ('pl.col("p").str.split("/").list.get(-1)', [["d", "y", "z", "", None], ["r"]]),
+    ('pl.col("p").str.split("/").list.get(-4)', [["a", None, None, None, None], [None]]),
+    ('pl.col("p").str.split("/").list.first()', [["a", "x", "", "", None], ["p"]]),
+    ('pl.col("p").str.split("/").list.last()', [["d", "y", "z", "", None], ["r"]]),
+    ('pl.col("p").str.split("/").list.len()', [["4", "2", "3", "1", None], ["3"]]),
+    ('pl.col("p").str.splitn("/", 3).struct.field("field_2")', [["c/d", None, "z", None, None], ["r"]]),
+    ('pl.col("p").str.splitn("/", 3).struct.field("field_1")', [["b", "y", "lead", None, None], ["q"]]),
+    (
+        'pl.when(pl.col("p").str.split("/").list.len() > 2).then(pl.col("p").str.split("/").list.get(1)).otherwise(pl.lit("short"))',
+        [["b", "short", "lead", "short", "short"], ["q"]],
+    ),
+]
+
+
+@pytest.mark.parametrize(("expr", "expected"), PIECES)
+def test_a_piece_of_a_split_per_file(tmp_path: Path, expr: str, expected: list[list]) -> None:
+    """A piece of ``str.split`` or ``str.splitn`` is taken per row; one the row lacks is null, and the flag is made."""
+    sources = _parts(tmp_path, {"p": PATHS}, {"p": pl.String})
+    found, _ = _write(tmp_path, expr, sources)
+    assert found == expected
+
+
+def test_the_type_of_a_piece_is_checked(tmp_path: Path) -> None:
+    """``str.split`` of a float column is told by the check, as polars tells it when run (its type alone resolves without an error)."""
+    found = _check(tmp_path, 'pl.col("a").str.split("/").list.get(0)')
+    assert found["ok"] is False
+    assert "expected `String`, got `f64`" in found["message"]

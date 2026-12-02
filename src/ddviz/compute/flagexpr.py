@@ -58,8 +58,7 @@ def _value(node: ast.expr) -> object:
     if isinstance(node, ast.Attribute):
         return getattr(_value(node.value), node.attr)
     if isinstance(node, ast.Call):
-        keywords = {k.arg: _value(k.value) for k in node.keywords}
-        return _value(node.func)(*(_value(a) for a in node.args), **keywords)
+        return _call(node)
     if isinstance(node, ast.BinOp):
         return _BINARY[type(node.op)](_value(node.left), _value(node.right))
     if isinstance(node, ast.UnaryOp):
@@ -67,6 +66,19 @@ def _value(node: ast.expr) -> object:
     if isinstance(node, ast.Compare):
         return _COMPARE[type(node.ops[0])](_value(node.left), _value(node.comparators[0]))
     raise TypeError(type(node).__name__)
+
+
+def _call(node: ast.Call) -> object:
+    """Return the value of a call of a tree `check_expression` allowed.
+
+    ``list.get`` (written only right after ``str.split``) takes a piece
+    the split lacks as null: polars raises by default (Issue #444).
+    """
+    keywords = {k.arg: _value(k.value) for k in node.keywords}
+    func = node.func
+    if func.attr == "get" and isinstance(func.value, ast.Attribute) and func.value.attr == "list":
+        keywords["null_on_oob"] = True
+    return _value(func)(*(_value(a) for a in node.args), **keywords)
 
 
 def flag_expression(text: str) -> tuple[pl.Expr, list[str]]:
@@ -104,6 +116,10 @@ def _first_paragraph(error: Exception) -> str:
 def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa: ARG001 - a runner's signature
     """Check the types of a flag by expression against the types of the columns it reads, reading no row.
 
+    The expression is run on a frame of those types without a row: polars
+    resolves the type of ``str.split`` of a column that is no string
+    without an error, and tells it only when run (Issue #444).
+
     Parameters
     ----------
     task : FlagCheckTask
@@ -120,7 +136,7 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
     } | dict.fromkeys(task.texts, pl.String)
     try:
         values, _ = flag_expression(task.expr)
-        _without_nan(pl.LazyFrame(schema=schema)).select(values).collect_schema()
+        _without_nan(pl.LazyFrame(schema=schema)).select(values).collect()
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         message = f"型が合いません（polars）：{_first_paragraph(error)}"
         write_manifest(out, {"kind": "flag-check", "ok": False, "message": message})

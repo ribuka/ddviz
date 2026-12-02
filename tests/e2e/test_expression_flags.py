@@ -1,4 +1,4 @@
-"""E2E: the flags by expression (Issue #404, #414, #418): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, the list of what may be written, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
+"""E2E: the flags by expression (Issue #404, #414, #418, #444): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, the list of what may be written, made and placed on Color, and made again from the file of the drawing settings, whose expression outside the allow list is refused unrun."""
 
 from __future__ import annotations
 
@@ -92,10 +92,31 @@ def test_the_list_shows_a_method_that_makes_a_flag(app_page: Page) -> None:
     x_and_y(page)
     dialog = open_dialog(page)
     dialog.locator(".flag-help-button").click()
-    expect(dialog.locator(".flag-help-item", has_text=".ge")).to_contain_text("以上（>= と同じ）")
+    item = dialog.locator(".flag-help-item").filter(has=page.get_by_text(".ge", exact=True))
+    expect(item).to_contain_text("以上（>= と同じ）")
     dialog.locator(".flag-expression-name").fill("x_ge")
     dialog.locator(".flag-expression-text").fill('pl.col("x").ge(0)')
     expect(dialog.locator(".flag-expression-ok")).to_be_visible()
     dialog.locator(".flag-create").click()
     made(page, "x_ge")
+    assert errors == []
+
+
+def test_a_flag_by_a_piece_of_a_split(app_page: Page) -> None:
+    """The ? button lists ``.list.get``; a flag of a piece of ``str.split`` is made though most rows lack it (null), and colors the graph (Issue #444)."""
+    page = app_page
+    errors = watch_errors(page)
+    x_and_y(page)
+    dialog = open_dialog(page)
+    dialog.locator(".flag-help-button").click()
+    item = dialog.locator(".flag-help-item").filter(has=page.get_by_text(".list.get", exact=True))
+    expect(item).to_contain_text("n 番目の要素")
+    dialog.locator(".flag-expression-name").fill("tail")
+    dialog.locator(".flag-expression-text").fill('pl.col("label").str.split("-").list.get(1).fill_null(pl.lit("none"))')
+    expect(dialog.locator(".flag-expression-ok")).to_be_visible()
+    dialog.locator(".flag-create").click()
+    made(page, "tail")
+    color_by(page, "tail")
+    # The rows ``r<n>`` lack a piece after "-"; ``null-x``, ``inf-x`` and ``null-color`` have one.
+    expect(page.locator(LEGEND_NAMES)).to_have_text(["color", "none", "x"])
     assert errors == []

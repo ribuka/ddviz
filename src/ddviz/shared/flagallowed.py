@@ -18,9 +18,11 @@ TYPE = "型"
 OPERATOR = "演算子"
 METHOD = "メソッド"
 STR_METHOD = ".str のメソッド"
+LIST_METHOD = ".list のメソッド"
+STRUCT_METHOD = ".struct のメソッド"
 DT_METHOD = ".dt のメソッド"
 KEYWORD = "キーワード引数"
-KINDS = (PL_FUNCTION, TYPE, OPERATOR, METHOD, STR_METHOD, DT_METHOD, KEYWORD)
+KINDS = (PL_FUNCTION, TYPE, OPERATOR, METHOD, STR_METHOD, LIST_METHOD, STRUCT_METHOD, DT_METHOD, KEYWORD)
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class Allowed:
         One of `KINDS`.
     name : str
         As it is written: ``pl.col``, ``pl.Int64``, ``>=``, ``.ge``,
-        ``.str.replace``, ``.dt.quarter``, ``literal=``.
+        ``.str.replace``, ``.list.get``, ``.dt.quarter``, ``literal=``.
     text : str
         What it does, in one line.
     """
@@ -194,7 +196,18 @@ _STR_METHODS = (
     ("strptime", '日時にする（書式が要る。例：.str.strptime(pl.Date, "%Y-%m-%d")）'),
     ("to_date", '日付にする（書式が要る。例：.str.to_date("%Y-%m-%d")）'),
     ("to_datetime", "日時にする（書式が要る）"),
+    ("split", '区切りで分ける。直後に .list.get(n)・.list.first()・.list.last()・.list.len() を書く（例：.str.split("/").list.get(2)）'),
+    ("splitn", '区切りで n 個までに分け、最後に残りを入れる。直後に .struct.field("field_k") を書く（例：.str.splitn("/", 3).struct.field("field_2")）'),
 )
+# The methods of the pieces of ``str.split`` and ``str.splitn``, written
+# only right after them (Issue #444).
+_LIST_METHODS = (
+    ("get", "n 番目の要素（0 から。負の数は後ろから。無ければ null）"),
+    ("first", "最初の要素"),
+    ("last", "最後の要素"),
+    ("len", "要素の数"),
+)
+_STRUCT_METHODS = (("field", 'k 番目の要素（"field_0"〜"field_{n-1}"。足りなければ null）'),)
 _DT_METHODS = (
     ("year", "年"),
     ("iso_year", "ISO 週の年"),
@@ -262,6 +275,8 @@ ALLOWED = (
     *_items(OPERATOR, "", _OPERATORS),
     *_items(METHOD, ".", _METHODS),
     *_items(STR_METHOD, ".str.", _STR_METHODS),
+    *_items(LIST_METHOD, ".list.", _LIST_METHODS),
+    *_items(STRUCT_METHOD, ".struct.", _STRUCT_METHODS),
     *_items(DT_METHOD, ".dt.", _DT_METHODS),
     *((Allowed(KEYWORD, f"{name}=", text)) for name, text in _KEYWORDS),
 )
@@ -287,7 +302,11 @@ REFUSED = (
         "(a < b) & (b < c)・is_between・is_in・is_null",
     ),
     Refused("map_elements・map_batches・pl.sql_expr", "任意のコードや SQL が走る", "なし"),
-    Refused("str.split・list・struct の型", "結果が文字列の列にならない", "なし"),
+    Refused(
+        "list・struct のまま終わる式、str.split・str.splitn の直後でない list・struct のメソッド",
+        "結果が文字列の列にならない",
+        '.str.split(…).list.get(n)・.str.splitn(…).struct.field("field_k")',
+    ),
     Refused(
         "書式の無い str.strptime・str.to_date・str.to_datetime",
         "書式を列の最初の値から推定し、ファイルごとに変わる",

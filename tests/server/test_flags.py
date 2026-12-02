@@ -532,7 +532,7 @@ def test_the_allow_list_is_listed_as_it_is_checked(
     """``GET /api/flags/allowed`` lists the allow list by kind, each item with what it does, and what may not be written; the names listed are those the check lets through (Issue #414)."""
     with serve([data]) as client:
         found = client.get("/api/flags/allowed").json()
-    titles = ["pl の関数", "型", "演算子", "メソッド", ".str のメソッド", ".dt のメソッド", "キーワード引数"]
+    titles = ["pl の関数", "型", "演算子", "メソッド", ".str のメソッド", ".list のメソッド", ".struct のメソッド", ".dt のメソッド", "キーワード引数"]
     assert [group["title"] for group in found["groups"]] == titles
     listed = {group["title"]: [item["name"] for item in group["items"]] for group in found["groups"]}
     assert all(item["text"] for group in found["groups"] for item in group["items"])
@@ -540,6 +540,9 @@ def test_the_allow_list_is_listed_as_it_is_checked(
     assert (functions, {n.removeprefix("pl.") for n in listed["型"]}) == (PL_FUNCTIONS, PL_TYPES)
     assert {n.removeprefix(".") for n in listed["メソッド"]} == METHODS
     assert {n.removeprefix(".str.") for n in listed[".str のメソッド"]} == NAMESPACES["str"]
+    assert {n.removeprefix(".list.") for n in listed[".list のメソッド"]} == NAMESPACES["list"] == {"get", "first", "last", "len"}
+    assert {n.removeprefix(".struct.") for n in listed[".struct のメソッド"]} == NAMESPACES["struct"] == {"field"}
+    assert {"split", "splitn"} <= NAMESPACES["str"]
     assert {n.removeprefix(".dt.") for n in listed[".dt のメソッド"]} == NAMESPACES["dt"]
     assert {n.removesuffix("=") for n in listed["キーワード引数"]} == KEYWORDS
     assert set(listed["演算子"]) == {"==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "~", "+", "-", "*", "/", "//", "%", "**"}
