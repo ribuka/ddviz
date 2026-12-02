@@ -24,9 +24,10 @@ from ddviz.compute.tasks.table import run_table
 from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.inputs import parquet_files
+from ddviz.shared.joined import BOTH, LEFT_ONLY, MAP_COLUMN
 from ddviz.shared.manifest import PlotManifest, read_manifest
 from ddviz.shared.scatter import ONE_BAND, Filter, ScatterSpec
-from ddviz.shared.tasks import PlotDataTask, SourceFiles, TableTask
+from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles, TableTask
 
 # Every column in the cache: no source file is read.
 NO_SOURCE = SourceFiles([], [], "", {}, {})
@@ -294,10 +295,11 @@ def test_rows_are_in_the_order_of_x_cut_into_ranges(
     assert len(chunks) > n // 128
 
 
-def test_rows_of_the_same_x_keep_their_row_order(tmp_path: Path) -> None:
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_rows_of_the_same_x_keep_their_row_order(tmp_path: Path, file_format: str) -> None:
     """Rows of the same x are in row order, whichever the order of their other values."""
     frame = pl.DataFrame({"x": [2.0, 1.0, 2.0, 1.0, 2.0], "y": [5.0, 4.0, 3.0, 2.0, 1.0]})
-    saved = _export(tmp_path, _keyed_spec(tmp_path, frame))
+    saved = _export(tmp_path, _keyed_spec(tmp_path, frame), file_format=file_format)
     assert saved["index"].to_list() == [1, 3, 0, 2, 4]
 
 
@@ -311,26 +313,144 @@ def test_a_temporal_x_orders_the_rows_by_its_time(tmp_path: Path) -> None:
         assert saved["x"].to_list() == [at[i] for i in [1, 4, 3, 0, 2, 5]]
 
 
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_a_datetime_x_orders_the_rows_by_its_nanoseconds(tmp_path: Path, file_format: str) -> None:
+    """Datetimes 1 ns apart, the same millisecond, come in the order of their nanoseconds."""
+    at = pl.Series([2, 1, 0], dtype=pl.Int64) + 1_767_225_600_000_000_000
+    frame = pl.DataFrame({"x": at.cast(pl.Datetime("ns")), "y": [0.0, 1.0, 2.0]})
+    saved = _export(tmp_path, _keyed_spec(tmp_path, frame), file_format=file_format)
+    assert saved["index"].to_list() == [2, 1, 0]
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_an_x_named_as_a_column_read_beside_the_input_orders_the_rows(
+    tmp_path: Path, file_format: str
+) -> None:
+    """An x named as the columns of the file are named while they are read keeps its values and orders the rows."""
+    frame = pl.DataFrame({"__ddviz_out_0": [2.0, 0.0, 1.0], "y": [0.0, 1.0, 2.0]})
+    spec = replace(_keyed_spec(tmp_path, frame), x=["__ddviz_out_0"])
+    saved = _export(tmp_path, spec, rows="filtered", file_format=file_format)
+    assert saved.equals(_indexed(frame)[[1, 2, 0]])
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
 def test_a_categorical_x_orders_the_rows_by_the_natural_order_of_its_levels(
-    tmp_path: Path,
+    tmp_path: Path, file_format: str
 ) -> None:
     """A categorical x orders the rows as its bands: ``a2`` before ``a10``, null levels last."""
     levels = ["a10", "b", "a2", None, "a10", "a2", "B1"]
     frame = pl.DataFrame({"x": levels, "y": [float(i) for i in range(len(levels))]})
     spec = _keyed_spec(tmp_path, frame, categorical=["x"])
-    saved = _export(tmp_path, spec, rows="filtered")
+    saved = _export(tmp_path, spec, rows="filtered", file_format=file_format)
     assert saved["x"].to_list() == ["a2", "a2", "a10", "a10", "b", "B1", None]
     assert saved["index"].to_list() == [2, 5, 0, 4, 1, 6, 3]
     # Drawn rows leave out the null level.
-    assert _export(tmp_path, spec)["index"].to_list() == [2, 5, 0, 4, 1, 6]
+    drawn = _export(tmp_path, spec, file_format=file_format)
+    assert drawn["index"].to_list() == [2, 5, 0, 4, 1, 6]
 
 
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
 def test_the_empty_band_as_x_keeps_the_row_order(
-    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
+    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame, file_format: str
 ) -> None:
     """With the empty band as X, the rows are in row order."""
-    saved = _export(tmp_path, _in_row_order(scatter_spec), rows="filtered")
+    saved = _export(tmp_path, _in_row_order(scatter_spec), rows="filtered", file_format=file_format)
     assert saved.equals(_indexed(scatter_frame))
+
+
+def _joined_source(tmp_path: Path, left: Path, right: pl.DataFrame, rows: list[int | None]) -> SourceFiles:
+    """Return the source files of `left`, with its column s, joined by keys to `right`: `rows` is the row of `right` of each row of `left`.
+
+    The join adds ``name``, `right`'s column, and ``_joined``, the indicator.
+    """
+    found = {}
+    for name, path in (("left", left), ("right", tmp_path / "right.parquet")):
+        if name == "right":
+            right.write_parquet(path)
+        schema_dir = tmp_path / f"schema-{name}"
+        schema_dir.mkdir()
+        run_schema([str(path)], schema_dir, lambda _: None)
+        found[name] = (path, read_manifest(schema_dir), schema_dir / SCHEMA)
+    rows_path = tmp_path / "map.parquet"
+    pl.DataFrame({MAP_COLUMN: pl.Series(rows, dtype=pl.UInt64)}).write_parquet(rows_path)
+    path, manifest, schema = found["right"]
+    dtypes = {c["name"]: c["dtype"] for c in manifest["columns"]}
+    joined = JoinedFiles(
+        {"name": "name", "_joined": None},
+        [str(rows_path)],
+        {},
+        SourceFiles([str(path)], manifest["rows"], str(schema), {"name": dtypes["name"]}, {}),
+    )
+    path, manifest, schema = found["left"]
+    dtypes = {c["name"]: c["dtype"] for c in manifest["columns"]}
+    return SourceFiles([str(path)], manifest["rows"], str(schema), {"s": dtypes["s"]}, {}, joined)
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_columns_of_the_cache_the_source_files_and_a_join_follow_their_rows_in_the_order_of_x(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_format: str
+) -> None:
+    """All columns of the cache (x, y), the source files (s) and a join (name, _joined) keep each row's values in the order of x, cut into several segments.
+
+    Rows join the same row of the joined table or none, and the long names
+    of the rows of one x take many times a segment's budget, planned for
+    their mean: their tables keep within it.
+    """
+    n = 400
+    rows = [None if i % 5 == 0 else i % 7 for i in range(n)]
+    # Descending x, the rows of the long name at the least x.
+    x = [-1.0 if r == 3 else float(n - i) for i, r in enumerate(rows)]
+    frame = pl.DataFrame({"x": x, "y": [float(i % 3) for i in range(n)], "s": [f"s{i}" for i in range(n)]})
+    left = tmp_path / "left.parquet"
+    frame.write_parquet(left, row_group_size=100)
+    names = [f"r{j}" for j in range(7)]
+    names[3] = "w" * 2_000
+    source = _joined_source(tmp_path, left, pl.DataFrame({"name": names}), rows)
+    spec = ScatterSpec(
+        files={c: [str(left)] for c in ("x", "y")},
+        x=["x"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=300,
+        height=200,
+        hover=["x", "y"],
+    )
+    monkeypatch.setattr(keyorder, "BOUNDS", 8)
+    monkeypatch.setattr(keyorder, "SAMPLE_ROWS", 64)
+    budget = 16 * 2**10
+    monkeypatch.setattr(savefile, "CHUNK_BYTES", budget)
+    columns = ["x", "y", "s", "name", "_joined"]
+    messages: list[dict] = []
+    saved = _export(
+        tmp_path, spec, rows="filtered", columns=columns, source=source,
+        file_format=file_format, messages=messages,
+    )
+    joined = pl.DataFrame(
+        {
+            "name": [None if r is None else names[r] for r in rows],
+            "_joined": [LEFT_ONLY if r is None else BOTH for r in rows],
+        }
+    )
+    expected = _in_key_order(_indexed(pl.concat([frame, joined], how="horizontal")))
+    assert saved.equals(expected)
+    # Several segments, each table within the budget: the row index and 5
+    # columns, besides the texts.
+    done = [m["done"] for m in messages[1:]]
+    tables = [b - a for a, b in itertools.pairwise(done)]
+    assert sum(tables) == n
+    sizes = (
+        6 * savefile.VALUE_BYTES
+        + expected["s"].str.len_bytes()
+        + expected["name"].str.len_bytes().fill_null(0)
+        + expected["_joined"].str.len_bytes()
+    ).to_list()
+    starts = list(itertools.accumulate(tables[:-1], initial=0))
+    held = [sum(sizes[a : a + rows]) for a, rows in zip(starts, tables, strict=True)]
+    assert len(tables) > 3
+    assert max(held) <= budget
+    # Rows of the long name, about 46 KiB together, at one x.
+    assert sum(sizes[: rows.count(3)]) > 2 * budget
 
 
 def test_the_columns_are_those_listed_after_the_row_index(

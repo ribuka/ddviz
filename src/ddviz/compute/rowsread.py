@@ -149,7 +149,9 @@ def _joined(
     )
 
 
-def joined_found(source: SourceFiles, columns: list[str], found: pl.DataFrame) -> pl.DataFrame:
+def joined_found(
+    source: SourceFiles, columns: list[str], found: pl.DataFrame, *, measure: bool = False
+) -> pl.DataFrame:
     """Return the values of columns a join added, not converted, of rows whose rows of the joined table are known.
 
     Parameters
@@ -161,6 +163,9 @@ def joined_found(source: SourceFiles, columns: list[str], found: pl.DataFrame) -
     found : polars.DataFrame
         Rows of the input and their rows of the joined table, as
         `ddviz.compute.joinread.joined_values` takes them.
+    measure : bool, optional
+        With it, the bytes of the values of variable size instead, as
+        `_cached` gives them.
 
     Returns
     -------
@@ -168,8 +173,8 @@ def joined_found(source: SourceFiles, columns: list[str], found: pl.DataFrame) -
         `INDEX` and the columns, in the order of `found`.
     """
     joined = source.joined
-    read_right = _right_reader(joined, source_types(joined.source), False)
-    return joined_values(joined, columns, found, read_right)
+    read_right = _right_reader(joined, source_types(joined.source), measure)
+    return joined_values(joined, columns, found, read_right, value_bytes if measure else None)
 
 
 def source_types(source: SourceFiles) -> dict[str, pl.DataType]:

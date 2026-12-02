@@ -414,7 +414,7 @@ def write_tables(
     tables: Iterable[pl.DataFrame],
     chunks: int,
     total: int,
-    most: int,
+    most: int | None,
     path: Path,
     file_format: str,
     received: Callable[[int], None],
@@ -424,8 +424,8 @@ def write_tables(
     The values are written as `write_rows` writes them. A row group of a
     Parquet file holds as many rows as the budget of a chunk
     (`chunk_budget`) holds of its largest row, `PARQUET_ROW_GROUP_ROWS` at
-    most; when they would be too many (`_unless_many`), a row group for each
-    table instead.
+    most; when they would be too many (`_unless_many`), or the largest row
+    is unknown, a row group for each table instead.
 
     Parameters
     ----------
@@ -436,8 +436,9 @@ def write_tables(
         The tables.
     total : int
         Their rows.
-    most : int
-        The bytes of the largest row, counted as `write_rows` counts them.
+    most : int or None
+        The bytes of the largest row, counted as `write_rows` counts them;
+        None when unknown.
     path : pathlib.Path
         The file to write.
     file_format : str
@@ -447,6 +448,9 @@ def write_tables(
     """
     if file_format == "csv":
         _write_csv_tables(tables, path, received)
+        return
+    if most is None:
+        _write_parquet_tables(tables, path, None, total, received)
         return
     budget, _ = chunk_budget(file_format)
     rows = max(1, min(PARQUET_ROW_GROUP_ROWS, budget // max(1, most)))

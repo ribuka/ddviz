@@ -20,8 +20,8 @@ the key's order spread over every row of the input.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -53,9 +53,10 @@ REFINE_DEPTH = 4
 # Blocks of row indices a segment holds at least, for a value of the key
 # too large for one (`_split`).
 BLOCKS_PER_SEGMENT = 4
-# Names apart from the input's columns.
+# Names of the columns of the counts (`_counts`): the bin or the block is
+# added to the rows, replacing a column of the input of its name, after the
+# conditions have read them; the others are the counts' own.
 _BIN = "__ddviz_bin"
-_MAP = "__ddviz_map"
 _ROWS = "__ddviz_rows"
 _BYTES = "__ddviz_bytes"
 _MOST = "__ddviz_most"
@@ -64,9 +65,33 @@ _LAST = "__ddviz_last"
 _BLOCK = "__ddviz_block"
 
 
-def _out(i: int) -> str:
-    """Return the name of the `i`-th column of the file while it is read beside the columns of the conditions."""
-    return f"__ddviz_out_{i}"
+@dataclass(frozen=True)
+class _Names:
+    """Names of the columns read beside the input's: none of the input's columns starts with `prefix`."""
+
+    prefix: str
+
+    @classmethod
+    def apart_from(cls, columns: Iterable[str]) -> _Names:
+        """Return the names apart from `columns`."""
+        prefix = "__ddviz_"
+        while any(c.startswith(prefix) for c in columns):
+            prefix += "_"
+        return cls(prefix)
+
+    def out(self, i: int) -> str:
+        """Return the name of the `i`-th column of the file while it is read beside the columns of the conditions."""
+        return f"{self.prefix}out_{i}"
+
+    @property
+    def key(self) -> str:
+        """Return the name of a temporal key's physical value."""
+        return f"{self.prefix}key"
+
+    @property
+    def map(self) -> str:
+        """Return the name of the map of the join."""
+        return f"{self.prefix}map"
 
 
 @dataclass(frozen=True)
@@ -77,7 +102,8 @@ class _Key:
     ----------
     value : polars.Expr
         The value rows are sorted by: the key's number (a temporal one's
-        too), or a categorical level's place in the natural order.
+        physical value), or a categorical level's place in the natural
+        order.
     missing : polars.Expr
         Whether a row has no value: null, NaN or an infinity.
     dtype : polars.DataType
@@ -187,16 +213,18 @@ class _Segment:
     by_key: bool
 
 
-def _scan(task: PlotDataTask, read: list[str], joined: list[str]) -> pl.LazyFrame:
-    """Return every row of the input: the row index, the key and the columns `read` as the conditions read them, the file's columns as `_out` names them, and the map of the join.
+def _scan(task: PlotDataTask, read: list[str], joined: list[str], at: _Names) -> pl.LazyFrame:
+    """Return every row of the input: the row index, the key and the columns `read` as the conditions read them, a temporal key's physical value, the file's columns as `at` names them, and the map of the join.
 
     The file's columns in the column cache share the scan of the
     conditions' columns, the others are read from the source files
-    (`ddviz.compute.rowscan.scan_source`), beside them row for row.
+    (`ddviz.compute.rowscan.scan_source`), beside them row for row. A
+    temporal key is sorted by its physical value: the conditions' number
+    (milliseconds as Float64) loses the nanoseconds of a datetime.
     """
     spec = task.spec
     conditions = {c: spec.files[c] for c in dict.fromkeys([spec.x[0], *read])}
-    names = {c: _out(i) for i, c in enumerate(task.columns)}
+    names = {c: at.out(i) for i, c in enumerate(task.columns)}
     cached = [c for c in task.columns if c in task.parts]
     shared = [c for c in cached if conditions.get(c, task.parts[c]) == task.parts[c]]
     apart = [c for c in cached if c not in shared]
@@ -208,6 +236,9 @@ def _scan(task: PlotDataTask, read: list[str], joined: list[str]) -> pl.LazyFram
         as_number(c, schema[c]).alias(c) if temporal_kind(schema[c]) is not None else pl.col(c)
         for c in conditions
     ]
+    x = spec.x[0]
+    if temporal_kind(schema[x]) is not None and x not in spec.categorical:
+        numbers.append(pl.col(x).to_physical().alias(at.key))
     frames = [frame.select(INDEX, *numbers, *(pl.col(c).alias(names[c]) for c in shared))]
     if apart:
         frames.append(
@@ -223,14 +254,14 @@ def _scan(task: PlotDataTask, read: list[str], joined: list[str]) -> pl.LazyFram
     if joined and task.source.joined.maps:
         frames.append(
             scan_columns({MAP_COLUMN: task.source.joined.maps}, numbers=False).select(
-                pl.col(MAP_COLUMN).cast(pl.UInt64).alias(_MAP)
+                pl.col(MAP_COLUMN).cast(pl.UInt64).alias(at.map)
             )
         )
     return frames[0] if len(frames) == 1 else pl.concat(frames, how="horizontal")
 
 
-def _key(task: PlotDataTask, rows: pl.LazyFrame) -> _Key:
-    """Return the key of the rows `rows` of the file, a categorical one's levels found among them."""
+def _key(task: PlotDataTask, rows: pl.LazyFrame, at: _Names) -> _Key:
+    """Return the key of the rows `rows` of the file (`_scan`), a categorical one's levels found among them."""
     column = task.spec.x[0]
     if column in task.spec.categorical:
         # Levels as the bands name them (`ddviz.compute.foundlevels`).
@@ -243,9 +274,12 @@ def _key(task: PlotDataTask, rows: pl.LazyFrame) -> _Key:
         # row the conditions drop, has none.
         value = text.cast(pl.Enum(levels), strict=False).to_physical().cast(pl.UInt32)
         return _Key(value, value.is_null(), pl.UInt32, len(levels))
+    schema = rows.collect_schema()
+    if at.key in schema:
+        column = at.key
     value = pl.col(column)
     missing = value.is_null()
-    dtype = rows.collect_schema()[column]
+    dtype = schema[column]
     if dtype.is_float():
         missing = missing | ~value.is_finite()
     return _Key(value, missing, dtype, None)
@@ -472,38 +506,79 @@ def _read(
 
 
 def _sizes(
-    task: PlotDataTask, frame: pl.LazyFrame, rows: pl.LazyFrame, joined: list[str], total: int
-) -> tuple[_Size, int]:
-    """Return the bytes of a row of the file and the bytes the values of the columns a join added take at most.
+    task: PlotDataTask,
+    frame: pl.LazyFrame,
+    rows: pl.LazyFrame,
+    joined: list[str],
+    total: int,
+    at: _Names,
+) -> tuple[_Size, int | None]:
+    """Return the bytes of a row of the file but those of the values of variable size of the columns a join added, and the mean of those.
 
-    The values a join added are read through the join (`ColumnReader`),
-    so only for a sample of the rows: their mean counts for every row.
+    The values a join added are read through the join (`ColumnReader`), so
+    only for a sample of the rows: their mean, None without such values.
     """
     schema = frame.collect_schema()
     fixed = VALUE_BYTES * (len(task.columns) + 1)
-    names = [_out(i) for i, c in enumerate(task.columns) if c not in joined]
+    names = [at.out(i) for i, c in enumerate(task.columns) if c not in joined]
     sizes = [s for n in names if (s := value_bytes(pl.col(n), schema[n])) is not None]
     variable = pl.sum_horizontal(sizes).cast(pl.Int64) if sizes else None
     if not joined:
-        return _Size(fixed, variable), 0
+        return _Size(fixed, variable), None
     every = max(1, total // SAMPLE_ROWS)
     sample = rows.select(INDEX).gather_every(every).collect(engine="streaming")
     found = ColumnReader(task.source, {}, joined).read(sample[INDEX], measure=True)
     bytes_of = pl.concat(found, how="horizontal")
-    if not len(sample) or bytes_of.width == 0:
-        return _Size(fixed, variable), 0
-    each = bytes_of.sum_horizontal()
-    return _Size(fixed + round(each.mean()), variable), int(each.max())
+    if bytes_of.width == 0:
+        return _Size(fixed, variable), None
+    return _Size(fixed, variable), round(bytes_of.sum_horizontal().mean() or 0)
 
 
-def _table(task: PlotDataTask, found: pl.DataFrame, joined: list[str]) -> pl.DataFrame:
-    """Return the table of the rows read of a segment: the row index, then the file's columns, those a join added read through it."""
+def _pieces(
+    task: PlotDataTask,
+    found: pl.DataFrame,
+    joined: list[str],
+    size: _Size,
+    budget: tuple[int, int],
+    at: _Names,
+) -> Iterator[pl.DataFrame]:
+    """Yield the tables of the rows of a segment read, cut within `budget` by the bytes of each row, those of the values of variable size a join added counted for the row.
+
+    A segment is planned for the mean of the values a join added
+    (`_sizes`): long ones gathered at a few values of the key could take
+    many times the budget in one table.
+    """
+    if not len(found):
+        yield _table(task, found, joined, at)
+        return
+    rows = pl.col(at.map) if at.map in found.columns else pl.col(INDEX).cast(pl.UInt64)
+    measured = joined_found(
+        task.source, joined, found.select(INDEX, rows.alias(MAP_COLUMN)), measure=True
+    ).drop(INDEX)
+    each = pl.Series([size.fixed] * len(found), dtype=pl.Int64)
+    if size.variable is not None:
+        each = each + found.select(size.variable).to_series()
+    if measured.width:
+        each = each + measured.sum_horizontal().fill_null(0).cast(pl.Int64)
+    ends = each.cum_sum().to_numpy()
+    most_bytes, most_rows = budget
+    start = 0
+    while start < len(found):
+        held = ends[start - 1] if start else 0
+        end = int(np.searchsorted(ends, held + most_bytes, side="right"))
+        end = min(max(end, start + 1), start + most_rows)
+        yield _table(task, found.slice(start, end - start), joined, at)
+        start = end
+
+
+def _table(task: PlotDataTask, found: pl.DataFrame, joined: list[str], at: _Names) -> pl.DataFrame:
+    """Return the table of rows read of a segment: the row index, then the file's columns, those a join added read through it."""
     name = index_name(task.columns)
-    names = {_out(i): c for i, c in enumerate(task.columns) if c not in joined}
+    names = {at.out(i): c for i, c in enumerate(task.columns) if c not in joined}
     # Columns picked by name keep their chunks, as `write_rows` writes them.
     table = found[[INDEX, *names]].rename({INDEX: name, **names})
     if joined:
-        rows = pl.col(_MAP) if _MAP in found.columns else pl.col(INDEX).cast(pl.UInt64)
+        rows = pl.col(at.map) if at.map in found.columns else pl.col(INDEX).cast(pl.UInt64)
         values = joined_found(task.source, joined, found.select(INDEX, rows.alias(MAP_COLUMN)))
         table = pl.concat([table, values.drop(INDEX)], how="horizontal")
     return table[[name, *task.columns]]
@@ -538,26 +613,34 @@ def write_in_key_order(
     """
     added = task.source.joined.columns if task.source.joined is not None else {}
     joined = [c for c in task.columns if c not in task.parts and c in added]
-    frame = _scan(task, read, joined)
+    at = _Names.apart_from([task.spec.x[0], *read, *task.columns])
+    frame = _scan(task, read, joined, at)
     total = frame.select(pl.len()).collect().item()
     rows = frame.filter(*conditions) if conditions else frame
-    key = _key(task, rows)
-    size, joined_most = _sizes(task, frame, rows, joined, total)
+    key = _key(task, rows, at)
+    size, joined_mean = _sizes(task, frame, rows, joined, total, at)
     # A CSV's chunk for either format: half of it for Parquet, as its
     # sink holds two chunks, read every row twice as often and took 2.3 to
     # 2.6 times the rows in row order on 100M rows (1.7 to 1.9 times with
     # a CSV's chunk, its peak 1.7 to 2.3GB above).
     budget = chunk_budget("csv")
-    segments = _segments(rows, key, size, budget, total) or [
+    planned = size if joined_mean is None else replace(size, fixed=size.fixed + joined_mean)
+    segments = _segments(rows, key, planned, budget, total) or [
         _Segment(pl.lit(False), 0, -1, 0, 0, False)
     ]
     written = sum(s.rows for s in segments)
     counted(written)
 
     def tables() -> Iterator[pl.DataFrame]:
-        """Yield the table of each segment."""
+        """Yield the tables of each segment."""
         for segment in segments:
-            yield _table(task, _read(frame, conditions, key, segment), joined)
+            found = _read(frame, conditions, key, segment)
+            if joined_mean is None:
+                yield _table(task, found, joined, at)
+            else:
+                yield from _pieces(task, found, joined, size, budget, at)
 
-    most = max(s.most for s in segments) + joined_most
+    # The largest row is unknown with values of variable size a join added:
+    # a row group for each table, within the budget (`_pieces`).
+    most = max(s.most for s in segments) if joined_mean is None else None
     write_tables(tables(), len(segments), written, most, path, task.file_format, received)
