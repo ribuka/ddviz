@@ -115,8 +115,9 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
     with page.expect_response("**/api/filter-levels?*") as answered:
         search.press("Enter")
     assert "q=L1" in answered.value.url
+    # Waits for the new list: the response can come before the old one (ABC-123, abc, ABC) is redrawn.
+    expect(_box(page, "ABC")).to_have_count(0)
     expect(label.locator(".filter-card-body > .filter-levels .filter-level").first).to_be_visible()
-    assert "ABC" not in _listed(page)
     # ABC, ticked, is shown apart.
     expect(_box(page, "ABC", ".filter-picked")).to_be_checked()
     page.evaluate("() => new Promise((r) => setTimeout(r, 600))")
