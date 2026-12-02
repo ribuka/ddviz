@@ -109,7 +109,7 @@ def test_point_order_puts_the_missing_level_behind_the_series_of_the_same_activi
 
 
 def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_another_filter(js_page: Page) -> None:
-    """`emptyLevels` takes the levels the overview of the filter draws nothing of, whatever a view draws, or else the levels the server found; an item marked has its name alone and the reason in its tooltip."""
+    """`emptyLevels` takes the levels the overview of the filter draws nothing of, whatever a view of its levels draws, or else the levels the server found; an item marked has its name alone and the reason in its tooltip."""
     result = js_page.evaluate(
         """async () => {
           const { emptyLevels, Legend } = await import("/static/js/legend.js");
@@ -144,6 +144,8 @@ def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_ano
             view: sets(emptyLevels(view, overview)),
             other: sets(emptyLevels(meta(view.images, { color: [1], symbol: [0] }), null)),
             none: sets(emptyLevels(view, null)),
+            // Intervals of another scale (kept by the lock): the same indexes are other levels.
+            rescaled: sets(emptyLevels({ ...view, color: { ...view.color, scale: { breaks: [0, 1] } } }, overview)),
             items,
           };
         }"""
@@ -152,6 +154,7 @@ def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_ano
     assert result["view"] == result["overview"]
     assert result["other"] == {"color": [1], "shape": [0]}
     assert result["none"] == {"color": [], "shape": []}
+    assert result["rescaled"] == {"color": [], "shape": []}
     assert [i["empty"] for i in result["items"]] == [False, False, True, False, True]
     assert [i["text"] for i in result["items"]] == ["a", "b", "c", "p", "q"]
     assert result["items"][2]["title"] == "c\n全体の範囲に描く行が無い"

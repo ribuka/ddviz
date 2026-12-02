@@ -66,16 +66,26 @@ export function drawnNothing(meta) {
   };
 }
 
+// Whether two results (their metas) have the same levels in their legends:
+// the same color and symbol levels, and the same color scale and cuts of a
+// numeric color or symbol column (which the lock of the axes may keep over
+// another filter). The index of a level is then that of the same level in
+// both.
+export function sameLevels(a, b) {
+  const levels = (meta) => JSON.stringify([meta.series, meta.symbol?.levels ?? null, meta.color.scale ?? null, meta.cuts ?? null]);
+  return levels(a) === levels(b);
+}
+
 // Returns the levels the legend marks without rows for a result (its meta),
 // as `drawnNothing`: those the overview of the result's filter draws
 // nothing of (`overview`, its meta; the result itself for an overview), so
 // that a zoom, a pan or a new size changes no mark. A view of another
-// filter than the overview's (`overview` null) marks the levels the server
-// found without a row among the rows of its filter (`meta.empty_levels`:
-// only of a color or symbol column that keeps the levels of every row), and
-// none without them.
+// filter than the overview's (`overview` null), or of other levels
+// (`sameLevels`), marks the levels the server found without a row among the
+// rows of its filter (`meta.empty_levels`: only of a color or symbol column
+// that keeps the levels of every row), and none without them.
 export function emptyLevels(meta, overview) {
-  if (overview !== null) return drawnNothing(overview);
+  if (overview !== null && sameLevels(meta, overview)) return drawnNothing(overview);
   const found = meta.empty_levels ?? { color: [], symbol: [] };
   return { color: new Set(found.color), shape: new Set(found.symbol) };
 }
