@@ -430,7 +430,8 @@ def write_tables(
     Parameters
     ----------
     tables : iterable of polars.DataFrame
-        The tables, each within the budget of a chunk; at least one.
+        The tables, each within the budget of a chunk of a CSV; at least
+        one.
     chunks : int
         The tables.
     total : int

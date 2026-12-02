@@ -452,14 +452,21 @@ def _segments(
 def _read(
     frame: pl.LazyFrame, conditions: list[pl.Expr], key: _Key, segment: _Segment
 ) -> pl.DataFrame:
-    """Return the rows of a segment, in the file's order: by the key, then by row index."""
-    order = [key.value, pl.col(INDEX)] if segment.by_key else [pl.col(INDEX)]
-    return (
+    """Return the rows of a segment, in the file's order: by the key, then by row index.
+
+    The in-memory engine reads them in row order, as `ddviz.compute.rowsread`
+    reads a chunk's values; a stable sort by the key alone then keeps the
+    rows of a value in row order. On 100M rows, a segment of 10M rows of
+    3 columns peaked at about 2.7GB of commit so, against 4.4GB sorted by
+    the key and the row index in the query (6.5GB with the streaming
+    engine), in less time.
+    """
+    found = (
         frame.slice(segment.first, segment.last - segment.first + 1)
         .filter(*conditions, segment.condition)
-        .sort(order)
-        .collect(engine="streaming")
+        .collect()
     )
+    return found.sort(key.value, maintain_order=True) if segment.by_key else found
 
 
 def _sizes(
@@ -534,7 +541,11 @@ def write_in_key_order(
     rows = frame.filter(*conditions) if conditions else frame
     key = _key(task, rows)
     size, joined_most = _sizes(task, frame, rows, joined, total)
-    budget = chunk_budget(task.file_format)
+    # A CSV's chunk for either format: half of it for Parquet, as its
+    # sink holds two chunks, read every row twice as often and took 2.3 to
+    # 2.6 times the rows in row order on 100M rows (1.7 to 1.9 times with
+    # a CSV's chunk, its peak 1.7 to 2.3GB above).
+    budget = chunk_budget("csv")
     segments = _segments(rows, key, size, budget, total) or [
         _Segment(pl.lit(False), 0, -1, 0, 0, False)
     ]

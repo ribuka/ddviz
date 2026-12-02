@@ -69,9 +69,9 @@ def _export(
     return pl.read_parquet(file)
 
 
-def _halved(file_format: str, value: int) -> int:
-    """Return a chunk's bytes or rows at most of a format: those of a CSV, half of them for Parquet."""
-    return value // 2 if file_format == "parquet" else value
+def _chunk(file_format: str, order: str, value: int) -> int:
+    """Return the bytes or rows at most of a chunk of a file of a format in an order, those of a CSV given: half of them for Parquet in row order, whose sink holds two; a segment in the order of x holds those of a CSV in either format (`ddviz.compute.keyorder`)."""
+    return value // 2 if file_format == "parquet" and order == "row" else value
 
 
 def _indexed(frame: pl.DataFrame) -> pl.DataFrame:
@@ -281,7 +281,7 @@ def test_rows_are_in_the_order_of_x_cut_into_ranges(
     spec = _keyed_spec(tmp_path, frame)
     monkeypatch.setattr(keyorder, "BOUNDS", 8)
     monkeypatch.setattr(keyorder, "SAMPLE_ROWS", 64)
-    # 128 rows of the row index, x and y in a chunk of a CSV, 64 of Parquet.
+    # 128 rows of the row index, x and y in a segment of either format.
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 128 * 3 * savefile.VALUE_BYTES)
     messages: list[dict] = []
     saved = _export(tmp_path, spec, rows="filtered", file_format=file_format, messages=messages)
@@ -289,9 +289,9 @@ def test_rows_are_in_the_order_of_x_cut_into_ranges(
     done = [m["done"] for m in messages[1:]]
     chunks = [b - a for a, b in itertools.pairwise(done)]
     assert sum(chunks) == n
-    assert max(chunks) <= _halved(file_format, 128)
+    assert max(chunks) <= 128
     # 600 rows of 5.0 and over 200 without a value are cut by row index.
-    assert len(chunks) > n // _halved(file_format, 128)
+    assert len(chunks) > n // 128
 
 
 def test_rows_of_the_same_x_keep_their_row_order(tmp_path: Path) -> None:
@@ -427,7 +427,7 @@ def test_chunks_write_the_same_file_and_report_progress(
     assert all(m["export"] == "token" and m["stage"] == "export" for m in messages)
     assert "total" not in messages[0]
     done = [m["done"] for m in messages[1:]]
-    rows = _halved(file_format, 14)
+    rows = _chunk(file_format, order, 14)
     assert whole.height > 2 * rows
     # One message when the rows are counted, then one for each chunk.
     assert done == [*range(0, whole.height, rows), whole.height]
@@ -461,7 +461,7 @@ def test_long_texts_make_chunks_of_fewer_rows(
         hover=list(frame.columns),
     )
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
-    budget = _halved(file_format, 64 * 2**10)
+    budget = _chunk(file_format, order, 64 * 2**10)
     messages: list[dict] = []
     saved = _export(tmp_path, _ordered(spec, order), file_format=file_format, messages=messages)
     assert saved.drop("index").equals(frame)
@@ -540,16 +540,14 @@ def _groups(tmp_path: Path) -> list[tuple[int, int]]:
     return list(zip(itertools.accumulate(rows[:-1], initial=0), rows, strict=True))
 
 
-@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_group_of_long_texts_after_short_ones_is_within_a_chunk(
-    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Texts of 1 KiB after short ones keep every row group of a Parquet file within half the bytes of a chunk, as the chunks after the first are."""
     texts = ["a"] * 992 + ["w" * 1024] * 1_984
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
-    saved = _export(tmp_path, _ordered(spec, order), rows="filtered")
+    saved = _export(tmp_path, _in_row_order(spec), rows="filtered")
     assert saved.drop("index").equals(frame)
     groups = _groups(tmp_path)
     assert sum(rows for _, rows in groups) == len(texts)
@@ -563,9 +561,7 @@ def test_a_row_group_of_long_texts_after_short_ones_is_within_a_chunk(
     assert {rows for _, rows in groups[:-1]} == {31}
 
 
-@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_group_across_two_chunks_is_within_a_chunk(
-    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Long texts at the end of a chunk and the start of the next keep a row group across the two within half the bytes of a chunk."""
@@ -574,7 +570,7 @@ def test_a_row_group_across_two_chunks_is_within_a_chunk(
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
+    saved = _export(tmp_path, _in_row_order(spec), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
     # Chunks of 4, 3 and 3 rows: a row group of 3 rows would hold rows 3 to 5.
@@ -583,6 +579,22 @@ def test_a_row_group_across_two_chunks_is_within_a_chunk(
     groups = _groups(tmp_path)
     assert sum(rows for _, rows in groups) == len(texts)
     assert max(sum(row_bytes[a : a + rows]) for a, rows in groups) <= 32 * 2**10
+
+
+def test_a_row_group_in_the_order_of_x_is_within_a_chunk_of_a_csv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Texts of 1 KiB after short ones, written in the order of x, keep every row group of a Parquet file within the bytes of a chunk of a CSV, those of a range of x read at once."""
+    texts = ["a"] * 992 + ["w" * 1024] * 1_984
+    frame, spec = _texts_spec(tmp_path, texts)
+    monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
+    saved = _export(tmp_path, spec, rows="filtered")
+    assert saved.drop("index").equals(frame)
+    # The row index, x, y and the offset of s, besides s.
+    row_bytes = [4 * savefile.VALUE_BYTES + len(t) for t in texts]
+    groups = _groups(tmp_path)
+    assert sum(rows for _, rows in groups) == len(texts)
+    assert max(sum(row_bytes[a : a + rows]) for a, rows in groups) <= 64 * 2**10
 
 
 def test_row_groups_of_their_most_rows_are_not_rows_far_larger() -> None:
@@ -607,9 +619,7 @@ def test_runs_across_two_chunks_are_kept_within_the_budget() -> None:
     assert savefile._across(np.full(8, 4), np.full(8, 4), 8, 32) == 8
 
 
-@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
-    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A text larger than a chunk among short ones writes a row group for each chunk, not one for each row."""
@@ -618,7 +628,7 @@ def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
+    saved = _export(tmp_path, _in_row_order(spec), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
     chunks = [b - a for a, b in itertools.pairwise(done)]
@@ -641,7 +651,7 @@ def test_texts_inside_nested_values_count_in_a_chunk(
     order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nested: Callable
 ) -> None:
-    """A column of all columns read from the source files, nesting 1 KiB texts in lists or structs, keeps every chunk of a Parquet file within half the bytes of a chunk."""
+    """A column of all columns read from the source files, nesting 1 KiB texts in lists or structs, keeps every chunk of a Parquet file within its bytes (`_chunk`)."""
     n = 2_000
     frame = pl.DataFrame(
         {
@@ -680,9 +690,9 @@ def test_texts_inside_nested_values_count_in_a_chunk(
     done = [m["done"] for m in messages[1:]]
     sizes = [b - a for a, b in itertools.pairwise(done)]
     assert sum(sizes) == n
-    # A row holds more than 1 KiB of text: half of 64 KiB holds fewer than
-    # 32, and more than 1 KiB and 64 bytes at least 30.
-    assert 30 <= max(sizes) < 32
+    # A row holds more than 1 KiB of text, and less than 1 KiB and 64 bytes.
+    budget = _chunk("parquet", order, 64 * 2**10)
+    assert budget // (2**10 + 64) <= max(sizes) < budget // 2**10
 
 
 def test_no_rows_give_the_columns_alone(
