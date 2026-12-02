@@ -15,7 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 from polars.testing import assert_frame_equal
 
-from ddviz.compute import rowsread, savefile
+from ddviz.compute import keyorder, rowsread, savefile
 from ddviz.compute.savefile import index_name
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.compute.tasks.plot import run_plot
@@ -25,7 +25,7 @@ from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.inputs import parquet_files
 from ddviz.shared.manifest import PlotManifest, read_manifest
-from ddviz.shared.scatter import Filter, ScatterSpec
+from ddviz.shared.scatter import ONE_BAND, Filter, ScatterSpec
 from ddviz.shared.tasks import PlotDataTask, SourceFiles, TableTask
 
 # Every column in the cache: no source file is read.
@@ -45,13 +45,14 @@ def _export(
 ) -> pl.DataFrame:
     """Draw a spec, write its rows as a file and return the file read back.
 
-    Without `columns`, the spec's columns, all read from the cache.
+    Without `columns`, the spec's columns but the empty band, all read from
+    the cache.
     """
     result = tmp_path / "plot"
     result.mkdir(exist_ok=True)
     run_plot(spec, result, lambda _: None)
     if columns is None:
-        columns = list(spec.files)
+        columns = [c for c in spec.files if c != ONE_BAND]
     parts = {c: spec.files[c] for c in columns if c in spec.files}
     out = tmp_path / f"data-{len(list(tmp_path.glob('data-*')))}"
     out.mkdir()
@@ -78,6 +79,28 @@ def _indexed(frame: pl.DataFrame) -> pl.DataFrame:
     return frame.with_row_index("index")
 
 
+def _in_key_order(frame: pl.DataFrame, key: str = "x") -> pl.DataFrame:
+    """Return the rows of a frame with a row index in the order of a file of X `key`: by the key, then by row index, rows of no value (null, NaN, an infinity) last."""
+    value = pl.col(key)
+    missing = value.is_null() | ~value.is_finite() if frame.schema[key].is_float() else value.is_null()
+    return frame.sort([missing, pl.when(~missing).then(value), pl.col("index")], nulls_last=True)
+
+
+def _ordered(spec: ScatterSpec, order: str) -> ScatterSpec:
+    """Return a spec whose file is in the order of its X (``"key"``) or in row order (``"row"``, `_in_row_order`)."""
+    return spec if order == "key" else _in_row_order(spec)
+
+
+def _in_row_order(spec: ScatterSpec) -> ScatterSpec:
+    """Return a spec whose X is the empty band, whose file is in row order."""
+    return replace(
+        spec,
+        files={**spec.files, ONE_BAND: []},
+        x=[ONE_BAND],
+        categorical=[*spec.categorical, ONE_BAND],
+    )
+
+
 def test_drawn_rows_are_those_the_plot_draws(
     tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
 ) -> None:
@@ -90,7 +113,7 @@ def test_drawn_rows_are_those_the_plot_draws(
         pl.col("color").is_not_null(),
         pl.col("facet") == "p",
     )
-    assert saved.equals(expected)
+    assert saved.equals(_in_key_order(expected))
     assert "null-color" not in saved["label"]
     assert saved.height == PlotManifest.read(tmp_path / "plot").rows
 
@@ -103,20 +126,21 @@ def test_drawn_rows_are_those_the_plot_draws(
 def test_filtered_rows_are_those_the_filter_keeps(
     tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
 ) -> None:
-    """All filtered rows keep the null and infinite values; without a filter, every row."""
+    """All filtered rows keep the null and infinite values, last; without a filter, every row."""
     spec = replace(scatter_spec, filters=[Filter("facet", levels=["p"])])
     saved = _export(tmp_path, spec, rows="filtered")
-    assert saved.equals(_indexed(scatter_frame).filter(pl.col("facet") == "p"))
-    assert {"null-x", "inf-x", "null-color"} <= set(saved["label"])
+    assert saved.equals(_in_key_order(_indexed(scatter_frame).filter(pl.col("facet") == "p")))
+    assert saved["label"].tail(2).to_list() == ["null-x", "inf-x"]
+    assert "null-color" in saved["label"]
     every = _export(tmp_path, scatter_spec, rows="filtered")
-    assert every.equals(_indexed(scatter_frame))
+    assert every.equals(_in_key_order(_indexed(scatter_frame)))
 
 
 @pytest.mark.parametrize("file_format", ["csv", "parquet"])
 def test_selected_rows_are_those_the_selection_table_lists(
     tmp_path: Path, scatter_frame: pl.DataFrame, file_format: str
 ) -> None:
-    """The selected rows are the table's rows, once each in row order, with the columns asked after the row index."""
+    """The selected rows are the table's rows, once each in the order of the first X column, with the columns asked after the row index."""
     frame = scatter_frame.with_columns(x2=pl.col("x") * 0.5 + pl.col("y"))
     path = tmp_path / "pairs.parquet"
     frame.write_parquet(path, row_group_size=500)
@@ -167,10 +191,10 @@ def test_selected_rows_are_those_the_selection_table_lists(
     file = out / read_manifest(out)["file"]
     saved = pl.read_csv(file) if file_format == "csv" else pl.read_parquet(file)
     assert saved.columns == ["index", *columns]
-    assert saved["index"].to_list() == table
-    assert_frame_equal(
-        saved, _indexed(frame).select("index", *columns)[table], check_dtypes=False
-    )
+    assert sorted(saved["index"].to_list()) == table
+    # By x, the first X column, though the box is on the panel of x2.
+    expected = _in_key_order(_indexed(frame)[table]).select("index", *columns)
+    assert_frame_equal(saved, expected, check_dtypes=False)
 
 
 def test_a_log_axis_draws_only_its_positive_rows(tmp_path: Path) -> None:
@@ -195,7 +219,7 @@ def test_a_log_axis_draws_only_its_positive_rows(tmp_path: Path) -> None:
 
 
 def test_a_row_on_several_panels_is_saved_once(tmp_path: Path) -> None:
-    """With two x columns, a row drawn on either panel is one row of the file."""
+    """With two x columns, a row drawn on either panel is one row of the file, in the order of the first, rows without it last."""
     frame = pl.DataFrame(
         {
             "a": [1.0, None, None, 4.0],
@@ -216,7 +240,97 @@ def test_a_row_on_several_panels_is_saved_once(tmp_path: Path) -> None:
         height=200,
         hover=["a", "b", "y"],
     )
-    assert _export(tmp_path, spec)["index"].to_list() == [0, 1, 3]
+    assert _export(tmp_path, spec)["index"].to_list() == [0, 3, 1]
+
+
+def _keyed_spec(
+    tmp_path: Path, frame: pl.DataFrame, categorical: list[str] | None = None
+) -> ScatterSpec:
+    """Return a spec that draws x and y of a frame, written as a file of row groups of 100 rows, with every column."""
+    path = tmp_path / "keyed.parquet"
+    frame.write_parquet(path, row_group_size=100)
+    return ScatterSpec(
+        files={c: [str(path)] for c in frame.columns},
+        x=["x"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=300,
+        height=200,
+        hover=list(frame.columns),
+        categorical=categorical or [],
+    )
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_rows_are_in_the_order_of_x_cut_into_ranges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_format: str
+) -> None:
+    """Rows of x with ties, NaN, infinities and nulls come by x, then by row index, the rows without a value last; ranges of a few bounds, a value of many rows and the rows without a value are cut within a chunk."""
+    rng = np.random.default_rng(1)
+    n = 3_000
+    x = rng.normal(0, 1, n).round(2)
+    x[rng.random(n) < 0.2] = 5.0
+    x[rng.random(n) < 0.03] = np.nan
+    x[rng.random(n) < 0.02] = np.inf
+    x[rng.random(n) < 0.02] = -np.inf
+    frame = pl.DataFrame({"x": x, "y": rng.normal(0, 1, n)}).with_columns(
+        pl.when(pl.int_range(pl.len()) % 97 == 0).then(None).otherwise(pl.col("x")).alias("x")
+    )
+    spec = _keyed_spec(tmp_path, frame)
+    monkeypatch.setattr(keyorder, "BOUNDS", 8)
+    monkeypatch.setattr(keyorder, "SAMPLE_ROWS", 64)
+    # 128 rows of the row index, x and y in a chunk of a CSV, 64 of Parquet.
+    monkeypatch.setattr(savefile, "CHUNK_BYTES", 128 * 3 * savefile.VALUE_BYTES)
+    messages: list[dict] = []
+    saved = _export(tmp_path, spec, rows="filtered", file_format=file_format, messages=messages)
+    assert saved.equals(_in_key_order(_indexed(frame)))
+    done = [m["done"] for m in messages[1:]]
+    chunks = [b - a for a, b in itertools.pairwise(done)]
+    assert sum(chunks) == n
+    assert max(chunks) <= _halved(file_format, 128)
+    # 600 rows of 5.0 and over 200 without a value are cut by row index.
+    assert len(chunks) > n // _halved(file_format, 128)
+
+
+def test_rows_of_the_same_x_keep_their_row_order(tmp_path: Path) -> None:
+    """Rows of the same x are in row order, whichever the order of their other values."""
+    frame = pl.DataFrame({"x": [2.0, 1.0, 2.0, 1.0, 2.0], "y": [5.0, 4.0, 3.0, 2.0, 1.0]})
+    saved = _export(tmp_path, _keyed_spec(tmp_path, frame))
+    assert saved["index"].to_list() == [1, 3, 0, 2, 4]
+
+
+def test_a_temporal_x_orders_the_rows_by_its_time(tmp_path: Path) -> None:
+    """A temporal x orders the rows by its time, keeping its values; null times come last."""
+    at = [AT.replace(day=d) if d else None for d in [3, 1, 0, 2, 1, 0]]
+    frame = pl.DataFrame({"x": at, "y": [float(i) for i in range(6)]})
+    for file_format in ("parquet", "csv"):
+        saved = _export(tmp_path, _keyed_spec(tmp_path, frame), rows="filtered", file_format=file_format)
+        assert saved["index"].to_list() == [1, 4, 3, 0, 2, 5]
+        assert saved["x"].to_list() == [at[i] for i in [1, 4, 3, 0, 2, 5]]
+
+
+def test_a_categorical_x_orders_the_rows_by_the_natural_order_of_its_levels(
+    tmp_path: Path,
+) -> None:
+    """A categorical x orders the rows as its bands: ``a2`` before ``a10``, null levels last."""
+    levels = ["a10", "b", "a2", None, "a10", "a2", "B1"]
+    frame = pl.DataFrame({"x": levels, "y": [float(i) for i in range(len(levels))]})
+    spec = _keyed_spec(tmp_path, frame, categorical=["x"])
+    saved = _export(tmp_path, spec, rows="filtered")
+    assert saved["x"].to_list() == ["a2", "a2", "a10", "a10", "b", "B1", None]
+    assert saved["index"].to_list() == [2, 5, 0, 4, 1, 6, 3]
+    # Drawn rows leave out the null level.
+    assert _export(tmp_path, spec)["index"].to_list() == [2, 5, 0, 4, 1, 6]
+
+
+def test_the_empty_band_as_x_keeps_the_row_order(
+    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
+) -> None:
+    """With the empty band as X, the rows are in row order."""
+    saved = _export(tmp_path, _in_row_order(scatter_spec), rows="filtered")
+    assert saved.equals(_indexed(scatter_frame))
 
 
 def test_the_columns_are_those_listed_after_the_row_index(
@@ -243,6 +357,7 @@ def test_the_columns_are_those_listed_after_the_row_index(
             file_format=file_format,
         )
         assert saved.columns == ["index_2", *frame.columns]
+        saved = saved.sort("index_2")
         assert saved["index_2"].to_list() == list(range(frame.height))
         assert saved["index"].to_list() == frame["index"].to_list()
         # A temporal column keeps its values: a type in Parquet, text in CSV.
@@ -279,6 +394,7 @@ def test_all_columns_of_a_folder_are_cast_or_null(
         source=source,
     )
     assert saved.columns == ["index", "x", "n", "label", "file"]
+    saved = saved.sort("index")
     assert saved.schema["n"] == pl.Int64
     assert saved["n"].to_list() == folder_frame["n"].to_list()
     assert saved["label"].to_list() == folder_frame["label"].to_list()
@@ -287,8 +403,10 @@ def test_all_columns_of_a_folder_are_cast_or_null(
     ]
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 @pytest.mark.parametrize("file_format", ["parquet", "csv"])
 def test_chunks_write_the_same_file_and_report_progress(
+    order: str,
     tmp_path: Path,
     scatter_spec: ScatterSpec,
     monkeypatch: pytest.MonkeyPatch,
@@ -299,11 +417,11 @@ def test_chunks_write_the_same_file_and_report_progress(
     A Parquet file's chunks take half the rows, and ``done`` counts those
     the sink received: once for each chunk and at the end, as for a CSV.
     """
-    whole = _export(tmp_path, scatter_spec, file_format=file_format)
+    whole = _export(tmp_path, _ordered(scatter_spec, order), file_format=file_format)
     monkeypatch.setattr(savefile, "MAX_CHUNK_ROWS", 14)
     messages: list[dict] = []
     chunked = _export(
-        tmp_path, scatter_spec, file_format=file_format, messages=messages
+        tmp_path, _ordered(scatter_spec, order), file_format=file_format, messages=messages
     )
     assert chunked.equals(whole)
     assert all(m["export"] == "token" and m["stage"] == "export" for m in messages)
@@ -316,9 +434,11 @@ def test_chunks_write_the_same_file_and_report_progress(
     assert all(m["total"] == whole.height for m in messages[1:])
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 @pytest.mark.parametrize("file_format", ["parquet", "csv"])
 @pytest.mark.parametrize("short", [0, 10])
 def test_long_texts_make_chunks_of_fewer_rows(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short: int, file_format: str
 ) -> None:
     """A column of 1 KiB texts keeps every chunk within the bytes of a chunk (half for Parquet), also after `short` rows of short texts."""
@@ -343,7 +463,7 @@ def test_long_texts_make_chunks_of_fewer_rows(
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     budget = _halved(file_format, 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, spec, file_format=file_format, messages=messages)
+    saved = _export(tmp_path, _ordered(spec, order), file_format=file_format, messages=messages)
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
     row_bytes = [4 * savefile.VALUE_BYTES + len(t) for t in texts]
@@ -354,7 +474,9 @@ def test_long_texts_make_chunks_of_fewer_rows(
     assert all(sum(c) + nxt[0] > budget for c, nxt in itertools.pairwise(chunks))
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_group_of_many_columns_is_within_the_first_chunk(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Parquet file of many columns has row groups of at most the rows of the first chunk, and the same rows and values."""
@@ -378,7 +500,7 @@ def test_a_row_group_of_many_columns_is_within_the_first_chunk(
     )
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, spec, rows="filtered", messages=messages)
+    saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     # Before the second chunk, the rows of the first.
     first = messages[2]["done"]
@@ -418,14 +540,16 @@ def _groups(tmp_path: Path) -> list[tuple[int, int]]:
     return list(zip(itertools.accumulate(rows[:-1], initial=0), rows, strict=True))
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_group_of_long_texts_after_short_ones_is_within_a_chunk(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Texts of 1 KiB after short ones keep every row group of a Parquet file within half the bytes of a chunk, as the chunks after the first are."""
     texts = ["a"] * 992 + ["w" * 1024] * 1_984
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
-    saved = _export(tmp_path, spec, rows="filtered")
+    saved = _export(tmp_path, _ordered(spec, order), rows="filtered")
     assert saved.drop("index").equals(frame)
     groups = _groups(tmp_path)
     assert sum(rows for _, rows in groups) == len(texts)
@@ -439,7 +563,9 @@ def test_a_row_group_of_long_texts_after_short_ones_is_within_a_chunk(
     assert {rows for _, rows in groups[:-1]} == {31}
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_group_across_two_chunks_is_within_a_chunk(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Long texts at the end of a chunk and the start of the next keep a row group across the two within half the bytes of a chunk."""
@@ -448,7 +574,7 @@ def test_a_row_group_across_two_chunks_is_within_a_chunk(
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, spec, rows="filtered", messages=messages)
+    saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
     # Chunks of 4, 3 and 3 rows: a row group of 3 rows would hold rows 3 to 5.
@@ -481,7 +607,9 @@ def test_runs_across_two_chunks_are_kept_within_the_budget() -> None:
     assert savefile._across(np.full(8, 4), np.full(8, 4), 8, 32) == 8
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A text larger than a chunk among short ones writes a row group for each chunk, not one for each row."""
@@ -490,7 +618,7 @@ def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
     frame, spec = _texts_spec(tmp_path, texts)
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
-    saved = _export(tmp_path, spec, rows="filtered", messages=messages)
+    saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
     chunks = [b - a for a, b in itertools.pairwise(done)]
@@ -499,6 +627,7 @@ def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
     assert [rows for _, rows in _groups(tmp_path)] == chunks
 
 
+@pytest.mark.parametrize("order", ["key", "row"])
 @pytest.mark.parametrize(
     "nested",
     [
@@ -509,6 +638,7 @@ def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
     ids=["list", "struct", "list-of-struct"],
 )
 def test_texts_inside_nested_values_count_in_a_chunk(
+    order: str,
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nested: Callable
 ) -> None:
     """A column of all columns read from the source files, nesting 1 KiB texts in lists or structs, keeps every chunk of a Parquet file within half the bytes of a chunk."""
@@ -544,7 +674,7 @@ def test_texts_inside_nested_values_count_in_a_chunk(
     monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
     messages: list[dict] = []
     saved = _export(
-        tmp_path, spec, columns=["x", "y", "t"], source=source, messages=messages
+        tmp_path, _ordered(spec, order), columns=["x", "y", "t"], source=source, messages=messages
     )
     assert saved.drop("index").equals(frame)
     done = [m["done"] for m in messages[1:]]
@@ -571,6 +701,27 @@ def test_an_error_reading_a_chunk_comes_out_as_it_is(
 ) -> None:
     """An error reading the second chunk of a Parquet file comes out of the task with its own type."""
     monkeypatch.setattr(savefile, "MAX_CHUNK_ROWS", 14)
+    read = keyorder._read
+    calls: list[int] = []
+
+    def failing(*args: object) -> pl.DataFrame:
+        """Fail on the second segment read."""
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("out of memory")
+        return read(*args)
+
+    monkeypatch.setattr(keyorder, "_read", failing)
+    with pytest.raises(RuntimeError, match="out of memory"):
+        _export(tmp_path, scatter_spec)
+    assert len(calls) == 2
+
+
+def test_an_error_reading_a_chunk_in_row_order_comes_out_as_it_is(
+    tmp_path: Path, scatter_spec: ScatterSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the empty band as X, an error reading the second chunk of a Parquet file comes out of the task with its own type."""
+    monkeypatch.setattr(savefile, "MAX_CHUNK_ROWS", 14)
     cached = rowsread._cached
     calls: list[int] = []
 
@@ -586,7 +737,7 @@ def test_an_error_reading_a_chunk_comes_out_as_it_is(
 
     monkeypatch.setattr(rowsread, "_cached", failing)
     with pytest.raises(RuntimeError, match="out of memory"):
-        _export(tmp_path, scatter_spec)
+        _export(tmp_path, _in_row_order(scatter_spec))
     assert len(calls) == 2
 
 

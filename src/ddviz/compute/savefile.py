@@ -209,10 +209,25 @@ def _row_group_rows(sizes: list[int], most: int) -> int | None:
     as row groups of `PARQUET_ROW_GROUP_ROWS` rows (rows far larger than
     the others make a chunk of few rows), None.
     """
-    total = sum(sizes)
     rows = min(most, max(1, min(sizes[:-1] or sizes)))
-    least = max(len(sizes), -(-total // PARQUET_ROW_GROUP_ROWS))
+    return _unless_many(rows, sum(sizes), len(sizes))
+
+
+def _unless_many(rows: int, total: int, chunks: int) -> int | None:
+    """Return `rows`, the rows of a row group of a Parquet file of `total` rows in `chunks` chunks, or None when its row groups would be more than twice as many as the chunks or as row groups of `PARQUET_ROW_GROUP_ROWS` rows."""
+    least = max(chunks, -(-total // PARQUET_ROW_GROUP_ROWS))
     return rows if -(-total // rows) <= 2 * least else None
+
+
+def chunk_budget(file_format: str) -> tuple[int, int]:
+    """Return the bytes and the rows a chunk of a file of `file_format` holds at most.
+
+    A Parquet file's chunks take half of those of a CSV: its sink makes
+    the next chunk while it writes one (`_write_parquet`).
+    """
+    if file_format == "csv":
+        return CHUNK_BYTES, MAX_CHUNK_ROWS
+    return CHUNK_BYTES // 2, MAX_CHUNK_ROWS // 2
 
 
 class _Chunks:
@@ -267,7 +282,7 @@ class _Chunks:
 
 def _write_csv(chunks: _Chunks, path: Path, received: Callable[[int], None]) -> None:
     """Write the chunks as a CSV, reporting the rows written after each."""
-    cut = (chunk for chunk, _ in chunks.cuts(CHUNK_BYTES, MAX_CHUNK_ROWS))
+    cut = (chunk for chunk, _ in chunks.cuts(*chunk_budget("csv")))
     _write_csv_tables(chunks.tables(cut), path, received)
 
 
@@ -313,12 +328,13 @@ def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None])
     sizes: list[int] = []
     most = PARQUET_ROW_GROUP_ROWS
     before = None
-    for chunk, held in chunks.cuts(CHUNK_BYTES // 2, MAX_CHUNK_ROWS // 2):
+    budget, max_rows = chunk_budget("parquet")
+    for chunk, held in chunks.cuts(budget, max_rows):
         if sizes:
             # The chunk before is not the last one.
             most = min(most, sizes[-1])
             if before is not None and held is not None:
-                most = _across(before, held, most, CHUNK_BYTES // 2)
+                most = _across(before, held, most, budget)
         sizes.append(len(chunk))
         before = None if held is None else held[-PARQUET_ROW_GROUP_ROWS:]
         del chunk, held
@@ -392,3 +408,45 @@ def write_rows(
         _write_csv(chunks, path, received)
     else:
         _write_parquet(chunks, path, received)
+
+
+def write_tables(
+    tables: Iterable[pl.DataFrame],
+    chunks: int,
+    total: int,
+    most: int,
+    path: Path,
+    file_format: str,
+    received: Callable[[int], None],
+) -> None:
+    """Write tables of the rows of a file to save, already cut into chunks, one after another.
+
+    The values are written as `write_rows` writes them. A row group of a
+    Parquet file holds as many rows as the budget of a chunk
+    (`chunk_budget`) holds of its largest row, `PARQUET_ROW_GROUP_ROWS` at
+    most; when they would be too many (`_unless_many`), a row group for each
+    table instead.
+
+    Parameters
+    ----------
+    tables : iterable of polars.DataFrame
+        The tables, each within the budget of a chunk; at least one.
+    chunks : int
+        The tables.
+    total : int
+        Their rows.
+    most : int
+        The bytes of the largest row, counted as `write_rows` counts them.
+    path : pathlib.Path
+        The file to write.
+    file_format : str
+        ``"csv"`` or ``"parquet"``.
+    received : callable
+        Called as `write_rows` calls it.
+    """
+    if file_format == "csv":
+        _write_csv_tables(tables, path, received)
+        return
+    budget, _ = chunk_budget(file_format)
+    rows = max(1, min(PARQUET_ROW_GROUP_ROWS, budget // max(1, most)))
+    _write_parquet_tables(tables, path, _unless_many(rows, total, chunks), total, received)

@@ -346,8 +346,15 @@ def save_filtered_rows(page: Page) -> list[int]:
 
 
 def indices(frame: pl.DataFrame, *conditions: pl.Expr) -> list[int]:
-    """Return the row numbers of the rows of `frame` that meet `conditions`."""
-    return frame.with_row_index().filter(*conditions)["index"].to_list()
+    """Return the row numbers of the rows of `frame` that meet `conditions`, in the order a file of a plot of X x holds them: by x, then by row number, rows without an x last."""
+    x = pl.col("x")
+    missing = x.is_null() | ~x.is_finite()
+    return (
+        frame.with_row_index()
+        .filter(*conditions)
+        .sort([missing, pl.when(~missing).then(x), pl.col("index")], nulls_last=True)["index"]
+        .to_list()
+    )
 
 
 def test_a_save_takes_a_filter_changed_while_zoomed(
@@ -426,7 +433,7 @@ def test_the_tables_save_button_saves_the_selected_rows(
     saved = pl.read_csv(info.value.path())
     assert saved.height == rows
     assert saved.columns == ["index", *pl.read_parquet_schema(scatter_path)]
-    assert saved["index"].is_sorted() and saved["index"].n_unique() == rows
+    assert saved["x"].is_sorted() and saved["index"].n_unique() == rows
     expect(
         page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
     ).to_have_count(1)

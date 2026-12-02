@@ -18,7 +18,7 @@ import polars as pl
 
 from ddviz.compute.aggregate import INDEX
 from ddviz.compute.convert import input_dtypes
-from ddviz.compute.joinread import ReadRight, joined_rows
+from ddviz.compute.joinread import ReadRight, joined_rows, joined_values
 from ddviz.compute.savefile import value_bytes
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.sourceread import file_values
@@ -149,7 +149,30 @@ def _joined(
     )
 
 
-def _target(source: SourceFiles) -> dict[str, pl.DataType]:
+def joined_found(source: SourceFiles, columns: list[str], found: pl.DataFrame) -> pl.DataFrame:
+    """Return the values of columns a join added, not converted, of rows whose rows of the joined table are known.
+
+    Parameters
+    ----------
+    source : SourceFiles
+        The source files, with the join.
+    columns : list of str
+        Columns the join added.
+    found : polars.DataFrame
+        Rows of the input and their rows of the joined table, as
+        `ddviz.compute.joinread.joined_values` takes them.
+
+    Returns
+    -------
+    polars.DataFrame
+        `INDEX` and the columns, in the order of `found`.
+    """
+    joined = source.joined
+    read_right = _right_reader(joined, source_types(joined.source), False)
+    return joined_values(joined, columns, found, read_right)
+
+
+def source_types(source: SourceFiles) -> dict[str, pl.DataType]:
     """Return the types the columns of `source` not added (`ddviz.shared.generated`) are read as."""
     dtypes = {c: d for c, d in source.dtypes.items() if c not in source.generated}
     return input_dtypes(source.schema, dtypes) if dtypes else {}
@@ -174,8 +197,8 @@ class ColumnReader:
         added = source.joined.columns if source.joined is not None else {}
         self.others = [c for c in columns if c not in parts and c not in added]
         self.joined = [c for c in columns if c not in parts and c in added]
-        self.target = _target(source) if self.others else {}
-        self.right_target = _target(source.joined.source) if self.joined else {}
+        self.target = source_types(source) if self.others else {}
+        self.right_target = source_types(source.joined.source) if self.joined else {}
 
     def read(self, index: pl.Series, *, measure: bool) -> list[pl.DataFrame]:
         """Return the rows `index` (sorted) of the columns, or with `measure` the bytes of their values of variable size, as frames without the row index.

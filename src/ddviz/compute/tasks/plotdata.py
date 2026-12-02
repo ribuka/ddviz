@@ -3,21 +3,25 @@
 The rows are those the plot draws (`drawn_rows`), every row the local
 filter keeps, or the rows a box selects, as the selection table lists them
 (`ddviz.compute.selection.selection_filter`); the columns are those the
-task lists, with the row index first. The rows are found from the column
-cache, their indices streamed to a file (`sink_parquet`, the streaming
-engine the selection table collects its pages with), then read a chunk
-after another (`ddviz.compute.rowsread`) and written as
-`ddviz.compute.savefile` writes a file to save.
+task lists, with the row index first. The rows are in the order of the
+first X column (`ddviz.compute.keyorder`). With the empty band as X, they
+are in row order: found from the column cache, their indices streamed to a
+file (`sink_parquet`, the streaming engine the selection table collects
+its pages with), then read a chunk after another
+(`ddviz.compute.rowsread`) and written as `ddviz.compute.savefile` writes
+a file to save.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
 
 from ddviz.compute.aggregate import INDEX
 from ddviz.compute.axisposition import on_axis
+from ddviz.compute.keyorder import write_in_key_order
 from ddviz.compute.missing import drawn_conditions
 from ddviz.compute.progress import Emit
 from ddviz.compute.rowfilter import filter_columns, filter_conditions
@@ -87,10 +91,11 @@ def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
     return filter_conditions(spec.filters), filter_columns(spec.filters)
 
 
-def _indices(task: PlotDataTask, out: Path) -> pl.LazyFrame:
+def _indices(
+    task: PlotDataTask, conditions: list[pl.Expr], read: list[str], out: Path
+) -> pl.LazyFrame:
     """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
     spec = task.spec
-    conditions, read = _row_conditions(task)
     if conditions:
         rows = out / "rows.parquet"
         scan_columns({c: spec.files[c] for c in read}, INDEX).filter(
@@ -105,8 +110,43 @@ def _indices(task: PlotDataTask, out: Path) -> pl.LazyFrame:
     )
 
 
+def _write_in_row_order(
+    task: PlotDataTask,
+    conditions: list[pl.Expr],
+    read: list[str],
+    out: Path,
+    path: Path,
+    counted: Callable[[int], None],
+    received: Callable[[int], None],
+) -> None:
+    """Write the rows of the file in row order (`ddviz.compute.savefile.write_rows`), read by their row indices a chunk after another (`ColumnReader`)."""
+    indices = _indices(task, conditions, read, out)
+    total = indices.select(pl.len()).collect().item()
+    counted(total)
+    reader = ColumnReader(task.source, task.parts, task.columns)
+    name = index_name(task.columns)
+
+    def read_chunk(chunk: pl.DataFrame, measure: bool) -> pl.DataFrame:
+        """Return the values of the rows of `chunk`, the row index first, or with `measure` the bytes of their values of variable size."""
+        frames = reader.read(chunk[INDEX], measure=measure)
+        if measure:
+            return pl.concat(frames, how="horizontal")
+        # Columns picked by name keep their chunks; a `select` of
+        # expressions would copy the chunk's values into one chunk a
+        # column, as its columns are chunked apart.
+        return pl.concat([chunk, *frames], how="horizontal").rename({INDEX: name})[
+            [name, *task.columns]
+        ]
+
+    # Every value counts VALUE_BYTES, the row index too; texts, binaries and
+    # nested values count their bytes besides.
+    fixed = VALUE_BYTES * (len(task.columns) + 1)
+    write_rows(indices, total, fixed, read_chunk, path, task.file_format, received)
+    (out / "rows.parquet").unlink(missing_ok=True)
+
+
 def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
-    """Write the rows of a plot, or of a selection, as a file (`ddviz.compute.savefile.write_rows`).
+    """Write the rows of a plot, or of a selection, as a file, in the order of the first X column (`ddviz.compute.keyorder`), or in row order with the empty band as X.
 
     The rows are those of the task's ``spec``, the spec the server had when
     asked (the overview's with the page's local filter, or the selection
@@ -130,32 +170,22 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     """
     progress = {"type": "progress", "stage": "export", "export": task.export}
     emit(progress)
-    indices = _indices(task, out)
-    total = indices.select(pl.len()).collect().item()
-    emit({**progress, "done": 0, "total": total})
-    reader = ColumnReader(task.source, task.parts, task.columns)
-    name = index_name(task.columns)
+    total = 0
 
-    def read(chunk: pl.DataFrame, measure: bool) -> pl.DataFrame:
-        """Return the values of the rows of `chunk`, the row index first, or with `measure` the bytes of their values of variable size."""
-        frames = reader.read(chunk[INDEX], measure=measure)
-        if measure:
-            return pl.concat(frames, how="horizontal")
-        # Columns picked by name keep their chunks; a `select` of
-        # expressions would copy the chunk's values into one chunk a
-        # column, as its columns are chunked apart.
-        return pl.concat([chunk, *frames], how="horizontal").rename({INDEX: name})[
-            [name, *task.columns]
-        ]
+    def counted(rows: int) -> None:
+        """Report the rows of the file, none written yet."""
+        nonlocal total
+        total = rows
+        emit({**progress, "done": 0, "total": total})
 
     def received(done: int) -> None:
         """Report the rows written so far."""
         emit({**progress, "done": done, "total": total})
 
     file = f"data.{task.file_format}"
-    # Every value counts VALUE_BYTES, the row index too; texts, binaries and
-    # nested values count their bytes besides.
-    fixed = VALUE_BYTES * (len(task.columns) + 1)
-    write_rows(indices, total, fixed, read, out / file, task.file_format, received)
-    (out / "rows.parquet").unlink(missing_ok=True)
+    conditions, read = _row_conditions(task)
+    if task.spec.x[0] == ONE_BAND:
+        _write_in_row_order(task, conditions, read, out, out / file, counted, received)
+    else:
+        write_in_key_order(task, conditions, read, out / file, counted, received)
     write_manifest(out, {"kind": "plot_data", "file": file})
