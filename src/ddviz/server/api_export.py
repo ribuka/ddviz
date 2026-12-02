@@ -105,15 +105,11 @@ def export_router(  # noqa: C901, PLR0915
             for end, _ in exports.values():
                 end.discard()
             exports.clear()
-            if exporting.cancelled:
-                return JSONResponse({"cancelled": True}, status_code=409)
-            exporting.submitted = True
-            end = await broker.run(data, "table")
-            if exporting.cancelled:
-                end.discard()
-                return JSONResponse({"cancelled": True}, status_code=409)
+            end = await exporting.run(broker, data, "table")
         finally:
             exporting.end()
+        if end is None:
+            return JSONResponse({"cancelled": True}, status_code=409)
         ensure_done(end)
         now = datetime.now().astimezone()
         name = file_name(source.paths, request.format, now, kind)
