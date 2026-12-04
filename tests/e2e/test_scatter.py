@@ -137,11 +137,10 @@ def test_a_scatter_plot_draws_and_hovers(
         }"""
     )
 
-    for role in ["x", "y"]:
-        column = columns.filter(has=page.get_by_text(role, exact=True))
-        zone = page.locator(f'.zone[data-role="{role}"]')
-        column.drag_to(zone)
-        expect(zone.locator(".chip-name")).to_have_text(role)
+    # X alone draws its histograms (Issue #460): each drop waits for its
+    # plot, so that the pixel is a point, not a bar (Issue #471).
+    place(page, "x", "x")
+    place(page, "y", "y")
 
     pixel = page.wait_for_function(PAINTED_PIXEL).json_value()
     expect(page.locator("#empty")).to_be_hidden()
@@ -390,11 +389,10 @@ def test_box_plots_draw_over_the_bands_and_hover(
     page = app_page
     columns = page.locator("#columns .column")
     expect(columns.filter(has_text="label")).to_be_visible()
-    for column, role in [("color", "x"), ("y", "y")]:
-        source = columns.filter(has=page.get_by_text(column, exact=True))
-        zone = page.locator(f'.zone[data-role="{role}"]')
-        source.drag_to(zone)
-        expect(zone.locator(".chip-name")).to_have_text(column)
+    # X alone draws its histograms (Issue #460): each drop waits for its
+    # plot, so that the painted pixels are the bands' points (Issue #471).
+    place(page, "color", "x")
+    place(page, "y", "y")
     page.wait_for_function(PAINTED_PIXEL)
     expect(page.locator("#plot .xtick text")).to_have_text(["a", "b", "c"])
     icons = page.locator("#elements .element")
