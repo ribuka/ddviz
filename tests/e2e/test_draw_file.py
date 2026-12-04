@@ -251,9 +251,9 @@ def test_a_file_that_fails_to_plot_leaves_the_empty_graph_as_the_first_step(
 
         x_and_y(page)
         expect(undo).to_be_enabled()
-        page.evaluate("document.activeElement?.blur()")
-        # x alone (not drawable) was a step of its own, then x and y.
-        page.keyboard.press("Control+z")
+        # x alone (the histograms of X alone, Issue #460) was a step of its
+        # own, then x and y.
+        assert press(page, "Control+z")["encoding"]["y"] == []
         expect(page.locator('.zone[data-role="y"] .chip')).to_have_count(0)
         page.keyboard.press("Control+z")
         expect(page.locator('.zone[data-role="x"] .chip')).to_have_count(0)

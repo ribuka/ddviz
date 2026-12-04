@@ -23,7 +23,7 @@ from ddviz.shared.layout import AxisGrid
 from ddviz.shared.manifest import HoverColumn, PlotManifest, SelectionManifest
 from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.palette import series_color
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import Hists, ScatterSpec
 
 
 def _column_array(series: pl.Series) -> tuple[np.ndarray, list | None]:
@@ -90,6 +90,16 @@ def _shown(
         return np.ones(len(keys), dtype=bool)
     panel, _, _, _ = grid.unpack(keys)
     return ~np.isin(panel, hidden)
+
+
+def _drawn_rows(spec: ScatterSpec, bins: pl.DataFrame, hists: list[Hists]) -> int:
+    """Return the rows drawn: those of the bins, or for the histograms of x alone those their bars count.
+
+    A row drawn in several panels counts once in each.
+    """
+    if spec.hist_only():
+        return sum(sum(counts) for h in hists for *_, counts in h.counts)
+    return int(bins[COUNT].sum())
 
 
 def _write_points(
@@ -228,7 +238,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         columns=columns,
         images=images,
         line_images=line_images,
-        rows=int(bins[COUNT].sum()),
+        rows=_drawn_rows(spec, bins, agg.hists),
         hover_files=kept is not None,
         hover_dropped=[c for c in hover if kept is None or c not in kept],
         hover_bytes=sum(f.stat().st_size for f in files),

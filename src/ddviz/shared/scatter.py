@@ -42,10 +42,17 @@ LINE_AGGREGATIONS = ("raw", "mean", "median")
 # level, so that every row lies in one band. It is no column of the data;
 # the scan makes it (`ddviz.compute.scan.scan_columns`).
 ONE_BAND = "\x00one band"
+# The y column of a graph whose X alone holds columns
+# (`ddviz.server.plan.hist_only`): a numeric column of 0 on every row, so
+# that the panels of the X columns are laid out as those of any y. Its axis
+# is that of the histograms' counts, whose range the figure sets
+# (`ddviz.server.figure`). It is no column of the data; the scan makes it
+# (`ddviz.compute.scan.scan_columns`).
+HIST_AXIS = "\x00hist axis"
 # The columns of a spec that are no column of the data and are read from no
 # files (``ScatterSpec.files`` holds no parts of them): what converts, keeps
 # or names the columns a spec reads leaves them out.
-PSEUDO_COLUMNS = frozenset({ONE_BAND})
+PSEUDO_COLUMNS = frozenset({ONE_BAND, HIST_AXIS})
 # Half the width of a band of a categorical axis, as a part of the step
 # between levels (`ddviz.compute.bands`): the points of a band and its
 # boxes lie within it.
@@ -825,6 +832,16 @@ class ScatterSpec:
         if self.hist is None:
             return set()
         return {(x, y) for x in self.x for y in self.y}
+
+    def hist_only(self) -> bool:
+        """Return whether the panels draw the histograms of their x columns alone, along the counts' axis (`HIST_AXIS`).
+
+        Returns
+        -------
+        bool
+            Whether the y column is `HIST_AXIS`.
+        """
+        return self.y == [HIST_AXIS]
 
     def line_pairs(self) -> set[tuple[str, str]]:
         """Return the pairs of axis columns whose panels join their points with lines.

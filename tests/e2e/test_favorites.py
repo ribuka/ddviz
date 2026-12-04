@@ -354,33 +354,35 @@ CATCH_LIST = """async () => {
   };
 }"""
 
-# Turns the first favorite into its settings without the Y column.
-X_ONLY = """() => {
+# Turns the first favorite into its settings without the X and Y columns: X
+# alone draws its histograms (Issue #460).
+NO_AXES = """() => {
   const list = window.favoritesList;
   const settings = structuredClone(list.items[0].settings);
   const zones = settings.zones;
+  zones.encoding.x = [];
   zones.encoding.y = [];
-  zones.numeric = zones.numeric.filter(([name]) => name !== "y");
-  zones.temporal = zones.temporal.filter(([name]) => name !== "y");
+  zones.numeric = zones.numeric.filter(([name]) => name !== "x" && name !== "y");
+  zones.temporal = zones.temporal.filter(([name]) => name !== "x" && name !== "y");
   list.replace(0, settings, list.items[0].thumbnail);
 }"""
 
 
 def test_a_row_without_a_figure_is_committed_at_once(app_page: Page) -> None:
-    """A row of X alone (put in the list by the test: no figure, no save) is recalled without a plot, and Ctrl+Z goes back to the graph before."""
+    """A row without X and Y (put in the list by the test: no figure, no save) is recalled without a plot, and Ctrl+Z goes back to the graph before."""
     page = app_page
     errors = watch_errors(page)
     page.evaluate(CATCH_LIST)
     x_and_y(page)
     save(page)
     close_menu(page)
-    page.evaluate(X_ONLY)
+    page.evaluate(NO_AXES)
     sent = plots(page)
     open_menu(page)
     assert shown_rows(page) == []
     rows(page).first.click()
     expect(page.locator('.zone[data-role="y"] .chip-name')).to_have_count(0)
-    assert chip_names(page, "x") == ["x"]
+    assert chip_names(page, "x") == []
     wait_idle(page)
     assert sent == []
     open_menu(page)

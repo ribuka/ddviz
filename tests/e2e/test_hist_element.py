@@ -68,10 +68,13 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     page = app_page
     errors = watch_errors(page)
     expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    # X alone draws the histograms alone (Issue #460); Y draws the points
+    # chosen before, without the bars.
     place(page, "x", "x")
-    expect(icon(page)).to_be_disabled()
-    expect(icon(page)).to_have_attribute("title", re.compile("X と Y に列を置くと描ける"))
+    expect(icon(page)).to_have_attribute("aria-pressed", "true")
+    expect(icon(page)).to_have_attribute("title", re.compile("ほかに描く要素がないので外せない"))
     place(page, "y", "y")
+    expect(icon(page)).to_have_attribute("aria-pressed", "false")
     place(page, "c", "color")
     page.wait_for_function(PAINTED_PIXEL)
     before = page.evaluate(LOWER_PAINTED)

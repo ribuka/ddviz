@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.axisscale import parse_axis_scales
 from ddviz.shared.layout import MARGIN_BOTTOM, MARGIN_LEFT, bottom_margin, left_margin
 from ddviz.shared.scatter import (
+    HIST_AXIS,
     LINE_WIDTH,
     MAX_AXIS_LEVELS,
     MAX_LEVELS,
     ONE_BAND,
     POINT_SIZE,
+    PSEUDO_COLUMNS,
     SHAPE_SIZE,
     Binning,
     Filter,
@@ -50,8 +53,26 @@ def one_band(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     )
 
 
+def hist_only(encoding: Encoding) -> bool:
+    """Return whether the graph draws the histograms of its x columns alone: X holds columns and Y none.
+
+    Its y axis is that of the counts (`ddviz.shared.scatter.HIST_AXIS`).
+
+    Parameters
+    ----------
+    encoding : Encoding
+        The graph.
+
+    Returns
+    -------
+    bool
+        Whether X holds a column and Y none.
+    """
+    return bool(encoding.x) and not encoding.y
+
+
 def drawable(encoding: Encoding, numeric: dict[str, bool]) -> bool:
-    """Return whether the graph has a scatter plot: x and y columns, or numeric y columns alone (`one_band`).
+    """Return whether the graph has a figure: x and y columns, numeric y columns alone (`one_band`), or x columns alone (`hist_only`).
 
     Parameters
     ----------
@@ -65,7 +86,11 @@ def drawable(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     bool
         Whether it is drawn.
     """
-    return bool(encoding.x and encoding.y) or one_band(encoding, numeric)
+    return (
+        bool(encoding.x and encoding.y)
+        or one_band(encoding, numeric)
+        or hist_only(encoding)
+    )
 
 
 def has_box_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
@@ -111,9 +136,11 @@ def has_smooth_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
 
 
 def has_hist_pair(encoding: Encoding) -> bool:
-    """Return whether the graph's panels can have histograms behind their points: an x column and a y column, of any kind.
+    """Return whether the graph's panels can have histograms: an x column, of any kind.
 
-    The one band (`one_band`) and a graph of X or Y alone have none.
+    Beside a y column they lie behind the points; without one they are the
+    figure (`hist_only`). The one band (`one_band`) and a graph of Y alone
+    have none.
 
     Parameters
     ----------
@@ -123,9 +150,9 @@ def has_hist_pair(encoding: Encoding) -> bool:
     Returns
     -------
     bool
-        Whether both axes have a column.
+        Whether X has a column.
     """
-    return bool(encoding.x) and bool(encoding.y)
+    return bool(encoding.x)
 
 
 def has_line_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
@@ -166,7 +193,7 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
         (`has_box_pair`), ``"smooth"`` without a pair of a numeric x
         and a numeric y (`has_smooth_pair`), ``"line"`` without an x
         column and a numeric y (`has_line_pair`), and ``"hist"`` without an
-        x and a y column (`has_hist_pair`).
+        x column (`has_hist_pair`).
     """
     return [
         e
@@ -399,7 +426,10 @@ def scatter_spec(
     the elements have them (`ScatterSpec.hist`). A panel of none of these
     draws the points even without the points element. A categorical x or y column is drawn in bands, one per
     level (`ScatterSpec.categorical`); without an x column, every row lies
-    in one band (`one_band`), a categorical x of its own. A wrap column takes the col role of the spec, its levels
+    in one band (`one_band`), a categorical x of its own. With x columns
+    alone (`hist_only`), every panel draws only the histograms of its x
+    column, whatever the elements, over the y column
+    `ddviz.shared.scatter.HIST_AXIS`, the axis of the counts. A wrap column takes the col role of the spec, its levels
     wrapping into rows (`ScatterSpec.wrap`). The hover shows the drawn
     columns. The local filter's columns are read too.
 
@@ -458,9 +488,13 @@ def scatter_spec(
     numeric = numeric or {}
     options = options or PlotOptions()
     if not drawable(encoding, numeric):
-        raise ValueError("x and y need a column, or y numeric columns alone")
-    # Without an x column, every row lies in one band.
+        raise ValueError("x needs a column, or y numeric columns alone")
+    # Without an x column, every row lies in one band; without a y column,
+    # the histograms of the x columns are drawn alone, along the counts.
+    only_hist = hist_only(encoding)
     x = list(encoding.x) or [ONE_BAND]
+    y = [HIST_AXIS] if only_hist else list(encoding.y)
+    elements = ["hist"] if only_hist else list(encoding.elements)
     log_x, log_y = parse_axis_scales(
         axis_scales, list(encoding.x), list(encoding.y), numeric, temporal or {}
     )
@@ -494,17 +528,17 @@ def scatter_spec(
     if kind == "bins":
         binned["color"] = options.color_bins
     read = dict.fromkeys([*hover, *(f.column for f in filters)])
-    band = {ONE_BAND: []} if x == [ONE_BAND] else {}
+    pseudo = {c: [] for c in (*x, *y) if c in PSEUDO_COLUMNS}
     categorical = [
         c
-        for c in dict.fromkeys([*x, *encoding.y])
-        if c == ONE_BAND or not numeric.get(c, True)
+        for c in dict.fromkeys([*x, *y])
+        if c == ONE_BAND or (c != HIST_AXIS and not numeric.get(c, True))
     ]
     axis_columns = set(x) | set(encoding.y)
     return ScatterSpec(
-        files={**{c: files[c] for c in read}, **band},
+        files={**{c: files[c] for c in read}, **pseudo},
         x=x,
-        y=list(encoding.y),
+        y=y,
         color=color,
         row=encoding.row,
         col=col,
@@ -520,16 +554,16 @@ def scatter_spec(
         wrap=wrap,
         wrap_cols=options.wrap_cols if wrap else None,
         categorical=categorical,
-        points="points" in encoding.elements,
-        box="box" in encoding.elements and has_box_pair(encoding, numeric),
+        points="points" in elements,
+        box="box" in elements and has_box_pair(encoding, numeric),
         smooth=(options.smoothing or Smoothing())
-        if "smooth" in encoding.elements and has_smooth_pair(encoding, numeric)
+        if "smooth" in elements and has_smooth_pair(encoding, numeric)
         else None,
-        hist=(options.histogram or Histogram())
-        if "hist" in encoding.elements and has_hist_pair(encoding)
+        hist=_histogram(options.histogram or Histogram(), only_hist)
+        if "hist" in elements and has_hist_pair(encoding)
         else None,
         line_width=(options.line_width or LINE_WIDTH)
-        if "line" in encoding.elements and has_line_pair(encoding, numeric)
+        if "line" in elements and has_line_pair(encoding, numeric)
         else None,
         line_aggregation=options.line_aggregation,
         symbol=symbol,
@@ -556,3 +590,8 @@ def scatter_spec(
         color_scale=options.color_scale,
         kept_cuts=dict(options.cuts),
     )
+
+
+def _histogram(histogram: Histogram, only_hist: bool) -> Histogram:
+    """Return how the histograms are counted: the histograms of x columns alone (`hist_only`) count x, whatever axis is set."""
+    return replace(histogram, axis="x") if only_hist else histogram

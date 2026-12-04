@@ -132,6 +132,9 @@ export class Builder {
     this.line = document.getElementById("drop-line");
     // The drawn axes of a role's columns (`setAxes`): none yet.
     this.axes = () => null;
+    // The name an empty Y zone shows in place of its label, or null: the
+    // counts' axis of a figure of X alone, set by the page.
+    this.emptyYName = () => null;
     for (const zone of this.zones) this.attachZone(zone);
     // A chip dropped on the column list or outside every zone is removed.
     for (const target of [columnList, document]) {
@@ -557,7 +560,7 @@ export class Builder {
       const chips = placed.map((name, index) => this.chip(role, name, index));
       const label = document.createElement("span");
       label.className = "zone-label";
-      label.textContent = LABELS[role];
+      label.textContent = (role === "y" && !placed.length && this.emptyYName()) || LABELS[role];
       zone.replaceChildren(label, ...chips);
       zone.classList.toggle("filled", placed.length > 0);
     }

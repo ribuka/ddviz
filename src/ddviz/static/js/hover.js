@@ -1,11 +1,13 @@
 // Row-level hover over the image layers: the server looks up the row of the
 // pixel under the cursor, and this module draws a plotly-like label. Over a
-// box plot or near a straight smoothing line (fithover.js), the label shows
-// its numbers instead, from the meta.
+// box plot, near a straight smoothing line (fithover.js) or over a bar of a
+// figure of X alone (hist.js), the label shows its numbers instead, from the
+// meta.
 import { axisKey } from "./axiskey.js";
 import { boxAt } from "./boxes.js";
-import { seriesColors, valueColor } from "./colorscale.js";
+import { levelColors, seriesColors, valueColor } from "./colorscale.js";
 import { fitAt, fitText } from "./fithover.js";
+import { GRADIENT_BAR, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
 import { formatTemporal, linearRange } from "./temporal.js";
 
@@ -52,6 +54,27 @@ function roleLevels(meta, column) {
 function valueLine(meta, column, value) {
   if (value === MISSING_TEXT) return `${column}: ${levelText(value, roleLevels(meta, column))}`;
   return `${column}: ${formatValue(value, meta.temporal[column])}`;
+}
+
+// Returns the line of a color level's name, as the label of a box plot names
+// its series' color level: none without a color column, nor for a
+// gradient's own level.
+function colorLine(meta, level) {
+  const color = meta.series[level];
+  if (meta.color.column === null || (meta.color.kind === "gradient" && color !== MISSING)) return [];
+  return [`${meta.color.column}: ${levelText(color, meta.series)}`];
+}
+
+// Returns the text of bin `bin` of a panel's histogram `hist` along the x
+// column `x`: a numeric column's range, "[a, b)" ("[a, b]" for the last
+// bin), its edges as values (powers of 10 of the positions of a log axis);
+// a categorical one's level.
+export function binText(meta, hist, x, bin) {
+  if (!hist.edges) return levelText(meta.axis_levels[x][bin], meta.axis_levels[x]);
+  const log = meta.x_log[meta.x_columns.indexOf(x)];
+  const value = (position) => formatValue(log ? 10 ** position : position, meta.temporal[x] ?? null);
+  const last = bin === hist.edges.length - 2;
+  return `[${value(hist.edges[bin])}, ${value(hist.edges[bin + 1])}${last ? "]" : ")"}`;
 }
 
 // Puts the label right of the cursor, or left of it where the right has no
@@ -111,8 +134,9 @@ function locate(gd, meta, event) {
 // lookup is in flight; moves during it collapse into the latest one. It
 // returns what hides the hover and drops the answers still in flight, for a
 // change that makes them wrong (another result, the series made invisible
-// by the opacity 0 or visible again).
-export function attachHover(gd, getMeta, legend, onTiming) {
+// by the opacity 0 or visible again). `histStat()` returns the height of the
+// histograms' bars ("ratio" or "count", hist.js).
+export function attachHover(gd, getMeta, legend, onTiming, histStat) {
   const label = document.getElementById("hover-label");
   const ring = document.getElementById("hover-ring");
   let queued = null;
@@ -134,21 +158,9 @@ export function attachHover(gd, getMeta, legend, onTiming) {
       hide();
       return;
     }
+    if (showOwn(meta, at, event)) return;
     // The series drawn invisible (inactive at opacity 0) are not found.
     const hidden = legend.hidden();
-    const box = boxAt(meta, at.panel, at.x0 + at.fx * at.dxBin, at.y0 + at.fy * at.dyBin, hidden);
-    if (box) {
-      showBox(meta, at.panel, box, event);
-      return;
-    }
-    const rect = gd.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
-    const fit = fitAt(meta.panels[at.panel], at.xa, at.ya, px, py, HOVER_DISTANCE, hidden);
-    if (fit) {
-      showFit(meta, at.panel, fit, px, py);
-      return;
-    }
     // The points' order: the topmost drawn point answers.
     const order = legend.pointOrder(meta.grid.n_series);
     const query = new URLSearchParams({
@@ -231,6 +243,58 @@ export function attachHover(gd, getMeta, legend, onTiming) {
     const cx = event.clientX - rect.left;
     const cy = event.clientY - rect.top;
     placeLabel(label, gd, cx, cy);
+  }
+
+  // Shows what the meta holds under the cursor (`at`, `locate`), without a
+  // lookup: the bars of a figure of X alone (which draws no point; the label
+  // hides off them), a box plot or a straight smoothing line. Returns whether
+  // it did, so that no row is looked up.
+  function showOwn(meta, at, event) {
+    if (meta.hist_only) {
+      showBar(meta, at, event);
+      return true;
+    }
+    // The series drawn invisible (inactive at opacity 0) are not found.
+    const hidden = legend.hidden();
+    const box = boxAt(meta, at.panel, at.x0 + at.fx * at.dxBin, at.y0 + at.fy * at.dyBin, hidden);
+    if (box) {
+      showBox(meta, at.panel, box, event);
+      return true;
+    }
+    const rect = gd.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const fit = fitAt(meta.panels[at.panel], at.xa, at.ya, px, py, HOVER_DISTANCE, hidden);
+    if (fit) showFit(meta, at.panel, fit, px, py);
+    return Boolean(fit);
+  }
+
+  // Shows the numbers of the bar of a figure of X alone under the cursor
+  // (`at`, `locate`) beside it, or hides the label without one: no lookup,
+  // the meta holds them.
+  function showBar(meta, at, event) {
+    const x = at.x0 + at.fx * at.dxBin;
+    const y = at.y0 + at.fy * at.dyBin;
+    const order = histOrder(meta, legend);
+    const bar = histAt(meta, at.panel, x, y, histStat(), order, (c) => legend.colorOpacity(c));
+    if (!bar) {
+      hide();
+      return;
+    }
+    const { level, bin, count, ratio } = bar;
+    const panel = meta.panels[at.panel];
+    const column = meta.x_columns[panel.x];
+    label.textContent = [
+      ...colorLine(meta, level),
+      `${column}: ${binText(meta, panel.hist, column, bin)}`,
+      `Count: ${count.toLocaleString()}`,
+      `Ratio: ${ratio.toFixed(1)}%`,
+    ].join("\n");
+    label.style.background = levelColors(meta)[level] ?? GRADIENT_BAR;
+    label.hidden = false;
+    ring.hidden = true;
+    const rect = gd.getBoundingClientRect();
+    placeLabel(label, gd, event.clientX - rect.left, event.clientY - rect.top);
   }
 
   // Shows the numbers of a straight smoothing line beside the cursor at

@@ -17,9 +17,16 @@ export function oneBand(encoding, numeric) {
   return !encoding.x.length && encoding.y.length > 0 && encoding.y.every(isNumeric);
 }
 
-// Whether the graph has a scatter plot (`ddviz.server.plan.drawable`).
+// Whether the graph draws the histograms of its x columns alone: X holds
+// columns and Y none (`ddviz.server.plan.hist_only`).
+export function histOnly(encoding) {
+  return encoding.x.length > 0 && !encoding.y.length;
+}
+
+// Whether the graph has a figure (`ddviz.server.plan.drawable`): x and y
+// columns, numeric y columns alone or x columns alone.
 export function drawable(encoding, numeric) {
-  return (encoding.x.length > 0 && encoding.y.length > 0) || oneBand(encoding, numeric);
+  return (encoding.x.length > 0 && encoding.y.length > 0) || oneBand(encoding, numeric) || histOnly(encoding);
 }
 
 // Whether a pair of the graph's axis columns can have box plots: a
@@ -47,9 +54,9 @@ export function hasLinePair(encoding, numeric) {
   return encoding.x.length > 0 && encoding.y.some(isNumeric);
 }
 
-// Whether the graph's panels can have histograms behind their points: an x
-// column and a y column, of any kind (`ddviz.server.plan.has_hist_pair`).
-// The one band and a graph of X or Y alone have none.
+// Whether the graph's panels can have histograms: an x column, of any kind
+// (`ddviz.server.plan.has_hist_pair`), behind the points of a y column or
+// alone (`histOnly`). The one band and a graph of Y alone have none.
 export function hasHistPair(encoding) {
-  return encoding.x.length > 0 && encoding.y.length > 0;
+  return encoding.x.length > 0;
 }

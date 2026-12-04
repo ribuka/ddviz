@@ -5,9 +5,10 @@
 export function rowsText(meta, where = "") {
   const filtered = meta.filters.length ? "（フィルタ後）" : "";
   // Box plots without points draw only their outliers as points; smoothing
-  // lines and histograms without points draw none.
+  // lines and histograms without points draw none. A figure of X alone draws
+  // only the histograms, whose bars count the rows.
   let drawn = "";
-  if (meta.panels.every((p) => !p.points)) {
+  if (!meta.hist_only && meta.panels.every((p) => !p.points)) {
     drawn = meta.panels.some((p) => p.boxes.length) ? "（外れ値）" : "（点は描いていない）";
   }
   return `${where}${meta.rows.toLocaleString()} 行${drawn}${filtered}`;

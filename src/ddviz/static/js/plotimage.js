@@ -23,6 +23,7 @@
 //   image is made. An image too large fails before any canvas is made.
 import { axisKey } from "./axiskey.js";
 import { plotlyText } from "./bandticks.js";
+import { countAxisName } from "./hist.js";
 import { paintLayers } from "./layers.js";
 import { drawLegend, fitText, legendLayout } from "./legendimage.js";
 import { withDpi } from "./pngdpi.js";
@@ -78,7 +79,7 @@ export function captureScene({ gd, meta, layers, legend }) {
     height: full.height,
     figure: outputFigure(gd, meta),
     selection: selection ? selectionSvg(gd, selection) : null,
-    names: axisNames(full, meta),
+    names: axisNames(full, meta, meta.hist_only ? countAxisName(layers.histStat()) : null),
     wrap: meta.wrap_column,
     font: { family: full.font.family, color: full.font.color },
     entries: legend.entries(),
@@ -136,8 +137,9 @@ function outputFigure(gd, meta) {
 
 // Returns the axis names: an x column's under the panel columns it spans,
 // a y column's left of the panel rows, each `{role, text, from, to}` (the
-// span in the figure's px along the axis).
-export function axisNames(full, meta) {
+// span in the figure's px along the axis). The counts' axis of a figure of
+// X alone is named `countName` (`countAxisName`).
+export function axisNames(full, meta, countName = null) {
   const names = [];
   const count = meta.panels.length;
   const spans = { x: [], y: [] };
@@ -159,7 +161,10 @@ export function axisNames(full, meta) {
       if (last && last.index === span.index) last.to = span.to;
       else runs.push({ ...span });
     }
-    for (const run of runs) names.push({ role, text: columns[run.index], from: run.from, to: run.to });
+    for (const run of runs) {
+      const text = role === "y" && meta.hist_only ? countName : columns[run.index];
+      names.push({ role, text, from: run.from, to: run.to });
+    }
   }
   return names;
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 import polars as pl
 
 from ddviz.compute.temporal import with_numbers
-from ddviz.shared.scatter import ONE_BAND
+from ddviz.shared.scatter import HIST_AXIS, ONE_BAND, PSEUDO_COLUMNS
 
 
 def scan_columns(
@@ -26,8 +26,10 @@ def scan_columns(
     ----------
     files : dict of str to list of str
         Parquet files holding each column, in the order of the output columns.
-        `ddviz.shared.scatter.ONE_BAND` needs no files: it is an empty text
-        on every row, beside at least one column read from files.
+        The pseudo columns (`ddviz.shared.scatter.PSEUDO_COLUMNS`) need no
+        files, beside at least one column read from files:
+        `ddviz.shared.scatter.ONE_BAND` is an empty text on every row,
+        `ddviz.shared.scatter.HIST_AXIS` a 0.
     row_index : str or None
         Name of a row index column to put first. The first scan adds it:
         ``with_row_index`` on 100M rows raised the streaming peak from about
@@ -44,7 +46,7 @@ def scan_columns(
     """
     by_file: dict[tuple[str, ...], list[str]] = {}
     for column, paths in files.items():
-        if column != ONE_BAND:
+        if column not in PSEUDO_COLUMNS:
             by_file.setdefault(tuple(paths), []).append(column)
     head = [] if row_index is None else [row_index]
     parts = [
@@ -56,5 +58,7 @@ def scan_columns(
     frame = parts[0] if len(parts) == 1 else pl.concat(parts, how="horizontal")
     if ONE_BAND in files:
         frame = frame.with_columns(pl.lit("", pl.String).alias(ONE_BAND))
+    if HIST_AXIS in files:
+        frame = frame.with_columns(pl.lit(0.0, pl.Float64).alias(HIST_AXIS))
     frame = frame.select(head + list(files))
     return with_numbers(frame) if numbers else frame

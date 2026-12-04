@@ -166,3 +166,97 @@ def test_histogram_values_and_the_largest(js_page: Page) -> None:
     assert ratios[0][1] == pytest.approx([100 / 7, 200 / 7, 400 / 7, 0])
     assert ratios[1] == [1, [25, 25, 25, 25]]
     assert (count, ratio) == (400, pytest.approx(400 / 7))
+
+
+def test_a_figure_of_x_alone_draws_each_bar_up_to_its_value(js_page: Page) -> None:
+    """In a figure of X alone (Issue #460), a bar reaches its value on the counts' axis, not a third of the panel."""
+    pixels = js_page.evaluate(
+        """async (hist) => {
+          const { drawHists } = await import("/static/js/hist.js");
+          const canvas = document.createElement("canvas");
+          canvas.width = 100;
+          canvas.height = 100;
+          const ctx = canvas.getContext("2d");
+          // The counts' axis spans 0..80 over the panel's 80 px.
+          const full = {
+            xaxis: { _offset: 10, _length: 80, l2p: (v) => v },
+            yaxis: { _offset: 10, _length: 80, l2p: (v) => 80 - v },
+          };
+          const meta = { hist_only: true, panels: [{ xaxis: "x", yaxis: "y", hist }] };
+          drawHists(ctx, full, meta, ["#ff0000"], () => 1, [0], "count");
+          const { data } = ctx.getImageData(0, 0, 100, 100);
+          // Bin 2 (x 50..70) holds 40 rows: its bar's top at y 90 - 40.
+          return [[60, 48], [60, 52], [20, 78], [20, 82]].map(([x, y]) => data[(y * 100 + x) * 4 + 3]);
+        }""",
+        {"axis": "x", "edges": EDGES, "counts": [[0, [10, 20, 40, 0]]]},
+    )
+    above, inside, above_small, inside_small = pixels
+    assert above == above_small == 0
+    assert inside > 0
+    assert inside_small > 0
+
+
+def test_the_counts_axis_runs_to_the_largest_bar_of_the_height(js_page: Page) -> None:
+    """The counts' axis runs from 0 to the largest bar times 1.05, of the count or the ratio, and to 1 without bars; its name follows the height."""
+    found = js_page.evaluate(
+        """async () => {
+          const { countAxisName, countRange } = await import("/static/js/hist.js");
+          const meta = { hist_max: { count: 40, ratio: 60 } };
+          const empty = { hist_max: { count: 0, ratio: 0 } };
+          return [
+            countRange(meta, "count"), countRange(meta, "ratio"), countRange(empty, "ratio"),
+            countAxisName("count"), countAxisName("ratio"),
+          ];
+        }"""
+    )
+    assert found[0] == pytest.approx([0, 42])
+    assert found[1] == pytest.approx([0, 63])
+    assert found[2] == [0, 1]
+    assert found[3:] == ["Count", "Ratio (%)"]
+
+
+# Two levels of a panel along x: level 1 drawn over level 0.
+HOVERED = {"axis": "x", "edges": EDGES, "counts": [[0, [10, 20, 40, 0]], [1, [5, 30, 5, 5]]]}
+
+
+def hist_at(page: Page, hist: dict, points: list, stat: str = "count", hidden: list[int] = ()) -> list:
+    """Return `histAt` of a figure of X alone at each `[x, y]` of `points`, levels 0 then 1 drawn."""
+    return page.evaluate(
+        """async ({ hist, points, stat, hidden }) => {
+          const { histAt } = await import("/static/js/hist.js");
+          const meta = { hist_only: true, panels: [{ hist }] };
+          const opacity = (level) => (hidden.includes(level) ? 0 : 1);
+          return points.map(([x, y]) => histAt(meta, 0, x, y, stat, [0, 1], opacity));
+        }""",
+        {"hist": hist, "points": points, "stat": stat, "hidden": list(hidden)},
+    )
+
+
+def test_the_hover_finds_the_frontmost_bar_that_holds_the_cursor(js_page: Page) -> None:
+    """Of the bars of the bin under the cursor that reach its height, the last drawn answers, with its rows and their percentage; none above them."""
+    points = [[30, 25], [30, 10], [50, 30], [50, 41], [80, 1], [90, 1]]
+    front, front_low, under, above, last_edge, outside = hist_at(js_page, HOVERED, points)
+    assert front == {"level": 1, "bin": 1, "count": 30, "ratio": pytest.approx(30 / 45 * 100)}
+    assert front_low["level"] == 1
+    assert under == {"level": 0, "bin": 2, "count": 40, "ratio": pytest.approx(40 / 70 * 100)}
+    assert above is None
+    # The last bin holds its right edge too.
+    assert last_edge["bin"] == 3
+    assert outside is None
+
+
+def test_the_hover_follows_the_height_and_skips_the_hidden_levels(js_page: Page) -> None:
+    """In ratios the cursor's height is a percentage; a level of opacity 0 has no hover."""
+    ratio, hidden = hist_at(js_page, HOVERED, [[50, 50]], stat="ratio") + hist_at(
+        js_page, HOVERED, [[30, 10]], hidden=[1]
+    )
+    assert ratio["level"] == 0
+    assert hidden == {"level": 0, "bin": 1, "count": 20, "ratio": pytest.approx(20 / 70 * 100)}
+
+
+def test_the_hover_of_a_categorical_x_finds_the_band_of_a_level(js_page: Page) -> None:
+    """A categorical x's bins are its levels' bands, i ± 0.4."""
+    hist = {"axis": "x", "levels": 2, "counts": [[0, [3, 7]]]}
+    inside, gap = hist_at(js_page, hist, [[1.3, 5], [0.5, 1]])
+    assert inside == {"level": 0, "bin": 1, "count": 7, "ratio": pytest.approx(70)}
+    assert gap is None

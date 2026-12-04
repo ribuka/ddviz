@@ -24,7 +24,7 @@ from ddviz.shared.layout import (
 )
 from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.missing import shown_level
-from ddviz.shared.scatter import BAND, ONE_BAND, ScatterSpec
+from ddviz.shared.scatter import BAND, ONE_BAND, PSEUDO_COLUMNS, ScatterSpec
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.temporal import DATE_KINDS
 
@@ -47,6 +47,10 @@ EXPONENT = {"exponentformat": "e"}
 # makes them, but in no color. Without labels of its own (``showticklabels``
 # off), plotly leaves the exponent out of that text ("1.05" for 1.05e+5).
 HIDDEN_LABELS = {"tickfont": {"color": "rgba(0,0,0,0)"}}
+# The range of the counts' axis of the histograms of X alone
+# (`ddviz.shared.scatter.HIST_AXIS`) runs from 0 to the largest bar of every
+# panel times this, so that the bar stays under the panel's top edge.
+HIST_HEADROOM = 1.05
 # Size in pixels of the shapes drawn in the panel that picks a level's
 # shape (`_symbol`).
 CHOICE_SIZE = 9
@@ -186,24 +190,25 @@ def _date_axis(spec: ScatterSpec, column: str) -> dict:
 
 
 def _numeric_axis(manifest: PlotManifest, column: str) -> bool:
-    """Return whether an axis column is drawn on a numeric axis: not categorical, temporal or the one band.
+    """Return whether an axis column is drawn on a numeric axis: not categorical, temporal or a pseudo column.
 
     The page sets the range, ticks and reference lines of such an axis
-    (``static/js/axisdialog.js``).
+    (``static/js/axisdialog.js``); the one band and the counts' axis
+    (`ddviz.shared.scatter.PSEUDO_COLUMNS`) have none.
     """
     spec = manifest.spec
     return (
-        column != ONE_BAND
+        column not in PSEUDO_COLUMNS
         and column not in manifest.axis_levels
         and column not in spec.temporal
     )
 
 
 def _loggable_axis(manifest: PlotManifest, column: str) -> bool:
-    """Return whether an axis column may lie on a log axis: a number or a duration (`ddviz.shared.axisscale.loggable`)."""
+    """Return whether an axis column may lie on a log axis: a number or a duration (`ddviz.shared.axisscale.loggable`), not a pseudo column."""
     spec = manifest.spec
     return (
-        column != ONE_BAND
+        column not in PSEUDO_COLUMNS
         and column not in manifest.axis_levels
         and spec.temporal.get(column) not in DATE_KINDS
     )
@@ -350,6 +355,35 @@ def _panel_hists(manifest: PlotManifest) -> dict[tuple, dict]:
             panel = found.setdefault(key, {"axis": pair.axis, **bins, "counts": []})
             panel["counts"].append([int(level), counts])
     return found
+
+
+def hist_max(manifest: PlotManifest) -> dict[str, float]:
+    """Return the largest bar of the histograms of every panel, for each height (``static/js/hist.js``).
+
+    Parameters
+    ----------
+    manifest : PlotManifest
+        Manifest of the plot task.
+
+    Returns
+    -------
+    dict
+        ``{"count": <rows of a bin>, "ratio": <percentage of a bin among
+        the rows of its panel and color level>}``, 0 each without rows.
+    """
+    count = ratio = 0.0
+    for pair in manifest.hists:
+        for *_, counts in pair.counts:
+            total = sum(counts)
+            if total > 0:
+                count = max(count, float(max(counts)))
+                ratio = max(ratio, max(counts) / total * 100)
+    return {"count": count, "ratio": ratio}
+
+
+def count_range(top: float) -> list[float]:
+    """Return the range of the counts' axis of the histograms of X alone whose largest bar is `top`: from 0 to `HIST_HEADROOM` times it, or to 1 without bars."""
+    return [0.0, top * HIST_HEADROOM if top > 0 else 1.0]
 
 
 def _panel_ref_stats(manifest: PlotManifest) -> dict[tuple, dict]:
@@ -508,6 +542,14 @@ class FigureMeta(TypedDict):
     keep_unfiltered_axis_levels: list[str]
     # Whether the x axis is the one band (`ddviz.shared.scatter.ONE_BAND`).
     one_band: bool
+    # Whether the panels draw the histograms of their x columns alone
+    # (`ddviz.server.plan.hist_only`): the y axis is that of their counts
+    # (`ddviz.shared.scatter.HIST_AXIS`), from 0 to the largest bar of the
+    # height drawn (``static/js/hist.js``); the figure's is of ``count``.
+    hist_only: bool
+    # The largest bar of every panel for each height (`hist_max`), or None
+    # without `hist_only`.
+    hist_max: dict[str, float] | None
     # The kind of each temporal column (`ddviz.shared.temporal.KINDS`): a
     # datetime, date or time axis is plotly's date axis over milliseconds.
     temporal: dict[str, str]
@@ -637,10 +679,16 @@ def _y_axis(manifest: PlotManifest, panel: int, yj: int, y_axes: list[str]) -> d
     prow, pcol = divmod(panel, layout.ncol)
     suffix = _axis_suffix(panel)
     y_axis = f"y{suffix}"
+    counts = spec.hist_only()
     return {
         "domain": layout.y_domain(prow),
         "anchor": f"x{suffix}",
-        "range": list(manifest.y_ranges[yj]),
+        # The counts' axis takes the range of the bars, and no zoom nor pan:
+        # the page sets it for the height drawn.
+        "range": count_range(hist_max(manifest)["count"])
+        if counts
+        else list(manifest.y_ranges[yj]),
+        **({"fixedrange": True} if counts else {}),
         "showticklabels": pcol == 0,
         **(HIDDEN_LABELS if layout.scroll else {}),
         # plotly hides a label that would cross the figure's left edge;
@@ -800,6 +848,8 @@ def _meta(
         axis_levels=manifest.axis_levels,
         keep_unfiltered_axis_levels=list(spec.keep_unfiltered_axis_levels),
         one_band=spec.x == [ONE_BAND],
+        hist_only=spec.hist_only(),
+        hist_max=hist_max(manifest) if spec.hist_only() else None,
         temporal=spec.temporal,
         ref_stats_asked={
             r.column: {"moments": r.moments, "quantiles": list(r.quantiles)}

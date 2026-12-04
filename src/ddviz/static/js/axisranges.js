@@ -7,11 +7,11 @@ import { axisKey } from "./axiskey.js";
 import { axisCoordinates, sameRange } from "./ranges.js";
 
 // Whether the axis column `index` of `role` of a result is continuous: not
-// categorical, nor the one band of a figure without x. The lock acts on
-// these only.
+// categorical, nor the one band of a figure without x, nor the counts' axis
+// of a figure of X alone. The lock acts on these only.
 export function isContinuous(meta, role, index) {
   const column = meta[`${role}_columns`][index];
-  return !(role === "x" && meta.one_band) && !meta.axis_levels?.[column];
+  return !(role === "x" && meta.one_band) && !(role === "y" && meta.hist_only) && !meta.axis_levels?.[column];
 }
 
 // Whether a result has a continuous axis: the lock is of no use without one.

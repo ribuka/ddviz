@@ -26,7 +26,14 @@ from ddviz.shared.cache import SCHEMA
 from ddviz.shared.inputs import parquet_files
 from ddviz.shared.joined import BOTH, LEFT_ONLY, MAP_COLUMN
 from ddviz.shared.manifest import PlotManifest, read_manifest
-from ddviz.shared.scatter import ONE_BAND, Filter, ScatterSpec
+from ddviz.shared.scatter import (
+    HIST_AXIS,
+    ONE_BAND,
+    PSEUDO_COLUMNS,
+    Filter,
+    Histogram,
+    ScatterSpec,
+)
 from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles, TableTask
 
 # Every column in the cache: no source file is read.
@@ -46,14 +53,14 @@ def _export(
 ) -> pl.DataFrame:
     """Draw a spec, write its rows as a file and return the file read back.
 
-    Without `columns`, the spec's columns but the empty band, all read from
-    the cache.
+    Without `columns`, the spec's columns but the pseudo columns, all read
+    from the cache.
     """
     result = tmp_path / "plot"
     result.mkdir(exist_ok=True)
     run_plot(spec, result, lambda _: None)
     if columns is None:
-        columns = [c for c in spec.files if c != ONE_BAND]
+        columns = [c for c in spec.files if c not in PSEUDO_COLUMNS]
     parts = {c: spec.files[c] for c in columns if c in spec.files}
     out = tmp_path / f"data-{len(list(tmp_path.glob('data-*')))}"
     out.mkdir()
@@ -122,6 +129,31 @@ def test_drawn_rows_are_those_the_plot_draws(
     shown = _export(tmp_path, replace(spec, null_roles=["color"]))
     assert "null-color" in shown["label"]
     assert "null-x" not in shown["label"]
+
+
+def test_the_histograms_of_x_alone_save_the_rows_on_x_without_the_counts_axis(
+    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
+) -> None:
+    """X alone (`HIST_AXIS` as y) saves the rows the filter keeps with x on its axis, whatever their y, without a column of the counts' axis."""
+    spec = replace(
+        scatter_spec,
+        y=[HIST_AXIS],
+        files={**{c: p for c, p in scatter_spec.files.items() if c != "y"}, HIST_AXIS: []},
+        points=False,
+        hist=Histogram("x", 10),
+        hover=["x", "color", "facet"],
+        filters=[Filter("facet", levels=["p"])],
+    )
+    saved = _export(tmp_path, spec, file_format="csv")
+    assert HIST_AXIS not in saved.columns
+    assert "y" not in saved.columns
+    expected = _indexed(scatter_frame).filter(
+        pl.col("x").is_finite(),
+        pl.col("color").is_not_null(),
+        pl.col("facet") == "p",
+    )
+    assert saved["index"].to_list() == _in_key_order(expected)["index"].to_list()
+    assert saved.height == PlotManifest.read(tmp_path / "plot").rows
 
 
 def test_filtered_rows_are_those_the_filter_keeps(
