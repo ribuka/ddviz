@@ -72,12 +72,25 @@ function colorLine(meta, level) {
 // one's level.
 function binLine(meta, panel, bin) {
   const { hist } = panel;
-  const column = hist.axis === "x" ? meta.x_columns[panel.x] : meta.y_columns[panel.y];
+  const column = histColumn(meta, panel);
   if (!hist.edges) return `${column}: ${levelText(meta.axis_levels[column][bin], meta.axis_levels[column])}`;
-  const log = hist.axis === "x" ? meta.x_log[panel.x] : meta.y_log[panel.y];
-  const value = (position) => formatValue(log ? 10 ** position : position, meta.temporal[column] ?? null);
+  const value = (position) => edgeText(meta, panel, position);
   const last = bin === hist.edges.length - 2;
   return `${column}: [${value(hist.edges[bin])}, ${value(hist.edges[bin + 1])}${last ? "]" : ")"}`;
+}
+
+// Returns the column the histogram of `panel` (one of meta's panels)
+// counts: its x or its y column (`hist.axis`).
+function histColumn(meta, panel) {
+  return panel.hist.axis === "x" ? meta.x_columns[panel.x] : meta.y_columns[panel.y];
+}
+
+// Returns the value of a bin edge of the histogram of `panel` (one of meta's
+// panels), its position on the axis of the column counted, as text: a power
+// of 10 of the position on a log axis.
+function edgeText(meta, panel, position) {
+  const log = panel.hist.axis === "x" ? meta.x_log[panel.x] : meta.y_log[panel.y];
+  return formatValue(log ? 10 ** position : position, meta.temporal[histColumn(meta, panel)] ?? null);
 }
 
 // Puts the label right of the cursor, or left of it where the right has no
