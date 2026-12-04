@@ -192,31 +192,27 @@ export class ElementBar {
     return ELEMENTS.some((e) => e !== element && this.usable(e) && this.chosen.has(e.name));
   }
 
+  // Returns what the title of `element`'s icon tells of its menu: the
+  // settings drawn (`text`, or "" for none) and how to open the menu
+  // (`menu`, or "" while it has none).
+  menuTitle(element) {
+    if (element.name === "smooth") return { text: this.smoothText, menu: "。右クリックで方式を選ぶ" };
+    if (element.name === "points" && this.pointsMenu()) {
+      return { text: this.pointsText, menu: "。右クリックで大きさを変える" };
+    }
+    if (element.name === "line" && this.lineMenu()) return { text: this.lineText, menu: "。右クリックで太さを変える" };
+    return { text: "", menu: "" };
+  }
+
   render() {
-    ELEMENTS.forEach((element, i) => { // noqa: C901
+    ELEMENTS.forEach((element, i) => {
       const button = this.buttons[i];
       const on = this.chosen.has(element.name);
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", String(on));
       button.disabled = !this.usable(element);
-      const points = element.name === "points" && this.pointsMenu();
-      const line = element.name === "line" && this.lineMenu();
-      const label =
-        element.name === "smooth" && this.smoothText
-          ? `${element.label}（${this.smoothText}）`
-          : points
-            ? `${element.label}（${this.pointsText}）`
-            : line
-              ? `${element.label}（${this.lineText}）`
-              : element.label;
-      const menu =
-        element.name === "smooth"
-          ? "。右クリックで方式を選ぶ"
-          : points
-            ? "。右クリックで大きさを変える"
-            : line
-              ? "。右クリックで太さを変える"
-              : "";
+      const { text, menu } = this.menuTitle(element);
+      const label = text ? `${element.label}（${text}）` : element.label;
       button.title = !element.drawn
         ? `${label}（まだ描けない）`
         : this.blocked.has(element.name)
