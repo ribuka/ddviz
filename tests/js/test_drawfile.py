@@ -32,6 +32,7 @@ SETTINGS = {
     "options": {
         "colorBins": [10, 20],
         "smoothing": {"method": "lowess"},
+        "histogram": {"axis": "x", "bins": 10, "stat": "ratio"},
         "shapeSize": 9,
         "lineWidth": 2,
         "lineAggregation": "mean",
@@ -162,7 +163,26 @@ def test_the_elements_follow_the_axis_columns_left(js_page: Page) -> None:
     got = result["settings"]
     assert got["zones"]["encoding"]["y"] == []
     assert got["zones"]["encoding"]["elements"] == ["points"]
-    assert got["elements"] == {"chosen": ["points"], "blocked": ["box", "line", "smooth"]}
+    assert got["elements"] == {"chosen": ["points"], "blocked": ["box", "hist", "line", "smooth"]}
+
+
+def test_the_histograms_follow_the_axis_columns_left(js_page: Page) -> None:
+    """The histograms stay with an x and a y column of any kind, and are turned off and blocked with no y column left."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["zones"]["encoding"]["elements"] = ["hist"]
+    settings["elements"] = {"chosen": ["hist"], "blocked": ["box"]}
+    # A categorical y left: the histograms stay.
+    settings["zones"]["encoding"]["y"] = ["b", "c"]
+    got = run(js_page, settings, COLUMNS, {**COLUMNS, "b": None})["settings"]
+    assert got["zones"]["encoding"]["y"] == ["c"]
+    assert got["zones"]["encoding"]["elements"] == ["hist"]
+    assert "hist" not in got["elements"]["blocked"]
+    # No y left: they are turned off and the points drawn.
+    settings["zones"]["encoding"]["y"] = ["b"]
+    got = run(js_page, settings, COLUMNS, {**COLUMNS, "b": None})["settings"]
+    assert got["zones"]["encoding"]["elements"] == ["points"]
+    assert got["elements"]["chosen"] == ["points"]
+    assert "hist" in got["elements"]["blocked"]
 
 
 def test_a_column_the_file_does_not_list_is_taken_out(js_page: Page) -> None:

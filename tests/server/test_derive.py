@@ -16,7 +16,7 @@ from ddviz.server.derive import (
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import WRAP_GAP, AxisGrid, facet_grid, grid_layout
 from ddviz.shared.manifest import PlotManifest
-from ddviz.shared.scatter import Binning, Boxes, Filter, ScatterSpec
+from ddviz.shared.scatter import Binning, Boxes, Filter, Histogram, Hists, ScatterSpec
 
 
 @pytest.fixture
@@ -200,6 +200,22 @@ def test_boxes_are_kept_for_the_same_filter_only(manifest: PlotManifest) -> None
     assert other.view.boxes == []
     box = box_selection(boxed, 0, (0.5, 1.5), (0, 1))
     assert selection_spec(boxed, box).view.boxes == [boxes]
+
+
+def test_histograms_are_kept_for_the_same_filter_only(manifest: PlotManifest) -> None:
+    """A zoom or a new size reuses the overview's histograms; another filter counts them again."""
+    hists = Hists(x="x", y="y", axis="x", edges=[0.0, 0.5, 1.0], levels=None, counts=[[0, 0, 0, [3, 4]]])
+    counted = replace(manifest, spec=replace(manifest.spec, hist=Histogram("x", 2)), hists=[hists])
+    zoomed = resized_spec(counted, 400, 300, [], {}, [[0.2, 0.4]], [[0, 1]])
+    assert zoomed.view.hists == [hists]
+    assert zoomed.hist == Histogram("x", 2)
+    resized = resized_spec(counted, 800, 500, [], {}, [None], [None])
+    assert resized.view.hists == [hists]
+    filters = [Filter(column="label", levels=["r1"])]
+    other = resized_spec(
+        counted, 400, 300, filters, {"label": ["label.parquet"]}, [[0, 1]], [[0, 1]]
+    )
+    assert other.view.hists == []
 
 
 def test_another_filter_finds_the_color_levels_unless_known(

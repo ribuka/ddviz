@@ -46,6 +46,13 @@ ONE_BAND = "\x00one band"
 # between levels (`ddviz.compute.bands`): the points of a band and its
 # boxes lie within it.
 BAND = 0.4
+# Bins of the histograms behind the points (`Histogram.bins`): the default,
+# the fewest and the most.
+HIST_BINS = 10
+HIST_BINS_MIN = 2
+HIST_BINS_MAX = 1000
+# Axes the histograms count (`Histogram.axis`).
+HIST_AXES = ("x", "y")
 
 
 class FilteredLevelsError(ValueError):
@@ -166,6 +173,57 @@ class Smooths:
 
 
 @dataclass(frozen=True)
+class Histogram:
+    """How the histograms behind the points are counted (`ddviz.compute.hist`).
+
+    Parameters
+    ----------
+    axis : str
+        ``"x"`` or ``"y"``: the axis column of each panel whose rows are
+        counted.
+    bins : int
+        Bins of equal width over the column's automatic range, for a
+        numeric column (`HIST_BINS_MIN` to `HIST_BINS_MAX`); a categorical
+        one counts each of its levels instead.
+    """
+
+    axis: str = "x"
+    bins: int = HIST_BINS
+
+
+@dataclass(frozen=True)
+class Hists:
+    """Histograms of a pair of axis columns (`ddviz.compute.hist`).
+
+    Parameters
+    ----------
+    x, y : str
+        The pair's x and y columns.
+    axis : str
+        ``"x"`` or ``"y"``: the column counted.
+    edges : list of float or None
+        For a numeric column, the ``bins + 1`` edges of the bins, as
+        positions on its axis (the log10 of the values on a log axis); None
+        for a categorical one.
+    levels : int or None
+        For a categorical column, the number of its levels, one bin each;
+        None for a numeric one.
+    counts : list of list
+        One histogram per facet cell and color level with rows:
+        ``[row, col, level, counts]``, where ``row`` and ``col`` index the
+        drawn facet levels, ``level`` the color level and ``counts`` holds
+        the rows of each bin.
+    """
+
+    x: str
+    y: str
+    axis: str
+    edges: list[float] | None
+    levels: int | None
+    counts: list[list]
+
+
+@dataclass(frozen=True)
 class RefStat:
     """The statistics the reference lines of a numeric axis column need (`ddviz.compute.refstats`).
 
@@ -253,6 +311,9 @@ class View:
     smooths : list of Smooths
         Smoothing lines of each pair, from a result with the same local
         filter; a pair without them has them fitted again.
+    hists : list of Hists
+        Histograms of each pair, from a result with the same local filter;
+        a pair without them has them counted again.
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role, from a
         result with the same local filter; those left out are found again.
@@ -306,6 +367,7 @@ class View:
     axis_levels: dict[str, list[str]] = field(default_factory=dict)
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
+    hists: list[Hists] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     find_levels: list[str] = field(default_factory=list)
     find_axis_levels: list[str] = field(default_factory=list)
@@ -472,6 +534,10 @@ class ScatterSpec:
         How the panels of a numeric x and a numeric y fit smoothing lines
         (`smooth_pairs`), or None for none; without points, such a panel
         draws only the lines.
+    hist : Histogram or None
+        How every panel counts the histogram drawn behind its points
+        (`hist_pairs`, `ddviz.compute.hist`), or None for none; without
+        points, a panel of nothing else draws only the histogram.
     line_width : int or None
         Width in pixels of the lines joining the points of each series in
         the panels of a numeric y (`line_pairs`, `ddviz.compute.lines`), or
@@ -583,6 +649,7 @@ class ScatterSpec:
     points: bool = True
     box: bool = False
     smooth: Smoothing | None = None
+    hist: Histogram | None = None
     line_width: int | None = None
     line_aggregation: str = "raw"
     symbol: str | None = None
@@ -719,6 +786,18 @@ class ScatterSpec:
             return set()
         return self._numeric_pairs()
 
+    def hist_pairs(self) -> set[tuple[str, str]]:
+        """Return the pairs of axis columns whose panels have histograms.
+
+        Returns
+        -------
+        set of tuple of str
+            Every ``(x, y)`` when the spec draws histograms; none otherwise.
+        """
+        if self.hist is None:
+            return set()
+        return {(x, y) for x in self.x for y in self.y}
+
     def line_pairs(self) -> set[tuple[str, str]]:
         """Return the pairs of axis columns whose panels join their points with lines.
 
@@ -746,10 +825,13 @@ class ScatterSpec:
         -------
         bool
             True with the points element, or for a pair with no box plots,
-            smoothing lines or lines.
+            smoothing lines, lines or histograms.
         """
         return self.points or (x, y) not in (
-            self.box_pairs() | self.smooth_pairs() | self.line_pairs()
+            self.box_pairs()
+            | self.smooth_pairs()
+            | self.line_pairs()
+            | self.hist_pairs()
         )
 
     def marker_sizes(self, symbol_levels: list) -> list[int]:
@@ -872,12 +954,14 @@ class ScatterSpec:
         view = data.get("view")
         selection = data.get("selection")
         smooth = data.get("smooth")
+        hist = data.get("hist")
         return cls(
             **{
                 **data,
                 "view": _view(view) if view is not None else None,
                 "selection": Selection(**selection) if selection is not None else None,
                 "smooth": Smoothing(**smooth) if smooth is not None else None,
+                "hist": Histogram(**hist) if hist is not None else None,
                 "filters": [Filter(**f) for f in data.get("filters", [])],
                 "binned": {
                     role: Binning(**b) for role, b in data.get("binned", {}).items()
@@ -894,6 +978,7 @@ def _view(data: dict) -> View:
             **data,
             "boxes": [Boxes(**b) for b in data.get("boxes", [])],
             "smooths": [Smooths(**s) for s in data.get("smooths", [])],
+            "hists": [Hists(**h) for h in data.get("hists", [])],
             "ref_stats": [RefStats(**r) for r in data.get("ref_stats", [])],
         }
     )

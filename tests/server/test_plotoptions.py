@@ -13,6 +13,7 @@ from ddviz.server.plotoptions import (
     parse_color_bins,
     parse_color_scale,
     parse_cuts,
+    parse_histogram,
     parse_keep_axis_levels,
     parse_level_shapes,
     parse_line_aggregation,
@@ -26,7 +27,7 @@ from ddviz.server.plotoptions import (
     parse_wrap_cols,
     spec_color_kind,
 )
-from ddviz.shared.scatter import Binning, RefStat, ScatterSpec, Smoothing
+from ddviz.shared.scatter import Binning, Histogram, RefStat, ScatterSpec, Smoothing
 
 
 @pytest.mark.parametrize("by", ["values", "rows"])
@@ -148,6 +149,41 @@ def test_parse_smoothing_refuses_bad_values(raw: object) -> None:
     """An unknown method, a parameter of another method, or one out of range is refused."""
     with pytest.raises(ValueError):
         parse_smoothing(raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ({"axis": "x", "bins": 10}, Histogram("x", 10)),
+        ({"axis": "y", "bins": 2}, Histogram("y", 2)),
+        ({"axis": "x", "bins": 1000}, Histogram("x", 1000)),
+    ],
+)
+def test_parse_histogram(raw: dict | None, expected: Histogram | None) -> None:
+    """The page's histograms are an axis and a number of bins from 2 to 1000; null takes the default."""
+    assert parse_histogram(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"axis": "z", "bins": 10},
+        {"axis": "x", "bins": 1},
+        {"axis": "x", "bins": 1001},
+        {"axis": "x", "bins": 10.5},
+        {"axis": "x", "bins": 10.0},
+        {"axis": "x", "bins": "10"},
+        {"axis": "x", "bins": True},
+        {"axis": "x", "bins": 10, "stat": "ratio"},
+        {"axis": "x"},
+        [],
+    ],
+)
+def test_parse_histogram_refuses_bad_values(raw: object) -> None:
+    """Another axis, a number of bins that is not a JSON integer from 2 to 1000, a key missing or another key is refused."""
+    with pytest.raises(ValueError):
+        parse_histogram(raw)
 
 
 def test_parse_ref_stats() -> None:
@@ -427,6 +463,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         color_bins={"n": 3, "by": "values"},
         wrap_cols=2,
         smooth={"method": "lowess", "frac": 0.5},
+        hist={"axis": "y", "bins": 20},
         shape_size=7,
         line_width=3,
         line_aggregation="mean",
@@ -441,6 +478,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         color_bins=Binning(3, "values"),
         wrap_cols=2,
         smoothing=Smoothing("lowess", None, 0.5),
+        histogram=Histogram("y", 20),
         shape_size=7,
         line_width=3,
         line_aggregation="mean",
@@ -465,6 +503,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         ("color_bins", {"n": 1, "by": "rows"}, lambda r: parse_color_bins(r, 100)),
         ("wrap_cols", 0, parse_wrap_cols),
         ("smooth", {"method": "spline"}, parse_smoothing),
+        ("hist", {"axis": "z", "bins": 10}, parse_histogram),
         ("shape_size", 4, parse_shape_size),
         ("line_width", 9, parse_line_width),
         ("line_aggregation", "sum", parse_line_aggregation),

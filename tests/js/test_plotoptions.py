@@ -25,6 +25,7 @@ def test_a_new_one_requests_the_defaults(js_page: Page) -> None:
         "color_bins": None,
         "wrap_cols": None,
         "smooth": {"method": "gcv"},
+        "hist": {"axis": "x", "bins": 10},
         "shape_size": None,
         "line_width": 2,
         "line_aggregation": "raw",

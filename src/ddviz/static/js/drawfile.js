@@ -6,7 +6,7 @@
 // (`ddviz.shared.drawfile`).
 
 import { ELEMENTS } from "./elements.js";
-import { hasBoxPair, hasLinePair, hasSmoothPair } from "./graph.js";
+import { hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair } from "./graph.js";
 import { STASHABLE } from "./builder.js";
 
 // Returns the column of an angle's key `<role>:<column>` (`AxisControls`).
@@ -46,6 +46,7 @@ function allowElements(zones, elements) {
     line: hasLinePair(zones.encoding, numeric),
     box: hasBoxPair(zones.encoding, numeric),
     smooth: hasSmoothPair(zones.encoding, numeric),
+    hist: hasHistPair(zones.encoding),
   };
   const chosen = new Set(elements.chosen);
   const blocked = new Set(elements.blocked);

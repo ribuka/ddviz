@@ -43,6 +43,7 @@ SETTINGS = {
     "options": {
         "colorBins": None,
         "smoothing": {"method": "lowess", "frac": 0.3},
+        "histogram": {"axis": "y", "bins": 20, "stat": "count"},
         "shapeSize": 9,
         "lineWidth": None,
         "lineAggregation": "mean",
@@ -128,7 +129,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 8,
+        "version": 9,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -194,17 +195,18 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 8)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 8)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 8)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 8)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 8)."),
-        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 8)."),
-        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 8)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 9)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 9)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 9)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 9)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 9)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 9)."),
+        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 9)."),
+        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 9)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
-        "version-2", "version-3", "version-4", "version-5", "version-6", "version-7",
+        "version-2", "version-3", "version-4", "version-5", "version-6", "version-7", "version-8",
     ],
 
 )
@@ -231,6 +233,11 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
         ("options.smoothing", None, "key settings.options.smoothing has a value of the wrong shape"),
         ("options.smoothing", {}, "key settings.options.smoothing.method is missing"),
         ("options.smoothing", {"method": "spline"}, "key settings.options.smoothing.method has a value of the wrong shape"),
+        ("options.histogram", ..., "key settings.options.histogram is missing"),
+        ("options.histogram", None, "key settings.options.histogram has a value of the wrong shape"),
+        ("options.histogram.axis", "z", "key settings.options.histogram.axis has a value of the wrong shape"),
+        ("options.histogram.stat", "density", "key settings.options.histogram.stat has a value of the wrong shape"),
+        ("options.histogram.bins", ..., "key settings.options.histogram.bins is missing"),
         ("options.colorBins", 5, "key settings.options.colorBins has a value of the wrong shape"),
         ("options.shapeSize", "9", "key settings.options.shapeSize has a value of the wrong shape"),
         ("options.lineAggregation", None, "key settings.options.lineAggregation has a value of the wrong shape"),
@@ -241,7 +248,8 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
     ],
     ids=[
         "elements", "x", "wrap", "numeric", "level-sizes", "level-shapes", "logs", "dialog", "card-name",
-        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "color-bins", "shape-size",
+        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "histogram-missing",
+        "histogram-null", "histogram-axis", "histogram-stat", "histogram-bins", "color-bins", "shape-size",
         "line-aggregation", "line-type", "dialog-format", "angle", "card-mode",
     ],
 )

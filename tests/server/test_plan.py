@@ -10,6 +10,7 @@ from ddviz.server.plan import (
     drawable,
     drawn_columns,
     has_box_pair,
+    has_hist_pair,
     parse_filters,
     scatter_spec,
     undrawn,
@@ -22,6 +23,7 @@ from ddviz.shared.scatter import (
     SHAPE_SIZE,
     Binning,
     Filter,
+    Histogram,
     Smoothing,
 )
 from ddviz.shared.shapes import SHAPES
@@ -381,6 +383,52 @@ def test_smoothing_lines_need_a_numeric_x_and_a_numeric_y() -> None:
     spec = scatter_spec(both, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.smooth_pairs() == {("a", "b")}
     assert spec.draws_points("g", "b")
+
+
+def test_histograms_need_an_x_and_a_y_column() -> None:
+    """Histograms are counted with an x and a y column of any kind and the element; X alone, Y alone (the one band) or no element count none."""
+    files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
+    numeric = {"g": False, "a": True, "b": True}
+    both = Encoding(x=("g", "a"), y=("b",), elements=("hist",))
+    assert has_hist_pair(both)
+    assert undrawn(both, numeric) == []
+    spec = scatter_spec(both, files, 400, 300, ["#000000"], numeric=numeric)
+    assert spec.hist == Histogram("x", 10)
+    assert spec.hist_pairs() == {("g", "b"), ("a", "b")}
+    # The bars alone: no point is drawn.
+    assert not spec.draws_points("g", "b")
+    assert not spec.draws_points("a", "b")
+    spec = scatter_spec(
+        both,
+        files,
+        400,
+        300,
+        ["#000000"],
+        numeric=numeric,
+        options=PlotOptions(histogram=Histogram("y", 25)),
+    )
+    assert spec.hist == Histogram("y", 25)
+    # A categorical y too.
+    categorical_y = Encoding(x=("a",), y=("g",), elements=("points", "hist"))
+    assert undrawn(categorical_y, numeric) == []
+    spec = scatter_spec(categorical_y, files, 400, 300, ["#000000"], numeric=numeric)
+    assert spec.hist_pairs() == {("a", "g")}
+
+    for alone in (
+        Encoding(x=("a",), elements=("points", "hist")),
+        Encoding(y=("a", "b"), elements=("points", "hist")),
+    ):
+        assert not has_hist_pair(alone)
+        assert undrawn(alone, numeric) == ["hist"]
+    band = Encoding(y=("a", "b"), elements=("points", "hist"))
+    spec = scatter_spec(band, files, 400, 300, ["#000000"], numeric=numeric)
+    assert spec.hist is None
+    assert spec.hist_pairs() == set()
+
+    plain = Encoding(x=("a",), y=("b",), elements=("points",))
+    spec = scatter_spec(plain, files, 400, 300, ["#000000"], numeric=numeric)
+    assert spec.hist is None
+    assert undrawn(plain, numeric) == []
 
 
 def test_box_plots_need_a_categorical_x_and_a_numeric_y() -> None:

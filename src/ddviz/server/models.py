@@ -38,7 +38,9 @@ class PlotRequest(BaseModel):
     (`ddviz.shared.scatter.ScatterSpec.keep_unfiltered_axis_levels`).
     ``wrap_cols``, ``shape_size`` and ``line_width`` are kept as sent, for
     `ddviz.server.plotoptions` to take JSON integers only, and
-    ``line_aggregation`` for it to give the reason of a wrong one.
+    ``line_aggregation`` for it to give the reason of a wrong one. ``hist``
+    is how the histograms behind the points are counted, kept as sent
+    (`ddviz.server.plotoptions.parse_histogram`); null for the default.
     ``color_scale`` is the color scale of a numeric color column the page
     keeps under the lock of the axes (`ddviz.server.plotoptions.parse_color_scale`),
     kept as sent for it to check; null for that of the filter. ``cuts``
@@ -57,6 +59,7 @@ class PlotRequest(BaseModel):
     color_bins: dict | None = None
     wrap_cols: object = None
     smooth: dict | None = None
+    hist: object = None
     shape_size: object = None
     line_width: object = None
     line_aggregation: object = None

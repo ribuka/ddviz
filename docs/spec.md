@@ -12,7 +12,7 @@
 | メモリ | 16GB RAM の PC で問題なく動くこと |
 | 入力 | Parquet ファイル、Parquet を格納したフォルダ、または複数の Parquet ファイルを指定して Load する（フォルダは 2026-10-30 実装。複数のファイルは 2026-11-02 実装（Issue #72）。「入力がフォルダのとき」） |
 | データ置き場 | ローカル SSD。ネットワークドライブは想定しない |
-| グラフ種別 | 散布図、箱ひげ図（他種別は後回し）。箱ひげ図は 2026-10-30 実装。設計は「カテゴリの軸と箱ひげ図」 |
+| グラフ種別 | 散布図、箱ひげ図（他種別は後回し）。箱ひげ図は 2026-10-30 実装。設計は「カテゴリの軸と箱ひげ図」。散布図のパネルの点の後ろのヒストグラムは 2026-12-04 実装（Issue #459。「点の後ろのヒストグラム」） |
 | フィルタ | 読み込んだデータのローカルフィルタ（2026-10-29 実装。「ローカルフィルタ」） |
 | D&D で指定する役割 | x/y 軸、facet（col, row）、第 n x/y 軸、symbol（plotly の `symbol` と同じく水準ごとに点の形を変える）、color。symbol は 2026-10-30 実装（「symbol」） |
 | 折り返しの facet | Group X の右かつ Group Y の上の領域（図の右上の角）に列をドラッグしたら、その列の水準で、横に並べて折り返すパネルを作る（plotly express の `facet_col_wrap` と同じ）（2026-10-29 ユーザー要望。2026-10-30 実装。設計は「折り返しの facet」） |
@@ -520,6 +520,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 - `selection.py` に、範囲選択の条件（`selection_filter`、`selection_columns`）を置く。集約（`aggregate.py`）と表のタスクの両方が使うため、集約から切り出した。描く行の条件（`drawn_conditions`）は `missing.py` にある。
 - 2 か所以上で使う小さな部品は、意味の近いモジュールに 1 つだけ置く（2026-11-15 決定。Issue #199）：行の中心（`bands.band_center`）、「位置が有限で範囲の中」の条件（`axisposition.within`）、非数値の列の番号とラベル（`codes.text_codes`。`tasks/plot.py` の `_column_array` が使う。2026-12-01 に件数付きのマーカーのファイルの `_array` がなくなり（Issue #426）、使うのは 1 か所）、facet の水準からのパネルの配置（`ScatterSpec.facet_layout`。`facet_grid` と `grid_layout` を `WRAP_GAP if wrap else GAP` で呼ぶ。集約の `_drawn`、範囲選択の `_panel_bins`、結果を使い回せるかの判定 `derive.py` が使う。2026-11-19 決定。Issue #305）、組の x・y の `Axis`（`stacks.pair_axes`。集約と範囲選択の `_stacked` が使う。Issue #305）。理由：片方だけ直すと、集約と範囲選択、ホバーと積み重ね、描く図と結果の使い回しの判定で食い違うため。配置を `shared/layout.py` ではなく `ScatterSpec` のメソッドに置くのは、`layout` が `scatter` を import すると `scatter → layout` の向きと循環するため。`pair_axes` を `compute/stacks.py` に置くのは、`Axis` が compute 側の型で `shared` から import できないため。
 - 全体図が求めるものは、`aggregate.py` から責務ごとのモジュールに分けて置く（2026-11-19 決定。Issue #309）：`plotscan.py` は図の列を読む scan（`plot_scan`）と数値の列の有限な最小・最大（`range_query`・`found_ranges`）、`foundranges.py` は軸の範囲（対数の軸の正の値 `log_axes`、自動範囲 `auto_ranges`、表示範囲 `view_ranges`）、`foundlevels.py` は列と役割の水準（全体図の走査 `overview`、ローカルフィルタの中の水準 `found_levels`、facet の水準 `facet_levels`）、`foundcolor.py` は色のスケール（`color_scale`）と数値の役割の区切り（`role_cuts`）、`found.py` はそれらをまとめて全体図が求め表示が持ち回るもの（`Found`）を返す `find`。`aggregate.py` には組ごとの集約（`_pair`・`_stacked`・`_lines` など）と全体の流れ（`aggregate`）だけを残す。依存の向きは `plotscan ← foundranges / foundlevels / foundcolor ← found ← aggregate` で循環しない。`found.py` は 3 つの段をモジュールごと import して `foundlevels.overview(...)` の形で呼ぶ（`find` の中に `found_levels`・`overview` という名前のローカル変数があり、関数を名前で import するとぶつかるため）。テストで段の関数を差し替えるときは、呼ぶ側のモジュールの名前を差し替える（`foundranges.found_ranges` など。関数を名前で import したモジュールは、自分の名前を引き当てて呼ぶため）。理由：1 つのファイル（約 1800 行）に範囲・水準・色の区分・組ごとの集約が同居していて、範囲・水準・色の区分を直すたびに全体を読むことになったため。責務ごとに読めるようにする。
+- `hist.py` に、点の後ろのヒストグラムのビンの式・境界・数える問い合わせ・結果の並べ替え（`bin_index`、`edges`、`count_query`、`histograms`）を置く（2026-12-04。Issue #459。「点の後ろのヒストグラム」）。集約（`aggregate._all_hists`）が組ごとに使い、後続の X だけの分布図（Issue #460）も使う。平滑線の `smooth.py` と同じく、`aggregate.py` には描く行の条件と組ごとの流れだけを残す。
 - 進捗のメッセージの型 `Emit` は `progress.py` の 1 か所に置く（以前は `task.py` と `convert.py` の 2 か所にあった）。
 - `sourceread.py` に、変換していない列の元ファイルの 1 つの値の式（`file_values`。追加の列はそのファイルの値、無い列は入力の型の null、型の違う列は入力の型への cast）を置く（2026-11-21 決定。Issue #357）。選択行の表（`tasks/table.py` の `_source_rows`）とデータの保存（`rowsread.py` の `_source`）の両方が使うため。読む範囲の決め方（表は `TABLE_GAP` の区切り、保存は連続した範囲を streaming で読む）と `input_dtypes` を読む時（表は要るファイルで初めて、保存は先に）はそれぞれに残す。`convert.py` に置かないのは、その責務が列キャッシュへの変換で、変換せずに読む処理を足すと責務が 2 つになるため。
 - `savefile.py` に、保存するファイルの書き出し（区切りの切り方、CSV と Parquet の書き方。`write_rows`）を、`rowsread.py` に、列を行番号で区切りごとに読む処理（列キャッシュの部品、元のファイル、変換していない結合した列。`ColumnReader`）を置く（2026-11-22 決定。Issue #379）。データの保存（`tasks/plotdata.py`）と、結合の行の一覧の保存（`joinrows.py`）の両方が使うため、`tasks/plotdata.py` から切り出した。
@@ -1492,6 +1493,32 @@ X が空のときの、実装のときに決めたこと（2026-10-30。[#17](ht
 - 見出しは各パネルの上に置くので、折り返した図の行の隙間は 18px（`WRAP_GAP`）にする。列の隙間は今の 1px（`GAP`）のまま。x の目盛りのラベルは、各列のいちばん下のパネル（下のセルが空なら、その上のパネル）に出す。
 - スクロールする図でも、見出しは plotly の注釈として図に描き、パネルと一緒にスクロールさせる。理由：見出しはパネルの間にあり、上の帯（`sticky.js`）には並べられない。目盛りのラベルは今までどおり帯に出す。
 
+### 点の後ろのヒストグラム（2026-12-04 決定・実装。Issue #459。計測は「点の後ろのヒストグラムの集約」）
+
+要素「ヒストグラム」（`"hist"`）。X と Y を置いた図の各パネルで、点の後ろに選んだ軸の分布を棒で薄く描く。1 億行の散布図では点が重なって塗りつぶされ、値がどこに多いかが読めないため。X だけを置いたときの分布図（後続の Issue #460）も、同じ集約（`ddviz.compute.hist`）・設定・描画（`static/js/hist.js`）を使う。
+
+| 観点 | 決定 | 理由 |
+| --- | --- | --- |
+| 置き場所 | パネルの中、点の後ろ。パネルの上や右に周辺分布の欄を足さない | 欄を足すと、パネルの隙間を 1px に詰めた配置（「パネルの境界」）が崩れる。点の密なところでは棒が点に隠れるが、受け入れる（ユーザー判断） |
+| 押せる条件 | X と Y の両方に列がある（列の型は問わない）。Y だけの帯の図（`one_band`）と X だけ・Y だけでは押せず、説明は「X と Y に列を置くと描ける」。サーバーは `ddviz.server.plan.has_hist_pair`、画面は `static/js/graph.js` の `hasHistPair`（`tests/js/test_graph.py` で同じ判定を確かめる）。`plan.undrawn` も `"hist"` を数える | X だけの分布図は後続の Issue で扱う |
+| ほかの要素 | 重ねられる。点の要素を外すと、ヒストグラムだけのパネルは棒だけを描く（集約は点のビンを作らない。平滑線だけのときと同じ。`ScatterSpec.draws_points` が `hist_pairs` も数え、`aggregate._pair` がその組の行をビンにしない） | 分布だけを見たい場面がある |
+| 描く軸 | X か Y のどちらか（既定は X）。右クリックのメニュー（`static/js/histmenu.js`、見た目は平滑線と同じ `scale-menu`）の「ヒストグラムの軸」で選び、集約し直す（`replot("hist")`） | 両方を描く必要は薄く、X の分布を見る場面が多い（ユーザー判断） |
+| ビン | 数値（日時を含む）の列は、全体図の自動範囲（`found.x_auto`／`y_auto`。余白を含むフィルタ後の範囲）を n 等分する。境界は軸の位置で測る（対数の軸は log10 の値で等分）。右端の値と範囲の外の値（フィルタ後の範囲を固定したときなど）は端のビンに入れる。カテゴリの列は軸の水準ごとに数え、n は使わない | 等間隔のビンはカテゴリでは作れず、水準ごとの件数が自然な対応 |
+| ビンの数 | 既定 10（ユーザーの指定）。メニューの「ビンの数」の欄に 2〜1000 の整数を打ち、Enter（`plainEnter`）か `Apply` で決める。それ以外でメニューを閉じると下書きを捨てる。範囲の外や整数でない値は欄の横に「2 以上 1000 以下の整数を入力してください」と出し、何も変えない。欄は数値の Color の区間数の欄と共通の `popup.js` の `integerForm`（2026-12-04 に `scalemenu.js` から切り出した） | 数値の Color の区間数と同じ操作にそろえる（ユーザー判断） |
+| 対象の行と単位 | そのパネルが点として描く行（点の要素の有無によらない）：ローカルフィルタを通り、Color・Group X・Group Y・Symbol が有効（`drawn_conditions`）で、x と y がどちらも軸の上（数値の軸は有限、対数の軸は正、カテゴリの軸は null でない）。単位は facet のセル × Color の水準で、Symbol の水準では分けない。数値の Color（グラデーション）は水準が 1 つ（欠損の水準があればそれも 1 つ） | 平滑線・統計の参照線と同じ行。Symbol は点を結ぶ線と同じく、分布の比較の単位にならない（ユーザー判断） |
+| 高さ | メニューの「高さ」で `ratio`（既定）か `count` を選ぶ。`ratio` は「ビンの行数 ÷ そのセル × 水準の全ビンの行数 × 100」（%）、`count` は行数。サーバーは件数だけを返し、画面が割合を計算する。変えても集約し直さず、描き直すだけ（`imageLayers.draw()`）。棒の長さは「値 ÷ 全パネル・全水準で一番大きい値 × パネルの高さ（Y なら幅）の 1/3」（`HIST_LENGTH`）で、物差しは全パネルで共通 | facet のパネルごとの行数が大きく違っても、`ratio` ならどのパネルでも棒が見え、行数の少ないパネルや系列でも形を同じ大きさで比べられる。系列の量の差は `count` で見る。1/3 は点との重なりを抑えつつ形が読める大きさ（いずれもユーザー判断） |
+| 設定の持ち方 | `options.histogram = {axis, bins, stat}`。ページの中で 1 つ（列ごとではない）。undo/redo の設定（`captureSettings`）、お気に入り、描画設定のファイル（`SETTINGS_SHAPE` の `options.histogram`。`axis` は `x`・`y`、`stat` は `ratio`・`count`、`bins` は形だけを見てサーバーが断る）に入る。`stat` は画面だけの設定で `POST /api/plot` には送らない。`stat` の変更は描画を通らないので即時の確定（`recordImmediate("options", …)`）で段を積み（段は表示している段の `histogram` の `stat` だけを替える。描画待ちの軸・ビンの数は入れず、その描画が確定したときの段に入る。PR #466 のクロスレビュー）、描画で段を積むときは今の `stat` にそろえる（`withImmediate`）。アイコンの `title` に「ヒストグラム（X、10 ビン、ratio）」のように今の設定を添える | 平滑線の方式と同じく、グラフ（`Encoding`）には入れない |
+| 描画設定のファイルの互換 | `options.histogram` の無いファイル（この変更の前に保存したもの）は「key settings.options.histogram is missing」で断る | 0.x で互換を持たない方針。`_Optional` にして既定を補う案もあったが、平滑線の `smoothing` と同じく必須のキーにそろえ、ページの適用（`applySettings`）に既定の補いを足さない |
+| 要求と検査 | `POST /api/plot` の本文に `hist`（`{"axis": "x" \| "y", "bins": <int>}`。無ければ null で既定）。`ddviz.server.plotoptions.parse_histogram` が検査し、`axis` が x・y でない、`bins` が 2〜1000 の JSON の整数（bool を除く `int`）でない、キーが足りないかほかのキーがあれば 400。`PlotRequest.hist` は `object` にして pydantic に変えさせない（ほかの整数の設定と同じ）。`plan.scatter_spec` は要素に `"hist"` があり `has_hist_pair` のときだけ `ScatterSpec.hist`（`Histogram`）を入れる | |
+| 集約 | `ddviz.compute.hist`（ビンの式 `bin_index`、境界 `edges`、数える問い合わせ `count_query`、結果の並べ替え `histograms`）。`aggregate._all_hists` が組（x 列、y 列）ごとに 1 回の問い合わせで、上の行を `[facet のセル, Color の水準, ビン]` で `group_by` して行数を数える（streaming）。進捗の段は `"hist"`（画面の文は「ヒストグラムを計算中…」）。結果は `Hists`（`x`、`y`、`axis`、数値なら `edges`（軸の位置で n + 1 個）、カテゴリなら `levels`（水準の数）、`counts`（`[row, col, level, [ビンごとの件数]]`））で、`Aggregation.hists` → `PlotManifest.hists` | 平滑線（`_all_smooths`）と同じ形 |
+| ズーム・パン・大きさの変更 | 全体図の棒を使い回す（`View.hists`、`found.known_hists`）。表示範囲の行で数え直さない | ズームで形が変わると比べにくい（平滑線・統計の参照線と同じ。ユーザー判断） |
+| ローカルフィルタ | 条件を変えたら絞った行で数え直す（`ddviz.server.derive._view` が別の条件では `hists` を空にして渡す） | 棒は描いている行のものであるべき |
+| 図の meta | 各パネル（`ddviz.server.figure._panel`）の `hist`：`{"axis", "edges" \| "levels", "counts": [[level, [件数...]]]}`。行の無いパネルとヒストグラムの無い図は null | |
+| 描き方 | `static/js/hist.js` の `drawHists` が、画像の層の canvas に、`paintLayers` の最初（点を結ぶ線より下）に描く。描く順は 棒 → 点を結ぶ線 → 点 → 箱 → 選んだ行 → 平滑線。棒の色は Color の水準の色（`levelColors`）、不透明度は 0.3（`HIST_OPACITY`）× 凡例の不透明度（`legend.colorOpacity`）。グラデーションの水準は灰色 `#444`。水準ごとに半透明で重ね（積まない）、凡例の順（`legend.lineOrder` と同じ並び）で後の水準を上に描く。軸が X なら棒はビンの範囲（カテゴリなら帯の中心 ± `BAND`（0.4））の横幅でパネルの下端から上へ、Y ならビンの縦の範囲でパネルの左端から右へ伸ばす。軸の向きの反転があっても画面の下端（Y なら左端）から伸ばす。パネルの枠で切り抜く。範囲選択の間も薄くしない。棒の上ではホバーを出さない。グラフ画像のコピー（`plotimage.js`。`paintLayers` を使う）にも入る。凡例は、棒のある水準に行の無い印を付けない（`drawnNothing`） | 棒の色は系列と対応させ、点を読めるよう薄くする。棒にホバーを出さないのは点の行のホバーを優先するため（ユーザー判断） |
+| 範囲外とした事項 | X だけ・Y だけのときのヒストグラム（Issue #460）、棒のホバー、棒と点の前後の入れ替え、積む・割合で重ねるなどの重ね方の切り替え、KDE | |
+
+- 確かめたこと（2026-12-04、Chrome（playwright））：`tests/compute/test_hist.py` で、4,000 行・Group X 3 水準・Color 2 水準の乱数のデータの各パネル・水準の件数が `numpy.histogram`（全体図の自動範囲、n = 10 と 7、X と Y の軸）と一致すること、対数の軸で log10 の値で等分すること、カテゴリの軸で水準ごとに数えること、ローカルフィルタ・x か y の欠損・Group X や Color の欠損の行を除き、Symbol で分けないこと、点の要素なしで点のビンが 0 件になること、ズーム（`View.hists`）では段 `hist` を通らず同じ値を返し、別のフィルタでは絞った行で数え直すこと。`tests/server/test_plotoptions.py` で `parse_histogram` の正しい値と誤った値（`axis: "z"`、`bins` が 1・1001・10.5・10.0・"10"・true、`stat` などのほかのキー、キーの不足）、`tests/server/test_plan.py` で X と Y・X だけ・Y だけ（帯の図）・要素なしの `scatter_spec` の `hist` と `undrawn`、`tests/server/test_derive.py` で表示範囲と大きさの変更が `hists` を持ち、別のフィルタでは空になること。`tests/js/test_hist.py` で、固定の meta を `drawHists` に渡して canvas の画素を読み、2 パネル（行数が 10 倍違う）・2 水準で、`count` では行数の多いパネルの最大の棒がパネルの高さの 1/3（±1 CSS px）、`ratio` では両パネルの同じ形の棒が同じ画素、水準の重なりの α が 1 − 0.7²、非アクティブの水準が 0.3 × 0.15、軸 Y で左端から右へ伸びること、パネルの外に描かないこと、カテゴリの帯の幅。`tests/js/test_histmenu.py` でビンの数の検査・表題の文・メニューの項目と下書き。`tests/js/test_drawfile.py` と `tests/shared/test_drawfile.py` で `options.histogram` の正しい形と誤った形、照合で Y が無くなったら外して塞ぐこと。E2E（`tests/e2e/test_hist_element.py`）で、x、y、Color の 300 行で、アイコンを押すと `/api/plot` の本文の `hist` が `{"axis": "x", "bins": 10}` でパネルの下 1/3 の塗った画素が増え、メニューでビンの数を 20 にすると `/api/plot` が 1 回だけ走って本文の `hist.bins` が 20、`ratio` → `count` では `/api/plot` が走らずに描き直り、`0`・`1001`・`abc` では欄の横に理由が出て何も走らず、ズームの `/api/view` の meta の `hist` が全体図と同じで、undo で `ratio`、もう一度で 10 ビンに戻ること。
+
 ### symbol（2026-10-30 ユーザー判断。同日実装。2026-11-08 に改名し、単独のときの挙動を変更。Issue #109。計測は「symbol の形に広げる処理」）
 
 plotly の `symbol` と同じく、Color の有無によらず、水準ごとに点の形を変える。
@@ -2015,7 +2042,7 @@ Color・Symbol・Group X・Group Y・Wrap の欄の右クリックのメニュ�
 
 グラフの画面で描画設定を JSON のファイルに保存し、起動時の選択の画面でそのファイルを開くと、データを Load して同じ描画設定で描く（Tableau の `.twb`、JMP のスクリプトに当たる）。undo/redo とお気に入りはページを開いている間だけなので、再起動や `New` の後に同じグラフを作るには、置き場・メニュー・軸・フィルタを手で設定し直すしかなかったため。
 
-- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（8。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 6 で `source.flags` を足した（Issue #387）。版 7 で `source.flags` の要素に `kind` と `labels` を足し、`op` と `value` を広げた（Issue #403）。版 8 で `source.flags` に式のフラグ（`kind: "expression"`）を足した（Issue #404）。版 1〜7 のファイルは `These drawing settings cannot be read (version <N>; this ddviz reads version 8).` で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
+- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（9。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 6 で `source.flags` を足した（Issue #387）。版 7 で `source.flags` の要素に `kind` と `labels` を足し、`op` と `value` を広げた（Issue #403）。版 8 で `source.flags` に式のフラグ（`kind: "expression"`）を足した（Issue #404）。版 9 で `settings.options.histogram` を足した（Issue #459）。版 1〜8 のファイルは `These drawing settings cannot be read (version <N>; this ddviz reads version 9).` で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
   - `source.paths`：Load した入力の絶対パス（`create_app` の `data_paths` の順。サーバーの `Source.paths` を `Path.absolute()` で絶対にしたもの）。`source.recursive`：`create_app` の `recursive`。
   - `source.relative`：JSON のあるフォルダから各パスへの相対パス（`relative_paths`。上へは `..`）。1 つでも別のドライブ・ルートにあれば全体を `null`。Windows のパスは大文字小文字を区別せずに比べる。ブラウザのダウンロードでは保存先が分からないので常に `null`。
   - `source.join`（Issue #345）：横の結合（「横の結合」）の定義。結合していなければ `null`。結合していれば `{paths, recursive, relative, kind, keys, columns, same_names}`（`columns`・`same_names` は Issue #358）。理由：結合が残らないと、開き直したときに結合した列が今の照合の規則で「データに無い列」として外れ、再起動や `New` の後に同じグラフを作り直せないため（ユーザー判断）。
@@ -3637,6 +3664,23 @@ GPU の無い WebView2 で、凡例のクリックとパンが遅かった（#39
 - 合格：(a) は変更前と比べて、時間は平均 2.86s 対 2.92s（−2%）、ピークは平均 2,821 MiB 対 2,875 MiB（−2%）で、ともに ±10% 以内（統計の線が無ければ走査を足さないため、差は測りの揺れ）。(b) の子のピークは 4GB 以下（ツリー全体でも最大 3,410 MiB。本計測の前に 1 回試した (b) は 5.51s、3,605 MiB）。
 - (b) は (a) より平均 2.63s 長い（5.49s 対 2.86s）。統計の段は 1 億行の x、y、c を 3 回走査する（行数・平均・標準偏差・最小・最大の `group_by`、分位のマスの行数、該当マスの値の読み出し）。段ごとの内訳は測っていない。
 - スクリプトは `tmp/issue-313/`（作業後に削除）。
+
+### 点の後ろのヒストグラムの集約（2026-12-04。Issue #459）
+
+「点の後ろのヒストグラム」を足した全体図の集約の時間とピーク。
+
+- データ：「6 列 × 1 億行の射影読込とビン集約」と同じ構成の 1 億行のファイル（x、y、c は正規乱数の float64、g1、g2 は 10 水準、color は 5 水準の文字列。1 ファイル 2.5GB、100 行グループ）を作り直した。
+- 条件：X に x、Y に y、Color に color（1 パネル × 5 水準）。`ddviz.server.plan.scatter_spec` で作った spec（描画領域 1200 × 900）を `aggregate`。要素は (a) 点だけ、(b) 点とヒストグラム（X の軸、10 ビン）。(a) と (b) を交互に 3 回ずつ。計測ごとに別プロセスで、uv のランチャーを含むプロセスツリーの RSS を 50ms ごとに合計し、物理メモリの半分を超えるか空きが 1.5GiB を切ったら kill する（kill は 0 回）。時間は子の中の `aggregate` だけ、ヒストグラムの段は段 `hist` から次の段まで。ピークは子のプロセスのピークワーキングセット（`K32GetProcessMemoryInfo`）で、ツリーの合計のピークとの差は 5〜57 MiB だった。Windows 11、AMD Ryzen 5 7600X3D（12 論理コア）、物理メモリ 31GiB、polars 2.1.0。計測中、同じ PC で別の作業者の pytest・E2E が動いていた（計測の前の空きは 7.6GiB）。
+
+| ケース | 結果 | 時間 (s) | ヒストグラムの段 (s) | 子のピーク (MiB) |
+| --- | --- | --- | --- | --- |
+| (a) 点だけ | 1,420,807 ビン | 3.27 / 4.30 / 4.11 | — | 1,954 / 2,204 / 1,939 |
+| (b) 点とヒストグラム | 同じビン。5 水準の棒の件数の和は 1 億 | 4.15 / 5.51 / 4.50 | 0.80 / 1.00 / 0.78 | 1,956 / 2,327 / 2,100 |
+
+- (b) は (a) より平均 0.82s 長い（4.72s 対 3.90s）。差はヒストグラムの段（x、y、color の 1 億行を 1 回走査して `[セル, 水準, ビン]` で数える。平均 0.86s）とほぼ同じ。
+- ピークは (b) が平均 2,128 MiB、(a) が 2,032 MiB で、差は +5%（95 MiB）。ヒストグラムの段のグループは セル × 水準 × ビン（ここでは 50）と少なく、点のビンの集約（25M 行ずつの区切り。「行を区切ったビン集約」）のピークを超えない。
+- 時間は同じ PC で別の作業者が動いていたため揺れが大きい（この前に同じ条件で 1 回ずつ測った値は (a) 2.84〜2.96s、(b) 3.45〜5.69s、段 0.63〜1.14s。そのときは子のピークを取り損ねたので表に載せない）。合否の閾値は設けない（Issue #459）。
+- スクリプトは `tmp/issue-459/`（作業後に削除）。
 
 ### フィルタ後の水準を求める段の集約（2026-11-18。Issue #283）
 

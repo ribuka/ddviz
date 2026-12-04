@@ -14,7 +14,14 @@ from pathlib import Path
 
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import AxisGrid, GridLayout
-from ddviz.shared.scatter import Boxes, RefStats, ScatterSpec, Selection, Smooths
+from ddviz.shared.scatter import (
+    Boxes,
+    Hists,
+    RefStats,
+    ScatterSpec,
+    Selection,
+    Smooths,
+)
 
 MANIFEST = "manifest.json"
 # File of a plot task holding the PNG of every panel and series one after
@@ -135,6 +142,9 @@ class PlotManifest:
     smooths : list of Smooths
         Smoothing lines of the pairs of a numeric x and a numeric y
         (`ddviz.compute.aggregate.Aggregation.smooths`).
+    hists : list of Hists
+        Histograms behind the points of each pair
+        (`ddviz.compute.aggregate.Aggregation.hists`).
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role
         (`ddviz.compute.aggregate.Aggregation.ref_stats`).
@@ -171,6 +181,7 @@ class PlotManifest:
     axis_levels: dict[str, list[str]] = field(default_factory=dict)
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
+    hists: list[Hists] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     nonpositive: list[list[str]] = field(default_factory=list)
     empty_levels: dict[str, list[int]] | None = None
@@ -219,6 +230,7 @@ class PlotManifest:
             axis_levels=data["axis_levels"],
             boxes=[Boxes(**b) for b in data["boxes"]],
             smooths=[Smooths(**k) for k in data["smooths"]],
+            hists=[Hists(**h) for h in data["hists"]],
             ref_stats=[RefStats(**r) for r in data["ref_stats"]],
             nonpositive=[list(p) for p in data["nonpositive"]],
             empty_levels=data["empty_levels"],

@@ -1,6 +1,6 @@
 // Icons above the figure that choose the elements of the graph
-// (`ddviz.server.encoding.ELEMENTS`): points, lines joining them, box plots
-// and smoothing lines.
+// (`ddviz.server.encoding.ELEMENTS`): points, lines joining them, box plots,
+// smoothing lines and the histograms behind the points.
 // Each icon toggles its element, and several are drawn one over another.
 // An element that cannot be drawn yet shows its icon, which cannot be
 // pressed; nor can the last element that can be drawn be turned off. Box
@@ -8,9 +8,11 @@
 // columns alone (`ddviz.server.plan.has_box_pair`), smoothing lines a
 // numeric X column (a date or a datetime too) and a numeric Y column
 // (`ddviz.server.plan.has_smooth_pair`), and the lines joining the points
-// any X column and a numeric Y column (`ddviz.server.plan.has_line_pair`):
-// without them, their icon cannot be pressed either. A right click on the
-// smoothing lines' icon opens their menu (smoothmenu.js), one on the points'
+// any X column and a numeric Y column (`ddviz.server.plan.has_line_pair`),
+// and the histograms an X column and a Y column of any kind
+// (`ddviz.server.plan.has_hist_pair`): without them, their icon cannot be
+// pressed either. A right click on the smoothing lines' icon opens their menu
+// (smoothmenu.js), one on the histograms' icon theirs (histmenu.js), one on the points'
 // icon the menu of the size of the markers (shapemenu.js) while a scatter
 // plot is drawn, and one on the lines' icon the menu of their width and of
 // how they treat the rows of one X (shapemenu.js) while lines are drawn;
@@ -44,23 +46,33 @@ export const ELEMENTS = [
     needs: "X と Y に数値の列を置くと描ける",
     svg: '<path d="M2 17C6 17 7 6 11 6s5 9 9 7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
   },
+  {
+    name: "hist",
+    label: "ヒストグラム",
+    drawn: true,
+    needs: "X と Y に列を置くと描ける",
+    svg: '<rect x="2" y="12" width="4" height="8"/><rect x="7" y="5" width="4" height="15"/><rect x="12" y="9" width="4" height="11"/><rect x="17" y="15" width="4" height="5"/>',
+  },
 ];
 
 export class ElementBar {
   // `root` takes the icons; `onChange` gets the chosen elements, in the
-  // order of `ELEMENTS`, after each toggle; `onSmoothMenu`, `onPointsMenu`
-  // and `onLineMenu` the right click's event on the smoothing lines' icon,
-  // on the points' icon and on the lines' icon.
-  constructor(root, onChange, onSmoothMenu, onPointsMenu, onLineMenu) {
+  // order of `ELEMENTS`, after each toggle; `onSmoothMenu`, `onPointsMenu`,
+  // `onLineMenu` and `onHistMenu` the right click's event on the smoothing
+  // lines' icon, on the points' icon, on the lines' icon and on the
+  // histograms' icon.
+  constructor(root, onChange, onSmoothMenu, onPointsMenu, onLineMenu, onHistMenu) {
     this.chosen = new Set(["points"]);
     // Elements the graph cannot have now, though they can be drawn.
-    this.blocked = new Set(["line", "box", "smooth"]);
+    this.blocked = new Set(["line", "box", "smooth", "hist"]);
     // Width of the lines of the graph drawn, shown in the lines' icon's
     // title; null while no graph with lines is drawn, when the icon has no
     // menu.
     this.lineText = null;
     // How the smoothing lines are fitted, shown in their icon's title.
     this.smoothText = "";
+    // How the histograms are drawn, shown in their icon's title.
+    this.histText = "";
     // Size of the markers of the graph drawn, shown in the points' icon's
     // title; null while none is drawn, when the icon has no menu.
     this.pointsText = null;
@@ -73,10 +85,11 @@ export class ElementBar {
       button.innerHTML = `<svg viewBox="0 0 22 22" width="18" height="18" fill="currentColor" aria-hidden="true">${element.svg}</svg>`;
       button.setAttribute("aria-label", element.label);
       button.addEventListener("click", () => this.toggle(element));
-      if (element.name === "smooth") {
+      if (element.name === "smooth" || element.name === "hist") {
+        const onMenu = element.name === "smooth" ? onSmoothMenu : onHistMenu;
         button.addEventListener("contextmenu", (event) => {
           event.preventDefault();
-          if (this.usable(element)) onSmoothMenu(event);
+          if (this.usable(element)) onMenu(event);
         });
       }
       if (element.name === "points") {
@@ -171,6 +184,12 @@ export class ElementBar {
     this.render();
   }
 
+  // Shows how the histograms are drawn in their icon's title.
+  setHistText(text) {
+    this.histText = text;
+    this.render();
+  }
+
   emit() {
     this.onChange(ELEMENTS.map((e) => e.name).filter((name) => this.chosen.has(name)));
   }
@@ -192,31 +211,28 @@ export class ElementBar {
     return ELEMENTS.some((e) => e !== element && this.usable(e) && this.chosen.has(e.name));
   }
 
+  // Returns what the title of `element`'s icon tells of its menu: the
+  // settings drawn (`text`, or "" for none) and how to open the menu
+  // (`menu`, or "" while it has none).
+  menuTitle(element) {
+    if (element.name === "smooth") return { text: this.smoothText, menu: "。右クリックで方式を選ぶ" };
+    if (element.name === "hist") return { text: this.histText, menu: "。右クリックで軸とビンを選ぶ" };
+    if (element.name === "points" && this.pointsMenu()) {
+      return { text: this.pointsText, menu: "。右クリックで大きさを変える" };
+    }
+    if (element.name === "line" && this.lineMenu()) return { text: this.lineText, menu: "。右クリックで太さを変える" };
+    return { text: "", menu: "" };
+  }
+
   render() {
-    ELEMENTS.forEach((element, i) => { // noqa: C901
+    ELEMENTS.forEach((element, i) => {
       const button = this.buttons[i];
       const on = this.chosen.has(element.name);
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", String(on));
       button.disabled = !this.usable(element);
-      const points = element.name === "points" && this.pointsMenu();
-      const line = element.name === "line" && this.lineMenu();
-      const label =
-        element.name === "smooth" && this.smoothText
-          ? `${element.label}（${this.smoothText}）`
-          : points
-            ? `${element.label}（${this.pointsText}）`
-            : line
-              ? `${element.label}（${this.lineText}）`
-              : element.label;
-      const menu =
-        element.name === "smooth"
-          ? "。右クリックで方式を選ぶ"
-          : points
-            ? "。右クリックで大きさを変える"
-            : line
-              ? "。右クリックで太さを変える"
-              : "";
+      const { text, menu } = this.menuTitle(element);
+      const label = text ? `${element.label}（${text}）` : element.label;
       button.title = !element.drawn
         ? `${label}（まだ描けない）`
         : this.blocked.has(element.name)
