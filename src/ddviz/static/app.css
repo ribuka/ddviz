@@ -2490,6 +2490,16 @@ html.desktop #toasts {
   font-variant-numeric: tabular-nums;
 }
 
+/* The "〜" between the two ends of a band's range or quantiles. */
+.axis-dialog-tilde {
+  flex: none;
+}
+
+.axis-dialog-tilde[hidden],
+.axis-dialog-field input[hidden] {
+  display: none;
+}
+
 .axis-dialog-line input[type="color"] {
   width: 28px;
   height: 20px;

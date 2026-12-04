@@ -271,7 +271,7 @@ _COLUMN = (str, type(None))
 _NUMBER = (int, float)
 _OPTIONAL_NUMBER = (int, float, type(None))
 #: A reference line of an axis dialog (`LINE_TYPES` of ``static/js/axisdialog.js``).
-_LINE = {"type": _OneOf(("value", "sigma", "quantile")), "value": _ANY, "color": _ANY, "dash": _ANY}
+_LINE = {"type": _OneOf(("value", "sigma", "quantile", "range", "sigma_band", "quantile_band")), "value": _ANY, "color": _ANY, "dash": _ANY}
 #: The settings of an axis dialog (`emptySettings()` of ``static/js/axisdialog.js``).
 _DIALOG = {
     "dtick": _ANY,

@@ -25,16 +25,21 @@ export function numericColumns(meta) {
 
 // Returns the statistics the reference lines of `columns` need, by column
 // (`settingsOf(column)`: the dialog's settings, or undefined): `{moments,
-// quantiles}`, whether a line of the standard deviations is there and the
-// percentiles of the lines of a quantile, ascending without repeats. A
-// column without such lines is left out; `{}` for none.
+// quantiles}`, whether a line or band of the standard deviations is there
+// and the percentiles of the lines of a quantile and of the two ends of the
+// bands of quantiles, ascending without repeats. A column without such
+// lines is left out; `{}` for none.
 export function neededStats(settingsOf, columns) {
   // No prototype: a column "__proto__" is a key.
   const needed = Object.create(null);
   for (const column of columns) {
     const lines = settingsOf(column)?.lines ?? [];
-    const moments = lines.some((line) => line.type === "sigma");
-    const quantiles = [...new Set(lines.filter((line) => line.type === "quantile").map((line) => line.value))];
+    const moments = lines.some((line) => line.type === "sigma" || line.type === "sigma_band");
+    const percentiles = lines.flatMap((line) => {
+      if (line.type === "quantile") return [line.value];
+      return line.type === "quantile_band" ? line.value : [];
+    });
+    const quantiles = [...new Set(percentiles)];
     quantiles.sort((a, b) => a - b);
     if (moments || quantiles.length) needed[column] = { moments, quantiles };
   }

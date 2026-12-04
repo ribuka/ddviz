@@ -1000,14 +1000,14 @@ def test_the_unit_follows_the_kind_and_the_text_stays(page: Page) -> None:
 
 @pytest.mark.parametrize("kind", list(CASES))
 def test_a_temporal_axis_adds_values_alone(page: Page, kind: str) -> None:
-    """The statistics are of numeric axes: a temporal axis's dialog offers them disabled."""
+    """The statistics are of numeric axes: a temporal axis's dialog offers them and their bands disabled, the range of values enabled."""
     dialog = open_dialog(page, kind=kind, range=SHOWN[kind])
     options = dialog.locator("select[name=line-type] option")
-    expect(options).to_have_text(["値", "平均 ± nσ", "分位"])
-    assert [options.nth(i).is_disabled() for i in range(3)] == [False, True, True]
+    expect(options).to_have_text(["値", "平均 ± nσ", "分位", "範囲", "平均 ± nσ の帯", "分位の帯"])
+    assert [options.nth(i).is_disabled() for i in range(6)] == [False, True, True, False, True, True]
     page.evaluate(CLOSE)
     number = open_dialog(page, range=[0, 1]).locator("select[name=line-type] option")
-    assert [number.nth(i).is_disabled() for i in range(3)] == [False, False, False]
+    assert [number.nth(i).is_disabled() for i in range(6)] == [False] * 6
 
 
 def test_enter_adds_a_statistic_unless_it_commits_a_conversion(page: Page) -> None:
@@ -1142,3 +1142,253 @@ def test_statistic_lines_need_a_numeric_axis_and_a_kind(page: Page) -> None:
     )
     shapes = page.evaluate(DECORATE, [timed, {"b": {"lines": [line("sigma", 1), line("value", 4)]}}])
     assert [(s["yref"], s["y0"]) for s in shapes] == [("y", 4), ("y2", 4)]
+
+
+# ---- bands: a range, the mean plus or minus n standard deviations, two quantiles (Issue #463) ----
+
+UPPER_ERROR = "下限より大きくしてください"
+BAND_SIGMA_ERROR = "0 より大きい数を入れてください"
+
+
+def test_read_line_checks_the_bands(page: Page) -> None:
+    """A range takes two values of the axis, the lower below the upper; a band of σ an n above 0; a band of quantiles two percentiles of 0 to 100, the lower below the upper."""
+    got = call(
+        page,
+        ["readLine", "number", "range", "1", "2"],
+        ["readLine", "number", "range", "2", "1"],
+        ["readLine", "number", "range", "1", "1"],
+        ["readLine", "number", "range", "abc", "2"],
+        ["readLine", "number", "range", "1", ""],
+        ["readLine", "number", "sigma_band", "3"],
+        ["readLine", "number", "sigma_band", "0"],
+        ["readLine", "number", "sigma_band", "-1"],
+        ["readLine", "number", "sigma_band", "x"],
+        ["readLine", "number", "quantile_band", "5", "95"],
+        ["readLine", "number", "quantile_band", "0", "100"],
+        ["readLine", "number", "quantile_band", "95", "5"],
+        ["readLine", "number", "quantile_band", "5", "101"],
+        ["readLine", "number", "quantile_band", "-1", "5"],
+    )
+    assert got == [
+        {"value": [1, 2]},
+        {"error": UPPER_ERROR},
+        {"error": UPPER_ERROR},
+        {"error": NUMBER_ERROR},
+        {"error": NUMBER_ERROR},
+        {"value": 3},
+        {"error": BAND_SIGMA_ERROR},
+        {"error": BAND_SIGMA_ERROR},
+        {"error": NUMBER_ERROR},
+        {"value": [5, 95]},
+        {"value": [0, 100]},
+        {"error": UPPER_ERROR},
+        {"error": PERCENT_ERROR},
+        {"error": PERCENT_ERROR},
+    ]
+
+
+def test_a_temporal_range_reads_its_kinds_values(page: Page) -> None:
+    """On a temporal axis a range's ends are read as its values are, with the same reasons."""
+    got = call(
+        page,
+        ["readLine", "datetime", "range", "2026-10-31 01:00", "2026-10-31T02:00:00.5"],
+        ["readLine", "duration", "range", "-5", "100.5"],
+        ["readLine", "datetime", "range", "2026-10-31 02:00", "2026-10-31 01:00"],
+        ["readLine", "datetime", "range", "2026-13-01", "2026-10-31"],
+        ["readLine", "datetime", "value", "2026-13-01"],
+    )
+    assert got[0] == {"value": [at_ms("2026-10-31 01:00"), at_ms("2026-10-31 02:00:00.5")]}
+    assert got[1] == {"value": [-5, 100.5]}
+    assert got[2] == {"error": UPPER_ERROR}
+    assert got[3] == got[4]
+    assert "error" in got[3]
+
+
+def test_line_text_of_the_bands(page: Page) -> None:
+    """A band is listed as 範囲 lower〜upper (in its axis's text), 帯 平均 ± nσ or 帯 分位 p1%〜p2%."""
+    got = call(
+        page,
+        ["lineText", "number", {"type": "range", "value": [1.5, 2.5]}],
+        ["lineText", "datetime", {"type": "range", "value": [at_ms("2026-10-31 01:00"), at_ms("2026-11-01 00:00")]}],
+        ["lineText", "number", {"type": "sigma_band", "value": 3}],
+        ["lineText", "number", {"type": "quantile_band", "value": [5, 95]}],
+    )
+    assert got == ["範囲 1.5〜2.5", "範囲 2026-10-31 01:00:00〜2026-11-01 00:00:00", "帯 平均 ± 3σ", "帯 分位 5%〜95%"]
+
+
+def test_bands_are_added_with_two_fields(page: Page) -> None:
+    """A range and a band of quantiles show a second field after 〜, with their unit after it; a band's row has its dash disabled and keeps its color."""
+    dialog = open_dialog(page, range=[0, 10])
+    kind = dialog.locator("select[name=line-type]")
+    value = dialog.locator("input[name=line]")
+    upper = dialog.locator("input[name=line-upper]")
+    tilde = dialog.locator(".axis-dialog-add-line .axis-dialog-tilde")
+    unit = dialog.locator(".axis-dialog-add-line .axis-dialog-unit")
+    for picked, pair, text in [
+        ("value", False, ""),
+        ("range", True, ""),
+        ("sigma_band", False, "σ"),
+        ("quantile_band", True, "%"),
+        ("quantile", False, "%"),
+    ]:
+        kind.select_option(picked)
+        if pair:
+            expect(upper).to_be_visible()
+            expect(tilde).to_have_text("〜")
+        else:
+            expect(upper).to_be_hidden()
+            expect(tilde).to_be_hidden()
+        expect(unit).to_have_text(text)
+    order = dialog.locator(".axis-dialog-add-line").evaluate(
+        "(row) => [...row.children].map((c) => c.getAttribute('name') || c.className || c.tagName)"
+    )
+    assert order == ["line-type", "line", "axis-dialog-tilde", "line-upper", "axis-dialog-unit", "BUTTON", "axis-dialog-error"]
+
+    kind.select_option("range")
+    value.fill("2")
+    upper.fill("1")
+    dialog.get_by_role("button", name="追加").click()
+    expect(line_error(dialog)).to_have_text(UPPER_ERROR)
+    expect(dialog.locator(".axis-dialog-line")).to_have_count(0)
+    upper.fill("2.5")
+    upper.press("Enter")
+    expect(value).to_have_value("")
+    expect(upper).to_have_value("")
+    add_typed(dialog, ("sigma_band", "3"))
+    kind.select_option("quantile_band")
+    value.fill("5")
+    upper.fill("95")
+    dialog.get_by_role("button", name="追加").click()
+    add_typed(dialog, ("value", "4"))
+    expect(line_values(dialog)).to_have_text(["範囲 2〜2.5", "帯 平均 ± 3σ", "帯 分位 5%〜95%", "4"])
+    dashes = dialog.locator(".axis-dialog-line select")
+    assert [dashes.nth(i).is_disabled() for i in range(4)] == [True, True, True, False]
+    dialog.locator(".axis-dialog-line input[type=color]").first.evaluate(
+        "(e) => { e.value = '#ff0000'; e.dispatchEvent(new Event('input')); }"
+    )
+    dialog.get_by_role("button", name="Apply").click()
+    assert applied(page)[-1]["settings"]["lines"] == [
+        {"type": "range", "value": [2, 2.5], "color": "#ff0000", "dash": "dash"},
+        {"type": "sigma_band", "value": 3, "color": "#000000", "dash": "dash"},
+        {"type": "quantile_band", "value": [5, 95], "color": "#000000", "dash": "dash"},
+        {"type": "value", "value": 4, "color": "#000000", "dash": "dash"},
+    ]
+
+
+def test_the_pencil_edits_both_ends_of_a_band(page: Page) -> None:
+    """The pencil of a range shows two fields with 〜 between them; Tab between them keeps the edit, an upper end not above the lower says why, and 1.5〜3 replaces the value in the list and the settings."""
+    dialog = open_dialog(page, range=[0, 10])
+    add_typed(dialog, ("sigma_band", "2"))
+    kind = dialog.locator("select[name=line-type]")
+    kind.select_option("range")
+    dialog.locator("input[name=line]").fill("1")
+    dialog.locator("input[name=line-upper]").fill("2")
+    dialog.get_by_role("button", name="追加").click()
+    row = dialog.locator(".axis-dialog-line").nth(1)
+    row.locator(".axis-dialog-line-edit").click()
+    fields = row.locator("input.axis-dialog-line-input")
+    expect(fields).to_have_count(2)
+    assert [fields.nth(0).input_value(), fields.nth(1).input_value()] == ["1", "2"]
+    expect(row.locator(".axis-dialog-tilde")).to_have_text("〜")
+    expect(fields.first).to_be_focused()
+    fields.first.fill("1.5")
+    fields.first.press("Tab")
+    expect(fields.nth(1)).to_be_focused()
+    expect(fields).to_have_count(2)
+    fields.nth(1).fill("1")
+    fields.nth(1).press("Enter")
+    expect(row.locator(".axis-dialog-error")).to_have_text(UPPER_ERROR)
+    fields.nth(1).fill("3")
+    fields.nth(1).press("Enter")
+    expect(fields).to_have_count(0)
+    expect(row.locator(".axis-dialog-tilde")).to_have_count(0)
+    expect(line_values(dialog)).to_have_text(["帯 平均 ± 2σ", "範囲 1.5〜3"])
+    dialog.get_by_role("button", name="Apply").click()
+    assert [line["value"] for line in applied(page)[-1]["settings"]["lines"]] == [2, [1.5, 3]]
+
+    # The band of σ takes one field, checked as it is added.
+    dialog.locator(".axis-dialog-line-edit").first.click()
+    field = dialog.locator("input.axis-dialog-line-input")
+    expect(field).to_have_count(1)
+    field.fill("0")
+    field.press("Enter")
+    expect(dialog.locator(".axis-dialog-line .axis-dialog-error")).to_have_text(BAND_SIGMA_ERROR)
+    field.press("Escape")
+    expect(line_values(dialog)).to_have_text(["帯 平均 ± 2σ", "範囲 1.5〜3"])
+
+
+def test_a_temporal_range_left_as_written_keeps_its_ends(page: Page) -> None:
+    """A Time range below a microsecond, edited with only its upper end changed, keeps the very lower end."""
+    dialog = open_dialog(page, kind="time", range=[0, DAY_MS])
+    dialog.locator("select[name=line-type]").select_option("range")
+    dialog.locator("input[name=line]").fill("00:00:00.123456789")
+    dialog.locator("input[name=line-upper]").fill("01:00")
+    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Apply").click()
+    exact = applied(page)[-1]["settings"]["lines"][0]["value"][0]
+    assert exact == pytest.approx(123.456789, abs=1e-9)
+    dialog.locator(".axis-dialog-line-edit").click()
+    fields = dialog.locator("input.axis-dialog-line-input")
+    fields.nth(1).fill("02:00")
+    fields.nth(1).press("Enter")
+    dialog.get_by_role("button", name="Apply").click()
+    assert applied(page)[-1]["settings"]["lines"][0]["value"] == [exact, 2 * 3_600_000]
+
+
+def band(kind: str, value: object, color: str = "#000000") -> dict:
+    """Return a band of `kind` and `value`."""
+    return {"type": kind, "value": value, "color": color, "dash": "dash"}
+
+
+def test_bands_paint_rectangles_under_the_points(page: Page) -> None:
+    """A y column's range is a rectangle across each panel under the points, filled with its color at 0.15 without a border or label; the bands of the statistics lie at each panel's own values, none without a deviation or a percentile."""
+    lines = [
+        band("range", [1.5, 2.5], "#ff0000"),
+        band("sigma_band", 3, "#00ff00"),
+        band("quantile_band", [50, 95], "#0000ff"),
+        band("quantile_band", [5, 95]),
+        line("value", 2),
+    ]
+    shapes = page.evaluate(DECORATE, [TWO_PANELS, {"b": {"lines": lines}}])
+    rects = [s for s in shapes if s["type"] == "rect"]
+    assert [(s["yref"], s["xref"], s["y0"], s["y1"], s["fillcolor"]) for s in rects] == [
+        ("y", "x domain", 1.5, 2.5, "#ff0000"),
+        ("y", "x domain", -1.0, 11.0, "#00ff00"),
+        ("y", "x domain", 4.5, 9.0, "#0000ff"),
+        ("y2", "x2 domain", 1.5, 2.5, "#ff0000"),
+        ("y2", "x2 domain", 1.0, 1.0, "#0000ff"),
+    ]
+    for rect in rects:
+        assert rect == {
+            **{k: rect[k] for k in ("yref", "xref", "y0", "y1", "fillcolor")},
+            "type": "rect",
+            "layer": "below",
+            "x0": 0,
+            "x1": 1,
+            "opacity": 0.15,
+            "line": {"width": 0},
+        }
+    # The value's line stays a line above the points.
+    assert [(s["type"], s["layer"], s["yref"]) for s in shapes if s["type"] == "line"] == [
+        ("line", "above", "y"),
+        ("line", "above", "y2"),
+    ]
+
+
+def test_bands_of_an_x_column_stand_and_a_temporal_axis_has_its_range_alone(page: Page) -> None:
+    """An x column's bands are vertical, a panel without statistics has only its range; a temporal axis paints its range at plotly's dates and no band of the statistics."""
+    lines = [band("range", [2, 3]), band("sigma_band", 1), band("quantile_band", [50, 50.5])]
+    shapes = page.evaluate(DECORATE, [TWO_PANELS, {"a": {"lines": lines}}])
+    assert [(s["xref"], s["yref"], s["x0"], s["x1"], s["y0"], s["y1"]) for s in shapes] == [
+        ("x", "y domain", 2, 3, 0, 1),
+        ("x2", "y2 domain", 2, 3, 0, 1),
+    ]
+    dated = meta(panels=TWO_PANELS["panels"], y_numeric=[False], temporal={"b": "datetime"})
+    ends = [at_ms("2026-10-31 01:00"), at_ms("2026-10-31 02:00")]
+    shapes = page.evaluate(
+        DECORATE, [dated, {"b": {"lines": [band("range", ends), band("sigma_band", 1), band("quantile_band", [50, 95])]}}]
+    )
+    assert [(s["yref"], s["y0"], s["y1"]) for s in shapes] == [
+        ("y", "2026-10-31 01:00:00", "2026-10-31 02:00:00"),
+        ("y2", "2026-10-31 01:00:00", "2026-10-31 02:00:00"),
+    ]

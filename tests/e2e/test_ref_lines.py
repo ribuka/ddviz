@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from pathlib import Path
 
@@ -132,3 +133,103 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
     assert drawn(page) == expected(narrowed, 3, 95)
     assert len(plots) == 2
     assert errors == []
+
+
+# The panel of the first x and y axes as `[left, top, width, height]` in
+# CSS pixels of the page, and the rows of the panel (from its top) between
+# which a y band from `low` to `high` lies.
+PANEL = """([low, high]) => {
+  const gd = document.getElementById('plot');
+  const { xaxis, yaxis } = gd._fullLayout;
+  const box = gd.getBoundingClientRect();
+  const rows = [yaxis.l2p(high), yaxis.l2p(low)];
+  return { clip: [box.left + xaxis._offset, box.top + yaxis._offset, xaxis._length, yaxis._length], rows };
+}"""
+
+# Compares two screenshots of the panel (base64 PNGs of the same size): the
+# most frequent color of the points before (neither white nor gray), the
+# pixels in the band's rows (`[top, bottom]`, kept 2 pixels inside) that
+# were white before and what they are after, and how many of the pixels of
+# the points' color stayed the same.
+COMPARE = """async ([before, after, [top, bottom]]) => {
+  const load = async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  };
+  const [a, b] = [await load(before), await load(after)];
+  const at = (img, i) => [img.data[i], img.data[i + 1], img.data[i + 2]];
+  const gray = ([r, g, bl]) => r === g && g === bl;
+  const counts = new Map();
+  for (let i = 0; i < a.data.length; i += 4) {
+    const c = at(a, i);
+    if (!gray(c)) counts.set(c.join(), (counts.get(c.join()) ?? 0) + 1);
+  }
+  const point = [...counts].sort((x, y) => y[1] - x[1])[0][0];
+  const filled = new Map();
+  let points = 0;
+  let kept = 0;
+  for (let y = 0; y < a.height; y += 1) {
+    for (let x = 0; x < a.width; x += 1) {
+      const i = (y * a.width + x) * 4;
+      const was = at(a, i).join();
+      if (was === point && y > top + 2 && y < bottom - 2) {
+        points += 1;
+        if (at(b, i).join() === was) kept += 1;
+      }
+      if (was === '255,255,255' && y > top + 2 && y < bottom - 2) {
+        const now = at(b, i).join();
+        filled.set(now, (filled.get(now) ?? 0) + 1);
+      }
+    }
+  }
+  return { point, points, kept, filled: [...filled] };
+}"""
+
+
+def test_a_band_paints_its_range_under_the_points(app_page: Page) -> None:
+    """A Y range band paints the panel's empty pixels between its ends in its color at 0.15 and leaves the pixels of the points in their color (Issue #463)."""
+    page = app_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    settle(page)
+    panel = page.evaluate(PANEL, [-5, 5])
+    left, top, width, height = panel["clip"]
+    clip = {"x": left + 2, "y": top + 2, "width": width - 4, "height": height - 4}
+    rows = [panel["rows"][0] - 2, panel["rows"][1] - 2]
+    page.mouse.move(0, 0)
+    before = page.screenshot(clip=clip, scale="css", animations="disabled")
+
+    dialog = open_dialog(page, "y")
+    dialog.locator("select[name=line-type]").select_option("range")
+    dialog.locator("input[name=line]").fill("-5")
+    dialog.locator("input[name=line-upper]").fill("5")
+    dialog.get_by_role("button", name="追加").click()
+    dialog.locator(".axis-dialog-line input[type=color]").evaluate(
+        "(e) => { e.value = '#ff0000'; e.dispatchEvent(new Event('input')); }"
+    )
+    dialog.get_by_role("button", name="OK").click()
+    expect(dialog).to_have_count(0)
+    page.wait_for_function("() => (document.getElementById('plot').layout.shapes ?? []).some((s) => s.type === 'rect')")
+    settle(page)
+    assert page.evaluate(PANEL, [-5, 5]) == panel
+    page.mouse.move(0, 0)
+    after = page.screenshot(clip=clip, scale="css", animations="disabled")
+
+    got = page.evaluate(COMPARE, [base64.b64encode(before).decode(), base64.b64encode(after).decode(), rows])
+    # White under a red band of 0.15: 255 * 0.85 on green and blue.
+    filled = dict(got["filled"])
+    tinted = sum(count for color, count in filled.items() if _near(color, (255, 217, 217)))
+    assert tinted > 0.99 * sum(filled.values()), got["filled"][:5]
+    assert got["points"] > 100
+    assert got["kept"] == got["points"]
+    assert errors == []
+
+
+def _near(color: str, want: tuple[int, int, int]) -> bool:
+    """Whether a color written as "r,g,b" is within 2 of `want` on each channel."""
+    return all(abs(int(c) - w) <= 2 for c, w in zip(color.split(","), want, strict=True))

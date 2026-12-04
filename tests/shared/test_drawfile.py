@@ -260,6 +260,17 @@ def test_parse_takes_the_optional_and_any_values() -> None:
     assert parse(_text(settings=settings)).content["settings"] == settings
 
 
+def test_parse_reads_the_bands_of_an_axis_dialog() -> None:
+    """The lines of a dialog take the bands: a range, a band of σ and a band of quantiles (Issue #463)."""
+    bands = [
+        {"type": "range", "value": [1.5, 2.5], "color": "#c00", "dash": "dash"},
+        {"type": "sigma_band", "value": 3, "color": "#0c0", "dash": "dash"},
+        {"type": "quantile_band", "value": [5, 95], "color": "#00c", "dash": "dash"},
+    ]
+    settings = _with("axes.dialog.0.1.lines", bands)
+    assert parse(_text(settings=settings)).content["settings"] == settings
+
+
 def test_resolve_takes_the_absolute_path_then_the_relative_one(tmp_path: Path) -> None:
     """Each input is found at its absolute path, else from the file's folder; a folder counts as found."""
     (tmp_path / "data").mkdir()

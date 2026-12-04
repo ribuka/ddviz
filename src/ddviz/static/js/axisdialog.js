@@ -3,7 +3,9 @@
 // ticks split each interval, and reference lines across its panels: at a
 // value, or at the mean plus or minus n standard deviations or a quantile
 // of each panel's rows (a numeric axis's, found by the server: the panel's
-// `ref_stats`, `refstats.js`). The panels of one
+// `ref_stats`, `refstats.js`), and bands painted under the points between
+// two values, the mean plus and minus n standard deviations or two
+// quantiles. The panels of one
 // axis column share its axis (`matches`), so the settings are kept by
 // column and drawn on every panel of the column (`decorate`); the range is
 // the view of the column, which is aggregated again as a zoom is. The
@@ -30,14 +32,28 @@ const DASHES = [
 const LINE_WIDTH = 1.5;
 // The kinds of reference line (`type` of a line of the settings): at a value
 // of the axis, at the mean plus or minus n standard deviations (`value` is
-// n), at a quantile (`value` is the percentile); and the unit written after
-// the field of each.
+// n), at a quantile (`value` is the percentile); and the bands painted under
+// the points: a range of the axis (`value` is `[lower, upper]`), between the
+// mean minus and plus n standard deviations (`value` is n), between two
+// quantiles (`value` is `[p1, p2]`). The unit written after the field of
+// each.
 export const LINE_TYPES = [
   ["value", "値"],
   ["sigma", "平均 ± nσ"],
   ["quantile", "分位"],
+  ["range", "範囲"],
+  ["sigma_band", "平均 ± nσ の帯"],
+  ["quantile_band", "分位の帯"],
 ];
-const LINE_UNITS = { sigma: "σ", quantile: "%" };
+const LINE_UNITS = { sigma: "σ", quantile: "%", sigma_band: "σ", quantile_band: "%" };
+// The kinds of the statistics of the panels' rows (a numeric axis's alone),
+// the bands, and those typed in two fields (a lower and an upper end).
+const STAT_TYPES = new Set(["sigma", "quantile", "sigma_band", "quantile_band"]);
+const BAND_TYPES = new Set(["range", "sigma_band", "quantile_band"]);
+const PAIR_TYPES = new Set(["range", "quantile_band"]);
+// The opacity of a band's fill.
+const BAND_OPACITY = 0.15;
+const UPPER_ERROR = "下限より大きくしてください";
 // The size of the labels of the lines of the statistics, in pixels.
 const LABEL_SIZE = 11;
 // Most minor ticks a tick interval is split into, on a numeric axis and on
@@ -204,31 +220,61 @@ function valueText(kind, value) {
   return kind === "number" ? numberText(value) : axisText(kind, value);
 }
 
-// Reads the number of a reference line of `type` (`LINE_TYPES`) typed in a
-// field of an axis of `kind`: `{value}` or `{error}`. A value is the axis's
-// (`readValue`); the n of the standard deviations is a finite number from
-// 0, the percentile one from 0 to 100.
-export function readLine(kind, type, text) {
-  if (type === "value") return readValue(kind, text);
+// Whether a reference line of `type` (`LINE_TYPES`) is typed in two fields.
+export function isPair(type) {
+  return PAIR_TYPES.has(type);
+}
+
+// Reads one number of a reference line of `type` typed in a field of an
+// axis of `kind`: `{value}` or `{error}`. A value and an end of a range are
+// the axis's (`readValue`); the n of the standard deviations is a finite
+// number from 0 (above 0 for a band), a percentile one from 0 to 100.
+function readLineNumber(kind, type, text) {
+  if (type === "value" || type === "range") return readValue(kind, text);
   const read = readNumber(text);
   if (read.error) return read;
   const value = read.value === 0 ? 0 : read.value;
   if (type === "sigma") return value < 0 ? { error: "0 以上の数を入れてください" } : { value };
+  if (type === "sigma_band") return value <= 0 ? { error: "0 より大きい数を入れてください" } : { value };
   return value < 0 || value > 100 ? { error: "0〜100 の数を入れてください" } : { value };
 }
 
-// Returns the text a reference line of an axis of `kind` is listed with:
-// its value, "平均 ± 3σ" ("平均" for n = 0) or "分位 95%".
-export function lineText(kind, line) {
-  if (line.type === "sigma") return line.value === 0 ? "平均" : `平均 ± ${String(line.value)}σ`;
-  if (line.type === "quantile") return `分位 ${String(line.value)}%`;
-  return valueText(kind, line.value);
+// Reads the value of a reference line of `type` (`LINE_TYPES`) typed in the
+// fields of an axis of `kind`: `{value}` or `{error}`. `upper` is the
+// second field of a pair (`isPair`), whose value is `[lower, upper]` with
+// the lower below the upper. A field whose text is that of `known[i]`
+// (`{text, value}`) is the very value it was written from: the text of a
+// temporal value is rounded to microseconds.
+export function readLine(kind, type, text, upper = "", known = []) {
+  const texts = isPair(type) ? [text, upper] : [text];
+  const values = [];
+  for (const [i, typed] of texts.entries()) {
+    const read = known[i]?.text === typed ? { value: known[i].value } : readLineNumber(kind, type, typed);
+    if (read.error) return read;
+    values.push(read.value);
+  }
+  if (!isPair(type)) return { value: values[0] };
+  return values[0] < values[1] ? { value: values } : { error: UPPER_ERROR };
 }
 
-// Returns the text the field of a reference line's edit starts from: the
-// value as listed, or the n or percentile alone.
-function editText(kind, line) {
-  return line.type === "value" ? valueText(kind, line.value) : numberText(line.value);
+// Returns the text a reference line of an axis of `kind` is listed with:
+// its value, "平均 ± 3σ" ("平均" for n = 0), "分位 95%", "範囲 1.5〜2.5",
+// "帯 平均 ± 3σ" or "帯 分位 5%〜95%".
+export function lineText(kind, line) {
+  const { type, value } = line;
+  if (type === "sigma") return value === 0 ? "平均" : `平均 ± ${String(value)}σ`;
+  if (type === "quantile") return `分位 ${String(value)}%`;
+  if (type === "range") return `範囲 ${valueText(kind, value[0])}〜${valueText(kind, value[1])}`;
+  if (type === "sigma_band") return `帯 平均 ± ${String(value)}σ`;
+  if (type === "quantile_band") return `帯 分位 ${String(value[0])}%〜${String(value[1])}%`;
+  return valueText(kind, value);
+}
+
+// Returns the texts the fields of a reference line's edit start from: the
+// value (or the ends of a range) as listed, or the n or percentiles alone.
+function editTexts(kind, line) {
+  const write = line.type === "value" || line.type === "range" ? (v) => valueText(kind, v) : numberText;
+  return isPair(line.type) ? line.value.map(write) : [write(line.value)];
 }
 
 // Whether `settings` change nothing of plotly's own axis: no settings to keep.
@@ -436,12 +482,53 @@ function linePlaces(kind, line, stats) { // noqa: C901
   return [];
 }
 
+// Returns the ends `[lower, upper]` of a band (`BAND_TYPES`) on a panel of
+// an axis of `kind`, or null for none: a range's ends (plotly's date text
+// on a date axis); the mean minus and plus n standard deviations or the two
+// quantiles of the panel's rows (`stats`, as `linePlaces`), on a numeric
+// axis only, none without a deviation (a single row) or without the rows.
+function bandEnds(kind, line, stats) {
+  if (line.type === "range") return isDateKind(kind) ? line.value.map(dateText) : line.value;
+  if (kind !== "number" || !stats) return null;
+  if (line.type === "sigma_band") {
+    if (stats.mean === null || stats.std === null) return null;
+    const step = line.value * stats.std;
+    return [stats.mean - step, stats.mean + step];
+  }
+  const ends = line.value.map((p) => stats.quantiles.find(([q]) => q === p)?.[1]);
+  return ends.every((end) => end !== undefined) ? ends : null;
+}
+
+// Returns the plotly shape of a band from `lower` to `upper` along `axis`
+// ("x" or "y") of a panel (its axes `along` and `other`): a rectangle
+// across the panel under the points (`layer: "below"`, plotly's first SVG,
+// under the series canvas), filled with the line's color at
+// `BAND_OPACITY`, without a border or label.
+function bandShape(axis, along, other, [lower, upper], color) {
+  const [ref, otherRef] = axis === "x" ? ["xref", "yref"] : ["yref", "xref"];
+  const [at0, at1, span0, span1] = axis === "x" ? ["x0", "x1", "y0", "y1"] : ["y0", "y1", "x0", "x1"];
+  return {
+    type: "rect",
+    layer: "below",
+    [ref]: along,
+    [otherRef]: `${other} domain`,
+    [at0]: lower,
+    [at1]: upper,
+    [span0]: 0,
+    [span1]: 1,
+    fillcolor: color,
+    opacity: BAND_OPACITY,
+    line: { width: 0 },
+  };
+}
+
 // Returns the plotly shapes of the reference lines of every axis column of
 // a result (`meta`) with a dialog (`axisKind`): a vertical line across each
 // panel of an x column, a horizontal one across each panel of a y column,
-// each panel's own for the lines of the statistics (`linePlaces`). Their
-// labels lie inside the panel, level, in the line's color: a horizontal
-// line's above it at the right end, a vertical one's right of it at the top.
+// each panel's own for the lines of the statistics (`linePlaces`); a band
+// across each panel (`bandEnds`, `bandShape`). The labels of the lines lie
+// inside the panel, level, in the line's color: a horizontal line's above
+// it at the right end, a vertical one's right of it at the top.
 function lineShapes(meta, settingsOf) { // noqa: C901
   const shapes = [];
   for (const panel of meta.panels) {
@@ -454,7 +541,13 @@ function lineShapes(meta, settingsOf) { // noqa: C901
       const [ref, otherRef] = axis === "x" ? ["xref", "yref"] : ["yref", "xref"];
       const [at0, at1, span0, span1] = axis === "x" ? ["x0", "x1", "y0", "y1"] : ["y0", "y1", "x0", "x1"];
       for (const line of settings?.lines ?? []) {
-        for (const [at, text] of linePlaces(kind, line, panel.ref_stats?.[axis] ?? null)) {
+        const stats = panel.ref_stats?.[axis] ?? null;
+        if (BAND_TYPES.has(line.type)) {
+          const ends = bandEnds(kind, line, stats);
+          if (ends) shapes.push(bandShape(axis, along, other, ends, line.color));
+          continue;
+        }
+        for (const [at, text] of linePlaces(kind, line, stats)) {
           const shape = {
             type: "line",
             layer: "above",
@@ -728,18 +821,12 @@ const PENCIL =
   '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" aria-hidden="true">' +
   '<path d="M11 2.5 13.5 5 5.5 13H3v-2.5z M9.5 4l2.5 2.5" stroke-width="1.5" stroke-linejoin="round"/></svg>';
 
-// The reference lines: {value, lines(), settle()}; `lines()` returns copies
-// of the lines listed. A line is added with its kind picked (`LINE_TYPES`;
-// the statistics on a numeric axis only) and its number typed, the unit of
-// the kind written after it; another kind keeps the text typed. The pencil
-// of a row edits its value (a statistic's n or percentile) in place: Enter
-// or leaving the field replaces the value alone (its color, dash and place
-// kept), Esc puts the value back; a wrong value shows why on the row and
-// keeps the field. `settle()` ends an edit left in the field, and returns
-// false (focusing the field) while its value is wrong.
-function lineFields(form, settings) {
+// Appends the row that adds a reference line to the section `box`: the
+// kind (`LINE_TYPES`; the statistics on a numeric axis only), its field and
+// a second one after "〜" for a pair (`isPair`), the unit of the kind, "追加"
+// and the error line. Returns {type, value, upper, add, lineError}.
+function addLineRow(form, box) {
   const { kind, errors } = form;
-  const box = form.section("参照線");
   const adding = document.createElement("div");
   adding.className = "axis-dialog-field axis-dialog-add-line";
   const type = document.createElement("select");
@@ -747,18 +834,29 @@ function lineFields(form, settings) {
   for (const [key, text] of LINE_TYPES) {
     const option = new Option(text, key, key === "value", key === "value");
     // The statistics of the panels' rows are of a numeric column alone.
-    option.disabled = key !== "value" && kind !== "number";
+    option.disabled = STAT_TYPES.has(key) && kind !== "number";
     type.append(option);
   }
-  const value = document.createElement("input");
-  Object.assign(value, { type: "text", inputMode: isDateKind(kind) ? "text" : "decimal", value: "", name: "line" });
-  value.spellcheck = false;
-  value.setAttribute("aria-label", "参照線の値");
+  const field = (name, label) => {
+    const input = document.createElement("input");
+    Object.assign(input, { type: "text", inputMode: isDateKind(kind) ? "text" : "decimal", value: "", name });
+    input.spellcheck = false;
+    input.setAttribute("aria-label", label);
+    return input;
+  };
+  const value = field("line", "参照線の値");
+  // The upper end of a pair, after a "〜".
+  const tilde = document.createElement("span");
+  tilde.className = "axis-dialog-tilde";
+  tilde.textContent = "〜";
+  const upper = field("line-upper", "参照線の上限");
   // The unit of the kind picked; a duration's values are seconds.
   const unit = document.createElement("span");
   unit.className = "axis-dialog-unit";
   const showUnit = () => {
     unit.textContent = LINE_UNITS[type.value] ?? (kind === "duration" ? "秒" : "");
+    tilde.hidden = !isPair(type.value);
+    upper.hidden = tilde.hidden;
   };
   type.addEventListener("change", showUnit);
   showUnit();
@@ -766,15 +864,35 @@ function lineFields(form, settings) {
   const lineError = document.createElement("span");
   lineError.className = "axis-dialog-error";
   errors.set("line", lineError);
-  adding.append(type, value, unit, add, lineError);
+  adding.append(type, value, tilde, upper, unit, add, lineError);
   box.append(adding);
+  return { type, value, upper, add, lineError };
+}
+
+// The reference lines: {value, lines(), settle()}; `lines()` returns copies
+// of the lines listed. A line is added with its kind picked (`LINE_TYPES`;
+// the statistics on a numeric axis only) and its number typed (the two ends
+// of a pair, `isPair`, in two fields with "〜" between them), the unit of
+// the kind written after it; another kind keeps the text typed. A band's
+// row has its dash disabled. The pencil of a row edits its value (a
+// statistic's n or percentile, a pair's two) in place: Enter or leaving the
+// fields replaces the value alone (its color, dash and place kept), Esc
+// puts the value back; a wrong value shows why on the row and keeps the
+// fields. `settle()` ends an edit left in the fields, and returns false
+// (focusing the first) while its value is wrong.
+function lineFields(form, settings) {
+  const { kind } = form;
+  const box = form.section("参照線");
+  const { type, value, upper, add, lineError } = addLineRow(form, box);
   const list = document.createElement("div");
   list.className = "axis-dialog-lines";
   box.append(list);
   let lines = settings.lines.map((line) => ({ ...line }));
-  // The edit under way: the row's index, the text it started from (the
-  // value as listed), the text in its field, why it is wrong ("" for not
-  // shown yet), and the field and error line drawn; null for none.
+  // The edit under way: the row's index, the texts it started from (the
+  // value as listed; two for a pair, `isPair`), the texts in its fields, why
+  // it is wrong ("" for not shown yet), and the fields, the nodes put in the
+  // place of the value (the fields and the "〜" between them) and the error
+  // line drawn; null for none.
   let editing = null;
   // Whether the rows are being drawn again: the field taken out of the list
   // then may lose focus, which must not end its edit a second time.
@@ -793,7 +911,7 @@ function lineFields(form, settings) {
       pressing = false;
       if (!leftWhilePressing) return;
       leftWhilePressing = false;
-      if (editing && document.activeElement !== editing.input) commit();
+      if (editing && !editing.inputs.includes(document.activeElement)) commit();
     });
   };
   form.dialog.addEventListener("pointerup", released, true);
@@ -804,15 +922,62 @@ function lineFields(form, settings) {
     at.textContent = lineText(kind, line);
     return at;
   };
-  // Shows the value of the row edited again in place of its field, leaving
+  // Shows the value of the row edited again in place of its fields, leaving
   // the rest of the list as it is: a click that ended the edit by taking
   // the focus (another pencil, a "削除", the color) still lands on its
   // control, and Tab still moves on.
   const endEdit = () => {
-    const { index, input, errorLine } = editing;
+    const { index, nodes, errorLine } = editing;
     editing = null;
-    input.replaceWith(valueSpan(lines[index]));
+    nodes[0].replaceWith(valueSpan(lines[index]));
+    for (const node of nodes.slice(1)) node.remove();
     errorLine.remove();
+  };
+  // Returns the fields of the edit of row `i` (two with a "〜" between them
+  // for a pair): Enter commits, Esc takes it back, leaving both commits.
+  const editFields = (i) => {
+    const line = lines[i];
+    const edit = editing;
+    edit.inputs = edit.texts.map((text, part) => {
+      const input = document.createElement("input");
+      Object.assign(input, { type: "text", className: "axis-dialog-line-input", value: text });
+      input.inputMode = isDateKind(kind) && (line.type === "value" || line.type === "range") ? "text" : "decimal";
+      input.spellcheck = false;
+      input.addEventListener("input", () => {
+        if (editing === edit) edit.texts[part] = input.value;
+      });
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !event.isComposing) {
+          // Esc takes back the edit only: the dialog stays open.
+          event.preventDefault();
+          event.stopPropagation();
+          endEdit();
+          list.children[i]?.querySelector(".axis-dialog-line-edit")?.focus();
+          return;
+        }
+        if (!plainEnter(event)) return;
+        event.preventDefault();
+        if (commit()) list.children[i]?.querySelector(".axis-dialog-line-edit")?.focus();
+      });
+      input.addEventListener("blur", (event) => {
+        // Moving between the two fields of a pair keeps the edit.
+        if (rendering || editing !== edit || edit.inputs.includes(event.relatedTarget)) return;
+        // A press that took the focus ends the edit once its click is
+        // done: drawn back at once, the value could move the control
+        // pressed away from under the pointer.
+        if (pressing) leftWhilePressing = true;
+        else commit();
+      });
+      return input;
+    });
+    edit.nodes = [...edit.inputs];
+    if (edit.inputs.length === 2) {
+      const tilde = document.createElement("span");
+      tilde.className = "axis-dialog-tilde";
+      tilde.textContent = "〜";
+      edit.nodes.splice(1, 0, tilde);
+    }
+    return edit.nodes;
   };
   const renderLines = () => {
     rendering = true;
@@ -824,49 +989,17 @@ function lineFields(form, settings) {
         Object.assign(edit, { type: "button", className: "axis-dialog-line-edit", title: "値を編集", innerHTML: PENCIL });
         edit.setAttribute("aria-label", "値を編集");
         edit.addEventListener("click", () => startEdit(i));
-        let at;
-        if (editing?.index === i) {
-          at = document.createElement("input");
-          Object.assign(at, { type: "text", className: "axis-dialog-line-input", value: editing.text });
-          at.inputMode = isDateKind(kind) && line.type === "value" ? "text" : "decimal";
-          at.spellcheck = false;
-          editing.input = at;
-          const field = at;
-          at.addEventListener("input", () => {
-            if (editing?.input === field) editing.text = field.value;
-          });
-          at.addEventListener("keydown", (event) => {
-            if (event.key === "Escape" && !event.isComposing) {
-              // Esc takes back the edit only: the dialog stays open.
-              event.preventDefault();
-              event.stopPropagation();
-              endEdit();
-              list.children[i]?.querySelector(".axis-dialog-line-edit")?.focus();
-              return;
-            }
-            if (!plainEnter(event)) return;
-            event.preventDefault();
-            if (commit()) list.children[i]?.querySelector(".axis-dialog-line-edit")?.focus();
-          });
-          at.addEventListener("blur", () => {
-            if (rendering || editing?.input !== field) return;
-            // A press that took the focus ends the edit once its click is
-            // done: drawn back at once, the value could move the control
-            // pressed away from under the pointer.
-            if (pressing) leftWhilePressing = true;
-            else commit();
-          });
-        } else {
-          at = valueSpan(line);
-        }
+        const at = editing?.index === i ? editFields(i) : [valueSpan(line)];
         const color = document.createElement("input");
         Object.assign(color, { type: "color", value: line.color, title: "色" });
         color.addEventListener("input", () => {
           line.color = color.value;
         });
+        // A band has no border: no dash to pick.
         const dash = document.createElement("select");
         dash.title = "線の種類";
         for (const [key, text] of DASHES) dash.append(new Option(text, key, false, key === line.dash));
+        dash.disabled = BAND_TYPES.has(line.type);
         dash.addEventListener("change", () => {
           line.dash = dash.value;
         });
@@ -879,7 +1012,7 @@ function lineFields(form, settings) {
           lines = lines.filter((_, j) => j !== i);
           renderLines();
         });
-        row.append(edit, at, color, dash, remove);
+        row.append(edit, ...at, color, dash, remove);
         if (editing?.index === i) {
           const error = document.createElement("span");
           error.className = "axis-dialog-error";
@@ -893,28 +1026,31 @@ function lineFields(form, settings) {
     list.hidden = !lines.length;
     rendering = false;
   };
-  // Ends the edit with the value in its field; returns whether it was right.
-  // A right one replaces the line's value alone and shows the value again;
-  // a wrong one says why. The text left as it started is the very value it
-  // was written from (as `known` of the range): the text of a temporal
-  // value is rounded to microseconds, which must not move the line.
+  // Ends the edit with the values in its fields; returns whether they were
+  // right. Right ones replace the line's value alone and show the value
+  // again; wrong ones say why. A text left as it started is the very value
+  // it was written from (`known` of `readLine`, as of the range): the text
+  // of a temporal value is rounded to microseconds, which must not move
+  // the line.
   const commit = () => {
-    if (editing.text !== editing.shown) {
-      const read = readLine(kind, lines[editing.index].type, editing.text);
-      if (read.error) {
-        editing.error = read.error;
-        editing.errorLine.textContent = read.error;
-        return false;
-      }
-      lines[editing.index].value = read.value;
+    const line = lines[editing.index];
+    const values = isPair(line.type) ? line.value : [line.value];
+    const known = editing.shown.map((text, i) => ({ text, value: values[i] }));
+    const read = readLine(kind, line.type, editing.texts[0], editing.texts[1], known);
+    if (read.error) {
+      editing.error = read.error;
+      editing.errorLine.textContent = read.error;
+      return false;
     }
+    line.value = read.value;
     endEdit();
     return true;
   };
-  // Ends an edit left in its field; false, focusing it, while it is wrong.
+  // Ends an edit left in its fields; false, focusing the first, while it is
+  // wrong.
   const settle = () => {
     if (editing && !commit()) {
-      editing.input.focus();
+      editing.inputs[0].focus();
       return false;
     }
     return true;
@@ -922,27 +1058,30 @@ function lineFields(form, settings) {
   // Edits the value of row `i`, when no edit with a wrong value is left.
   const startEdit = (i) => {
     if (!settle()) return;
-    const shown = editText(kind, lines[i]);
-    editing = { index: i, shown, text: shown, error: "", input: null, errorLine: null };
+    const shown = editTexts(kind, lines[i]);
+    editing = { index: i, shown, texts: [...shown], error: "", inputs: [], nodes: [], errorLine: null };
     renderLines();
-    editing.input.focus();
-    editing.input.select();
+    editing.inputs[0].focus();
+    editing.inputs[0].select();
   };
   renderLines();
   const addLine = () => {
-    const read = readLine(kind, type.value, value.value);
+    const read = readLine(kind, type.value, value.value, upper.value);
     lineError.textContent = read.error ?? "";
     if (read.error) return;
     lines = [...lines, { type: type.value, value: read.value, color: LINE_COLOR, dash: LINE_DASH }];
     value.value = "";
+    upper.value = "";
     renderLines();
   };
   add.addEventListener("click", addLine);
-  value.addEventListener("keydown", (event) => {
-    if (!plainEnter(event)) return;
-    event.preventDefault();
-    addLine();
-  });
+  for (const input of [value, upper]) {
+    input.addEventListener("keydown", (event) => {
+      if (!plainEnter(event)) return;
+      event.preventDefault();
+      addLine();
+    });
+  }
   return { value, lines: () => lines.map((line) => ({ ...line })), settle };
 }
 
