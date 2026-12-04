@@ -692,7 +692,13 @@ def _x_axis(manifest: PlotManifest, panel: int, xi: int, x_axes: list[str]) -> d
     }
 
 
-def _y_axis(manifest: PlotManifest, panel: int, yj: int, y_axes: list[str]) -> dict:
+def _y_axis(
+    manifest: PlotManifest,
+    panel: int,
+    yj: int,
+    y_axes: list[str],
+    tops: dict[str, float] | None,
+) -> dict:
     """Return the layout of the y axis of a panel.
 
     Parameters
@@ -705,6 +711,9 @@ def _y_axis(manifest: PlotManifest, panel: int, yj: int, y_axes: list[str]) -> d
         Index of the y column of the panel.
     y_axes : list of str
         The axes that hold the range of each y column (`_axis_ids`).
+    tops : dict or None
+        The largest bars of every panel (`hist_max`) when the panels draw
+        histograms alone (`ddviz.server.plan.hist_only`), else None.
 
     Returns
     -------
@@ -715,13 +724,13 @@ def _y_axis(manifest: PlotManifest, panel: int, yj: int, y_axes: list[str]) -> d
     prow, pcol = divmod(panel, layout.ncol)
     suffix = _axis_suffix(panel)
     y_axis = f"y{suffix}"
-    counts = spec.hist_only()
+    counts = tops is not None
     return {
         "domain": layout.y_domain(prow),
         "anchor": f"x{suffix}",
         # The counts' axis takes the range of the bars, and no zoom nor pan:
         # the page sets it for the height drawn.
-        "range": count_range(hist_max(manifest)["count"])
+        "range": count_range(tops["count"])
         if counts
         else list(manifest.y_ranges[yj]),
         **({"fixedrange": True} if counts else {}),
@@ -811,6 +820,7 @@ def _meta(
     x_axes: list[str],
     y_axes: list[str],
     labels: list[dict],
+    tops: dict[str, float] | None,
 ) -> FigureMeta:
     """Return what the page needs to draw the images of a plot task.
 
@@ -824,6 +834,9 @@ def _meta(
         The axes that hold the range of each x and y column (`_axis_ids`).
     labels : list of dict
         The facet labels the page draws in the strips of a grid that scrolls.
+    tops : dict or None
+        The largest bars of every panel (`hist_max`) when the panels draw
+        histograms alone, else None.
 
     Returns
     -------
@@ -885,7 +898,7 @@ def _meta(
         keep_unfiltered_axis_levels=list(spec.keep_unfiltered_axis_levels),
         one_band=spec.x == [ONE_BAND],
         hist_only=spec.hist_only(),
-        hist_max=hist_max(manifest) if spec.hist_only() else None,
+        hist_max=tops,
         temporal=spec.temporal,
         ref_stats_asked={
             r.column: {"moments": r.moments, "quantiles": list(r.quantiles)}
@@ -920,12 +933,14 @@ def build_figure(manifest: PlotManifest) -> dict:
     smooth_fits = _panel_smooth_fits(manifest)
     hists = _panel_hists(manifest.hists)
     ref_stats = _panel_ref_stats(manifest)
+    # Walking every bin of every panel, once for the figure.
+    tops = hist_max(manifest) if spec.hist_only() else None
     panels = []
     for panel in range(axes.panels):
         xi, yj = axes.axes(panel)
         suffix = _axis_suffix(panel)
         fig_layout[f"xaxis{suffix}"] = _x_axis(manifest, panel, xi, x_axes)
-        fig_layout[f"yaxis{suffix}"] = _y_axis(manifest, panel, yj, y_axes)
+        fig_layout[f"yaxis{suffix}"] = _y_axis(manifest, panel, yj, y_axes, tops)
         panels.append(_panel(manifest, panel, boxes, smooths, smooth_fits, hists, ref_stats))
     # A grid that scrolls has its tick labels and facet labels in strips
     # along the edges of the area (``static/js/sticky.js``), so that they
@@ -952,5 +967,5 @@ def build_figure(manifest: PlotManifest) -> dict:
         }
         for panel in panels
     ]
-    meta = _meta(manifest, panels, x_axes, y_axes, labels)
+    meta = _meta(manifest, panels, x_axes, y_axes, labels, tops)
     return {"figure": {"data": data, "layout": fig_layout}, "meta": meta}
