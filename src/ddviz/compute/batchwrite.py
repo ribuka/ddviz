@@ -216,7 +216,7 @@ def _scans(parts: dict[str, list[str]], columns: list[str]) -> list[pl.LazyFrame
     Scans read together (side by side in one query, or with
     `polars.collect_all`) left every later read in the process holding more
     memory: the commit grew by about 70MB a batch of 256MiB after the 7
-    columns of the column cache were read together, to 4.8GB over 80
+    columns of the column cache were read together, to 4.8GB over 77
     batches, against 1.8GB without (polars 2.1.0, Windows).
     """
     return [scan_columns({c: parts[c]}, numbers=False) for c in columns]
