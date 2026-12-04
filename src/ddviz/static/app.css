@@ -923,8 +923,11 @@ body.filter-reordering * {
 
 /* The lock of the continuous axes' ranges (`static/js/axisranges.js`), in
    the corner left of X and below Y: open while the axes follow the filter,
-   closed on the accent while they keep their ranges. */
-#axis-freeze {
+   closed on the accent while they keep their ranges. Its twin in the
+   corner right of X and below Group Y opens the folded table of the
+   selected rows (`static/js/table.js`), outside the plot (Issue #474). */
+#axis-freeze,
+#table-open {
   grid-area: 3 / 1;
   box-sizing: border-box;
   width: 30px;
@@ -938,6 +941,8 @@ body.filter-reordering * {
   color: var(--text-muted);
   cursor: pointer;
 }
+#table-open { grid-area: 3 / 3; }
+#table-open[hidden] { display: none; }
 #axis-freeze[aria-pressed="true"] {
   border-color: var(--accent-on-border);
   background: var(--accent-on-bg);
@@ -1276,18 +1281,16 @@ body.filter-reordering * {
   display: none;
 }
 
+/* Folded, the drawer hides with its bar: nothing lies over the plot, and
+   `#table-open` in the grid's corner opens it again (Issue #474). */
 #table.collapsed {
-  height: auto !important;
+  display: none;
 }
 
 /* The drawer's own height stays in its style, for going back to it. */
 #table.maximized {
   top: 0;
   height: auto !important;
-}
-
-#table.collapsed .table-scroll {
-  display: none;
 }
 
 /* While the plot's data is written, the table's pages wait (Issue #194). */
@@ -1302,8 +1305,7 @@ body.filter-reordering * {
   font-size: 12px;
 }
 
-.table-wait[hidden],
-#table.collapsed .table-wait {
+.table-wait[hidden] {
   display: none;
 }
 
@@ -1311,10 +1313,6 @@ body.filter-reordering * {
   height: 5px;
   margin-top: -3px;
   cursor: ns-resize;
-}
-
-#table.collapsed .table-resize {
-  display: none;
 }
 
 .table-bar {

@@ -9,7 +9,9 @@
 // While the plot's data is written in the same pool, the server refuses the
 // pages (409 `exporting`): the table says so, and fetches them once the
 // export has ended (`exportEnded`, Issue #194). The save button of its bar
-// saves every selected row as a file (`datamenu.js`, Issue #328).
+// saves every selected row as a file (`datamenu.js`, Issue #328). Folded,
+// the drawer hides with its bar, and a button in the corner of the grid,
+// outside the plot, opens it again (Issue #474).
 import { attachDrag } from "./dragresize.js";
 
 const COLUMN_WIDTH = 120;
@@ -20,12 +22,12 @@ const SCROLL_SETTLE_MS = 120;
 const MIN_HEIGHT = 80;
 // Wait before fetching again a page refused for an export that has ended.
 const EXPORT_RETRY_MS = 1000;
-// Heights of the drawer, lowest first: its header only, the height it was
-// given (by dragging its edge), and the whole plot area. ▲ and ▼ step
-// through them.
+// Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
+// height it was given (by dragging its edge), and the whole plot area. ▲
+// and ▼ step through them.
 const STATES = ["collapsed", "open", "maximized"];
 const TITLES = {
-  up: { collapsed: "表を開く", open: "描画領域いっぱいに広げる" },
+  up: { open: "描画領域いっぱいに広げる" },
   down: { open: "表を畳む", maximized: "元の高さに戻す" },
 };
 
@@ -38,8 +40,11 @@ function formatValue(value) {
 }
 
 export class SelectionTable {
-  constructor(root) {
+  // `opener` is the button that opens the folded drawer (`#table-open`),
+  // outside it.
+  constructor(root, opener) {
     this.root = root;
+    this.opener = opener;
     this.title = root.querySelector(".table-title");
     this.pager = root.querySelector(".table-pager");
     this.scroll = root.querySelector(".table-scroll");
@@ -84,6 +89,7 @@ export class SelectionTable {
     root.querySelector(".table-prev").addEventListener("click", () => this.page(-1));
     root.querySelector(".table-next").addEventListener("click", () => this.page(1));
     this.up.addEventListener("click", () => this.step(1));
+    this.opener.addEventListener("click", () => this.step(1));
     this.down.addEventListener("click", () => this.step(-1));
     this.save.addEventListener("click", () => this.onSave(this.save));
     this.flag.addEventListener("click", () => this.onFlag());
@@ -112,9 +118,15 @@ export class SelectionTable {
   }
 
   // Raises (1) or lowers (-1) the drawer by one of `STATES`.
+  // The focus on the button pressed follows to the button that undoes it
+  // when the press hides that button (folding, or opening from the opener).
   step(by) {
     const i = STATES.indexOf(this.state) + by;
-    if (i >= 0 && i < STATES.length) this.setState(STATES[i]);
+    if (i < 0 || i >= STATES.length) return;
+    const focused = document.activeElement;
+    this.setState(STATES[i]);
+    if (this.state === "collapsed" && this.root.contains(focused)) this.opener.focus();
+    else if (focused === this.opener) this.down.focus();
   }
 
   // The drawer covers more or less of the plot area, which keeps its size,
@@ -127,6 +139,7 @@ export class SelectionTable {
     this.down.disabled = state === "collapsed";
     this.up.title = TITLES.up[state] ?? "";
     this.down.title = TITLES.down[state] ?? "";
+    this.showOpener();
     this.render();
     this.fetchInView();
   }
@@ -138,17 +151,27 @@ export class SelectionTable {
     this.wait.hidden = true;
     if (rows === null) {
       this.root.hidden = true;
+      this.showOpener();
       this.onRows();
       return;
     }
     this.rows = rows;
     this.offset = 0;
     this.root.hidden = false;
+    this.showOpener();
     this.scroll.scrollLeft = 0;
     this.scroll.scrollTop = 0;
     this.updateTitle();
     this.fetchInView();
     this.onRows();
+  }
+
+  // The opener stands in for the folded drawer of a selection only.
+  showOpener() {
+    this.opener.hidden = this.root.hidden || this.state !== "collapsed";
+    const label = `選んだ ${this.rows.toLocaleString()} 行の表を開く`;
+    this.opener.title = label;
+    this.opener.setAttribute("aria-label", label);
   }
 
   page(step) {

@@ -1067,7 +1067,7 @@ function markPending() {
 }
 
 // The selection of rows with a box, its layer and the table of its rows.
-const table = new SelectionTable(document.getElementById("table"));
+const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"));
 table.exporting = () => saves.running;
 table.onSave = (button) => openSelectionDataMenu(button, saves);
 table.onFlag = () => openSelectionFlag();
