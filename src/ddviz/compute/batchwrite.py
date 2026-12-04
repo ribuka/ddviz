@@ -26,9 +26,10 @@ import numpy as np
 import polars as pl
 
 from ddviz.compute.aggregate import INDEX
+from ddviz.compute.joinread import ReadRight, joined_values
 from ddviz.compute.keyorder import SAMPLE_ROWS, Names, order_key, scan_conditions
 from ddviz.compute.rowscan import scan_source
-from ddviz.compute.rowsread import ColumnReader, joined_found
+from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import (
     CHUNK_BYTES,
     VALUE_BYTES,
@@ -40,7 +41,7 @@ from ddviz.compute.savefile import (
 )
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import MAP_COLUMN
-from ddviz.shared.tasks import PlotDataTask
+from ddviz.shared.tasks import JoinedFiles, PlotDataTask
 
 # Bytes of the values of a batch of columns at most (`batch_plan`): the
 # values read and their copy in the file's order are held at once, so half
@@ -201,13 +202,48 @@ def _readers(
     if not joined:
         return
     found = pl.DataFrame([order.alias(INDEX), _map(task, order)])
+    read_right = _right_reader(task.source.joined)
     for batch in _batches(plan, joined):
-        yield lambda batch=batch: joined_found(task.source, batch, found).drop(INDEX)
+        yield lambda batch=batch: joined_values(
+            task.source.joined, batch, found, read_right
+        ).drop(INDEX)
 
 
-def _gathered(frame: pl.LazyFrame, order: pl.Series) -> pl.DataFrame:
-    """Return every row of `frame`, read at once, in the order of `order`."""
-    return frame.collect().select(pl.all().gather(order))
+def _gathered(frame: pl.LazyFrame, rows: pl.Series) -> pl.DataFrame:
+    """Return the rows `rows` of `frame`, every row read at once, in their order.
+
+    The columns are taken one after another, each read column let go once
+    taken: the values read and those taken are held at once for one column
+    only.
+    """
+    columns = frame.collect().get_columns()
+    for i in range(len(columns)):
+        columns[i] = columns[i].gather(rows)
+    return pl.DataFrame(columns)
+
+
+def _right_reader(joined: JoinedFiles) -> ReadRight:
+    """Return what reads rows of the joined table (`ddviz.compute.joinread.ReadRight`) from every row of its columns, read at once.
+
+    Its column cache and its files are read as `ddviz.compute.rowsread`
+    reads them, but whole: the rows of a batch spread over the table, and
+    picking them in each file (an `is_in` of every row) took about twice
+    the time.
+    """
+
+    def read_right(held: list[str], rows: pl.Series) -> pl.DataFrame:
+        """Return the joined table's rows `rows` of the columns `held`, the row index first."""
+        cached = {c: joined.parts[c] for c in held if c in joined.parts}
+        others = [c for c in held if c not in joined.parts]
+        frames = []
+        if cached:
+            frames.append(scan_columns(cached, numbers=False))
+        if others:
+            frames.append(scan_source(joined.source, others))
+        found = _gathered(pl.concat(frames, how="horizontal"), rows)
+        return pl.concat([rows.alias(INDEX).to_frame(), found], how="horizontal")
+
+    return read_right
 
 
 def _value_bytes(table: pl.DataFrame) -> np.ndarray | None:
@@ -321,13 +357,16 @@ def _tables(
 ) -> Iterator[pl.DataFrame]:
     """Yield the table of each chunk of the file: the row index, then the columns, from the same rows of every batch."""
     name = index_name(task.columns)
+    # Scans made once and read with one query a chunk: a scan of each batch
+    # read alone took about 7 times as long.
+    scans = [pl.scan_parquet(f) for f in files]
     start = 0
     for rows in chunks:
-        parts = [order.slice(start, rows).alias(name).to_frame()]
-        parts += [pl.scan_parquet(f).slice(start, rows).collect() for f in files]
+        values = pl.concat([s.slice(start, rows) for s in scans], how="horizontal").collect()
+        index = order.slice(start, rows).alias(name).to_frame()
         # Columns picked by name keep their chunks.
-        table = pl.concat(parts, how="horizontal")[[name, *task.columns]]
-        del parts
+        table = pl.concat([index, values], how="horizontal")[[name, *task.columns]]
+        del values
         yield table
         del table
         start += rows
