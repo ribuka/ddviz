@@ -150,8 +150,8 @@ export function drawHists(ctx, full, meta, colors, alpha, order, stat, opacity =
   }
 }
 
-// Returns the bin of `hist` (a panel's, along x) at the position `x` on its
-// axis, or -1 outside every bin: a numeric column's bins hold their left
+// Returns the bin of `hist` (a panel's) at the position `x` on the axis it
+// counts, or -1 outside every bin: a numeric column's bins hold their left
 // edge, the last its right edge too; a categorical one's are its levels'
 // bands.
 function binAt(hist, x) {
@@ -216,14 +216,14 @@ export function barAt(meta, full, p, px, py, stat, order, opacity) {
 // Returns the bin of `hist` under the CSS pixel (`px`, `py`) of its panel of
 // axes `xa` and `ya`, and how far the pixel lies from the edge its bars rise
 // from (the bottom edge, the left one for "y"), as `{bin, depth}`; null
-// outside the panel or every bin.
+// outside the panel or every bin. The bin is that of the pixel's position on
+// the axis counted (`binAt`), so that a pixel on the edge of two bins is of
+// the right one, as its value is, whatever the axis' direction.
 function binUnder(hist, xa, ya, px, py) {
   const bottom = ya._offset + ya._length;
   if (!(px >= xa._offset && px <= xa._offset + xa._length && py >= ya._offset && py <= bottom)) return null;
-  const along = hist.axis === "x" ? px : py;
-  const bin = binSpans(hist, hist.axis === "x" ? xa : ya).findIndex(
-    ([a, b]) => along >= Math.min(a, b) && along <= Math.max(a, b),
-  );
+  const axis = hist.axis === "x" ? xa : ya;
+  const bin = binAt(hist, axis.p2l((hist.axis === "x" ? px : py) - axis._offset));
   if (bin < 0) return null;
   return { bin, depth: hist.axis === "x" ? bottom - py : px - xa._offset };
 }

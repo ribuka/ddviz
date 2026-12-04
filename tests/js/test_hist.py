@@ -351,22 +351,38 @@ def test_until_the_layer_comes_the_box_shows_the_bars_in_it(js_page: Page) -> No
 
 
 def bar_at(
-    page: Page, hist: dict, points: list, stat: str = "count", hidden: list[int] = (), categorical: bool = False
+    page: Page,
+    hist: dict,
+    points: list,
+    stat: str = "count",
+    hidden: list[int] = (),
+    categorical: bool = False,
+    reversed_: bool = False,
 ) -> list:
-    """Return `barAt` of a scatter plot's panel at each CSS pixel `[x, y]` of `points`, levels 0 then 1 drawn: the panel spans x and y 10..90, a position p at x 10 + p (10 + 40 p + 20 with `categorical`) and at y 90 − p."""
+    """Return `barAt` of a scatter plot's panel at each CSS pixel `[x, y]` of `points`, levels 0 then 1 drawn: the panel spans x and y 10..90, a position p at x 10 + p (10 + 40 p + 20 with `categorical`) and at y 90 − p; both axes reversed with `reversed_`, p at x 90 − p and y 10 + p."""
     return page.evaluate(
-        """async ({ hist, points, stat, hidden, categorical }) => {
+        """async ({ hist, points, stat, hidden, categorical, reversed }) => {
           const { barAt } = await import("/static/js/hist.js");
-          const l2p = categorical ? (v) => v * 40 + 20 : (v) => v;
-          const full = {
-            xaxis: { _offset: 10, _length: 80, l2p },
-            yaxis: { _offset: 10, _length: 80, l2p: (v) => 80 - v },
-          };
+          // An axis of the positions `l2p` maps to its pixels, and back.
+          const axis = (l2p, p2l) => ({ _offset: 10, _length: 80, l2p, p2l });
+          const flip = (v) => 80 - v;
+          const same = (v) => v;
+          const xaxis = categorical
+            ? axis((v) => v * 40 + 20, (p) => (p - 20) / 40)
+            : reversed ? axis(flip, flip) : axis(same, same);
+          const full = { xaxis, yaxis: reversed ? axis(same, same) : axis(flip, flip) };
           const meta = { panels: [{ xaxis: "x", yaxis: "y", hist }] };
           const opacity = (level) => (hidden.includes(level) ? 0 : 1);
           return points.map(([x, y]) => barAt(meta, full, 0, x, y, stat, [0, 1], opacity));
         }""",
-        {"hist": hist, "points": points, "stat": stat, "hidden": list(hidden), "categorical": categorical},
+        {
+            "hist": hist,
+            "points": points,
+            "stat": stat,
+            "hidden": list(hidden),
+            "categorical": categorical,
+            "reversed": reversed_,
+        },
     )
 
 
@@ -409,6 +425,20 @@ def test_the_bar_in_front_along_y_and_of_a_categorical_x(js_page: Page) -> None:
     assert second == {"level": 0, "bin": 1, "count": 7, "ratio": pytest.approx(70)}
     assert gap is None
     assert first["bin"] == 0
+
+
+@pytest.mark.parametrize("reversed_", [False, True], ids=["axes", "reversed-axes"])
+def test_a_pixel_on_the_edge_of_two_bins_is_of_the_right_one(js_page: Page, reversed_: bool) -> None:
+    """A numeric bin holds its left edge, as its values do: the pixel of position 40, between an empty bin and one of 10 rows, is of the second along x and along y, whatever the axes' direction (review of PR #481)."""
+    along_x = {"axis": "x", "edges": [0, 40, 80], "counts": [[0, [0, 10]]]}
+    along_y = {**along_x, "axis": "y"}
+    # Position 40 is at x 50 and y 50 either way; the bars rise 26.7 px from
+    # the bottom (left) edge on screen, whatever the direction.
+    on_x, on_y = bar_at(js_page, along_x, [[50, 85]], reversed_=reversed_) + bar_at(
+        js_page, along_y, [[15, 50]], reversed_=reversed_
+    )
+    assert on_x == {"level": 0, "bin": 1, "count": 10, "ratio": pytest.approx(100)}
+    assert on_y == {"level": 0, "bin": 1, "count": 10, "ratio": pytest.approx(100)}
 
 
 def test_a_figure_of_x_alone_has_no_bar_in_front(js_page: Page) -> None:
