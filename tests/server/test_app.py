@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import re
+import shutil
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -16,8 +17,10 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
+from ddviz.compute import batchwrite
+from ddviz.compute.tasks.plotdata import run_plot_data
 from ddviz.server.auth import COOKIE
-from ddviz.server.broker import TaskBroker
+from ddviz.server.broker import DIRS, TaskBroker, TaskEnd
 from ddviz.server.settings import (
     CacheSettings,
     ColumnsSettings,
@@ -954,6 +957,39 @@ def test_plot_data_refuses_bad_requests(client: TestClient) -> None:
     unknown = {**good, "filters": [{"column": "nope", "levels": ["a"]}]}
     assert client.post(f"/api/plot-data/{task}", json=unknown).status_code == 400
     assert client.post(f"/api/plot-data/{task + 99}", json=good).status_code == 404
+
+
+def test_plot_data_without_free_space_for_its_batches_is_refused(
+    tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file written a batch of its columns after another whose temporary files do not fit in the free space is 400 with why, and leaves no task's directory.
+
+    The task runs in this process, as a worker of the table's pool would,
+    so that its thresholds and the free space are this test's.
+    """
+    meta = _plot(client)["meta"]
+    run = TaskBroker.run
+
+    async def inline(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if not isinstance(task, PlotDataTask):
+            return await run(self, task, pool)
+        out = tmp_path / "run" / DIRS[pool] / "inline"
+        out.mkdir(parents=True)
+        await asyncio.to_thread(run_plot_data, task, out, lambda _: None)
+        return TaskEnd(1, out, {"type": "done"})
+
+    monkeypatch.setattr(TaskBroker, "run", inline)
+    monkeypatch.setattr(batchwrite, "BATCH_MIN_BYTES", 0)
+    usage = shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: usage._replace(free=1_000))
+    body = {"format": "parquet", "rows": "filtered", "columns": "all", "filters": [], "export": "t"}
+    refused = client.post(f"/api/plot-data/{meta['task']}", json=body)
+    assert refused.status_code == 400
+    assert re.fullmatch(
+        r"ディスクの空きが足りません（一時ファイルに \d+\.\d GB 要り、空きは 0\.0 GB）",
+        refused.json()["detail"],
+    )
+    assert list((tmp_path / "run" / "table").iterdir()) == []
 
 
 # A filter the overview is drawn with, and one the page adds while zoomed
