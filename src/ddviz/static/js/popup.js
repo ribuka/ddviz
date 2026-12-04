@@ -2,8 +2,9 @@
 // (plotmenu.js, axismenu.js, scalemenu.js, shapemenu.js, smoothmenu.js,
 // zonemenu.js, wrapmenu.js, columnmenu.js), and the popups that open under a
 // button (columns.js, filters.js, datamenu.js, saves.js): opening and closing
-// a popup, placing it in the window, and the items, headings and separators
-// of a menu.
+// a popup, placing it in the window, and the items, headings, separators and
+// typed integer fields of a menu.
+import { plainEnter } from "./keys.js";
 
 // The margin kept between a popup and the window's edges, in px.
 export const EDGE = 4;
@@ -130,4 +131,78 @@ export function menuSeparator() {
   const gap = document.createElement("div");
   gap.className = "scale-menu-separator";
   return gap;
+}
+
+// Returns a form.scale-menu-count of an integer typed in a menu: a draft
+// until Enter or its apply button, which closing the menu any other way drops.
+// `id` and `label` name its field, `value` is the number applied (null for
+// none); `parse(text)` returns the number of a text or null for a wrong one,
+// for which `error` shows beside the field and nothing is applied. A `note`
+// (or null) turns the form off and shows instead. `onApply` gets a valid
+// number.
+export function integerForm({ id, label: text, value, parse, error: message, note, onApply }) {
+  const form = document.createElement("form");
+  form.className = "scale-menu-count";
+  form.noValidate = true;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.id = id;
+  input.className = "scale-menu-count-input";
+  input.autocomplete = "off";
+  input.value = value === null ? "" : String(value);
+  const label = document.createElement("label");
+  label.htmlFor = input.id;
+  label.textContent = text;
+  const apply = document.createElement("button");
+  apply.type = "submit";
+  apply.className = "scale-menu-count-apply";
+  apply.textContent = "Apply";
+  const error = document.createElement("div");
+  error.className = "scale-menu-count-error";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const field = document.createElement("div");
+  field.className = "scale-menu-count-field";
+  field.append(label, input, apply);
+  form.append(field, error);
+
+  if (note) {
+    input.disabled = true;
+    apply.disabled = true;
+    error.textContent = note;
+    error.className = "scale-menu-count-note";
+    error.removeAttribute("role");
+    error.hidden = false;
+  }
+  input.addEventListener("input", () => {
+    if (!note) error.hidden = true;
+  });
+  const submit = () => {
+    if (note) return;
+    const parsed = parse(input.value);
+    if (parsed === null) {
+      error.textContent = message;
+      error.hidden = false;
+      // The error makes the menu taller: keep it in the window.
+      const menu = form.closest(".scale-menu");
+      if (menu) {
+        const { left, top } = menu.getBoundingClientRect();
+        placeAt(menu, left, top);
+      }
+      input.focus();
+      return;
+    }
+    onApply(parsed);
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submit();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (!plainEnter(event)) return;
+    event.preventDefault();
+    submit();
+  });
+  return form;
 }

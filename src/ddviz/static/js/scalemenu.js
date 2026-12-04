@@ -7,8 +7,7 @@
 // 2 to `plot.max_levels`; it is a draft until Enter or the apply button, and
 // closing the menu any other way drops it (as wrapmenu.js).
 import { COLOR_SETS, scale } from "./colorscale.js";
-import { plainEnter } from "./keys.js";
-import { menuHeading, menuItem, placeAt, Popup } from "./popup.js";
+import { integerForm, menuHeading, menuItem, Popup } from "./popup.js";
 import { SIZE_HEADING, SIZES } from "./shapemenu.js";
 
 // The fewest intervals (`ddviz.server.plotoptions.COLOR_BINS_MIN`).
@@ -50,71 +49,15 @@ export function parseColorBins(text, maxLevels) {
 // gradient); `maxLevels` the limit, or null before the page has it (the
 // form is then off, as with a limit under 2). `onApply` gets a valid number.
 function countForm(n, maxLevels, onApply) {
-  const form = document.createElement("form");
-  form.className = "scale-menu-count";
-  form.noValidate = true;
-  const input = document.createElement("input");
-  input.type = "text";
-  input.inputMode = "numeric";
-  input.id = "color-bins-input";
-  input.className = "scale-menu-count-input";
-  input.autocomplete = "off";
-  input.value = n === null ? "" : String(n);
-  const label = document.createElement("label");
-  label.htmlFor = input.id;
-  label.textContent = "区間数";
-  const apply = document.createElement("button");
-  apply.type = "submit";
-  apply.className = "scale-menu-count-apply";
-  apply.textContent = "Apply";
-  const error = document.createElement("div");
-  error.className = "scale-menu-count-error";
-  error.setAttribute("role", "alert");
-  error.hidden = true;
-  const field = document.createElement("div");
-  field.className = "scale-menu-count-field";
-  field.append(label, input, apply);
-  form.append(field, error);
-
-  const note = maxLevels === null ? NO_LIMIT_NOTE : maxLevels < COLOR_BINS_MIN ? LOW_LIMIT_NOTE : null;
-  if (note) {
-    input.disabled = true;
-    apply.disabled = true;
-    error.textContent = note;
-    error.className = "scale-menu-count-note";
-    error.removeAttribute("role");
-    error.hidden = false;
-  }
-  input.addEventListener("input", () => {
-    if (!note) error.hidden = true;
+  return integerForm({
+    id: "color-bins-input",
+    label: "区間数",
+    value: n,
+    parse: (text) => parseColorBins(text, maxLevels),
+    error: colorBinsError(maxLevels),
+    note: maxLevels === null ? NO_LIMIT_NOTE : maxLevels < COLOR_BINS_MIN ? LOW_LIMIT_NOTE : null,
+    onApply,
   });
-  const submit = () => {
-    if (note) return;
-    const value = parseColorBins(input.value, maxLevels);
-    if (value === null) {
-      error.textContent = colorBinsError(maxLevels);
-      error.hidden = false;
-      // The error makes the menu taller: keep it in the window.
-      const menu = form.closest(".scale-menu");
-      if (menu) {
-        const { left, top } = menu.getBoundingClientRect();
-        placeAt(menu, left, top);
-      }
-      input.focus();
-      return;
-    }
-    onApply(value);
-  };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    submit();
-  });
-  input.addEventListener("keydown", (event) => {
-    if (!plainEnter(event)) return;
-    event.preventDefault();
-    submit();
-  });
-  return form;
 }
 
 // Opens the menu at a right click; the number of intervals and the way to cut
