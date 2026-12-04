@@ -66,13 +66,13 @@ _BLOCK = "__ddviz_block"
 
 
 @dataclass(frozen=True)
-class _Names:
+class Names:
     """Names of the columns read beside the input's: none of the input's columns starts with `prefix`."""
 
     prefix: str
 
     @classmethod
-    def apart_from(cls, columns: Iterable[str]) -> _Names:
+    def apart_from(cls, columns: Iterable[str]) -> Names:
         """Return the names apart from `columns`."""
         prefix = "__ddviz_"
         while any(c.startswith(prefix) for c in columns):
@@ -95,7 +95,7 @@ class _Names:
 
 
 @dataclass(frozen=True)
-class _Key:
+class Key:
     """The key of the order on the scan of a plot's rows.
 
     Parameters
@@ -213,21 +213,42 @@ class _Segment:
     by_key: bool
 
 
-def _scan(task: PlotDataTask, read: list[str], joined: list[str], at: _Names) -> pl.LazyFrame:
-    """Return every row of the input: the row index, the key and the columns `read` as the conditions read them, a temporal key's physical value, the file's columns as `at` names them, and the map of the join.
-
-    The file's columns in the column cache share the scan of the
-    conditions' columns, the others are read from the source files
-    (`ddviz.compute.rowscan.scan_source`), beside them row for row. A
-    temporal key is sorted by its physical value: the conditions' number
-    (milliseconds as Float64) loses the nanoseconds of a datetime.
-    """
+def _condition_files(task: PlotDataTask, read: list[str]) -> dict[str, list[str]]:
+    """Return the files of the key and of the columns `read` the conditions read."""
     spec = task.spec
-    conditions = {c: spec.files[c] for c in dict.fromkeys([spec.x[0], *read])}
-    names = {c: at.out(i) for i, c in enumerate(task.columns)}
-    cached = [c for c in task.columns if c in task.parts]
-    shared = [c for c in cached if conditions.get(c, task.parts[c]) == task.parts[c]]
-    apart = [c for c in cached if c not in shared]
+    return {c: spec.files[c] for c in dict.fromkeys([spec.x[0], *read])}
+
+
+def scan_conditions(
+    task: PlotDataTask, read: list[str], at: Names, shared: dict[str, str] | None = None
+) -> pl.LazyFrame:
+    """Return every row of the input from the column cache: the row index, the key and the columns `read` as the conditions read them, and a temporal key's physical value.
+
+    A temporal key is sorted by its physical value (``at.key``): the
+    conditions' number (milliseconds as Float64) loses the nanoseconds of a
+    datetime.
+
+    Parameters
+    ----------
+    task : PlotDataTask
+        The spec, whose first X column is not the empty band, and the parts
+        of the columns in the column cache.
+    read : list of str
+        The columns the conditions read.
+    at : Names
+        The names of the columns read beside the input's.
+    shared : dict of str to str, optional
+        Columns of the file in the column cache read with the same scan,
+        each under the name given: their values as they are.
+
+    Returns
+    -------
+    polars.LazyFrame
+        The row index (`INDEX`), the columns, then those of `shared`.
+    """
+    shared = shared or {}
+    spec = task.spec
+    conditions = _condition_files(task, read)
     frame = scan_columns(
         {**conditions, **{c: task.parts[c] for c in shared}}, INDEX, numbers=False
     )
@@ -239,7 +260,23 @@ def _scan(task: PlotDataTask, read: list[str], joined: list[str], at: _Names) ->
     x = spec.x[0]
     if temporal_kind(schema[x]) is not None and x not in spec.categorical:
         numbers.append(pl.col(x).to_physical().alias(at.key))
-    frames = [frame.select(INDEX, *numbers, *(pl.col(c).alias(names[c]) for c in shared))]
+    return frame.select(INDEX, *numbers, *(pl.col(c).alias(n) for c, n in shared.items()))
+
+
+def _scan(task: PlotDataTask, read: list[str], joined: list[str], at: Names) -> pl.LazyFrame:
+    """Return every row of the input: the row index, the key and the columns `read` as the conditions read them, a temporal key's physical value, the file's columns as `at` names them, and the map of the join.
+
+    The file's columns in the column cache share the scan of the
+    conditions' columns (`scan_conditions`), the others are read from the
+    source files (`ddviz.compute.rowscan.scan_source`), beside them row for
+    row.
+    """
+    conditions = _condition_files(task, read)
+    names = {c: at.out(i) for i, c in enumerate(task.columns)}
+    cached = [c for c in task.columns if c in task.parts]
+    shared = [c for c in cached if conditions.get(c, task.parts[c]) == task.parts[c]]
+    apart = [c for c in cached if c not in shared]
+    frames = [scan_conditions(task, read, at, {c: names[c] for c in shared})]
     if apart:
         frames.append(
             scan_columns({c: task.parts[c] for c in apart}, numbers=False).select(
@@ -260,8 +297,23 @@ def _scan(task: PlotDataTask, read: list[str], joined: list[str], at: _Names) ->
     return frames[0] if len(frames) == 1 else pl.concat(frames, how="horizontal")
 
 
-def _key(task: PlotDataTask, rows: pl.LazyFrame, at: _Names) -> _Key:
-    """Return the key of the rows `rows` of the file (`_scan`), a categorical one's levels found among them."""
+def order_key(task: PlotDataTask, rows: pl.LazyFrame, at: Names) -> Key:
+    """Return the key of the rows `rows` of the file, read with the key's columns (`scan_conditions`), a categorical one's levels found among them.
+
+    Parameters
+    ----------
+    task : PlotDataTask
+        The spec, whose first X column is the key.
+    rows : polars.LazyFrame
+        The rows of the file.
+    at : Names
+        The names of the columns read beside the input's.
+
+    Returns
+    -------
+    Key
+        The key.
+    """
     column = task.spec.x[0]
     if column in task.spec.categorical:
         # Levels as the bands name them (`ddviz.compute.foundlevels`).
@@ -273,7 +325,7 @@ def _key(task: PlotDataTask, rows: pl.LazyFrame, at: _Names) -> _Key:
         # texts, streaming; the enum 1.1GB. A text not among the levels, of a
         # row the conditions drop, has none.
         value = text.cast(pl.Enum(levels), strict=False).to_physical().cast(pl.UInt32)
-        return _Key(value, value.is_null(), pl.UInt32, len(levels))
+        return Key(value, value.is_null(), pl.UInt32, len(levels))
     schema = rows.collect_schema()
     if at.key in schema:
         column = at.key
@@ -282,10 +334,10 @@ def _key(task: PlotDataTask, rows: pl.LazyFrame, at: _Names) -> _Key:
     dtype = schema[column]
     if dtype.is_float():
         missing = missing | ~value.is_finite()
-    return _Key(value, missing, dtype, None)
+    return Key(value, missing, dtype, None)
 
 
-def _bounds(rows: pl.LazyFrame, key: _Key, count: int) -> pl.Series:
+def _bounds(rows: pl.LazyFrame, key: Key, count: int) -> pl.Series:
     """Return values of the key, ascending, among the rows `rows` (about `count`) with a value: `BOUNDS` at most from a sample of `SAMPLE_ROWS` at most."""
     every = max(1, count // SAMPLE_ROWS)
     sample = (
@@ -302,7 +354,7 @@ def _bounds(rows: pl.LazyFrame, key: _Key, count: int) -> pl.Series:
     return sample.gather(picks).unique(maintain_order=True)
 
 
-def _bin(key: _Key, bounds: pl.Series) -> pl.Expr:
+def _bin(key: Key, bounds: pl.Series) -> pl.Expr:
     """Return the bin of a row: ``2i + 1`` for the value of bound ``i``, ``2i`` for the values between bounds ``i - 1`` and ``i``, ``2 * len(bounds) + 1`` for no value."""
     if len(bounds):
         # Bounds at or below the value.
@@ -313,7 +365,7 @@ def _bin(key: _Key, bounds: pl.Series) -> pl.Expr:
     return pl.when(key.missing).then(pl.lit(2 * len(bounds) + 1, pl.Int64)).otherwise(place)
 
 
-def _range(key: _Key, low: _Edge, high: _Edge) -> pl.Expr:
+def _range(key: Key, low: _Edge, high: _Edge) -> pl.Expr:
     """Return whether a row has a value of the key between the edges."""
     condition = ~key.missing
     if low.value is not None:
@@ -354,7 +406,7 @@ def _counted(found: dict, low: _Edge, high: _Edge, kind: str) -> _Group:
 
 
 def _groups(
-    rows: pl.LazyFrame, key: _Key, bounds: pl.Series, edges: tuple[_Edge, _Edge], size: _Size
+    rows: pl.LazyFrame, key: Key, bounds: pl.Series, edges: tuple[_Edge, _Edge], size: _Size
 ) -> list[_Group]:
     """Return the groups of the rows `rows`, between `edges`, by the bins of `bounds` (`_bin`), in order, the rows of no value last."""
     low, high = edges
@@ -382,7 +434,7 @@ def _fits(group: _Group, budget: tuple[int, int]) -> bool:
 
 def _refined(
     rows: pl.LazyFrame,
-    key: _Key,
+    key: Key,
     groups: list[_Group],
     size: _Size,
     budget: tuple[int, int],
@@ -429,7 +481,7 @@ def _merged(condition: pl.Expr, groups: list[_Group], by_key: bool) -> _Segment:
 
 
 def _split(
-    rows: pl.LazyFrame, key: _Key, group: _Group, size: _Size, budget: tuple[int, int]
+    rows: pl.LazyFrame, key: Key, group: _Group, size: _Size, budget: tuple[int, int]
 ) -> list[_Segment]:
     """Return the segments of a group of one value of the key, or of no value: runs of blocks of row indices, in row order.
 
@@ -457,7 +509,7 @@ def _apart(group: _Group, budget: tuple[int, int]) -> _Group | None:
 
 
 def _segments(
-    rows: pl.LazyFrame, key: _Key, size: _Size, budget: tuple[int, int], total: int
+    rows: pl.LazyFrame, key: Key, size: _Size, budget: tuple[int, int], total: int
 ) -> list[_Segment]:
     """Return the segments of the rows `rows` of the file, in the file's order.
 
@@ -486,7 +538,7 @@ def _segments(
 
 
 def _read(
-    frame: pl.LazyFrame, conditions: list[pl.Expr], key: _Key, segment: _Segment
+    frame: pl.LazyFrame, conditions: list[pl.Expr], key: Key, segment: _Segment
 ) -> pl.DataFrame:
     """Return the rows of a segment, in the file's order: by the key, then by row index.
 
@@ -511,7 +563,7 @@ def _sizes(
     rows: pl.LazyFrame,
     joined: list[str],
     total: int,
-    at: _Names,
+    at: Names,
 ) -> tuple[_Size, int | None]:
     """Return the bytes of a row of the file but those of the values of variable size of the columns a join added, and the mean of those.
 
@@ -540,7 +592,7 @@ def _pieces(
     joined: list[str],
     size: _Size,
     budget: tuple[int, int],
-    at: _Names,
+    at: Names,
 ) -> Iterator[pl.DataFrame]:
     """Yield the tables of the rows of a segment read, cut within `budget` by the bytes of each row, those of the values of variable size a join added counted for the row.
 
@@ -571,7 +623,7 @@ def _pieces(
         start = end
 
 
-def _table(task: PlotDataTask, found: pl.DataFrame, joined: list[str], at: _Names) -> pl.DataFrame:
+def _table(task: PlotDataTask, found: pl.DataFrame, joined: list[str], at: Names) -> pl.DataFrame:
     """Return the table of rows read of a segment: the row index, then the file's columns, those a join added read through it."""
     name = index_name(task.columns)
     names = {at.out(i): c for i, c in enumerate(task.columns) if c not in joined}
@@ -613,11 +665,11 @@ def write_in_key_order(
     """
     added = task.source.joined.columns if task.source.joined is not None else {}
     joined = [c for c in task.columns if c not in task.parts and c in added]
-    at = _Names.apart_from([task.spec.x[0], *read, *task.columns])
+    at = Names.apart_from([task.spec.x[0], *read, *task.columns])
     frame = _scan(task, read, joined, at)
     total = frame.select(pl.len()).collect().item()
     rows = frame.filter(*conditions) if conditions else frame
-    key = _key(task, rows, at)
+    key = order_key(task, rows, at)
     size, joined_mean = _sizes(task, frame, rows, joined, total, at)
     # A CSV's chunk for either format: half of it for Parquet, as its
     # sink holds two chunks, read every row twice as often and took 2.3 to

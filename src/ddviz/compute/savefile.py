@@ -328,26 +328,47 @@ def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None])
     chunk are kept only until the next is cut, to keep a row group across
     the two within the budget (`_across`).
     """
-    sizes: list[int] = []
-    most = PARQUET_ROW_GROUP_ROWS
-    before = None
     budget, max_rows = chunk_budget("parquet")
-    for chunk, held in chunks.cuts(budget, max_rows):
-        if sizes:
-            # The chunk before is not the last one.
-            most = min(most, sizes[-1])
-            if before is not None and held is not None:
-                most = _across(before, held, most, budget)
-        sizes.append(len(chunk))
-        before = None if held is None else held[-PARQUET_ROW_GROUP_ROWS:]
-        del chunk, held
-    del before
+
+    def cuts() -> Iterator[tuple[int, np.ndarray | None]]:
+        """Yield the rows of each chunk and their bytes, the chunk's rows let go before the next is cut."""
+        for chunk, held in chunks.cuts(budget, max_rows):
+            rows = len(chunk)
+            del chunk
+            yield rows, held
+
+    sizes, group = _row_groups(cuts(), budget)
     starts = itertools.accumulate(sizes[:-1], initial=0)
     tables = chunks.tables(
         chunks.rows.slice(start, rows).collect()
         for start, rows in zip(starts, sizes, strict=True)
     )
-    _write_parquet_tables(tables, path, _row_group_rows(sizes, most), chunks.total, received)
+    _write_parquet_tables(tables, path, group, chunks.total, received)
+
+
+def _row_groups(
+    cuts: Iterable[tuple[int, np.ndarray | None]], budget: int
+) -> tuple[list[int], int | None]:
+    """Return the rows of each chunk of a Parquet file and the rows of its row groups (`_row_group_rows`).
+
+    `cuts` gives the rows of each chunk, in order, with the bytes of each
+    row, or None when every row has the same bytes; the bytes of a chunk
+    are kept only until the next one comes, to keep a row group across the
+    two within `budget` (`_across`).
+    """
+    sizes: list[int] = []
+    most = PARQUET_ROW_GROUP_ROWS
+    before = None
+    for rows, held in cuts:
+        if sizes:
+            # The chunk before is not the last one.
+            most = min(most, sizes[-1])
+            if before is not None and held is not None:
+                most = _across(before, held, most, budget)
+        sizes.append(rows)
+        before = None if held is None else held[-PARQUET_ROW_GROUP_ROWS:]
+        del held
+    return sizes, _row_group_rows(sizes, most)
 
 
 def _write_parquet_tables(
