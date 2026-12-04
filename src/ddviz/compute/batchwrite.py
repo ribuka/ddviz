@@ -65,7 +65,7 @@ class BatchPlan:
         its values of variable size besides.
     rows : dict of str to int
         The rows each column is read from: those of the joined table for a
-        column of it, those of the input for another.
+        column of it, those of the input for another (`_joined` included).
     """
 
     bytes: dict[str, float]
@@ -83,11 +83,16 @@ def _joined(task: PlotDataTask) -> list[str]:
 
 
 def _row_counts(task: PlotDataTask) -> dict[str, int]:
-    """Return the rows each column of the file is read from (`BatchPlan.rows`)."""
+    """Return the rows each column of the file is read from (`BatchPlan.rows`).
+
+    `_joined` (a column of no column of the joined table) is made from the
+    map, a row of the input each: its rows are those of the input.
+    """
     rows = sum(task.source.rows)
-    joined = _joined(task)
-    right = sum(task.source.joined.source.rows) if joined else 0
-    return {c: right if c in joined else rows for c in task.columns}
+    joined = task.source.joined
+    right = [c for c in _joined(task) if joined.columns[c] is not None]
+    count = sum(joined.source.rows) if right else 0
+    return {c: count if c in right else rows for c in task.columns}
 
 
 def _means(task: PlotDataTask, rows: int) -> dict[str, float]:

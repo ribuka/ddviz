@@ -269,8 +269,8 @@ def test_chunks_and_row_groups_of_batches_are_within_the_budget(
     assert all(h <= most or rows == 1 for h, rows in zip(held, groups, strict=True))
 
 
-def _plan_task(tmp_path: Path, right_rows: int) -> PlotDataTask:
-    """Return a task of 1,000 rows of x (cache) and of a text of 4 bytes read through a join by keys to a table of `right_rows` rows."""
+def _plan_task(tmp_path: Path, right_rows: int, columns: tuple[str, ...] = ("x", "name")) -> PlotDataTask:
+    """Return a task of 1,000 rows of `columns` of x (cache), a text of 4 bytes read through a join by keys to a table of `right_rows` rows, and `_joined` (not converted)."""
     n = 1_000
     path = tmp_path / "left.parquet"
     pl.DataFrame({"x": np.arange(n, dtype=np.float64), "y": np.ones(n)}).write_parquet(path)
@@ -280,14 +280,14 @@ def _plan_task(tmp_path: Path, right_rows: int) -> PlotDataTask:
     maps = tmp_path / f"map-{right_rows}.parquet"
     pl.DataFrame({MAP_COLUMN: pl.Series(range(n), dtype=pl.UInt64)}).write_parquet(maps)
     joined = JoinedFiles(
-        {"name": "name"},
+        {"name": "name", "_joined": None},
         [str(maps)],
         {},
         SourceFiles([str(right)], found["rows"], str(schema), {"name": "String"}, {}),
     )
     source = SourceFiles([str(path)], [n], "", {}, {}, joined)
     spec = _spec(path, "x", ("x", "y"))
-    return PlotDataTask("csv", "filtered", ["x", "name"], {"x": [str(path)]}, source, "token", spec)
+    return PlotDataTask("csv", "filtered", list(columns), {"x": [str(path)]}, source, "token", spec)
 
 
 def test_a_plan_is_made_only_for_columns_within_a_batch_and_large_values(
@@ -314,6 +314,25 @@ def test_a_plan_is_made_only_for_columns_within_a_batch_and_large_values(
     # The joined table's rows take the column beyond a batch: 1,001 rows
     # of 12 bytes.
     assert batch_plan(_plan_task(tmp_path, 1_001)) is None
+
+
+def test_joined_is_counted_on_the_rows_of_the_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_joined`, made from the map a row of the input each, is counted on the input's rows, not on those of the joined table."""
+    # 1,000 rows of x and of _joined (8 + 4 bytes): 20,000 bytes.
+    monkeypatch.setattr(batchwrite, "BATCH_BYTES", 12_000)
+    monkeypatch.setattr(batchwrite, "BATCH_MIN_BYTES", 20_000)
+    for right_rows in (2_000, 10):
+        plan = batch_plan(_plan_task(tmp_path, right_rows, ("x", "_joined")))
+        assert plan is not None
+        assert plan.rows == {"x": 1_000, "_joined": 1_000}
+    # Within a batch only on the input's rows: 10 rows of the joined table
+    # would take it within 11,999 bytes.
+    monkeypatch.setattr(batchwrite, "BATCH_BYTES", 11_999)
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    assert batch_plan(_plan_task(alone, 10, ("_joined",))) is None
 
 
 def _cleanup_task(tmp_path: Path) -> PlotDataTask:
