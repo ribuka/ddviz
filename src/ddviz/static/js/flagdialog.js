@@ -7,6 +7,7 @@
 // applies the settings.
 import { reconcile, referencedColumns } from "./drawfile.js";
 import { columnOperators, flagBody, flagName, flagTexts } from "./flagtexts.js";
+import { sendFlag } from "./flagsend.js";
 import { FlagValues } from "./flagvalues.js";
 import { plainEnter } from "./keys.js";
 import { errorText } from "./notice.js";
@@ -264,21 +265,15 @@ export class FlagDialog {
     this.sending = true;
     this.createButton.disabled = true;
     try {
-      const response = await fetch("/api/flags", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      await sendFlag({
+        dialog: this.dialog,
+        path: "/api/flags",
         body: flagBody({ column: this.column.name, op: this.op.value, value, labels: typed ? labels : null, name }),
+        error: this.error,
+        isCurrent: () => mine === this.generation,
+        made: async (response) => (await response.json()).name,
+        created: (made) => this.created(made),
       });
-      if (mine !== this.generation) return;
-      if (!response.ok) {
-        this.error.textContent = errorText(await response.text(), response.status);
-        return;
-      }
-      const made = (await response.json()).name;
-      this.dialog.close();
-      await this.created(made);
-    } catch (error) {
-      if (mine === this.generation) this.error.textContent = error.message;
     } finally {
       this.sending = false;
       if (mine === this.generation) this.update();

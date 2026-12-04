@@ -5,8 +5,8 @@
 // selection…` of the plot's menu (plotmenu.js) and from the `F` button of
 // the selection table's bar (table.js).
 import { labelsError } from "./flagdialog.js";
+import { sendFlag } from "./flagsend.js";
 import { plainEnter } from "./keys.js";
-import { errorText } from "./notice.js";
 
 // What the button of the table's bar is read as, and its title when it can
 // be pressed.
@@ -177,21 +177,15 @@ export class SelectionFlagDialog {
     this.error.textContent = "";
     this.update();
     try {
-      const response = await fetch("/api/flags/selection", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      await sendFlag({
+        dialog: this.dialog,
+        path: "/api/flags/selection",
         body: JSON.stringify(body),
+        error: this.error,
+        isCurrent: () => mine === this.generation,
+        made: (response) => response.json(),
+        created: (made) => this.created(made),
       });
-      if (mine !== this.generation) return;
-      if (!response.ok) {
-        this.error.textContent = errorText(await response.text(), response.status);
-        return;
-      }
-      const made = await response.json();
-      this.dialog.close();
-      await this.created(made);
-    } catch (error) {
-      if (mine === this.generation) this.error.textContent = error.message;
     } finally {
       this.sending = false;
       this.answered();
