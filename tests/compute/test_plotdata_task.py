@@ -82,6 +82,11 @@ def _chunk(file_format: str, order: str, value: int) -> int:
     return value // 2 if file_format == "parquet" and order == "row" else value
 
 
+def _written(messages: list[dict]) -> list[int]:
+    """Return the rows written of each progress message of the step that writes the rows (``write``)."""
+    return [m["done"] for m in messages if m["step"] == "write"]
+
+
 def _indexed(frame: pl.DataFrame) -> pl.DataFrame:
     """Return a frame with its row index first, as the file names it."""
     return frame.with_row_index("index")
@@ -319,7 +324,7 @@ def test_rows_are_in_the_order_of_x_cut_into_ranges(
     messages: list[dict] = []
     saved = _export(tmp_path, spec, rows="filtered", file_format=file_format, messages=messages)
     assert saved.equals(_in_key_order(_indexed(frame)))
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     chunks = [b - a for a, b in itertools.pairwise(done)]
     assert sum(chunks) == n
     assert max(chunks) <= 128
@@ -468,7 +473,7 @@ def test_columns_of_the_cache_the_source_files_and_a_join_follow_their_rows_in_t
     assert saved.equals(expected)
     # Several segments, each table within the budget: the row index and 5
     # columns, besides the texts.
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     tables = [b - a for a, b in itertools.pairwise(done)]
     assert sum(tables) == n
     sizes = (
@@ -577,13 +582,50 @@ def test_chunks_write_the_same_file_and_report_progress(
     )
     assert chunked.equals(whole)
     assert all(m["export"] == "token" and m["stage"] == "export" for m in messages)
+    assert messages[0]["step"] == "rows"
     assert "total" not in messages[0]
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     rows = _chunk(file_format, order, 14)
     assert whole.height > 2 * rows
-    # One message when the rows are counted, then one for each chunk.
+    # One message before the first chunk is written, then one for each chunk.
     assert done == [*range(0, whole.height, rows), whole.height]
-    assert all(m["total"] == whole.height for m in messages[1:])
+    assert all(m["total"] == whole.height for m in messages if "total" in m)
+
+
+@pytest.mark.parametrize(
+    ("order", "file_format", "steps"),
+    [
+        ("row", "parquet", ["rows", "cut", "write"]),
+        ("row", "csv", ["rows", "write"]),
+        ("key", "parquet", ["rows", "ranges", "write"]),
+    ],
+)
+def test_progress_says_the_step_of_the_export(
+    tmp_path: Path,
+    scatter_spec: ScatterSpec,
+    monkeypatch: pytest.MonkeyPatch,
+    order: str,
+    file_format: str,
+    steps: list[str],
+) -> None:
+    """Every progress message says its step, in order; ``cut`` and ``write`` count from 0 up to the rows written, a message for each chunk, and the other steps count nothing."""
+    monkeypatch.setattr(savefile, "MAX_CHUNK_ROWS", 14)
+    messages: list[dict] = []
+    saved = _export(
+        tmp_path, _ordered(scatter_spec, order), file_format=file_format, messages=messages
+    )
+    assert [step for step, _ in itertools.groupby(m["step"] for m in messages)] == steps
+    counting = {"cut", "write"}
+    assert all(("done" in m) == ("total" in m) == (m["step"] in counting) for m in messages)
+    for step in counting & set(steps):
+        found = [m for m in messages if m["step"] == step]
+        done = [m["done"] for m in found]
+        assert done[0] == 0
+        assert done[-1] == saved.height
+        assert done == sorted(done)
+        # Three chunks or more.
+        assert len(set(done)) >= 4
+        assert all(m["total"] == saved.height for m in found)
 
 
 @pytest.mark.parametrize("order", ["key", "row"])
@@ -617,7 +659,7 @@ def test_long_texts_make_chunks_of_fewer_rows(
     messages: list[dict] = []
     saved = _export(tmp_path, _ordered(spec, order), file_format=file_format, messages=messages)
     assert saved.drop("index").equals(frame)
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     row_bytes = [4 * savefile.VALUE_BYTES + len(t) for t in texts]
     chunks = [row_bytes[a:b] for a, b in itertools.pairwise(done)]
     assert sum(len(c) for c in chunks) == n
@@ -655,7 +697,7 @@ def test_a_row_group_of_many_columns_is_within_the_first_chunk(
     saved = _export(tmp_path, _ordered(spec, order), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
     # Before the second chunk, the rows of the first.
-    first = messages[2]["done"]
+    first = _written(messages)[1]
     assert 0 < first < n
     (file,) = tmp_path.glob("data-*/data.parquet")
     meta = pq.ParquetFile(file).metadata
@@ -774,7 +816,7 @@ def test_a_row_group_across_two_chunks_is_within_a_chunk(
     messages: list[dict] = []
     saved = _export(tmp_path, _in_row_order(spec), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     # Chunks of 4, 3 and 3 rows: a row group of 3 rows would hold rows 3 to 5.
     assert [b - a for a, b in itertools.pairwise(done)] == [4, 3, 3]
     row_bytes = [4 * savefile.VALUE_BYTES + n for n in lengths]
@@ -832,7 +874,7 @@ def test_a_row_far_larger_than_the_others_makes_a_row_group_for_each_chunk(
     messages: list[dict] = []
     saved = _export(tmp_path, _in_row_order(spec), rows="filtered", messages=messages)
     assert saved.drop("index").equals(frame)
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     chunks = [b - a for a, b in itertools.pairwise(done)]
     # The long text is a chunk of its own.
     assert 1 in chunks[:-1]
@@ -889,7 +931,7 @@ def test_texts_inside_nested_values_count_in_a_chunk(
         tmp_path, _ordered(spec, order), columns=["x", "y", "t"], source=source, messages=messages
     )
     assert saved.drop("index").equals(frame)
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     sizes = [b - a for a, b in itertools.pairwise(done)]
     assert sum(sizes) == n
     # A row holds more than 1 KiB of text, and less than 1 KiB and 64 bytes.
@@ -1122,7 +1164,7 @@ def test_a_chunk_with_nested_values_is_written_in_pieces(
     messages: list[dict] = []
     chunked = _export_csv(tmp_path, frame, messages=messages)
     assert chunked == whole
-    done = [m["done"] for m in messages[1:]]
+    done = _written(messages)
     sizes = [b - a for a, b in itertools.pairwise(done)]
     assert done[0] == 0
     assert sum(sizes) == n

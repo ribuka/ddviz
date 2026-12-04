@@ -20,7 +20,7 @@ the key's order spread over every row of the input.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -28,6 +28,7 @@ import numpy as np
 import polars as pl
 
 from ddviz.compute.aggregate import INDEX
+from ddviz.compute.progress import ExportProgress
 from ddviz.compute.rowscan import scan_source
 from ddviz.compute.rowsread import ColumnReader, joined_found
 from ddviz.compute.savefile import (
@@ -641,8 +642,7 @@ def write_in_key_order(
     conditions: list[pl.Expr],
     read: list[str],
     path: Path,
-    counted: Callable[[int], None],
-    received: Callable[[int], None],
+    progress: ExportProgress,
 ) -> None:
     """Write the rows of a plot's file to save sorted by the first X column, then by row index, the rows without a value last.
 
@@ -658,10 +658,9 @@ def write_in_key_order(
         The columns the conditions read.
     path : pathlib.Path
         The file to write.
-    counted : callable
-        Called with the rows of the file, once they are counted.
-    received : callable
-        Called as `ddviz.compute.savefile.write_tables` calls it.
+    progress : ExportProgress
+        Told when the ranges are found (``ranges``), then of the rows
+        written (``write``).
     """
     added = task.source.joined.columns if task.source.joined is not None else {}
     joined = [c for c in task.columns if c not in task.parts and c in added]
@@ -669,6 +668,7 @@ def write_in_key_order(
     frame = _scan(task, read, joined, at)
     total = frame.select(pl.len()).collect().item()
     rows = frame.filter(*conditions) if conditions else frame
+    progress.ranges()
     key = order_key(task, rows, at)
     size, joined_mean = _sizes(task, frame, rows, joined, total, at)
     # A CSV's chunk for either format: half of it for Parquet, as its
@@ -681,7 +681,7 @@ def write_in_key_order(
         _Segment(pl.lit(False), 0, -1, 0, 0, False)
     ]
     written = sum(s.rows for s in segments)
-    counted(written)
+    progress.counted(written)
 
     def tables() -> Iterator[pl.DataFrame]:
         """Yield the tables of each segment."""
@@ -695,4 +695,4 @@ def write_in_key_order(
     # The largest row is unknown with values of variable size a join added:
     # a row group for each table, within the budget (`_pieces`).
     most = max(s.most for s in segments) if joined_mean is None else None
-    write_tables(tables(), len(segments), written, most, path, task.file_format, received)
+    write_tables(tables(), len(segments), written, most, path, task.file_format, progress.write)

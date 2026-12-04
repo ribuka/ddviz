@@ -79,7 +79,7 @@ def test_a_save_shows_its_progress_and_is_cancelled_from_its_toast(app_page: Pag
     expect(toast).to_have_count(1)
     expect(toast).to_have_attribute("role", "status")
     expect(toast.locator(".save-name")).to_have_text("CSV を書き出しています")
-    expect(toast.locator(".save-status")).to_have_text("書き出す行を数えています…")
+    expect(toast.locator(".save-status")).to_have_text("書く行を選んでいます…")
     assert toast.locator("progress").get_attribute("value") is None
     token = started.value.post_data_json["export"]
     route = held_one(page, held)

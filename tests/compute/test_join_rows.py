@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import itertools
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -80,9 +81,15 @@ def _key_parts(table: _Table, keys: list[str], folder: Path) -> dict[str, list[s
 
 
 def _write(
-    tmp_path: Path, left: _Table, right: _Table, keys: list[tuple[str, str]], columns: str, file_format: str
+    tmp_path: Path,
+    left: _Table,
+    right: _Table,
+    keys: list[tuple[str, str]],
+    columns: str,
+    file_format: str,
+    messages: list[dict] | None = None,
 ) -> pl.DataFrame:
-    """Run the join task and then the rows of both tables; return the file read back, a CSV as texts."""
+    """Run the join task and then the rows of both tables; return the file read back, a CSV as texts, the progress messages put in `messages`."""
     pairs = [{"left": a, "right": b} for a, b in keys]
     maps = [str(tmp_path / "maps" / f"{i}.parquet") for i in range(len(left.files.rows))]
     if not (tmp_path / "maps").exists():
@@ -117,12 +124,15 @@ def _write(
         right.files,
         "token",
     )
-    messages: list[dict] = []
+    if messages is None:
+        messages = []
     run_join_rows(task, out, messages.append)
     file = out / read_manifest(out)["file"]
     assert sorted(p.name for p in out.iterdir()) == sorted(["manifest.json", file.name])
     total = messages[-1]["total"]
-    assert messages[-1] == {"type": "progress", "stage": "export", "export": "token", "done": total, "total": total}
+    assert messages[-1] == {
+        "type": "progress", "stage": "export", "export": "token", "step": "write", "done": total, "total": total
+    }
     if file_format == "csv":
         content = file.read_bytes()
         assert content.startswith("﻿".encode())
@@ -288,6 +298,27 @@ def test_columns_named_as_the_internal_ones_keep_their_values(tmp_path: Path, fi
     order = ["_joined", "index", "index_joined", "__ddviz_left", "k", "__ddviz_right", "__ddviz_left_joined"]
     found = _write(tmp_path, left, right, keys, "all", file_format)
     _check(found, _expected(left, right, keys, names, order), file_format)
+
+
+def test_progress_says_the_step_of_the_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tables: tuple[_Table, _Table]
+) -> None:
+    """Every progress message of a Parquet file says its step, in order: ``rows``, then ``cut`` and ``write``, which count from 0 up to the rows written, a message for each chunk."""
+    monkeypatch.setattr(savefile, "MAX_CHUNK_ROWS", 6)
+    left, right = tables
+    messages: list[dict] = []
+    found = _write(tmp_path, left, right, CASES["one"], "key", "parquet", messages)
+    assert [step for step, _ in itertools.groupby(m["step"] for m in messages)] == ["rows", "cut", "write"]
+    assert "done" not in messages[0]
+    assert "total" not in messages[0]
+    for step in ["cut", "write"]:
+        done = [m["done"] for m in messages if m["step"] == step]
+        assert done[0] == 0
+        assert done[-1] == found.height
+        assert done == sorted(done)
+        # Three chunks or more.
+        assert len(set(done)) >= 4
+        assert all(m["total"] == found.height for m in messages if m["step"] == step)
 
 
 @pytest.mark.parametrize("columns", ["key", "all"])

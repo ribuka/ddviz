@@ -16,7 +16,6 @@ same order.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
@@ -26,7 +25,7 @@ from ddviz.compute.axisposition import on_axis
 from ddviz.compute.batchwrite import batch_plan, key_order, write_in_batches
 from ddviz.compute.keyorder import write_in_key_order
 from ddviz.compute.missing import drawn_conditions
-from ddviz.compute.progress import Emit
+from ddviz.compute.progress import Emit, ExportProgress
 from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import VALUE_BYTES, index_name, write_rows
@@ -121,13 +120,12 @@ def _write_in_row_order(
     read: list[str],
     out: Path,
     path: Path,
-    counted: Callable[[int], None],
-    received: Callable[[int], None],
+    progress: ExportProgress,
 ) -> None:
     """Write the rows of the file in row order (`ddviz.compute.savefile.write_rows`), read by their row indices a chunk after another (`ColumnReader`)."""
     indices = _indices(task, conditions, read, out)
     total = indices.select(pl.len()).collect().item()
-    counted(total)
+    progress.counted(total)
     reader = ColumnReader(task.source, task.parts, task.columns)
     name = index_name(task.columns)
 
@@ -146,7 +144,9 @@ def _write_in_row_order(
     # Every value counts VALUE_BYTES, the row index too; texts, binaries and
     # nested values count their bytes besides.
     fixed = VALUE_BYTES * (len(task.columns) + 1)
-    write_rows(indices, total, fixed, read_chunk, path, task.file_format, received)
+    write_rows(
+        indices, total, fixed, read_chunk, path, task.file_format, progress.cut, progress.write
+    )
     (out / "rows.parquet").unlink(missing_ok=True)
 
 
@@ -163,19 +163,18 @@ def _write(
     task: PlotDataTask,
     out: Path,
     path: Path,
-    counted: Callable[[int], None],
-    received: Callable[[int], None],
+    progress: ExportProgress,
 ) -> str | None:
     """Write the rows of the file: a batch of its columns after another for many columns of large values (`ddviz.compute.batchwrite`), else a chunk of its rows after another; return why it was refused, or None once written."""
     conditions, read = _row_conditions(task)
     plan = batch_plan(task)
     if plan is not None:
         order = _order(task, conditions, read, out)
-        return write_in_batches(task, plan, order, out, path, counted, received)
+        return write_in_batches(task, plan, order, out, path, progress)
     if task.spec.x[0] == ONE_BAND:
-        _write_in_row_order(task, conditions, read, out, path, counted, received)
+        _write_in_row_order(task, conditions, read, out, path, progress)
     else:
-        write_in_key_order(task, conditions, read, path, counted, received)
+        write_in_key_order(task, conditions, read, path, progress)
     return None
 
 
@@ -187,10 +186,11 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     layer's): no result's directory is read, so a result or a layer
     replaced meanwhile changes nothing.
 
-    Progress messages carry the stage ``"export"`` and the task's
-    ``export``; once the rows are counted, also ``done`` and ``total``,
-    the rows written (for a Parquet file, those the sink received) and to
-    write. A file written a batch of its columns after another whose
+    Progress messages say the step the task is in (`ExportProgress`):
+    ``rows`` first; then, in row order, ``cut`` for a Parquet file and
+    ``write``; in the order of X, ``ranges`` and ``write``; a batch of the
+    columns after another, ``batches`` and ``write``. A file written a
+    batch of its columns after another whose
     temporary files would not fit in the free space is not written: the
     manifest says why (``refused``) instead of naming a file.
 
@@ -204,22 +204,11 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     emit : callable
         Receives progress messages.
     """
-    progress = {"type": "progress", "stage": "export", "export": task.export}
-    emit(progress)
-    total = 0
-
-    def counted(rows: int) -> None:
-        """Report the rows of the file, none written yet."""
-        nonlocal total
-        total = rows
-        emit({**progress, "done": 0, "total": total})
-
-    def received(done: int) -> None:
-        """Report the rows written so far."""
-        emit({**progress, "done": done, "total": total})
-
+    progress = ExportProgress(emit, task.export)
+    progress.rows()
     file = f"data.{task.file_format}"
-    refusal = _write(task, out, out / file, counted, received)
+    refusal = _write(task, out, out / file, progress)
+
     if refusal is None:
         write_manifest(out, {"kind": "plot_data", "file": file})
     else:

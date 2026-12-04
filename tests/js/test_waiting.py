@@ -30,19 +30,19 @@ def test_a_waiting_task_says_what_it_waits_for_and_how_long(js_page: Page) -> No
     ]
 
 
-def test_an_export_waiting_says_so_in_its_toast_until_it_counts(js_page: Page) -> None:
-    """The save of an export that waits shows the wait; its next progress shows the counting again."""
+def test_an_export_waiting_says_so_in_its_toast_until_it_runs(js_page: Page) -> None:
+    """The save of an export that waits shows the wait; its next progress shows its step."""
     texts = js_page.evaluate(
         """async () => {
           const { Saves, saveText } = await import("/static/js/saves.js");
-          const save = { id: "e1", format: "csv", state: "counting", done: 0, total: 0 };
+          const save = { id: "e1", format: "csv", state: "preparing", step: "rows", done: 0, total: 0 };
           const saves = { exporting: save, update() {} };
           const seen = [];
           for (const message of [
             { type: "progress", stage: "waiting_slot", seconds: 2, export: "e1" },
             { type: "progress", stage: "waiting_memory", seconds: 5, export: "e1" },
             { type: "progress", stage: "waiting_slot", seconds: 1, export: "other" },
-            { type: "progress", stage: "export", export: "e1" },
+            { type: "progress", stage: "export", export: "e1", step: "rows" },
           ]) {
             Saves.prototype.exportProgress.call(saves, message);
             seen.push(saveText(save, true));
@@ -54,5 +54,5 @@ def test_an_export_waiting_says_so_in_its_toast_until_it_counts(js_page: Page) -
         "Waiting for other users' tasks… (2 s)",
         "Waiting for free memory… (5 s)",
         "Waiting for free memory… (5 s)",
-        "書き出す行を数えています…",
+        "書く行を選んでいます…",
     ]

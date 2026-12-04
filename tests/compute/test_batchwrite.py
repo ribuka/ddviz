@@ -257,7 +257,7 @@ def test_chunks_and_row_groups_of_batches_are_within_the_budget(
     each = [4 * savefile.VALUE_BYTES + len(s) for s in frame["s"]]
     most, _ = savefile.chunk_budget(file_format)
     if file_format == "csv":
-        done = [m["done"] for m in messages if "done" in m]
+        done = [m["done"] for m in messages if m["step"] == "write"]
         groups = [b - a for a, b in itertools.pairwise(done)]
     else:
         meta = pq.ParquetFile(file).metadata
@@ -267,6 +267,38 @@ def test_chunks_and_row_groups_of_batches_are_within_the_budget(
     assert sum(groups) == n
     assert len(groups) > 3
     assert all(h <= most or rows == 1 for h, rows in zip(held, groups, strict=True))
+
+
+@pytest.mark.parametrize("file_format", ["csv", "parquet"])
+def test_progress_says_the_step_of_a_file_written_a_batch_after_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_format: str
+) -> None:
+    """Every progress message says its step, in order: ``rows``, ``batches``, counting the batches written from 0 to all, then ``write``, counting the rows from 0 to all."""
+    n = 400
+    frame = pl.DataFrame({"x": np.arange(n, dtype=np.float64), "y": np.ones(n), "s": ["abc"] * n})
+    path = tmp_path / "three.parquet"
+    frame.write_parquet(path)
+    spec = _drawn(tmp_path, _spec(path, "x", ("x", "y")), "filtered")
+    columns = ["x", "y", "s"]
+    source = SourceFiles([str(path)], [n], "", {}, {})
+    task = PlotDataTask(
+        file_format, "filtered", columns, {c: [str(path)] for c in columns}, source, "token", spec
+    )
+    monkeypatch.setattr(batchwrite, "BATCH_MIN_BYTES", 0)
+    # A batch for each column: each holds 400 values of 8 bytes, and 3 bytes
+    # more of texts, within 5,000 bytes; two do not.
+    monkeypatch.setattr(batchwrite, "BATCH_BYTES", 5_000)
+    messages: list[dict] = []
+    out = tmp_path / "out"
+    out.mkdir()
+    run_plot_data(task, out, messages.append)
+    assert [s for s, _ in itertools.groupby(m["step"] for m in messages)] == ["rows", "batches", "write"]
+    assert all(("done" in m) == ("total" in m) == (m["step"] != "rows") for m in messages)
+    batches = [(m["done"], m["total"]) for m in messages if m["step"] == "batches"]
+    assert batches == [(0, 3), (1, 3), (2, 3), (3, 3)]
+    written = [(m["done"], m["total"]) for m in messages if m["step"] == "write"]
+    assert written[0] == (0, n)
+    assert written[-1] == (n, n)
 
 
 def _plan_task(tmp_path: Path, right_rows: int, columns: tuple[str, ...] = ("x", "name")) -> PlotDataTask:
