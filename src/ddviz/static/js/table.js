@@ -52,6 +52,13 @@ export class SelectionTable {
     // Opens the menu of the save under the button; set by the app
     // (`datamenu.js`, `openSelectionDataMenu`).
     this.onSave = () => {};
+    // Opens the dialog of a flag of the selected rows; set by the app
+    // (`selectionflagdialog.js`), which turns it off with its reason.
+    this.flag = root.querySelector(".table-flag");
+    this.onFlag = () => {};
+    // Called when the rows shown change (`show`): the app follows them with
+    // the flag button.
+    this.onRows = () => {};
     // Shown while the server refuses the pages: the plot's data is being
     // written in the table's pool (409 `exporting`), until `exportEnded`.
     this.wait = root.querySelector(".table-wait");
@@ -79,6 +86,7 @@ export class SelectionTable {
     this.up.addEventListener("click", () => this.step(1));
     this.down.addEventListener("click", () => this.step(-1));
     this.save.addEventListener("click", () => this.onSave(this.save));
+    this.flag.addEventListener("click", () => this.onFlag());
     this.attachResize(root.querySelector(".table-resize"));
   }
 
@@ -130,6 +138,7 @@ export class SelectionTable {
     this.wait.hidden = true;
     if (rows === null) {
       this.root.hidden = true;
+      this.onRows();
       return;
     }
     this.rows = rows;
@@ -139,6 +148,7 @@ export class SelectionTable {
     this.scroll.scrollTop = 0;
     this.updateTitle();
     this.fetchInView();
+    this.onRows();
   }
 
   page(step) {

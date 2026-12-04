@@ -29,8 +29,9 @@ export class BoxSelection {
   // `gd` is plotly's plot of the drawn result; `current()` is the meta of
   // the result drawn (or null); `busy()` tells `{plotting, waiting}` (a plot
   // in flight, a view or size pending); `showRows(meta)` shows the status of
-  // a result.
-  constructor({ gd, layers, table, statusLine, current, busy, showRows }) {
+  // a result; `changed()` is called after the selection or the asking of its
+  // layer changed.
+  constructor({ gd, layers, table, statusLine, current, busy, showRows, changed = () => {} }) {
     this.gd = gd;
     this.layers = layers;
     this.table = table;
@@ -38,6 +39,14 @@ export class BoxSelection {
     this.current = current;
     this.busy = busy;
     this.showRows = showRows;
+    this.changed = changed;
+  }
+
+  // Whether the server holds the layer of the selection over the result
+  // drawn, `meta`: its layer came for that result and is not asked again.
+  holds(meta) {
+    const state = this.#state;
+    return state !== null && !this.asking && state.layer !== undefined && state.layerBase === meta?.task;
   }
 
   // The state, or null without a selection; only the methods change it.
@@ -68,13 +77,23 @@ export class BoxSelection {
     closeImages(this.#state?.bitmaps);
     this.#state = { box, base: null, bitmaps: null, fresh: true };
     this.layers.setSelection({ box });
+    this.changed();
     // An aggregation in flight would be killed; the selection waits for its result.
     const { plotting, waiting } = this.busy();
     if (!waiting && !plotting) this.follow();
   }
 
-  // Asks for the selected rows' layer over the drawn result, unless asked already.
-  async follow() { // noqa: C901, PLR0912, PLR0915
+  // Asks for the selected rows' layer over the drawn result, unless asked
+  // already; `changed()` follows its asking and its end.
+  async follow() {
+    try {
+      await this.#follow();
+    } finally {
+      this.changed();
+    }
+  }
+
+  async #follow() { // noqa: C901, PLR0912, PLR0915
     const meta = this.current();
     const selection = this.#state;
     if (!selection || !meta || this.busy().plotting || selection.base === meta.task) return;
@@ -94,6 +113,7 @@ export class BoxSelection {
       layers.setSelection({ box });
     }
     selection.base = meta.task;
+    this.changed();
     statusLine.show("選んだ行を集約中…");
     // Once the server holds the selection, it is asked again by its facet
     // levels, which the server keeps, not by the panel's index.
@@ -178,6 +198,7 @@ export class BoxSelection {
     this.#state = null;
     this.layers.setSelection(null);
     this.table.show(null);
+    this.changed();
     if (server) {
       fetch("/api/selection", { method: "DELETE" });
       const meta = this.current();
@@ -189,6 +210,7 @@ export class BoxSelection {
   // layer is asked for by `follow`.
   restore(box) {
     this.#state = { box, base: null, bitmaps: null, fresh: true };
+    this.changed();
   }
 
   // Returns `layout` with plotly's box of the selection on the panel of `meta`

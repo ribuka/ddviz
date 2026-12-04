@@ -1357,6 +1357,12 @@ body.filter-reordering * {
   cursor: default;
 }
 
+/* The button making a flag column of the selected rows: the mark of the
+   flag columns in the column list. */
+.table-flag {
+  font-weight: 600;
+}
+
 /* The save button's disk (Plotly.Icons.disk, as the mode bar's) inline in
    the line of its text, so that the button is as high as ▲ and ▼ beside it. */
 .table-save svg {
@@ -3132,6 +3138,17 @@ html.desktop #toasts {
 
 .flag-expression-problem.checking {
   color: var(--text-hint);
+}
+
+/* That a flag of the selected rows is painted over under the name typed. */
+.selection-flag-merge {
+  margin-top: 6px;
+  color: var(--text-hint);
+  overflow-wrap: anywhere;
+}
+
+.selection-flag-merge:empty {
+  display: none;
 }
 
 /* What is wrong, when it tells a place: a click selects it in the field. */

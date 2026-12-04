@@ -34,7 +34,7 @@ const PENDING_RETRY_MS = 1000;
 // join added (`joined`) has a mark right of its name, whose title names the
 // joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
 // (`flag`) has the mark `F`, whose title tells its condition, from the
-// answer's `flags` (`flagTitle`).
+// answer's `flags` (`flagTitle`), which `flags()` returns as last answered.
 export function attachColumnList(root, onMenu, joinLabel = () => "") {
   const input = root.querySelector(".column-search");
   const kinds = root.querySelectorAll("[data-kind]");
@@ -50,6 +50,8 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
   let timer = null;
   // Generation of the latest search, so that an older answer is dropped.
   let generation = 0;
+  // The flag columns' definitions of the last answer, by name.
+  let flags = {};
 
   async function search() { // noqa: C901
     clearTimeout(timer);
@@ -71,6 +73,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
     }
     const found = await response.json();
     if (mine !== generation) return true;
+    flags = found.flags ?? {};
     const shown = found.matched > found.columns.length ? `、上位 ${found.columns.length} 件を表示` : "";
     const shares = { pending: "（非 null の行数を計算中）", failed: "（非 null の行数は求められませんでした）" }[found.shares] ?? "";
     count.textContent = `${found.total.toLocaleString()} 列中 ${found.matched.toLocaleString()} 件${shown}${shares}`;
@@ -113,6 +116,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
     async refresh() {
       if (!(await search())) throw new Error("列の一覧を取得できませんでした");
     },
+    flags: () => flags,
   };
 }
 

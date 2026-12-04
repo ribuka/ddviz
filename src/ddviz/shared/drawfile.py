@@ -185,9 +185,10 @@ def build(
         made as ``source.relative`` is.
     flags : list of dict, optional
         The flag columns in the order made, ``{"kind", "column", "op",
-        "value", "labels", "name"}`` each, or ``{"kind", "expr", "name"}``
-        for one by expression (Issue #387, #403, #404); None, by default,
-        for none.
+        "value", "labels", "name"}`` each, ``{"kind", "expr", "name"}``
+        for one by expression, or ``{"kind", "name", "base", "steps"}`` for
+        one of the selected rows (Issue #387, #403, #404, #464); None, by
+        default, for none.
 
     Returns
     -------
@@ -222,7 +223,7 @@ def build(
             "relative": relative,
             "recursive": recursive,
             "join": joined,
-            "flags": [{k: f[k] for k in (_EXPRESSION_KEYS if f["kind"] == "expression" else _FLAG_KEYS)} for f in flags or []],
+            "flags": [{k: f[k] for k in _KIND_KEYS[f["kind"]]} for f in flags or []],
         },
         "columns": dict(columns),
         "settings": settings,
@@ -438,9 +439,11 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
-#: The keys of an item of ``source.flags``: a flag of one condition, and one by expression.
+#: The keys of an item of ``source.flags``: a flag of one condition, one by expression, and one of the selected rows.
 _FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
 _EXPRESSION_KEYS = ("kind", "expr", "name")
+_SELECTION_KEYS = ("kind", "name", "base", "steps")
+_KIND_KEYS = {"condition": _FLAG_KEYS, "expression": _EXPRESSION_KEYS, "selection": _SELECTION_KEYS}
 
 
 def _finite(value: object) -> bool:
@@ -466,11 +469,37 @@ def _expression_shaped(flag: dict) -> bool:
     return all(isinstance(flag[k], str) and flag[k] for k in ("expr", "name"))
 
 
+def _selection_shaped(flag: dict) -> bool:
+    """Return whether `flag` has the shape of a flag of the selected rows: the keys `_SELECTION_KEYS` alone, ``name`` and ``base`` strings not empty, ``steps`` a list not empty of objects of ``label`` (a string not empty) and ``spec`` (an object) alone.
+
+    What the specs hold is checked when the server makes the flag again
+    (``POST /api/flags/selection/restore``).
+    """
+    if set(flag) != set(_SELECTION_KEYS):
+        return False
+    if not all(isinstance(flag[k], str) and flag[k] for k in ("name", "base")):
+        return False
+    steps = flag["steps"]
+    return (
+        isinstance(steps, list)
+        and bool(steps)
+        and all(
+            isinstance(step, dict)
+            and set(step) == {"label", "spec"}
+            and isinstance(step["label"], str)
+            and bool(step["label"])
+            and isinstance(step["spec"], dict)
+            for step in steps
+        )
+    )
+
+
 def _flag_shaped(flag: object) -> bool:
     """Return whether `flag` has the shape of an item of ``source.flags``.
 
     A flag by expression (`_expression_shaped`, ``kind``
-    ``"expression"``), or an object of the keys `_FLAG_KEYS` alone:
+    ``"expression"``), one of the selected rows (`_selection_shaped`,
+    ``kind`` ``"selection"``), or an object of the keys `_FLAG_KEYS` alone:
     ``kind`` ``"condition"``, ``column`` and ``name`` strings not empty,
     ``op`` one of `ddviz.shared.flags.OPS` with a value of its shape
     (`_condition_value_shaped`), ``labels`` two strings not empty.
@@ -479,6 +508,8 @@ def _flag_shaped(flag: object) -> bool:
         return False
     if flag.get("kind") == "expression":
         return _expression_shaped(flag)
+    if flag.get("kind") == "selection":
+        return _selection_shaped(flag)
     if set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
         return False
     column, name, labels = flag["column"], flag["name"], flag["labels"]

@@ -40,6 +40,7 @@ import { levelText } from "./names.js";
 import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { openPlotMenu } from "./plotmenu.js";
+import { SELECTION_FLAG_TITLE, SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
 import { captureScene, PlotImageCopy, thumbnail } from "./plotimage.js";
 import { PlotOptions } from "./plotoptions.js";
 import {
@@ -264,7 +265,7 @@ const axes = new AxisControls({
   plotted: () => plottedEncoding !== null,
   replot: () => plot(plottedEncoding),
   followMargin,
-  openPlotMenu: (event) => openPlotMenu(event, gd, imageCopy),
+  openPlotMenu: (event) => openPlotMenu(event, gd, imageCopy, { blocked: selectionFlagReason, open: openSelectionFlag }),
   // Drawn at once, without a plot: committed at once (`recordImmediate`).
   changed: (edit) => recordImmediate("axes", edit),
 });
@@ -328,6 +329,7 @@ let favoritesMenu = null;
 function markBusy() {
   gd.classList.toggle("busy", waiting || plotting !== 0);
   showUndo();
+  showSelectionFlag();
 }
 // Bumped by every plot, view request and return to the overview, so that a
 // late answer to an older request is dropped.
@@ -1041,6 +1043,8 @@ function markPending() {
 const table = new SelectionTable(document.getElementById("table"));
 table.exporting = () => saves.running;
 table.onSave = (button) => openSelectionDataMenu(button, saves);
+table.onFlag = () => openSelectionFlag();
+table.onRows = () => showSelectionFlag();
 const boxSelection = new BoxSelection({
   gd,
   layers,
@@ -1049,6 +1053,7 @@ const boxSelection = new BoxSelection({
   current: () => current,
   busy: () => ({ plotting: plotting !== 0, waiting }),
   showRows,
+  changed: () => showSelectionFlag(),
 });
 
 // "Copy graph image" of the plot's menu (plotimage.js). The figure must be
@@ -2258,6 +2263,66 @@ window.ddvizCanFlagExpression = canFlagExpression;
 window.ddvizOpenFlagExpression = openFlagExpression;
 attachFlagExpressionKey(canFlagExpression, () => flagExpressionDialog.open());
 
+// ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----
+
+// The dialog of a flag of the selected rows (`Create flag from selection…`
+// of the plot's menu, the `F` button of the table's bar), which paints over
+// the flags of the selected rows the column list's last answer knows.
+const selectionFlagDialog = new SelectionFlagDialog(document.getElementById("selection-flag"), {
+  flags: () => columnList.flags(),
+  created: selectionFlagMade,
+  // Its parts are written under the overlay of a conversion, as a flag by
+  // expression's.
+  answered: () => {
+    converting.hidden = true;
+  },
+  toasts,
+});
+
+// Returns why a flag of the selected rows cannot be made now, "" when it
+// can (`selectionFlagBlocked`): the server holds the selection's layer over
+// the result drawn once it came for it.
+function selectionFlagReason() {
+  const state = boxSelection.state;
+  return selectionFlagBlocked({
+    selected: state !== null,
+    gathering: state !== null && !boxSelection.holds(current),
+    rows: table.rows,
+    plotting: plotting !== 0,
+    converting: !converting.hidden,
+  });
+}
+
+// Turns the `F` button of the table's bar off with its reason as its title.
+function showSelectionFlag() {
+  const reason = selectionFlagReason();
+  table.flag.disabled = reason !== "";
+  table.flag.title = reason || SELECTION_FLAG_TITLE;
+}
+
+function openSelectionFlag() {
+  if (selectionFlagReason() || document.querySelector("dialog[open]") !== null) return;
+  selectionFlagDialog.open();
+}
+
+// After a flag of the selected rows made or painted over: as after a flag
+// made (`flagCreated`), with the toast of either. Painted over, its values
+// changed: the step shown is plotted again when its settings refer to it
+// (the same settings, so no new step of undo), and its filter card loads
+// its summary again.
+async function selectionFlagMade({ name, merged }) {
+  deletedFlags.forget(name);
+  toasts.show(merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`, "success");
+  try {
+    await columnList.refresh();
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  if (!merged) return;
+  filterPane.reloadSummary(name);
+  if (settingsHistory.index >= 0 && referencedColumns(shownSettings()).includes(name)) replot();
+}
+
 // After a flag column made: its name is no longer one removed, the column
 // list is searched again as it is, and a toast tells it.
 async function flagCreated(name) {
@@ -2574,6 +2639,8 @@ favoritesMenu.placeAfter(undoControls.redo);
 showUndo();
 // The overlay of a conversion turns the buttons and keys off while shown.
 new MutationObserver(showUndo).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
+new MutationObserver(showSelectionFlag).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
+showSelectionFlag();
 // The chips of X and Y follow the drawn axes, and their zones' sizes.
 builder.setAxes(drawnAxes);
 const axisZones = builderRoot.querySelectorAll(':scope > .zone[data-role="x"], :scope > .zone[data-role="y"]');

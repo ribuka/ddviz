@@ -8,11 +8,15 @@ and its name are those given, or by default the condition's
 ``..._3`` among every column, as a join names the columns it adds
 (`ddviz.shared.joined.free_name`). A flag by expression is one polars
 expression over columns of the input, named apart from it
-(`ddviz.shared.flagexpr`).
+(`ddviz.shared.flagexpr`). A flag of the selected rows holds a value for
+the rows a selection picked and another for the others; painted again
+under its name, the rows the selection then picks take a new value (Issue
+#464).
 """
 
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import dataclass
 
@@ -30,12 +34,17 @@ from ddviz.shared.flags import (
 )
 from ddviz.shared.joined import free_name
 from ddviz.shared.keywords import keywords
+from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
 
 # The start of the refusal of a flag whose definition another has, by
 # condition and by expression: the page takes a flag of a file of the
 # drawing settings so refused as made (`createFlags` of flagdialog.js).
 SAME_FLAG = "同じフラグがあります："
 SAME_EXPRESSION = "同じ式のフラグ列がもうあります："
+# The default name of a flag of the selected rows, and its default values:
+# those of the rows a step picks, and of the others (Issue #464).
+SELECTION_NAME = "selection"
+SELECTION_LABELS = ("selected", "unselected")
 
 @dataclass(frozen=True)
 class Flag:
@@ -68,7 +77,7 @@ class Flag:
         """Return the columns it reads: the one it cuts."""
         return (self.column,)
 
-    def same(self, other: Flag | ExpressionFlag) -> bool:
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
         """Return whether `other` has its definition: the column, the condition as written (`definition_text`) and the values."""
         return isinstance(other, Flag) and (self.column, definition_text(self.op, self.value), self.labels) == (
             other.column,
@@ -100,13 +109,166 @@ class ExpressionFlag:
     columns: tuple[str, ...]
     name: str
 
-    def same(self, other: Flag | ExpressionFlag) -> bool:
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
         """Return whether `other` is a flag of the same expression, white space at either end aside."""
         return isinstance(other, ExpressionFlag) and other.expr.strip() == self.expr.strip()
 
     def definition(self) -> dict:
         """Return ``{"kind": "expression", "expr"}``."""
         return {"kind": "expression", "expr": self.expr}
+
+
+@dataclass(frozen=True)
+class SelectionStep:
+    """A painting of a flag of the selected rows: the rows a selection picked, given a value (Issue #464).
+
+    Attributes
+    ----------
+    label : str
+        The value of the rows it picked.
+    spec : dict
+        The spec of the selection layer (`ddviz.shared.scatter.ScatterSpec.to_dict`)
+        as JSON, ``files`` the names of the columns it reads: a path of the
+        cache would not hold in another run.
+    keys : dict of str to str
+        What named the parts of each of those columns besides its name when
+        it was painted (`ddviz.server.source.Source._key`), but the flag
+        itself and the columns no files hold.
+    """
+
+    label: str
+    spec: dict
+    keys: dict[str, str]
+
+    @property
+    def columns(self) -> list[str]:
+        """Return the columns it reads that files hold, in order: the flag itself, read by a later step, among them."""
+        return [c for c in self.spec["files"] if c not in PSEUDO_COLUMNS]
+
+
+@dataclass(frozen=True)
+class SelectionFlag:
+    """A flag of the selected rows, as ``POST /api/flags/selection`` made and painted it (Issue #464).
+
+    Attributes
+    ----------
+    name : str
+        Its name.
+    base : str
+        The value of the rows no step picked.
+    steps : tuple of SelectionStep
+        Its paintings in order: a row holds the value of the last that
+        picked it.
+    """
+
+    name: str
+    base: str
+    steps: tuple[SelectionStep, ...]
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        """Return the columns its steps read, in the order first read, but the flag itself."""
+        found = (c for step in self.steps for c in step.columns if c != self.name)
+        return tuple(dict.fromkeys(found))
+
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
+        """Return whether `other` is a flag of the selected rows of the same base value and steps (values and specs)."""
+        return isinstance(other, SelectionFlag) and (self.base, self._painted()) == (other.base, other._painted())
+
+    def _painted(self) -> list[tuple[str, dict]]:
+        """Return the value and the spec of each step."""
+        return [(step.label, step.spec) for step in self.steps]
+
+    def definition(self) -> dict:
+        """Return ``{"kind": "selection", "base", "steps": [{"label", "spec"}]}``."""
+        return {"kind": "selection", "base": self.base, "steps": [{"label": s.label, "spec": s.spec} for s in self.steps]}
+
+    def listed(self) -> dict:
+        """Return what ``/api/columns`` tells of it: ``{"kind": "selection", "base", "labels"}``, the value of each step (no spec)."""
+        return {"kind": "selection", "base": self.base, "labels": [s.label for s in self.steps]}
+
+    def painted(self, step: SelectionStep) -> SelectionFlag:
+        """Return the flag painted over by `step`."""
+        return SelectionFlag(self.name, self.base, (*self.steps, step))
+
+
+def step_spec(spec: ScatterSpec) -> dict:
+    """Return the spec of a step: ``ScatterSpec.to_dict`` as JSON, ``files`` the names of its columns."""
+    return json.loads(json.dumps({**spec.to_dict(), "files": list(spec.files)}))
+
+
+def read_step_spec(raw: dict) -> dict:
+    """Return the spec of a step a file of the drawing settings holds, read as a spec and written again (`step_spec`).
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 ``範囲選択のフラグの定義を読めません：<reason>`` for one that is
+        no spec.
+    """
+    try:
+        names = raw["files"]
+        if not isinstance(names, list) or not all(isinstance(c, str) for c in names):
+            raise ValueError("files must be a list of column names")
+        spec = ScatterSpec.from_dict({**raw, "files": {c: [] for c in names}})
+        if spec.selection is None or spec.view is None:
+            raise ValueError("no selection")
+    except (KeyError, TypeError, ValueError) as error:
+        raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{error}") from error
+    return step_spec(spec)
+
+
+def check_label(label: str) -> str:
+    """Return the value a step paints, without white space at either end.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 for a blank one.
+    """
+    held = label.strip()
+    if not held:
+        raise HTTPException(400, "値の文字を入れてください")
+    return held
+
+
+def selection_flag_name(
+    name: str | None, flags: list[Flag | ExpressionFlag | SelectionFlag], taken: list[str]
+) -> tuple[str, SelectionFlag | None]:
+    """Return the name of a flag of the selected rows to make or paint over, and the flag of that name to paint over.
+
+    Parameters
+    ----------
+    name : str or None
+        The name as sent, kept white space included; None or blank for the
+        first free one of ``selection``, ``selection_2``, ...
+    flags : list
+        The flags already made.
+    taken : list of str
+        Every column of the input, those of a join and the flags included.
+
+    Returns
+    -------
+    tuple
+        The name, and the flag of the selected rows of that name (None for a
+        new name).
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 for a name starting with NUL and one of a column but a flag of
+        the selected rows.
+    """
+    if name is None or not name.strip():
+        return free_name(SELECTION_NAME, SELECTION_NAME, set(taken)), None
+    if name.startswith("\0"):
+        raise HTTPException(400, f"使えない列名です：{name}")
+    painted = next((f for f in flags if f.name == name), None)
+    if isinstance(painted, SelectionFlag):
+        return name, painted
+    if name in taken:
+        raise HTTPException(400, f"既にある列名です：{name}（範囲選択のフラグにだけ塗り重ねられます）")
+    return name, None
 
 
 def _finite(value: object, refused: HTTPException) -> float:
@@ -200,9 +362,7 @@ def check_labels(labels: object, default: tuple[str, str]) -> tuple[str, str]:
         return default
     if not isinstance(labels, list | tuple) or len(labels) != 2 or not all(isinstance(t, str) for t in labels):
         raise HTTPException(400, "値の文字は 2 つの文字列にしてください")
-    held, other = (t.strip() for t in labels)
-    if not held or not other:
-        raise HTTPException(400, "値の文字を入れてください")
+    held, other = (check_label(t) for t in labels)
     if held == other:
         raise HTTPException(400, "両側の値の文字を変えてください")
     return held, other
@@ -276,7 +436,7 @@ def new_flag(
 
 
 def read_expression_flag(
-    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag], taken: list[str]
+    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag | SelectionFlag], taken: list[str]
 ) -> ExpressionFlag:
     """Return a new flag by expression, refusing an expression or a name that cannot make one; its types are not checked here.
 

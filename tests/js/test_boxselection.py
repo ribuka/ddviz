@@ -9,7 +9,7 @@ pytestmark = pytest.mark.js
 
 # Makes `s`, a `BoxSelection` over plain objects that record their calls in
 # `calls`, and `box`, a box on the panel `p` of `meta`; `busy` is `{plotting,
-# waiting}` as `s.busy()` returns it.
+# waiting}` as `s.busy()` returns it; `changes` records each `changed()`.
 SETUP = """
   const m = await import("/static/js/boxselection.js");
   const calls = { setSelection: [], show: [], status: [], showRows: [] };
@@ -24,6 +24,8 @@ SETUP = """
   const meta = { task: 7, panels: [{ facet: ["b"], x: 0, y: 0, xaxis: "x", yaxis: "y" }, p], x_log: [false], y_log: [false], filters: [] };
   const box = { at: JSON.stringify([p.facet, p.x, p.y]), panel: 1, x_range: [1, 2], y_range: [3, 4] };
   let busy = { plotting: false, waiting: false };
+  // Whether the selection was held (`holds(meta)`) at each call of `changed`.
+  const changes = [];
   const s = new m.BoxSelection({
     gd: null,
     layers,
@@ -32,6 +34,7 @@ SETUP = """
     current: () => meta,
     busy: () => busy,
     showRows: (shown) => calls.showRows.push(shown),
+    changed: () => changes.push([s.state === null ? null : s.state.base, s.holds(meta)]),
   });
 """
 
@@ -139,6 +142,32 @@ def test_follow_while_plotting_does_not_fetch(js_page: Page) -> None:
         return { whilePlotting, after: fetched.map(([url, method]) => `${method} ${url}`) };""",
     )
     assert result == {"whilePlotting": [], "after": ["POST /api/selection"]}
+
+
+def test_the_server_holds_the_layer_of_the_result_drawn_once_it_came(js_page: Page) -> None:
+    """`holds(meta)` (a flag of the selected rows can be made, Issue #464): not without a selection, nor while its layer is asked for or failed, nor for another result; `changed()` follows the selection and the asking."""
+    result = _call(
+        js_page,
+        """const none = s.holds(meta);
+        s.restore(box);
+        await s.follow();
+        const failed = s.holds(meta);
+        // As a layer that came for `meta`.
+        Object.assign(s.state, { base: 7, layerBase: 7, layer: { rows: 3 } });
+        const held = [s.holds(meta), s.holds({ ...meta, task: 8 })];
+        s.state.base = 8;
+        const asking = s.holds(meta);
+        s.clear(false);
+        return { none, failed, held, asking, changes };""",
+    )
+    assert result == {
+        "none": False,
+        "failed": False,
+        "held": [True, False],
+        "asking": False,
+        # restore, the asking, its end (failed: 500), clear.
+        "changes": [[None, False], [7, False], [None, False], [None, False]],
+    }
 
 
 def test_bitmaps_of_another_state_are_closed(js_page: Page) -> None:

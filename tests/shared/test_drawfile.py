@@ -563,3 +563,51 @@ def test_a_flag_by_expression_of_the_wrong_form_is_refused(flag: dict) -> None:
     """A flag by expression is its 3 keys alone, the expression and the name strings not empty."""
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(_text(source=_source(None, [flag])))
+
+
+#: A flag of the selected rows, as the file's `build` is given it and keeps it (Issue #464); the server reads its specs.
+SELECTION_FLAG = {
+    "kind": "selection",
+    "name": "selection",
+    "base": "unselected",
+    "steps": [{"label": "selected", "spec": {"files": ["x", "y"]}}, {"label": "B", "spec": {}}],
+}
+
+
+def test_flags_of_the_selected_rows_are_written_and_read() -> None:
+    """A flag of the selected rows keeps its 4 keys among the other flags, in their order."""
+    content = build(
+        SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0", flags=[FLAG, {**SELECTION_FLAG, "labels": ["B"]}]
+    )
+    assert content["source"]["flags"] == [FLAG, SELECTION_FLAG]
+    draw = parse(_text(source=_source(None, [SELECTION_FLAG, EXPRESSION_FLAG, FLAG])))
+    assert draw.content["source"]["flags"] == [SELECTION_FLAG, EXPRESSION_FLAG, FLAG]
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {k: v for k, v in SELECTION_FLAG.items() if k != "base"},
+        {**SELECTION_FLAG, "labels": ["selected"]},
+        {**SELECTION_FLAG, "name": ""},
+        {**SELECTION_FLAG, "base": ""},
+        {**SELECTION_FLAG, "base": 1},
+        {**SELECTION_FLAG, "steps": []},
+        {**SELECTION_FLAG, "steps": {"label": "a", "spec": {}}},
+        {**SELECTION_FLAG, "steps": [{"label": "a"}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "extra": 1}]},
+        {**SELECTION_FLAG, "steps": [{"label": "", "spec": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": 1, "spec": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": []}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": None}]},
+        {**SELECTION_FLAG, "steps": ["a"]},
+    ],
+    ids=[
+        "base-missing", "extra-key", "name-empty", "base-empty", "base-number", "steps-empty", "steps-object",
+        "spec-missing", "step-extra-key", "label-empty", "label-number", "spec-list", "spec-null", "step-text",
+    ],
+)
+def test_a_flag_of_the_selected_rows_of_the_wrong_form_is_refused(flag: dict) -> None:
+    """A flag of the selected rows is its 4 keys alone: name and base strings not empty, steps a list not empty of a label (not empty) and a spec (an object) alone."""
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(_text(source=_source(None, [flag])))

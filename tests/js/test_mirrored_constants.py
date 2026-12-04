@@ -42,6 +42,12 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         "m.SAME_FLAGS",
         [server_flags.SAME_FLAG, server_flags.SAME_EXPRESSION],
     ),
+    "selectionflagdialog.js:SELECTION_LABELS": (
+        "selectionflagdialog.js",
+        "m.SELECTION_LABELS",
+        list(server_flags.SELECTION_LABELS),
+    ),
+    "selectionflagdialog.js:SELECTION_NAME": ("selectionflagdialog.js", "m.SELECTION_NAME", server_flags.SELECTION_NAME),
     "joindialog.js:UNMATCHED_EXAMPLES": ("joindialog.js", "m.UNMATCHED_EXAMPLES", joinsummary.UNMATCHED_EXAMPLES),
     "plotimage.js:HIDDEN": (
         "plotimage.js",

@@ -27,11 +27,20 @@ from fastapi import HTTPException
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.errors import ensure_done
 from ddviz.server.flags import (
+    SAME_FLAG,
+    SELECTION_LABELS,
     ExpressionFlag,
     Flag,
+    SelectionFlag,
+    SelectionStep,
     check_condition,
+    check_label,
+    check_labels,
     new_flag,
     read_expression_flag,
+    read_step_spec,
+    selection_flag_name,
+    step_spec,
 )
 from ddviz.server.join import (
     Join,
@@ -47,7 +56,7 @@ from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flagexpr import ExpressionError
-from ddviz.shared.flags import expression_part_key, flag_part_key
+from ddviz.shared.flags import expression_part_key, flag_part_key, selection_part_key
 from ddviz.shared.generated import part_key
 from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
@@ -57,7 +66,7 @@ from ddviz.shared.joined import (
     joined_part_key,
     map_part_key,
 )
-from ddviz.shared.scatter import Filter
+from ddviz.shared.scatter import PSEUDO_COLUMNS, Filter, ScatterSpec
 from ddviz.shared.tasks import (
     ConvertTask,
     FlagCheckTask,
@@ -73,6 +82,7 @@ from ddviz.shared.tasks import (
     LevelSearchTask,
     NonnullTask,
     SchemaTask,
+    SelectionFlagTask,
     SourceFiles,
     SummaryTask,
 )
@@ -177,7 +187,7 @@ class Source:
         self.joining = Joining()
         # The flag columns, in the order made (`create_flag`), and the
         # non-null values of their parts written (`FLAGS_NONNULL`).
-        self.flags: list[Flag | ExpressionFlag] = []
+        self.flags: list[Flag | ExpressionFlag | SelectionFlag] = []
         self._flag_nonnull: dict[str, int] | None = None
 
     async def schema(self) -> list[dict]:
@@ -264,17 +274,19 @@ class Source:
             return joined_part_key(self._dtypes[column], self.joined.id, held)
         return part_key(self._dtypes[column], self._generated.get(column), self.paths)
 
-    def _flag_key(self, flag: Flag | ExpressionFlag) -> str:
+    def _flag_key(self, flag: Flag | ExpressionFlag | SelectionFlag) -> str:
         """Return what names a flag's parts besides its name, from the keys of the columns it reads."""
         if isinstance(flag, ExpressionFlag):
             return expression_part_key(flag.expr, [self._key(c) for c in flag.columns])
+        if isinstance(flag, SelectionFlag):
+            return selection_part_key(flag.base, [(s.label, s.spec, s.keys) for s in flag.steps])
         return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
 
-    def _flag_parts(self, flag: Flag | ExpressionFlag) -> list[str]:
+    def _flag_parts(self, flag: Flag | ExpressionFlag | SelectionFlag) -> list[str]:
         """Return a flag's parts in the cache, one per source file, whether it is made yet or not."""
         return [str(p) for p in self.cache.parts(flag.name, self._flag_key(flag))]
 
-    def _flag(self, column: str) -> Flag | ExpressionFlag | None:
+    def _flag(self, column: str) -> Flag | ExpressionFlag | SelectionFlag | None:
         """Return the flag named `column`, or None for another column."""
         return next((f for f in self.flags if f.name == column), None)
 
@@ -426,6 +438,9 @@ class Source:
     async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of flag columns, one task per column, from the parts of the columns they cut, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
         flags = [self._flag(c) for c in missing]
+        for flag in flags:
+            if isinstance(flag, SelectionFlag):
+                self._check_painted(flag)
         held = list(dict.fromkeys(c for f in flags for c in f.columns))
         gaps = await asyncio.to_thread(self.missing, held)
         if gaps:
@@ -434,6 +449,9 @@ class Source:
             positions = missing[flag.name]
             if isinstance(flag, ExpressionFlag):
                 await self._write_expression(flag, positions, pool)
+                continue
+            if isinstance(flag, SelectionFlag):
+                await self._write_selection(flag, None, pool)
                 continue
             sources, parts = self.parts(flag.column), self.parts(flag.name)
             task = FlagTask(
@@ -471,6 +489,57 @@ class Source:
         if end.type == "error":
             end.discard()
             raise HTTPException(400, end.error.split("\n\n")[0].strip())
+        ensure_done(end)
+        found = end.take()["nonnull"]
+        await asyncio.to_thread(self._keep_flag_nonnull, found)
+
+    def _check_painted(self, flag: SelectionFlag) -> None:
+        """Refuse a flag of the selected rows whose parts cannot be written: a column its steps read is gone (a flag removed).
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 ``範囲選択のフラグ <name> の元の列がありません：<column>``.
+        """
+        for column in flag.columns:
+            if column not in self._dtypes:
+                raise HTTPException(400, f"範囲選択のフラグ {flag.name} の元の列がありません：{column}")
+
+    def _step_spec(self, step: SelectionStep, name: str) -> ScatterSpec:
+        """Return the spec of a step with its ``files`` the parts of its columns now: none for the flag `name` itself (the child fills them in) and the columns no files hold."""
+        files = {c: [] if c in PSEUDO_COLUMNS or c == name else self.parts(c) for c in step.spec["files"]}
+        return ScatterSpec.from_dict({**step.spec, "files": files})
+
+    async def _write_selection(self, flag: SelectionFlag, before: SelectionFlag | None, pool: Pool) -> None:
+        """Write every part of a flag of the selected rows: its last step over the parts of `before` when they are all there, else every step over its base; keep their non-null values.
+
+        The columns its steps read are converted first. Every part is
+        written, since a step picks rows across the source files.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 as `_check_painted` refuses; 409 when a newer task killed it.
+        """
+        self._check_painted(flag)
+        gaps = await asyncio.to_thread(self.missing, list(flag.columns))
+        if gaps:
+            await self._convert(gaps, pool)
+        previous = None
+        if before is not None:
+            parts = self._flag_parts(before)
+            if all(Path(p).exists() for p in parts):
+                previous = parts
+        task = SelectionFlagTask(
+            flag.name,
+            flag.base,
+            [s.label for s in flag.steps],
+            [self._step_spec(s, flag.name) for s in flag.steps],
+            previous,
+            self._flag_parts(flag),
+            self.rows,
+        )
+        end = await self._broker.run(task, pool)
         ensure_done(end)
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_flag_nonnull, found)
@@ -584,7 +653,10 @@ class Source:
         written = self._read_flag_nonnull()
         for flag in self.flags:
             parts = self.parts(flag.name)
-            if all(p in written and Path(p).exists() for p in parts):
+            if isinstance(flag, SelectionFlag):
+                # No row of it is null.
+                counts.append(found["rows"])
+            elif all(p in written and Path(p).exists() for p in parts):
                 counts.append(sum(written[p] for p in parts))
             else:
                 counts.append(counts[position[flag.columns[0]]])
@@ -1165,7 +1237,156 @@ class Source:
         self._add_flag(flag)
         return flag.name
 
-    def _add_flag(self, flag: Flag | ExpressionFlag) -> None:
+    def _step(self, label: str, spec: ScatterSpec | dict, name: str, first: bool) -> SelectionStep:
+        """Return a step painting the rows the selection of `spec` picks with `label`, with the keys of the columns it reads now.
+
+        Parameters
+        ----------
+        label : str
+            The value, checked.
+        spec : ScatterSpec or dict
+            The spec of the selection layer, or that of a step (`step_spec`).
+        name : str
+            The flag's name: a step but the first reads the flag itself as
+            the steps before left it.
+        first : bool
+            Whether it is the flag's first step.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 ``範囲選択のフラグ <name> の元の列がありません：<column>`` for
+            a column the input lacks.
+        """
+        held = step_spec(spec) if isinstance(spec, ScatterSpec) else spec
+        step = SelectionStep(label, held, {})
+        own = [] if first else [name]
+        for column in step.columns:
+            if column not in self._dtypes and column not in own:
+                raise HTTPException(400, f"範囲選択のフラグ {name} の元の列がありません：{column}")
+        return SelectionStep(label, held, {c: self._key(c) for c in step.columns if c not in own})
+
+    async def create_selection_flag(
+        self, spec: ScatterSpec, label: str | None, base: str | None, name: str | None
+    ) -> dict:
+        """Make a flag of the rows the selection of `spec` picks, or paint them over on the flag of the selected rows `name` (Issue #464).
+
+        Its parts are written now, in the plot pool under the overlay of a
+        conversion, as a flag by expression's. A flag painted over keeps its
+        place among the columns; its summary and the index of its levels
+        are dropped.
+
+        Parameters
+        ----------
+        spec : ScatterSpec
+            The spec of the selection layer (`ddviz.server.results.Results.layer`).
+        label : str or None
+            The value of the rows it picks; None for ``selected``.
+        base : str or None
+            The value of the other rows of a new flag; None for
+            ``unselected``. A flag painted over keeps its own.
+        name : str or None
+            A new name, that of a flag of the selected rows to paint over, or
+            None or blank for the first free one of ``selection``.
+
+        Returns
+        -------
+        dict
+            ``{"name", "merged"}``: its name, and whether it was painted over.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 for a blank
+            value, values alike, a name taken by another column or starting
+            with NUL, and a new flag of the definition of another.
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        if self.converting:
+            raise HTTPException(409, "converting")
+        named, before = selection_flag_name(name, self.flags, list(schema))
+        if before is not None:
+            text = check_label(SELECTION_LABELS[0] if label is None else label)
+            flag = before.painted(self._step(text, spec, named, False))
+        else:
+            labels = [SELECTION_LABELS[0] if label is None else label, SELECTION_LABELS[1] if base is None else base]
+            text, other = check_labels(labels, SELECTION_LABELS)
+            flag = SelectionFlag(named, other, (self._step(text, spec, named, True),))
+            self._refuse_same(flag)
+        await self._paint(flag, before)
+        return {"name": flag.name, "merged": before is not None}
+
+    async def restore_selection_flag(self, name: str, base: str, steps: list[tuple[str, dict]]) -> str:
+        """Make again a flag of the selected rows a file of the drawing settings holds, from its steps (Issue #464).
+
+        Checked as a new flag (`create_selection_flag`), with the spec of
+        each step read (`ddviz.server.flags.read_step_spec`); its parts are
+        written now.
+
+        Parameters
+        ----------
+        name : str
+            Its name.
+        base : str
+            The value of the rows no step picked.
+        steps : list of tuple of (str, dict)
+            The value and the spec of each step, ``files`` the names of the
+            columns it reads.
+
+        Returns
+        -------
+        str
+            Its name.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting``; 400 as `create_selection_flag` refuses a new
+            flag (a name taken by a flag of the selected rows too, with
+            `ddviz.server.flags.SAME_FLAG` when of the same definition), for
+            no step, and for a spec that cannot be read.
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        if self.converting:
+            raise HTTPException(409, "converting")
+        if not steps:
+            raise HTTPException(400, "範囲選択のフラグの定義を読めません：no step")
+        first, other = check_labels([steps[0][0], base], SELECTION_LABELS)
+        labels = [first, *(check_label(label) for label, _ in steps[1:])]
+        specs = [read_step_spec(spec) for _, spec in steps]
+        named, before = selection_flag_name(name, self.flags, list(schema))
+        flag = SelectionFlag(named, other, ())
+        for i, (label, spec) in enumerate(zip(labels, specs, strict=True)):
+            flag = flag.painted(self._step(label, spec, named, i == 0))
+        self._refuse_same(flag)
+        if before is not None:
+            raise HTTPException(400, f"既にある列名です：{named}（範囲選択のフラグにだけ塗り重ねられます）")
+        await self._paint(flag, None)
+        return flag.name
+
+    def _refuse_same(self, flag: SelectionFlag) -> None:
+        """Refuse a new flag of the selected rows of the definition of another (`ddviz.server.flags.SAME_FLAG`)."""
+        for other in self.flags:
+            if other.same(flag):
+                raise HTTPException(400, f"{SAME_FLAG}{other.name}")
+
+    async def _paint(self, flag: SelectionFlag, before: SelectionFlag | None) -> None:
+        """Write the parts of a flag of the selected rows under the overlay of a conversion, then add it, or put it in the place of `before`."""
+        async with self._convert_lock:
+            self.converting = True
+            try:
+                await self._write_selection(flag, before, "plot")
+            finally:
+                self.converting = False
+        if before is None:
+            self._add_flag(flag)
+            return
+        self.flags[self.flags.index(before)] = flag
+        # Its values changed.
+        self._summaries.pop(flag.name, None)
+        self._indexes.pop(flag.name, None)
+
+    def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag) -> None:
         """Add a flag column after the others: a string, of the categorical columns."""
         self.flags.append(flag)
         self._dtypes[flag.name] = "String"

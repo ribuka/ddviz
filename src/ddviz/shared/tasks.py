@@ -316,6 +316,42 @@ class FlagExpressionTask:
 
 
 @dataclass(frozen=True)
+class SelectionFlagTask:
+    """Write the parts of a flag of the selected rows from the steps that painted it (`ddviz.compute.selectionflags`, Issue #464).
+
+    Parameters
+    ----------
+    name : str
+        The flag column, as named in its parts.
+    base : str
+        The value of the rows no step paints.
+    labels : list of str
+        The value each step paints its selected rows with, in order.
+    specs : list of ScatterSpec
+        The spec of the selection layer of each step, its ``files`` the
+        parts of the columns it reads now; the flag itself, read by a later
+        step, as it was before that step (filled in by the child).
+    previous : list of str or None
+        The parts of the flag before the last step, one per source file;
+        the last step alone is then painted over them. None paints every
+        step over the base.
+    parts : list of str
+        The part to write of each source file.
+    rows : list of int
+        The rows of each source file.
+    """
+
+    KIND: ClassVar[str] = "selection-flag"
+    name: str
+    base: str
+    labels: list[str]
+    specs: list[ScatterSpec]
+    previous: list[str] | None
+    parts: list[str]
+    rows: list[int]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -559,6 +595,7 @@ Task = (
     | FlagTask
     | FlagCheckTask
     | FlagExpressionTask
+    | SelectionFlagTask
     | PlotTask
     | SelectionTask
     | TableTask
@@ -581,6 +618,7 @@ TASKS: dict[str, type[Task]] = {
         FlagTask,
         FlagCheckTask,
         FlagExpressionTask,
+        SelectionFlagTask,
         PlotTask,
         SelectionTask,
         TableTask,
@@ -633,6 +671,8 @@ def task_from_dict(data: dict) -> Task:
     values = {f.name: data[f.name] for f in fields(cls)}
     if values.get("spec") is not None:
         values["spec"] = ScatterSpec.from_dict(values["spec"])
+    if "specs" in values:
+        values["specs"] = [ScatterSpec.from_dict(s) for s in values["specs"]]
     for key in ("source", "left_files", "right_files"):
         if key in values:
             values[key] = SourceFiles.from_dict(values[key])
