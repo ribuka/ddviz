@@ -255,11 +255,14 @@ class _Chunks:
         """Yield the rows of each chunk of the file, in order: at least one chunk, of no row when there are none.
 
         The bytes of each row of the chunk come too, or None when every
-        row has `fixed` (`_cut`).
+        row has `fixed` (`_cut`). Only the rows a chunk can take are read:
+        every row has `fixed` bytes at least, so no more than
+        `budget // fixed` rows fit.
         """
         start = 0
+        rows = min(max_rows, max(1, budget // self.fixed))
         while True:
-            chunk = self.rows.slice(start, max_rows).collect()
+            chunk = self.rows.slice(start, rows).collect()
             held = None
             if len(chunk):
                 taken, held = _cut(chunk, self.bytes_of, self.fixed, budget)

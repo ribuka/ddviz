@@ -664,6 +664,56 @@ def test_a_row_group_of_many_columns_is_within_the_first_chunk(
     assert max(groups) <= first
 
 
+@pytest.mark.parametrize("file_format", ["parquet", "csv"])
+def test_cutting_the_chunks_of_many_columns_reads_the_bytes_of_no_more_rows_than_a_chunk_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_format: str
+) -> None:
+    """In row order, each chunk's bytes are read for at most `budget // fixed` rows, not all the rows left: no row takes fewer than `fixed` bytes."""
+    n = 500
+    frame = pl.DataFrame(
+        {"x": [float(i) for i in range(n)], "y": [1.0] * n, "s": [f"t{i}" for i in range(n)]}
+        | {f"c{j}": [float(i * j) for i in range(n)] for j in range(100)}
+    )
+    path = tmp_path / "wide.parquet"
+    frame.write_parquet(path)
+    spec = ScatterSpec(
+        files={c: [str(path)] for c in frame.columns},
+        x=["x"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=300,
+        height=200,
+        hover=list(frame.columns),
+    )
+    monkeypatch.setattr(savefile, "CHUNK_BYTES", 64 * 2**10)
+    budget, _ = savefile.chunk_budget(file_format)
+    measured: list[tuple[int, int]] = []
+    init = savefile._Chunks.__init__
+
+    def counting(
+        chunks: savefile._Chunks, rows: pl.LazyFrame, total: int, fixed: int, read: savefile.ReadChunk
+    ) -> None:
+        """Make the chunks with a `read` that keeps the rows of each chunk whose bytes it reads."""
+
+        def counted(chunk: pl.DataFrame, lengths: bool) -> pl.DataFrame:
+            if lengths:
+                measured.append((len(chunk), fixed))
+            return read(chunk, lengths)
+
+        init(chunks, rows, total, fixed, counted)
+
+    monkeypatch.setattr(savefile._Chunks, "__init__", counting)
+    saved = _export(
+        tmp_path, _in_row_order(spec), rows="filtered", file_format=file_format
+    )
+    assert saved.drop("index").equals(frame)
+    # Several chunks, each of many fewer rows than the file.
+    assert len(measured) > 2
+    assert all(rows <= max(1, budget // fixed) for rows, fixed in measured)
+
+
 def _texts_spec(tmp_path: Path, texts: list[str]) -> tuple[pl.DataFrame, ScatterSpec]:
     """Return a frame of x, y and the texts `s`, written as a file, and a spec that draws it with every column."""
     n = len(texts)
