@@ -2165,3 +2165,31 @@ def test_a_graph_of_x_alone_draws_its_histograms(client: TestClient) -> None:
 
     plain = client.post("/api/plot", json={"encoding": ENCODING, **SIZE}).json()["meta"]
     assert (plain["hist_only"], plain["hist_max"]) == (False, None)
+
+
+def test_a_box_on_the_histograms_of_x_alone_selects_by_x(client: TestClient) -> None:
+    """A box on a figure of X alone selects the rows of its panel whose x is in its x range, whatever its y range; the layer holds their bars per panel with the result's totals, and the table pages them."""
+    encoding = {"x": ["x"], "color": "color", "col": "facet", "elements": ["hist"]}
+    body = client.post("/api/plot", json={"encoding": encoding, **SIZE, **HIDE_NULLS})
+    assert body.status_code == 200, body.text
+    meta = body.json()["meta"]
+    box = {"task": meta["task"], "panel": 1, "x_range": [5, -5], "y_range": [7, 8]}
+    selected = client.post("/api/selection", json=box)
+    assert selected.status_code == 200, selected.text
+    layer = selected.json()
+    assert 0 < layer["rows"] < meta["rows"]
+    first, second = layer["hists"]
+    assert first is None
+    drawn = meta["panels"][1]["hist"]
+    assert (second["axis"], second["edges"]) == ("x", drawn["edges"])
+    assert second["totals"] == [[level, sum(c)] for level, c in drawn["counts"]]
+    assert sum(sum(c) for _, c in second["counts"]) == layer["rows"]
+    for level, counts in second["counts"]:
+        whole = dict(drawn["counts"])[level]
+        assert all(n <= m for n, m in zip(counts, whole, strict=True))
+    assert client.get(f"/api/images/{layer['task']}").status_code == 200
+    assert client.get("/api/table").json()["rows"] == layer["rows"]
+
+    plain = client.post("/api/plot", json={"encoding": ENCODING, **SIZE}).json()["meta"]
+    box = {"task": plain["task"], "panel": 0, "x_range": [5, -5], "y_range": [-5, 5]}
+    assert client.post("/api/selection", json=box).json()["hists"] is None

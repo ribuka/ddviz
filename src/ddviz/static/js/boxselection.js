@@ -63,10 +63,8 @@ export class BoxSelection {
   }
 
   // Takes plotly's box of `event`; plotly sends no range for a click beside
-  // the box, which drops it. A figure of X alone (`meta.hist_only`) selects
-  // no rows: its box asks for nothing.
+  // the box, which drops it.
   pick(event) {
-    if (this.current()?.hist_only) return;
     if (!event?.range) {
       this.clear();
       return;
@@ -181,7 +179,8 @@ export class BoxSelection {
     state.layer = layer;
     state.layerBase = meta.task;
     state.held = true;
-    layers.setSelection({ meta, bitmaps });
+    // A figure of X alone draws the selected rows' bars (`layer.hists`).
+    layers.setSelection({ meta, bitmaps, hists: layer.hists });
     statusLine.show(`選んだ行：${layer.rows.toLocaleString()} 行（${layer.task_seconds.toFixed(1)} 秒）`);
     // A new filter changes the selected rows: the table starts again.
     const key = filtersKey(meta.filters);

@@ -260,3 +260,91 @@ def test_the_hover_of_a_categorical_x_finds_the_band_of_a_level(js_page: Page) -
     inside, gap = hist_at(js_page, hist, [[1.3, 5], [0.5, 1]])
     assert inside == {"level": 0, "bin": 1, "count": 7, "ratio": pytest.approx(70)}
     assert gap is None
+
+
+# Paints the layers (layers.js) of a figure of X alone of one panel and one
+# level on a canvas of 100 × 100 CSS px: the panel spans x and y 10..90, a
+# position p at x 10 + p, and the counts' axis 0..80 at y 90 − p. `selection`
+# is that of `ImageLayers` without its meta, which is the result's. Returns
+# the opacity of the pixels asked for.
+PAINT = """async ({ hist, selection, stat, samples }) => {
+  const { paintLayers } = await import("/static/js/layers.js");
+  const { Composites } = await import("/static/js/composite.js");
+  const canvas = document.createElement("canvas");
+  canvas.width = 100;
+  canvas.height = 100;
+  const ctx = canvas.getContext("2d");
+  const full = {
+    xaxis: { _offset: 10, _length: 80, l2p: (v) => v },
+    yaxis: { _offset: 10, _length: 80, l2p: (v) => 80 - v },
+  };
+  const meta = {
+    hist_only: true,
+    color: { kind: "levels", shapes: 1, column: "c" },
+    series: ["a"],
+    colors: ["#ff0000"],
+    grid: { n_series: 1, width: 80, height: 80 },
+    ncol: 1,
+    x_ranges: [[0, 80]],
+    y_ranges: [[0, 80]],
+    panels: [{ xaxis: "x", yaxis: "y", x: 0, y: 0, points: false, boxes: [], smooths: [], hist }],
+  };
+  const all = (n) => [...Array(n).keys()];
+  const legend = {
+    opacity: () => 1,
+    colorOpacity: () => 1,
+    order: all,
+    lineOrder: all,
+    pointOrder: all,
+    inactive: new Set(),
+  };
+  const state = {
+    meta,
+    bitmaps: [null],
+    selection: selection && { ...selection, ...(selection.hists ? { meta } : {}) },
+    legend,
+    composites: new Composites(),
+    histStat: () => stat,
+    smoothBand: () => "none",
+  };
+  paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
+  const { data } = ctx.getImageData(0, 0, 100, 100);
+  return samples.map(([x, y]) => data[(y * 100 + x) * 4 + 3] / 255);
+}"""
+
+# Bins 0..3 span x 10..30, 30..50, 50..70 and 70..90.
+WHOLE = {"axis": "x", "edges": EDGES, "counts": [[0, [10, 20, 40, 0]]]}
+# The selected rows: none of bin 0, half of bin 1, all of bin 2.
+CHOSEN = {"axis": "x", "edges": EDGES, "counts": [[0, [0, 10, 40, 0]]], "totals": [[0, 70]]}
+DIMMED = 0.3 * 0.25
+# The selected bars (0.6) over the dimmed ones.
+OVER = 1 - (1 - DIMMED) * (1 - 0.6)
+
+
+def paint(page: Page, samples: list, selection: dict | None = None, stat: str = "count") -> list[float]:
+    """Return the opacity at `samples` after painting the layers of `WHOLE` with `selection`."""
+    return page.evaluate(PAINT, {"hist": WHOLE, "selection": selection, "stat": stat, "samples": samples})
+
+
+def test_a_selection_of_x_alone_fades_the_bars_under_the_selected_ones(js_page: Page) -> None:
+    """The bars of a figure of X alone fade to 0.3 × 0.25 under a selection, and those of the selected rows lie over them at 0.6, in the same bins on the same axis (Issue #461)."""
+    # Bin 0 low, bin 1 at 15 and 5 rows high, bin 2 low.
+    samples = [[20, 85], [40, 75], [40, 85], [60, 85]]
+    assert paint(js_page, samples) == pytest.approx([0.3] * 4, abs=0.01)
+    found = paint(js_page, samples, {"hists": [CHOSEN]})
+    assert found == pytest.approx([DIMMED, DIMMED, OVER, OVER], abs=0.01)
+
+
+def test_the_ratio_of_the_selected_bars_is_of_the_rows_of_the_whole_bars(js_page: Page) -> None:
+    """In ratios the selected bars stand on the whole bars' scale: bin 2's 40 of 70 rows, as high as the whole bar, not 40 of the 50 selected rows."""
+    # 40 / 70 = 57.1 %: the bar's top at y 90 − 57.1 = 32.9.
+    above, inside = paint(js_page, [[60, 30], [60, 35]], {"hists": [CHOSEN]}, stat="ratio")
+    assert above == 0
+    assert inside == pytest.approx(OVER, abs=0.01)
+
+
+def test_until_the_layer_comes_the_box_shows_the_bars_in_it(js_page: Page) -> None:
+    """Before the selected rows' layer comes, the whole bars are drawn at 0.6 in the box (x 30..70 here) and fade outside it."""
+    box = {"panel": 0, "x_range": [30, 70], "y_range": [0, 80]}
+    found = paint(js_page, [[20, 85], [40, 75], [60, 85], [80, 85]], {"box": box})
+    assert found == pytest.approx([DIMMED, OVER, OVER, 0], abs=0.01)

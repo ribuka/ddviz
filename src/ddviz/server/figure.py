@@ -24,7 +24,7 @@ from ddviz.shared.layout import (
 )
 from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.missing import shown_level
-from ddviz.shared.scatter import BAND, ONE_BAND, PSEUDO_COLUMNS, ScatterSpec
+from ddviz.shared.scatter import BAND, ONE_BAND, PSEUDO_COLUMNS, Hists, ScatterSpec
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.temporal import DATE_KINDS
 
@@ -341,19 +341,55 @@ def _panel_smooth_fits(manifest: PlotManifest) -> dict[tuple, list[list]]:
     return fits
 
 
-def _panel_hists(manifest: PlotManifest) -> dict[tuple, dict]:
+def _panel_hists(hists: list[Hists]) -> dict[tuple, dict]:
     """Return the histograms of each pair of axis columns and facet cell, as the page draws them.
 
     Each is ``{"axis", "edges" | "levels", "counts": [[level, counts], ...]}``
     (`ddviz.shared.scatter.Hists`), keyed by ``(x, y, row, col)``.
     """
     found: dict[tuple, dict] = {}
-    for pair in manifest.hists:
+    for pair in hists:
         bins = {"edges": pair.edges} if pair.edges is not None else {"levels": pair.levels}
         for row, col, level, counts in pair.counts:
             key = (pair.x, pair.y, int(row), int(col))
             panel = found.setdefault(key, {"axis": pair.axis, **bins, "counts": []})
             panel["counts"].append([int(level), counts])
+    return found
+
+
+def selection_hists(manifest: PlotManifest, hists: list[Hists]) -> list[dict | None]:
+    """Return the histograms of the selected rows in each panel of a result of x alone, as the page draws them over its bars.
+
+    Parameters
+    ----------
+    manifest : PlotManifest
+        Manifest of the result.
+    hists : list of Hists
+        The histograms of the selected rows, in the result's bins
+        (`ddviz.shared.manifest.SelectionManifest.hists`).
+
+    Returns
+    -------
+    list of dict or None
+        Per panel of the result, in order, its histogram of the selected
+        rows as the result's ``hist`` (`_panel_hists`) plus ``totals``:
+        ``[[level, rows], ...]``, the rows of each level of the result's
+        histogram of the panel, which a ``ratio`` divides by so that the
+        selected bars stand on the result's scale (``static/js/hist.js``);
+        None for a panel without selected rows.
+    """
+    spec, axes = manifest.spec, manifest.axes
+    drawn, selected = _panel_hists(manifest.hists), _panel_hists(hists)
+    found: list[dict | None] = []
+    for panel in range(axes.panels):
+        xi, yj = axes.axes(panel)
+        row, col = axes.facet(panel)
+        key = (spec.x[xi], spec.y[yj], row, col)
+        hist = selected.get(key)
+        if hist is not None:
+            whole = drawn.get(key, {"counts": []})["counts"]
+            hist = {**hist, "totals": [[level, sum(counts)] for level, counts in whole]}
+        found.append(hist)
     return found
 
 
@@ -882,7 +918,7 @@ def build_figure(manifest: PlotManifest) -> dict:
     boxes = _panel_boxes(manifest)
     smooths = _panel_smooths(manifest)
     smooth_fits = _panel_smooth_fits(manifest)
-    hists = _panel_hists(manifest)
+    hists = _panel_hists(manifest.hists)
     ref_stats = _panel_ref_stats(manifest)
     panels = []
     for panel in range(axes.panels):

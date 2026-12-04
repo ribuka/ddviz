@@ -251,12 +251,17 @@ class SelectionManifest:
         ``[offset, length]`` of each series' PNG in the images file, or None.
     rows : int
         Number of selected rows; a row in several panels counts once.
+    hists : list of Hists
+        For the histograms of x alone, those of the selected rows in the
+        result's bins (`ddviz.compute.aggregate.Aggregation.selected_hists`),
+        whose layer has no points; none otherwise.
     """
 
     selection: Selection
     grid: BinGrid
     images: list[list[int] | None]
     rows: int
+    hists: list[Hists] = field(default_factory=list)
 
     def write(self, out: Path) -> None:
         """Write the manifest into a task's directory (`write_manifest`)."""
@@ -282,4 +287,5 @@ class SelectionManifest:
             grid=BinGrid(**data["grid"]),
             images=data["images"],
             rows=data["rows"],
+            hists=[Hists(**h) for h in data["hists"]],
         )

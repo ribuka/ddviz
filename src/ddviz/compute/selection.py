@@ -19,7 +19,7 @@ from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.compute.stacked import marker_boxes, stack_frame
 from ddviz.compute.stacks import DX, DY, PX, PY, pair_axes, ranked, stack_groups
 from ddviz.shared.missing import MISSING
-from ddviz.shared.scatter import BAND, ScatterSpec
+from ddviz.shared.scatter import BAND, HIST_AXIS, ScatterSpec
 
 # Whether a row's center is in the box along x and along y (`_stacked`).
 _IN_X = "__in_x"
@@ -42,7 +42,10 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
     In a panel of smoothing lines without the points, its x and y are in
     the box, as if the points were drawn; in a panel of lines or of
     histograms without them, too, a categorical axis's at the center of its
-    level's band.
+    level's band. In the histograms of x alone (y is
+    `ddviz.shared.scatter.HIST_AXIS`), the box's x range alone selects:
+    its x is in it, on a categorical axis its level's band overlaps it
+    (`_hist_x`); the box's y range is of the bars' heights, not of the rows.
 
     Parameters
     ----------
@@ -60,6 +63,8 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
     selection = spec.selection
     axis_levels = spec.view.axis_levels if spec.categorical else {}
     cell = _cell_conditions(spec)
+    if selection.y == HIST_AXIS:
+        return [_hist_x(spec), *cell]
     if spec.points or (selection.x, selection.y) not in spec.box_pairs():
         # Positions on the axes: the log10 of a value on a log axis.
         x = position(
@@ -87,11 +92,32 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
         level = level_index(selection.x, axis_levels[selection.x])
         y = position(pl.col(selection.y).cast(pl.Float64), selection.y in spec.log_y)
         conditions = [
-            level.is_between(math.ceil(lo - BAND), math.floor(hi + BAND)),
+            _overlapping(level, lo, hi),
             y.is_finite(),
             y.is_between(*selection.y_range),
         ]
     return conditions + cell
+
+
+def _overlapping(level: pl.Expr, lo: float, hi: float) -> pl.Expr:
+    """Return whether the bands of the levels at `level` (center ± `BAND`) overlap the range from `lo` to `hi`."""
+    return level.is_between(math.ceil(lo - BAND), math.floor(hi + BAND))
+
+
+def _hist_x(spec: ScatterSpec) -> pl.Expr:
+    """Return the condition of the rows whose x a box selects in the histograms of x alone.
+
+    A numeric x (a temporal one too) is in the box's x range, as a position
+    on its axis (the log10 on a log axis); a categorical one's level has a
+    band overlapping it, as a panel of box plots alone selects.
+    """
+    selection = spec.selection
+    lo, hi = selection.x_range
+    if selection.x in spec.categorical:
+        level = level_index(selection.x, spec.view.axis_levels[selection.x])
+        return _overlapping(level, lo, hi)
+    x = position(pl.col(selection.x).cast(pl.Float64), selection.x in spec.log_x)
+    return within(x, lo, hi)
 
 
 def _cell_conditions(spec: ScatterSpec) -> list[pl.Expr]:
