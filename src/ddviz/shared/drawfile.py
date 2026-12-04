@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 9
+VERSION = 10
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -548,7 +548,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 9).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 10).``
         for another ``version``.
     """
     try:

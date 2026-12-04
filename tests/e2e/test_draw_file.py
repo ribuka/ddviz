@@ -114,7 +114,7 @@ def test_a_saved_file_draws_the_same_graph_again(
     name, content = download(page)
     assert name == "scatter.ddviz.json"
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 9
+    assert content["version"] == 10
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,
