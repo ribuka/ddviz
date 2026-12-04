@@ -9,7 +9,8 @@ with the page's ``export``; the page then fetches the file once from
 ``/api/plot-data/file/{id}``. A file not fetched is removed when the next
 one is written. While it is written, the table's pages are refused
 (`ddviz.server.exporting.Exporting`); ``POST /api/plot-data/cancel`` cancels
-it and leaves no file.
+it and leaves no file. A file the task refuses to write is 400 with its
+reason.
 """
 
 from __future__ import annotations
@@ -97,7 +98,9 @@ def export_router(  # noqa: C901, PLR0915
         is removed when the next one is written. While it is written, the
         table's pages are refused (`Exporting`); an export cancelled by
         ``POST /api/plot-data/cancel`` answers 409 ``{"cancelled": true}``
-        and leaves no file.
+        and leaves no file. A file the task refused to write (too little
+        free space for its temporary files, `ddviz.compute.batchwrite`) is
+        400 with the task's reason, and leaves nothing.
         """
         exporting.begin(request.export)
         try:
@@ -111,6 +114,10 @@ def export_router(  # noqa: C901, PLR0915
         if end is None:
             return JSONResponse({"cancelled": True}, status_code=409)
         ensure_done(end)
+        refused = read_manifest(end.out).get("refused")
+        if refused is not None:
+            end.discard()
+            raise HTTPException(400, refused)
         now = datetime.now().astimezone()
         name = file_name(source.paths, request.format, now, kind)
         key = uuid.uuid4().hex

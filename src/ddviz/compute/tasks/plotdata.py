@@ -9,7 +9,9 @@ are in row order: found from the column cache, their indices streamed to a
 file (`sink_parquet`, the streaming engine the selection table collects
 its pages with), then read a chunk after another
 (`ddviz.compute.rowsread`) and written as `ddviz.compute.savefile` writes
-a file to save.
+a file to save. A file of many columns of large values is written a batch
+of its columns after another instead (`ddviz.compute.batchwrite`), in the
+same order.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import polars as pl
 
 from ddviz.compute.aggregate import INDEX
 from ddviz.compute.axisposition import on_axis
+from ddviz.compute.batchwrite import batch_plan, key_order, write_in_batches
 from ddviz.compute.keyorder import write_in_key_order
 from ddviz.compute.missing import drawn_conditions
 from ddviz.compute.progress import Emit
@@ -147,6 +150,35 @@ def _write_in_row_order(
     (out / "rows.parquet").unlink(missing_ok=True)
 
 
+def _order(task: PlotDataTask, conditions: list[pl.Expr], read: list[str], out: Path) -> pl.Series:
+    """Return the row indices of the rows of the file, in order, held in memory: in the order of the first X column, or in row order with the empty band as X."""
+    if task.spec.x[0] != ONE_BAND:
+        return key_order(task, conditions, read)
+    order = _indices(task, conditions, read, out).collect().to_series()
+    (out / "rows.parquet").unlink(missing_ok=True)
+    return order
+
+
+def _write(
+    task: PlotDataTask,
+    out: Path,
+    path: Path,
+    counted: Callable[[int], None],
+    received: Callable[[int], None],
+) -> str | None:
+    """Write the rows of the file: a batch of its columns after another for many columns of large values (`ddviz.compute.batchwrite`), else a chunk of its rows after another; return why it was refused, or None once written."""
+    conditions, read = _row_conditions(task)
+    plan = batch_plan(task)
+    if plan is not None:
+        order = _order(task, conditions, read, out)
+        return write_in_batches(task, plan, order, out, path, counted, received)
+    if task.spec.x[0] == ONE_BAND:
+        _write_in_row_order(task, conditions, read, out, path, counted, received)
+    else:
+        write_in_key_order(task, conditions, read, path, counted, received)
+    return None
+
+
 def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     """Write the rows of a plot, or of a selection, as a file, in the order of the first X column (`ddviz.compute.keyorder`), or in row order with the empty band as X.
 
@@ -158,7 +190,9 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
     Progress messages carry the stage ``"export"`` and the task's
     ``export``; once the rows are counted, also ``done`` and ``total``,
     the rows written (for a Parquet file, those the sink received) and to
-    write.
+    write. A file written a batch of its columns after another whose
+    temporary files would not fit in the free space is not written: the
+    manifest says why (``refused``) instead of naming a file.
 
     Parameters
     ----------
@@ -185,9 +219,8 @@ def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
         emit({**progress, "done": done, "total": total})
 
     file = f"data.{task.file_format}"
-    conditions, read = _row_conditions(task)
-    if task.spec.x[0] == ONE_BAND:
-        _write_in_row_order(task, conditions, read, out, out / file, counted, received)
+    refusal = _write(task, out, out / file, counted, received)
+    if refusal is None:
+        write_manifest(out, {"kind": "plot_data", "file": file})
     else:
-        write_in_key_order(task, conditions, read, out / file, counted, received)
-    write_manifest(out, {"kind": "plot_data", "file": file})
+        write_manifest(out, {"kind": "plot_data", "refused": refusal})

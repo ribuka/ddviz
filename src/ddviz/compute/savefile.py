@@ -10,7 +10,9 @@ every chunk first, keeping their rows alone, then streams them to a sink
 (`ddviz.compute.chunksink`), which writes one while the next is read, so
 that its chunks take half the budget; its row groups are kept within the
 rows of the fewest of a chunk (`_row_group_rows`), and it reports each
-chunk the sink receives.
+chunk the sink receives. A caller that has the bytes of every row of the
+file already cuts them alike (`cut_rows`) and writes its tables of the
+chunks (`write_cut_tables`).
 """
 
 from __future__ import annotations
@@ -163,8 +165,46 @@ def _cut(
     if sizes is None:
         return max(1, min(len(chunk), budget // fixed)), None
     rows = (sizes + fixed).cast(pl.Int64)
-    taken = max(1, min(len(chunk), (rows.cum_sum() <= budget).sum()))
+    taken = _taken(rows.cum_sum().to_numpy(), 0, budget, len(chunk))
     return taken, rows[:taken].to_numpy()
+
+
+def _taken(ends: np.ndarray, start: int, budget: int, max_rows: int) -> int:
+    """Return how many rows from `start` a chunk takes: as many as `budget` bytes hold, `max_rows` at most, at least one.
+
+    `ends` is the running sum of the bytes of each row; rows are left from
+    `start` on.
+    """
+    held = int(ends[start - 1]) if start else 0
+    fits = int(np.searchsorted(ends, held + budget, side="right")) - start
+    return max(1, min(fits, max_rows, len(ends) - start))
+
+
+def cut_rows(sizes: np.ndarray, budget: int, max_rows: int) -> list[int]:
+    """Return the rows of each chunk of rows of known bytes, in order, cut as a chunk of `write_rows` is (`_cut`).
+
+    Parameters
+    ----------
+    sizes : numpy.ndarray
+        The bytes of each row, counted as `write_rows` counts them.
+    budget : int
+        The bytes a chunk holds at most, but for a chunk of one row.
+    max_rows : int
+        The rows a chunk holds at most.
+
+    Returns
+    -------
+    list of int
+        The rows of each chunk: at least one chunk, of no row when there
+        are none.
+    """
+    ends = np.cumsum(sizes, dtype=np.int64)
+    chunks: list[int] = []
+    start = 0
+    while start < len(ends):
+        chunks.append(_taken(ends, start, budget, max_rows))
+        start += chunks[-1]
+    return chunks or [0]
 
 
 def _across(before: np.ndarray, after: np.ndarray, rows: int, budget: int) -> int:
@@ -328,26 +368,47 @@ def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None])
     chunk are kept only until the next is cut, to keep a row group across
     the two within the budget (`_across`).
     """
-    sizes: list[int] = []
-    most = PARQUET_ROW_GROUP_ROWS
-    before = None
     budget, max_rows = chunk_budget("parquet")
-    for chunk, held in chunks.cuts(budget, max_rows):
-        if sizes:
-            # The chunk before is not the last one.
-            most = min(most, sizes[-1])
-            if before is not None and held is not None:
-                most = _across(before, held, most, budget)
-        sizes.append(len(chunk))
-        before = None if held is None else held[-PARQUET_ROW_GROUP_ROWS:]
-        del chunk, held
-    del before
+
+    def cuts() -> Iterator[tuple[int, np.ndarray | None]]:
+        """Yield the rows of each chunk and their bytes, the chunk's rows let go before the next is cut."""
+        for chunk, held in chunks.cuts(budget, max_rows):
+            rows = len(chunk)
+            del chunk
+            yield rows, held
+
+    sizes, group = _row_groups(cuts(), budget)
     starts = itertools.accumulate(sizes[:-1], initial=0)
     tables = chunks.tables(
         chunks.rows.slice(start, rows).collect()
         for start, rows in zip(starts, sizes, strict=True)
     )
-    _write_parquet_tables(tables, path, _row_group_rows(sizes, most), chunks.total, received)
+    _write_parquet_tables(tables, path, group, chunks.total, received)
+
+
+def _row_groups(
+    cuts: Iterable[tuple[int, np.ndarray | None]], budget: int
+) -> tuple[list[int], int | None]:
+    """Return the rows of each chunk of a Parquet file and the rows of its row groups (`_row_group_rows`).
+
+    `cuts` gives the rows of each chunk, in order, with the bytes of each
+    row, or None when every row has the same bytes; the bytes of a chunk
+    are kept only until the next one comes, to keep a row group across the
+    two within `budget` (`_across`).
+    """
+    sizes: list[int] = []
+    most = PARQUET_ROW_GROUP_ROWS
+    before = None
+    for rows, held in cuts:
+        if sizes:
+            # The chunk before is not the last one.
+            most = min(most, sizes[-1])
+            if before is not None and held is not None:
+                most = _across(before, held, most, budget)
+        sizes.append(rows)
+        before = None if held is None else held[-PARQUET_ROW_GROUP_ROWS:]
+        del held
+    return sizes, _row_group_rows(sizes, most)
 
 
 def _write_parquet_tables(
@@ -458,3 +519,45 @@ def write_tables(
     budget, _ = chunk_budget(file_format)
     rows = max(1, min(PARQUET_ROW_GROUP_ROWS, budget // max(1, most)))
     _write_parquet_tables(tables, path, _unless_many(rows, total, chunks), total, received)
+
+
+def write_cut_tables(
+    tables: Iterable[pl.DataFrame],
+    chunks: list[int],
+    sizes: np.ndarray,
+    path: Path,
+    file_format: str,
+    received: Callable[[int], None],
+) -> None:
+    """Write tables of the rows of a file to save, cut into chunks by the bytes of each row (`cut_rows`), one after another.
+
+    The values are written as `write_rows` writes them, and the row groups
+    of a Parquet file are found from the bytes of each row as it finds
+    them (`_row_group_rows`).
+
+    Parameters
+    ----------
+    tables : iterable of polars.DataFrame
+        The table of each chunk.
+    chunks : list of int
+        The rows of each chunk (`cut_rows`).
+    sizes : numpy.ndarray
+        The bytes of each row of the file, counted as `write_rows` counts
+        them.
+    path : pathlib.Path
+        The file to write.
+    file_format : str
+        ``"csv"`` or ``"parquet"``.
+    received : callable
+        Called as `write_rows` calls it.
+    """
+    if file_format == "csv":
+        _write_csv_tables(tables, path, received)
+        return
+    budget, _ = chunk_budget(file_format)
+    starts = itertools.accumulate(chunks[:-1], initial=0)
+    cuts = (
+        (rows, sizes[start : start + rows]) for start, rows in zip(starts, chunks, strict=True)
+    )
+    _, group = _row_groups(cuts, budget)
+    _write_parquet_tables(tables, path, group, sum(chunks), received)
