@@ -8,7 +8,7 @@ from playwright.sync_api import Page
 pytestmark = pytest.mark.js
 
 
-def line(kind: str, value: float) -> dict:
+def line(kind: str, value: float | list[float]) -> dict:
     """Return a reference line of `kind` and `value`."""
     return {"type": kind, "value": value, "color": "#000000", "dash": "dash"}
 
@@ -60,6 +60,21 @@ def test_the_needed_statistics_of_each_numeric_axis_column(js_page: Page) -> Non
     }
     values_only = js_page.evaluate(NEEDED, [META, {"a": {"lines": [line("value", 1)]}}])
     assert values_only["needed"] == {}
+
+
+def test_the_bands_need_their_statistics(js_page: Page) -> None:
+    """A band of σ needs the moments, a band of quantiles both its percentiles, merged with the lines' (Issue #463); a range needs none."""
+    settings = {
+        "a": {"lines": [line("quantile_band", [5, 95]), line("quantile", 50), line("quantile_band", [50, 99])]},
+        "b": {"lines": [line("sigma_band", 3), line("range", [1, 2])]},
+    }
+    got = js_page.evaluate(NEEDED, [META, settings])
+    assert got["needed"] == {
+        "a": {"moments": False, "quantiles": [5, 50, 95, 99]},
+        "b": {"moments": True, "quantiles": []},
+    }
+    ranges = js_page.evaluate(NEEDED, [META, {"a": {"lines": [line("range", [1, 2])]}}])
+    assert ranges["needed"] == {}
 
 
 @pytest.mark.parametrize(

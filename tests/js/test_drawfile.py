@@ -126,6 +126,23 @@ def test_matching_columns_stay_as_they_are(js_page: Page) -> None:
     assert result == {"settings": SETTINGS, "dropped": [], "given": SETTINGS}
 
 
+def test_the_bands_of_a_dialog_stay_as_they_are(js_page: Page) -> None:
+    """A dialog's range, band of σ and band of quantiles (Issue #463) come back unchanged with their column."""
+    bands = {
+        "dtick": None,
+        "lines": [
+            {"type": "range", "value": [1.5, 2.5], "color": "#c00", "dash": "dash"},
+            {"type": "sigma_band", "value": 3, "color": "#0c0", "dash": "dash"},
+            {"type": "quantile_band", "value": [5, 95], "color": "#00c", "dash": "dash"},
+        ],
+    }
+    settings = copy.deepcopy(SETTINGS)
+    settings["axes"]["dialog"] = [["b", bands]]
+    result = run(js_page, settings, COLUMNS, COLUMNS)
+    assert result["settings"]["axes"]["dialog"] == [["b", bands]]
+    assert result["dropped"] == []
+
+
 def test_a_wrap_column_taken_out_drops_its_number_and_its_stash(js_page: Page) -> None:
     """The wrap's number to a row goes with its column, as removing the chip by hand does."""
     result = run(js_page, SETTINGS, COLUMNS, {**COLUMNS, "w": "numeric"})
