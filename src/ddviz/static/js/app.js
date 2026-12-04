@@ -67,7 +67,7 @@ import {
   openShapeMenu,
   SIZE_HEADING,
 } from "./shapemenu.js";
-import { openSmoothMenu, smoothingText } from "./smoothmenu.js";
+import { openSmoothMenu, smoothingText, smoothRequest } from "./smoothmenu.js";
 import { StickyLabels } from "./sticky.js";
 import { SelectionTable } from "./table.js";
 import { forPlotly } from "./temporal.js";
@@ -222,7 +222,12 @@ const legend = new Legend(
     }
   },
 );
-const layers = new ImageLayers(gd, legend, () => options.histogram.stat);
+const layers = new ImageLayers(
+  gd,
+  legend,
+  () => options.histogram.stat,
+  () => options.smoothing.band,
+);
 // The DPI of the copied graph image (`plot.image_copy.dpi`); the copy waits for it.
 let imageCopyDpi = null;
 // The most intervals of a numeric color column (`plot.max_levels`); null
@@ -1723,10 +1728,21 @@ function setLineAggregation(aggregation) {
 }
 
 // Fits the smoothing lines another way: a graph with them is plotted again.
+// Another band of the straight lines only draws them again, committed at
+// once: its step takes the band alone, not a method still being plotted.
 function setSmoothing(picked) {
+  const refit = JSON.stringify(smoothRequest(picked)) !== JSON.stringify(smoothRequest(options.smoothing));
   options.smoothing = picked;
   elementBar.setSmoothText(smoothingText(picked));
-  replot("smooth");
+  if (refit) {
+    replot("smooth");
+    return;
+  }
+  layers.draw();
+  recordImmediate("options", (settings) => ({
+    ...settings,
+    smoothing: { ...settings.smoothing, band: picked.band },
+  }));
 }
 
 // Draws the histograms another way: another axis or number of bins counts
@@ -1913,14 +1929,15 @@ function keepShown(index, settings) {
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
 // as they are now: the axes' but their scales and the columns that keep their
-// levels, which a plot commits, the height of the histograms' bars, and the
-// cards of the filter pane with the conditions of `settings`
-// (`FilterPane.withCards`).
+// levels, which a plot commits, the height of the histograms' bars, the band
+// of the straight smoothing lines, and the cards of the filter pane with the
+// conditions of `settings` (`FilterPane.withCards`).
 function withImmediate(settings) {
   const histogram = { ...settings.options.histogram, stat: options.histogram.stat };
+  const smoothing = { ...settings.options.smoothing, band: options.smoothing.band };
   return {
     ...settings,
-    options: { ...settings.options, histogram },
+    options: { ...settings.options, histogram, smoothing },
     axes: { ...axes.settings(), logs: settings.axes.logs, keepLevels: settings.axes.keepLevels },
     filters: filterPane.withCards(settings.filters),
   };
@@ -1950,7 +1967,8 @@ function record(settings, mine = null) {
 // Takes a change drawn at once, without a plot, as committed: the dialog's
 // settings, the angle or the direction of an axis column (`part` "axes"), a
 // card of the filter pane added, removed or moved ("filters"), the height of
-// the histograms' bars ("options"). Its step is
+// the histograms' bars or the band of the straight smoothing lines
+// ("options"). Its step is
 // the step shown with that change alone (`edit` of that part): an edit
 // being plotted or applied (`applySettings`), or a condition whose result is
 // not drawn yet, is not in it, but in the step its result makes. The step

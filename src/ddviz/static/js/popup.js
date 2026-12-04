@@ -133,20 +133,21 @@ export function menuSeparator() {
   return gap;
 }
 
-// Returns a form.scale-menu-count of an integer typed in a menu: a draft
+// Returns a form.scale-menu-count of a number typed in a menu (an integer
+// unless `parse` takes others; `inputMode` is the field's keyboard): a draft
 // until Enter or its apply button, which closing the menu any other way drops.
 // `id` and `label` name its field, `value` is the number applied (null for
 // none); `parse(text)` returns the number of a text or null for a wrong one,
 // for which `error` shows beside the field and nothing is applied. A `note`
 // (or null) turns the form off and shows instead. `onApply` gets a valid
 // number.
-export function integerForm({ id, label: text, value, parse, error: message, note, onApply }) {
+export function integerForm({ id, label: text, value, parse, error: message, note, onApply, inputMode = "numeric" }) {
   const form = document.createElement("form");
   form.className = "scale-menu-count";
   form.noValidate = true;
   const input = document.createElement("input");
   input.type = "text";
-  input.inputMode = "numeric";
+  input.inputMode = inputMode;
   input.id = id;
   input.className = "scale-menu-count-input";
   input.autocomplete = "off";

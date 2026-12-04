@@ -75,6 +75,13 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         "m.METHODS.map((method) => method[0])",
         list(plotoptions.SMOOTH_METHODS),
     ),
+    "smoothmenu.js:LINE_METHODS": ("smoothmenu.js", "m.LINE_METHODS", list(scatter.LINE_METHODS)),
+    "smoothmenu.js:COEFS": ("smoothmenu.js", "m.COEFS.map((coef) => coef[0])", list(scatter.COEFS)),
+    "smoothmenu.js:DEFAULT_SMOOTHING": (
+        "smoothmenu.js",
+        "[m.DEFAULT_SMOOTHING.intercept, m.DEFAULT_SMOOTHING.coef]",
+        [scatter.Smoothing.intercept, scatter.Smoothing.coef],
+    ),
     "histmenu.js:HIST_BINS_MIN": ("histmenu.js", "m.HIST_BINS_MIN", scatter.HIST_BINS_MIN),
     "histmenu.js:HIST_BINS_MAX": ("histmenu.js", "m.HIST_BINS_MAX", scatter.HIST_BINS_MAX),
     "histmenu.js:DEFAULT_HISTOGRAM": ("histmenu.js", "m.DEFAULT_HISTOGRAM.bins", scatter.HIST_BINS),

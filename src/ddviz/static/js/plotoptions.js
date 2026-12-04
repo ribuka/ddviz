@@ -2,7 +2,7 @@
 // request that are not the graph's roles, its size, the filter or the axes.
 
 import { DEFAULT_HISTOGRAM } from "./histmenu.js";
-import { DEFAULT_SMOOTHING } from "./smoothmenu.js";
+import { DEFAULT_SMOOTHING, smoothRequest } from "./smoothmenu.js";
 
 // Returns a copy of an object of level names as one with a prototype, for
 // JSON: a level "__proto__" stays a key of its own (a spread defines it).
@@ -17,8 +17,11 @@ export class PlotOptions {
   // gradient (`ddviz.server.plotoptions.parse_color_bins`); back to null for
   // another color column.
   colorBins = null;
-  // How the smoothing lines are fitted (`ddviz.server.plotoptions.parse_smoothing`),
-  // picked in the menu of their element icon; kept for every graph.
+  // How the smoothing lines are fitted ({method, p, frac, intercept, coef,
+  // band}, `ddviz.server.plotoptions.parse_smoothing`), picked in the menu of
+  // their element icon (smoothmenu.js); kept for every graph. The band of a
+  // straight line is the page's alone (smooth.js): the request leaves it out
+  // (`smoothRequest`).
   smoothing = DEFAULT_SMOOTHING;
   // How the histograms behind the points are drawn ({axis, bins, stat}),
   // picked in the menu of their element icon (histmenu.js); kept for every
@@ -81,7 +84,7 @@ export class PlotOptions {
     return {
       color_bins: this.colorBins,
       wrap_cols: this.wrapCols,
-      smooth: this.smoothing,
+      smooth: smoothRequest(this.smoothing),
       hist: { axis: this.histogram.axis, bins: this.histogram.bins },
       shape_size: this.shapeSize,
       line_width: this.lineWidth,

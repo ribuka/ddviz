@@ -125,6 +125,14 @@ def test_parse_wrap_cols() -> None:
         ({"method": "csaps", "p": 0.9}, Smoothing("csaps", p=0.9)),
         ({"method": "csaps", "p": None}, Smoothing("csaps")),
         ({"method": "lowess", "frac": 0.25}, Smoothing("lowess", frac=0.25)),
+        ({"method": "ols"}, Smoothing("ols")),
+        ({"method": "ols", "coef": "pearson"}, Smoothing("ols", coef="pearson")),
+        ({"method": "tls", "coef": "spearman"}, Smoothing("tls", coef="spearman")),
+        (
+            {"method": "ols_fixed", "intercept": -2.5, "coef": "spearman"},
+            Smoothing("ols_fixed", intercept=-2.5, coef="spearman"),
+        ),
+        ({"method": "ols_fixed", "intercept": 3}, Smoothing("ols_fixed", intercept=3.0)),
     ],
 )
 def test_parse_smoothing(raw: dict | None, expected: Smoothing | None) -> None:
@@ -143,10 +151,23 @@ def test_parse_smoothing(raw: dict | None, expected: Smoothing | None) -> None:
         {"method": "lowess", "frac": 0},
         {"method": "lowess", "frac": 1.2},
         [],
+        {"method": "ols", "intercept": 1.0},
+        {"method": "ols_fixed"},
+        {"method": "ols_fixed", "coef": "pearson"},
+        {"method": "ols_fixed", "intercept": "1"},
+        {"method": "ols_fixed", "intercept": float("nan")},
+        {"method": "ols_fixed", "intercept": float("inf")},
+        {"method": "ols_fixed", "intercept": True},
+        {"method": "ols_fixed", "intercept": None},
+        {"method": "ols", "coef": "kendall"},
+        {"method": "tls", "coef": None},
+        {"method": "tls", "band": "prediction"},
+        {"method": "ols", "coef": "pearson", "p": 0.5},
+        {"method": "gcv", "coef": "pearson"},
     ],
 )
 def test_parse_smoothing_refuses_bad_values(raw: object) -> None:
-    """An unknown method, a parameter of another method, or one out of range is refused."""
+    """An unknown method, a parameter of another method, one out of range, an intercept that is no finite number or another coefficient is refused (Issue #462)."""
     with pytest.raises(ValueError):
         parse_smoothing(raw)
 
