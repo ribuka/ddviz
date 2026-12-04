@@ -133,9 +133,9 @@ def failing(page: Page) -> list[int]:
 
 
 def start(page: Page) -> None:
-    """Draw period on X and y on Y."""
+    """Draw period on X and y on Y, each drop once drawn: X alone draws its histograms (Issue #460)."""
     expect(page.locator("#columns .column").filter(has_text="month")).to_be_visible()
-    drop(page, "period", "x")
+    draw(page, "period", "x")
     draw(page, "y", "y")
 
 
