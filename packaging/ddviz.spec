@@ -49,6 +49,9 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="ddviz",
+    # Made from static/icon.svg by packaging/icon.py. Windows also gives it to
+    # the window: pywebview takes the exe's icon when none is passed.
+    icon=str(src / "ddviz" / "static" / "ddviz.ico"),
     console=False,
     upx=False,
 )
