@@ -42,6 +42,10 @@ LINE_AGGREGATIONS = ("raw", "mean", "median")
 # level, so that every row lies in one band. It is no column of the data;
 # the scan makes it (`ddviz.compute.scan.scan_columns`).
 ONE_BAND = "\x00one band"
+# The columns of a spec that are no column of the data and are read from no
+# files (``ScatterSpec.files`` holds no parts of them): what converts, keeps
+# or names the columns a spec reads leaves them out.
+PSEUDO_COLUMNS = frozenset({ONE_BAND})
 # Half the width of a band of a categorical axis, as a part of the step
 # between levels (`ddviz.compute.bands`): the points of a band and its
 # boxes lie within it.

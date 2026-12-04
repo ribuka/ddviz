@@ -37,7 +37,7 @@ from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, file_name
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
-from ddviz.shared.scatter import ONE_BAND, ScatterSpec
+from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
 from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task
 
 
@@ -77,7 +77,7 @@ def export_router(  # noqa: C901, PLR0915
         # missing and kept by the cache's eviction (`Source.convert`): those
         # of the spec's columns, which pick the rows (a filter's column too),
         # and of the flag columns, which are not read from the source files.
-        read = [c for c in spec.files if c != ONE_BAND]
+        read = [c for c in spec.files if c not in PSEUDO_COLUMNS]
         await source.convert(list(dict.fromkeys([*read, *source.flag_columns(chosen)])), "table")
         missing = await asyncio.to_thread(source.missing, chosen)
         parts = {c: source.parts(c) for c in chosen if c not in missing}
