@@ -170,7 +170,7 @@ def test_the_table_waits_for_an_export(app_page: Page) -> None:
     page.route("**/api/table*", table)
     box_select(page)
     wait = page.locator("#table .table-wait")
-    page.locator("#table .table-up").click()
+    page.locator("#table-open").click()
     expect(wait).to_be_visible()
     expect(wait).to_have_text(
         "データを書き出している間は表を表示できません。書き出しが終わると表示します。"
@@ -409,6 +409,8 @@ def test_the_tables_save_button_saves_the_selected_rows(
     page = app_page
     draw(page)
     box_select(page)
+    # Folded, the table hides with its bar: open it (Issue #474).
+    page.locator("#table-open").click()
     save = page.locator("#table .table-save").bounding_box()
     up = page.locator("#table .table-up").bounding_box()
     assert save["x"] + save["width"] <= up["x"]
@@ -457,6 +459,7 @@ def test_the_tables_save_waits_for_an_export_and_says_a_lost_selection(
     page = app_page
     draw(page)
     box_select(page)
+    page.locator("#table-open").click()
     held = hold(page)
     open_menu(page).get_by_role("button", name="CSV").click()
     route = held_one(page, held)

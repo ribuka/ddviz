@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 
 import numpy as np
@@ -2261,7 +2260,7 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     for x, y in points:
         assert dialog_at(page, x, y) == "Y 軸: y", (x, y)
     assert selections == []
-    expect(page.locator("#table")).to_be_visible()
+    expect(page.locator("#table-open")).to_be_visible()
     assert page.evaluate(f"{full}.yaxis.range") == shown
     assert errors == []
 
@@ -2302,8 +2301,9 @@ def test_the_margin_of_an_axis_without_a_dialog_opens_none(app_page: Page) -> No
 def box_select(page: Page) -> list[str]:
     """Select rows with a Box Select drag in the middle of the stage, fold the table, and return the list of the requests on the selection from then on.
 
-    The table lies over the bottom of the stage, which is its own: folded,
-    only its bar does (`table_top`).
+    The open table lies over the bottom of the stage; folded, it hides and
+    `#table-open` in the grid's corner, outside the stage, opens it again
+    (`table_top`, Issue #474).
     """
     page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
     stage = page.locator("#stage").bounding_box()
@@ -2316,6 +2316,8 @@ def box_select(page: Page) -> list[str]:
     expect(page.locator("#table")).to_be_visible()
     page.locator("#table .table-down").click()
     expect(page.locator("#table")).to_have_class(re.compile(r"\bcollapsed\b"))
+    expect(page.locator("#table")).to_be_hidden()
+    expect(page.locator("#table-open")).to_be_visible()
     page.wait_for_timeout(300)
     asked: list[str] = []
     page.on(
@@ -2333,7 +2335,7 @@ def test_the_table_drags_its_top_edge(app_page: Page) -> None:
     place(page, "y", "y")
     box_select(page)
     table = page.locator("#table")
-    page.locator("#table .table-up").click()
+    page.locator("#table-open").click()
     expect(table).not_to_have_class(re.compile(r"\b(collapsed|maximized)\b"))
     page.wait_for_timeout(300)
     before = table.evaluate("t => t.offsetHeight")
@@ -2348,10 +2350,77 @@ def test_the_table_drags_its_top_edge(app_page: Page) -> None:
     assert 98 <= after - before <= 102
 
 
+# The element at the middle of the lowest x tick label, and whether it is
+# one of plotly's x axis (its tick labels, or the drag areas over them:
+# the middle, the left end and the right end).
+X_TICK_HIT = """() => {
+  const ticks = [...document.querySelectorAll("#plot .xtick text")];
+  const box = ticks.map((t) => t.getBoundingClientRect()).sort((a, b) => b.bottom - a.bottom)[0];
+  const element = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  const axis = element?.closest("#plot .xaxislayer-above, #plot .draglayer :is(.xdrag, .wdrag, .edrag)");
+  return { axis: axis !== null && axis !== undefined, element: element?.outerHTML.slice(0, 120) ?? null };
+}"""
+
+
+def test_the_folded_table_leaves_the_plot_free(app_page: Page) -> None:
+    """Folded, the table hides with its bar and the opener stands in the grid's corner right of X, outside the stage; the x tick labels are free; the opener opens the table to its height and hides; a lost selection hides it; nothing aggregates (Issue #474)."""
+    page = app_page
+    page.set_viewport_size({"width": 1200, "height": 800})
+    place(page, "x", "x")
+    place(page, "y", "y")
+    page.wait_for_function(SETTLED)
+    table, opener = page.locator("#table"), page.locator("#table-open")
+    expect(opener).to_be_hidden()
+    box_select(page)
+    aggregating: list[str] = []
+    page.on("request", lambda r: any(p in r.url for p in AGGREGATING) and aggregating.append(r.url))
+
+    # Folded: the table is hidden and the opener lies in the corner right of
+    # X and below Group Y, the size of the lock in the left corner.
+    expect(table).to_be_hidden()
+    expect(opener).to_be_visible()
+    expect(opener).to_have_text("▲")
+    expect(opener).to_have_attribute("title", re.compile(r"^選んだ [\d,]+ 行の表を開く$"))
+    expect(opener).to_have_attribute("aria-label", re.compile(r"^選んだ [\d,]+ 行の表を開く$"))
+    rect = opener.bounding_box()
+    stage = page.locator("#stage").bounding_box()
+    x_zone = page.locator('#builder > .zone[data-role="x"]').bounding_box()
+    row_zone = page.locator('#builder > .zone[data-role="row"]').bounding_box()
+    lock = page.locator("#axis-freeze").bounding_box()
+    assert not overlaps(rect, stage)
+    assert rect["x"] >= x_zone["x"] + x_zone["width"]
+    assert rect["y"] >= row_zone["y"] + row_zone["height"]
+    assert abs(rect["x"] - row_zone["x"]) <= 1
+    assert abs(rect["y"] - x_zone["y"]) <= 1
+    assert (rect["width"], rect["height"]) == (lock["width"], lock["height"]) == (30, 30)
+    hit = page.evaluate(X_TICK_HIT)
+    assert hit["axis"], hit
+
+    # The opener opens the table to the height it was given, and hides.
+    opener.click()
+    expect(table).to_be_visible()
+    expect(table).not_to_have_class(re.compile(r"\b(collapsed|maximized)\b"))
+    expect(opener).to_be_hidden()
+    assert table.evaluate("t => t.offsetHeight") > 100
+
+    # Folded again, a click beside the box drops the selection: the opener hides.
+    page.locator("#table .table-down").click()
+    expect(opener).to_be_visible()
+    with page.expect_request(lambda r: "/api/selection" in r.url and r.method == "DELETE"):
+        page.mouse.click(stage["x"] + stage["width"] / 2 - 120, stage["y"] + stage["height"] / 2)
+    expect(opener).to_be_hidden()
+    expect(table).to_be_hidden()
+    page.wait_for_timeout(300)
+    assert aggregating == []
+
+
 def table_top(page: Page) -> float:
-    """Return the top of the table (client pixels), or infinity while it is hidden."""
+    """Return the top of the open table (client pixels), or the stage's bottom while the table is folded or hidden."""
     box = page.locator("#table").bounding_box()
-    return box["y"] if box else math.inf
+    if box:
+        return box["y"]
+    stage = page.locator("#stage").bounding_box()
+    return stage["y"] + stage["height"]
 
 
 # Scrolls a grid to a point and waits for the strips to follow.
@@ -2411,11 +2480,11 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
             assert menu_at(page, x, y) == f"Y 軸: {column}", (x, y, size)
             assert dialog_at(page, x, y) == f"Y 軸: {column}", (x, y, size)
             checked += 1
-        # The x strip at the bottom left and the table's bar are not y's.
+        # The x strip at the bottom left is not y's.
         assert menu_at(page, margins["zone"] + 1, bottom + 5) is None
     assert checked >= 4
     assert selections == []
-    expect(page.locator("#table")).to_be_visible()
+    expect(page.locator("#table-open")).to_be_visible()
     assert errors == []
 
 

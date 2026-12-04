@@ -140,8 +140,8 @@ def select_box(
         page.mouse.move(b["x"], b["y"], steps=5)
         page.mouse.up()
     expect(page.locator("#table .table-title")).to_have_text(f"選んだ行：{rows} 行")
-    # The table lies over the bottom of the stage: folded, only its bar does.
-    # A table folded before stays folded for the next selection.
+    # The open table lies over the bottom of the stage: folded, it hides
+    # (Issue #474). A table folded before stays folded for the next selection.
     down = page.locator("#table .table-down")
     if down.is_enabled():
         down.click()
