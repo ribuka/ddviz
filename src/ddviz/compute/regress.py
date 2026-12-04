@@ -49,6 +49,8 @@ _MX = "__mx"
 _MY = "__my"
 _LO = "__lo"
 _HI = "__hi"
+_YLO = "__ylo"
+_YHI = "__yhi"
 _SXX = "__sxx"
 _SXY = "__sxy"
 _SYY = "__syy"
@@ -134,6 +136,8 @@ def line_sums(
             pl.col(_Y).mean().alias(_MY),
             pl.col(_X).min().alias(_LO),
             pl.col(_X).max().alias(_HI),
+            pl.col(_Y).min().alias(_YLO),
+            pl.col(_Y).max().alias(_YHI),
         )
         .collect(engine="streaming")
     )
@@ -190,17 +194,23 @@ def _passes(means: pl.DataFrame) -> list[pl.DataFrame]:
 
 
 def _sums_of(row: dict) -> Sums:
-    """Return the sums of one row of `line_sums`."""
+    """Return the sums of one row of `line_sums`.
+
+    A column of one value has no spread: its centered sums are 0, though the
+    rounding of its mean leaves them a little above.
+    """
     rho = None
     if _RXY in row:
         rho = _correlation(row[_RXX], row[_RXY], row[_RYY])
+    flat_x = row[_LO] == row[_HI]
+    flat_y = row[_YLO] == row[_YHI]
     return Sums(
         n=int(row[_N]),
         x_mean=row[_MX],
         y_mean=row[_MY],
-        sxx=row[_SXX],
-        sxy=row[_SXY],
-        syy=row[_SYY],
+        sxx=0.0 if flat_x else row[_SXX],
+        sxy=0.0 if flat_x or flat_y else row[_SXY],
+        syy=0.0 if flat_y else row[_SYY],
         x_min=row[_LO],
         x_max=row[_HI],
         rho=rho,

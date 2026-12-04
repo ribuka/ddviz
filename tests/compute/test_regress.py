@@ -263,6 +263,20 @@ def test_one_row_and_one_x_draw_no_line(method: str) -> None:
     assert fit_lines(sums(one_x, [1.0, 2.0, 4.0]), smoothing, False, False) == ([], [])
 
 
+def test_columns_of_one_value_have_no_spread() -> None:
+    """Columns of one value that is no exact double (whose means round) have no spread: no line nor r of one x; a flat line without r of one y; a fixed intercept still fits one x not 0 (review of PR #468)."""
+    x, y = [0.1] * 1000, [0.3] * 1000
+    for method in ("ols", "tls"):
+        assert fit_lines(sums(x, y), Smoothing(method), False, False) == ([], [])
+    ((_, _, fixed),) = fit_lines(sums(x, y, "spearman"), Smoothing("ols_fixed", intercept=0.2, coef="spearman"), False, False)[1]
+    assert fixed["slope"] == pytest.approx(1.0)
+    assert (fixed["coef"], fixed["r2"], fixed["p"]) == (None, None, None)
+    spread = [0.1 * i for i in range(1000)]
+    ((_, _, flat),) = fit_lines(sums(spread, y), Smoothing("ols"), False, False)[1]
+    assert (flat["slope"], flat["coef"], flat["r2"], flat["p"]) == (0.0, None, None, None)
+    assert flat["intercept"] == pytest.approx(0.3)
+
+
 def test_orthogonal_regression_without_covariance() -> None:
     """Without covariance the orthogonal regression is flat when x spreads at least as much as y, and vertical (no line) otherwise."""
     tls = Smoothing("tls")
