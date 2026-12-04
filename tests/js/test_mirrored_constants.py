@@ -86,7 +86,8 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "histmenu.js:HIST_BINS_MAX": ("histmenu.js", "m.HIST_BINS_MAX", scatter.HIST_BINS_MAX),
     "histmenu.js:DEFAULT_HISTOGRAM": ("histmenu.js", "m.DEFAULT_HISTOGRAM.bins", scatter.HIST_BINS),
     "histmenu.js:AXES": ("histmenu.js", "m.AXES.map((axis) => axis[0])", list(scatter.HIST_AXES)),
-    "hist.js:HIST_HEADROOM": ("hist.js", "m.HIST_HEADROOM", figure.HIST_HEADROOM),
+    "histmenu.js:KINDS": ("histmenu.js", "m.KINDS.map((kind) => kind[0])", list(scatter.HIST_KINDS)),
+    "countaxis.js:HIST_HEADROOM": ("countaxis.js", "m.HIST_HEADROOM", figure.HIST_HEADROOM),
     "elements.js:ELEMENTS": (
         "elements.js",
         "m.ELEMENTS.map((element) => element.name)",

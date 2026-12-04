@@ -23,7 +23,7 @@
 //   image is made. An image too large fails before any canvas is made.
 import { axisKey } from "./axiskey.js";
 import { plotlyText } from "./bandticks.js";
-import { countAxisName } from "./hist.js";
+import { countAxisName } from "./countaxis.js";
 import { paintLayers } from "./layers.js";
 import { drawLegend, fitText, legendLayout } from "./legendimage.js";
 import { withDpi } from "./pngdpi.js";
@@ -79,7 +79,11 @@ export function captureScene({ gd, meta, layers, legend }) {
     height: full.height,
     figure: outputFigure(gd, meta),
     selection: selection ? selectionSvg(gd, selection) : null,
-    names: axisNames(full, meta, meta.hist_only ? countAxisName(layers.histogram().stat) : null),
+    names: axisNames(
+      full,
+      meta,
+      meta.hist_only ? countAxisName(layers.histogram(), meta.hist_kind === "ecdf") : null,
+    ),
     wrap: meta.wrap_column,
     font: { family: full.font.family, color: full.font.color },
     entries: legend.entries(),

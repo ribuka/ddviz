@@ -1,11 +1,12 @@
 // Row-level hover over the image layers: the server looks up the row of the
 // pixel under the cursor, and this module draws a plotly-like label. Over a
-// box plot, near a straight smoothing line (fithover.js) or over a bar of a
-// figure of X alone or in front of the points (hist.js), the label shows its
-// numbers instead, from the meta.
+// box plot, near a straight smoothing line (fithover.js), over a bar of a
+// figure of X alone or in front of the points (hist.js) or near a line of an
+// ECDF (ecdf.js), the label shows its numbers instead, from the meta.
 import { axisKey } from "./axiskey.js";
 import { boxAt } from "./boxes.js";
 import { levelColors, seriesColors, valueColor } from "./colorscale.js";
+import { ecdfAt } from "./ecdf.js";
 import { fitAt, fitText } from "./fithover.js";
 import { GRADIENT_BAR, barAt, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
@@ -93,6 +94,20 @@ function edgeText(meta, panel, position) {
   return formatValue(log ? 10 ** position : position, meta.temporal[histColumn(meta, panel)] ?? null);
 }
 
+// Returns the lines of the hover of the line `line` of an ECDF (`ecdfAt`,
+// ecdf.js) in `panel` (one of meta's panels): its color level, the right edge
+// of the bin at the cursor, and the rows counted up to it and their
+// percentage of the level's rows and of every level's rows in the panel.
+function ecdfLines(meta, panel, { level, bin, count, ratio, ratioPanel }) {
+  return [
+    ...colorLine(meta, level),
+    `${histColumn(meta, panel)}: ≤ ${edgeText(meta, panel, panel.hist.edges[bin + 1])}`,
+    `Cumulative count: ${count.toLocaleString()}`,
+    `Cumulative ratio: ${ratio.toFixed(1)}%`,
+    `Cumulative ratio of panel: ${ratioPanel.toFixed(1)}%`,
+  ];
+}
+
 // Puts the label right of the cursor, or left of it where the right has no
 // room, and keeps it inside the plot (a label wider than the room left of
 // the cursor, of long names, would start left of the plot).
@@ -151,8 +166,9 @@ function locate(gd, meta, event) {
 // returns what hides the hover and drops the answers still in flight, for a
 // change that makes them wrong (another result, the series made invisible
 // by the opacity 0 or visible again). `histogram()` returns how the
-// histograms are drawn ({stat, front, ...}: the height of their bars, "ratio"
-// or "count", hist.js, and what lies in front, "points" or "hist",
+// histograms are drawn ({stat, multiple, front, ...}: the height of their
+// bars, "ratio", "ratio_panel" or "count", and how a figure of X alone puts
+// them together, hist.js, and what lies in front, "points" or "hist",
 // histmenu.js).
 export function attachHover(gd, getMeta, legend, onTiming, histogram) {
   const label = document.getElementById("hover-label");
@@ -297,32 +313,48 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
     return Boolean(fit);
   }
 
-  // Shows the numbers of the bar of a figure of X alone under the cursor
-  // (`at`, `locate`) beside it, or hides the label without one: no lookup,
-  // the meta holds them.
+  // Shows the numbers of the line of an ECDF near the cursor (`at`,
+  // `locate`) or of the bar of a figure of X alone under it beside it, or
+  // hides the label without one: no lookup, the meta holds them.
   function showBar(meta, at, event) {
-    const x = at.x0 + at.fx * at.dxBin;
-    const y = at.y0 + at.fy * at.dyBin;
+    const rect = gd.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
     const order = histOrder(meta, legend);
-    const bar = histAt(meta, at.panel, x, y, histogram().stat, order, (c) => legend.colorOpacity(c));
-    if (!bar) {
-      hide();
+    const opacity = (c) => legend.colorOpacity(c);
+    const shown = histogram();
+    const line = ecdfAt(meta, gd._fullLayout, at.panel, px, py, shown.stat, order, opacity, HOVER_DISTANCE);
+    if (line) {
+      showLabel(meta, line.level, ecdfLines(meta, meta.panels[at.panel], line), px, py);
       return;
     }
-    const rect = gd.getBoundingClientRect();
-    showBarLabel(meta, at.panel, bar, event.clientX - rect.left, event.clientY - rect.top);
+    const x = at.x0 + at.fx * at.dxBin;
+    const y = at.y0 + at.fy * at.dyBin;
+    const bar = histAt(meta, at.panel, x, y, shown, order, opacity, at.xa);
+    if (bar) showBarLabel(meta, at.panel, bar, px, py);
+    else hide();
   }
 
-  // Shows the numbers of bar `bar` ({level, bin, count, ratio}, hist.js) of
-  // panel `p` beside the cursor at (cx, cy): its color level, its bin, its
-  // rows and their percentage of the level's rows in the panel.
-  function showBarLabel(meta, p, { level, bin, count, ratio }, cx, cy) {
-    label.textContent = [
+  // Shows the numbers of bar `bar` (`barOf`, hist.js) of panel `p` beside the
+  // cursor at (cx, cy): its color level, its bin, its rows and their
+  // percentage of the level's rows and of every level's rows in the panel,
+  // and of the bin's rows for bars filled to 100 % (`share`).
+  function showBarLabel(meta, p, { level, bin, count, ratio, ratioPanel, share }, cx, cy) {
+    const lines = [
       ...colorLine(meta, level),
       binLine(meta, meta.panels[p], bin),
       `Count: ${count.toLocaleString()}`,
       `Ratio: ${ratio.toFixed(1)}%`,
-    ].join("\n");
+      `Ratio (panel): ${ratioPanel.toFixed(1)}%`,
+    ];
+    if (share !== undefined) lines.push(`Share: ${share.toFixed(1)}%`);
+    showLabel(meta, level, lines, cx, cy);
+  }
+
+  // Shows `lines` of color level `level` beside the cursor at (cx, cy), on
+  // the level's color.
+  function showLabel(meta, level, lines, cx, cy) {
+    label.textContent = lines.join("\n");
     label.style.background = levelColors(meta)[level] ?? GRADIENT_BAR;
     label.hidden = false;
     ring.hidden = true;

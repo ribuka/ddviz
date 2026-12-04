@@ -13,6 +13,7 @@ from ddviz.shared.scatter import (
     HIST_AXES,
     HIST_BINS_MAX,
     HIST_BINS_MIN,
+    HIST_KINDS,
     LINE_AGGREGATIONS,
     LINE_METHODS,
     Binning,
@@ -537,8 +538,10 @@ def parse_histogram(raw: object) -> Histogram | None:
     Parameters
     ----------
     raw : object
-        ``{"axis": "x" | "y", "bins": int}``, ``bins`` a JSON integer from
-        `HIST_BINS_MIN` to `HIST_BINS_MAX`; None for the default.
+        ``{"axis": "x" | "y", "bins": int, "kind": "hist" | "ecdf"}``,
+        ``bins`` a JSON integer from `HIST_BINS_MIN` to `HIST_BINS_MAX`,
+        ``kind`` what a figure of X alone draws (`HIST_KINDS`); None for the
+        default.
 
     Returns
     -------
@@ -552,16 +555,18 @@ def parse_histogram(raw: object) -> Histogram | None:
     """
     if raw is None:
         return None
-    if not isinstance(raw, dict) or set(raw) != {"axis", "bins"}:
-        raise ValueError(f"hist takes axis and bins only: {raw}")
-    axis, bins = raw["axis"], raw["bins"]
+    if not isinstance(raw, dict) or set(raw) != {"axis", "bins", "kind"}:
+        raise ValueError(f"hist takes axis, bins and kind only: {raw}")
+    axis, bins, kind = raw["axis"], raw["bins"], raw["kind"]
     if axis not in HIST_AXES:
         raise ValueError(f"hist needs an axis in {HIST_AXES}: {axis}")
     if not (is_int(bins) and HIST_BINS_MIN <= bins <= HIST_BINS_MAX):
         raise ValueError(
             f"hist needs bins an integer from {HIST_BINS_MIN} to {HIST_BINS_MAX}: {bins}"
         )
-    return Histogram(axis, bins)
+    if kind not in HIST_KINDS:
+        raise ValueError(f"hist needs a kind in {HIST_KINDS}: {kind}")
+    return Histogram(axis, bins, kind)
 
 
 def parse_ref_stats(raw: object) -> list[RefStat]:

@@ -87,7 +87,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     with page.expect_response(PLOT) as answer:
         icon(page).click()
     settle(page)
-    assert plots[-1]["hist"] == {"axis": "x", "bins": 10}
+    assert plots[-1]["hist"] == {"axis": "x", "bins": 10, "kind": "hist"}
     first = answer.value.json()["meta"]["panels"][0]["hist"]
     assert first["axis"] == "x"
     assert len(first["edges"]) == 11
@@ -103,7 +103,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
         bins.press("Enter")
     settle(page)
     assert len(plots) == 2
-    assert plots[-1]["hist"] == {"axis": "x", "bins": 20}
+    assert plots[-1]["hist"] == {"axis": "x", "bins": 20, "kind": "hist"}
     overview = answer.value.json()["meta"]["panels"][0]["hist"]
     assert len(overview["edges"]) == 21
     expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、ratio"))
@@ -143,7 +143,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     page.get_by_role("button", name=UNDO).click()
     expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio"))
     settle(page)
-    assert plots[-1]["hist"] == {"axis": "x", "bins": 10}
+    assert plots[-1]["hist"] == {"axis": "x", "bins": 10, "kind": "hist"}
     assert errors == []
 
 

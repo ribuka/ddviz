@@ -27,8 +27,17 @@ import {
 } from "./flagdialog.js";
 import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
-import { drawable, drawnRoles, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
-import { countAxisName, countRange } from "./hist.js";
+import { countAxisName, countRange } from "./countaxis.js";
+import {
+  drawable,
+  drawnRoles,
+  hasBoxPair,
+  hasHistPair,
+  hasLinePair,
+  hasNumericX,
+  hasSmoothPair,
+  histOnly,
+} from "./graph.js";
 import { openHistMenu } from "./histmenu.js";
 import { SettingsHistory } from "./history.js";
 import { attachHover } from "./hover.js";
@@ -1008,7 +1017,7 @@ let ownReact = false;
 // server's are of the counts.
 function oriented(layout, meta) {
   if (!meta.hist_only) return axes.orientedLayout(layout, meta);
-  const range = countRange(meta, options.histogram.stat);
+  const range = countRange(meta, options.histogram);
   const counted = { ...layout };
   for (const panel of meta.panels) {
     const key = axisKey(panel.yaxis);
@@ -1767,14 +1776,15 @@ function setSmoothing(picked) {
   }));
 }
 
-// Draws the histograms another way: another axis or number of bins counts
-// them again (a graph with them is plotted again); another height only draws
-// the bars again, committed at once: its step takes the height alone, not an
-// axis or a number of bins still being plotted. So does what lies in front,
-// the points or the bars. A figure of X alone moves its counts' axes to the
-// new height's range and names it in the Y zone.
+// Draws the histograms another way: another axis, number of bins or kind
+// (the histograms or their ECDF) counts them again (a graph with them is
+// plotted again); another height only draws the bars again, committed at
+// once: its step takes the height alone, not an axis or a number of bins
+// still being plotted. So do what lies in front, the points or the bars,
+// and the way a figure of X alone puts its bars together. A figure of X
+// alone moves its counts' axes to the new range and names it in the Y zone.
 function setHistogram(picked) {
-  const recount = picked.axis !== options.histogram.axis || picked.bins !== options.histogram.bins;
+  const recount = ["axis", "bins", "kind"].some((key) => picked[key] !== options.histogram[key]);
   options.histogram = picked;
   elementBar.setHistogram(picked);
   builder.render();
@@ -1786,7 +1796,7 @@ function setHistogram(picked) {
   if (current?.hist_only && gd._fullLayout) moveAxes(shownRanges(gd, current));
   recordImmediate("options", (settings) => ({
     ...settings,
-    histogram: { ...settings.histogram, stat: picked.stat, front: picked.front },
+    histogram: { ...settings.histogram, stat: picked.stat, front: picked.front, multiple: picked.multiple },
   }));
 }
 
@@ -1924,8 +1934,14 @@ const builder = new Builder(
   },
 );
 // An empty Y zone of a figure of X alone names the counts' axis, in the
-// height of its bars.
-builder.emptyYName = () => (histOnly(builder.drawn()) ? countAxisName(options.histogram.stat) : null);
+// height of its bars and the way they are put together, or of its ECDF,
+// drawn only with a numeric x column.
+builder.emptyYName = () => {
+  const encoding = builder.drawn();
+  if (!histOnly(encoding)) return null;
+  const ecdf = options.histogram.kind === "ecdf" && hasNumericX(encoding, builder.numeric);
+  return countAxisName(options.histogram, ecdf);
+};
 builder.render();
 // ---- undo and redo of the drawing settings (docs/spec.md, "undo/redo") ----
 
@@ -1959,12 +1975,13 @@ function keepShown(index, settings) {
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
 // as they are now: the axes' but their scales and the columns that keep their
-// levels, which a plot commits, the height of the histograms' bars and what
-// lies in front, the band of the straight smoothing lines, and the cards of
-// the filter pane with the conditions of `settings` (`FilterPane.withCards`).
+// levels, which a plot commits, the height of the histograms' bars, what
+// lies in front and the way a figure of X alone puts them together, the band
+// of the straight smoothing lines, and the cards of the filter pane with the
+// conditions of `settings` (`FilterPane.withCards`).
 function withImmediate(settings) {
-  const { stat, front } = options.histogram;
-  const histogram = { ...settings.options.histogram, stat, front };
+  const { stat, front, multiple } = options.histogram;
+  const histogram = { ...settings.options.histogram, stat, front, multiple };
   const smoothing = { ...settings.options.smoothing, band: options.smoothing.band };
   return {
     ...settings,
@@ -1998,8 +2015,9 @@ function record(settings, mine = null) {
 // Takes a change drawn at once, without a plot, as committed: the dialog's
 // settings, the angle or the direction of an axis column (`part` "axes"), a
 // card of the filter pane added, removed or moved ("filters"), the height of
-// the histograms' bars, what lies in front of them or the band of the
-// straight smoothing lines ("options"). Its step is
+// the histograms' bars, what lies in front of them, the way a figure of X
+// alone puts them together or the band of the straight smoothing lines
+// ("options"). Its step is
 // the step shown with that change alone (`edit` of that part): an edit
 // being plotted or applied (`applySettings`), or a condition whose result is
 // not drawn yet, is not in it, but in the step its result makes. The step
@@ -2639,7 +2657,14 @@ elementBar = new ElementBar(
       },
     });
   },
-  (event) => openHistMenu(event, options.histogram, setHistogram, elementBar.histOnly),
+  (event) =>
+    openHistMenu(
+      event,
+      options.histogram,
+      setHistogram,
+      elementBar.histOnly,
+      hasNumericX(builder.drawn(), builder.numeric),
+    ),
 );
 elementBar.setSmoothText(smoothingText(options.smoothing));
 elementBar.setHistogram(options.histogram);

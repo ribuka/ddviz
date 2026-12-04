@@ -405,16 +405,24 @@ def hist_max(manifest: PlotManifest) -> dict[str, float]:
     -------
     dict
         ``{"count": <rows of a bin>, "ratio": <percentage of a bin among
-        the rows of its panel and color level>}``, 0 each without rows.
+        the rows of its panel and color level>, "ratio_panel": <percentage
+        of a bin among the rows of every color level of its panel>}``, 0
+        each without rows.
     """
-    count = ratio = 0.0
+    count = ratio = ratio_panel = 0.0
     for pair in manifest.hists:
-        for *_, counts in pair.counts:
-            total = sum(counts)
-            if total > 0:
-                count = max(count, float(max(counts)))
-                ratio = max(ratio, max(counts) / total * 100)
-    return {"count": count, "ratio": ratio}
+        cells: dict[tuple, list[list[int]]] = {}
+        for row, col, _, counts in pair.counts:
+            cells.setdefault((row, col), []).append(counts)
+        for levels in cells.values():
+            panel = sum(map(sum, levels))
+            for counts in levels:
+                total = sum(counts)
+                if total > 0:
+                    count = max(count, float(max(counts)))
+                    ratio = max(ratio, max(counts) / total * 100)
+                    ratio_panel = max(ratio_panel, max(counts) / panel * 100)
+    return {"count": count, "ratio": ratio, "ratio_panel": ratio_panel}
 
 
 def count_range(top: float) -> list[float]:
@@ -586,6 +594,10 @@ class FigureMeta(TypedDict):
     # The largest bar of every panel for each height (`hist_max`), or None
     # without `hist_only`.
     hist_max: dict[str, float] | None
+    # What the panels draw of their histograms (`ddviz.shared.scatter.Histogram.kind`):
+    # ``"hist"``, or ``"ecdf"`` in a figure of X alone with a numeric x
+    # column; None without histograms.
+    hist_kind: str | None
     # The kind of each temporal column (`ddviz.shared.temporal.KINDS`): a
     # datetime, date or time axis is plotly's date axis over milliseconds.
     temporal: dict[str, str]
@@ -899,6 +911,7 @@ def _meta(
         one_band=spec.x == [ONE_BAND],
         hist_only=spec.hist_only(),
         hist_max=tops,
+        hist_kind=spec.hist.kind if spec.hist is not None else None,
         temporal=spec.temporal,
         ref_stats_asked={
             r.column: {"moments": r.moments, "quantiles": list(r.quantiles)}

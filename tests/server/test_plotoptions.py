@@ -176,33 +176,37 @@ def test_parse_smoothing_refuses_bad_values(raw: object) -> None:
     ("raw", "expected"),
     [
         (None, None),
-        ({"axis": "x", "bins": 10}, Histogram("x", 10)),
-        ({"axis": "y", "bins": 2}, Histogram("y", 2)),
-        ({"axis": "x", "bins": 1000}, Histogram("x", 1000)),
+        ({"axis": "x", "bins": 10, "kind": "hist"}, Histogram("x", 10)),
+        ({"axis": "y", "bins": 2, "kind": "hist"}, Histogram("y", 2)),
+        ({"axis": "x", "bins": 1000, "kind": "hist"}, Histogram("x", 1000)),
+        ({"axis": "x", "bins": 10, "kind": "ecdf"}, Histogram("x", 10, "ecdf")),
     ],
 )
 def test_parse_histogram(raw: dict | None, expected: Histogram | None) -> None:
-    """The page's histograms are an axis and a number of bins from 2 to 1000; null takes the default."""
+    """The page's histograms are an axis, a number of bins from 2 to 1000 and the kind drawn, the histograms or their ECDF (Issue #476); null takes the default."""
     assert parse_histogram(raw) == expected
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        {"axis": "z", "bins": 10},
-        {"axis": "x", "bins": 1},
-        {"axis": "x", "bins": 1001},
-        {"axis": "x", "bins": 10.5},
-        {"axis": "x", "bins": 10.0},
-        {"axis": "x", "bins": "10"},
-        {"axis": "x", "bins": True},
-        {"axis": "x", "bins": 10, "stat": "ratio"},
-        {"axis": "x"},
+        {"axis": "z", "bins": 10, "kind": "hist"},
+        {"axis": "x", "bins": 1, "kind": "hist"},
+        {"axis": "x", "bins": 1001, "kind": "hist"},
+        {"axis": "x", "bins": 10.5, "kind": "hist"},
+        {"axis": "x", "bins": 10.0, "kind": "hist"},
+        {"axis": "x", "bins": "10", "kind": "hist"},
+        {"axis": "x", "bins": True, "kind": "hist"},
+        {"axis": "x", "bins": 10, "kind": "kde"},
+        {"axis": "x", "bins": 10, "kind": None},
+        {"axis": "x", "bins": 10, "kind": "hist", "stat": "ratio"},
+        {"axis": "x", "bins": 10},
+        {"axis": "x", "kind": "hist"},
         [],
     ],
 )
 def test_parse_histogram_refuses_bad_values(raw: object) -> None:
-    """Another axis, a number of bins that is not a JSON integer from 2 to 1000, a key missing or another key is refused."""
+    """Another axis, a number of bins that is not a JSON integer from 2 to 1000, another kind (Issue #476), a key missing or another key is refused."""
     with pytest.raises(ValueError):
         parse_histogram(raw)
 
@@ -484,7 +488,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         color_bins={"n": 3, "by": "values"},
         wrap_cols=2,
         smooth={"method": "lowess", "frac": 0.5},
-        hist={"axis": "y", "bins": 20},
+        hist={"axis": "y", "bins": 20, "kind": "ecdf"},
         shape_size=7,
         line_width=3,
         line_aggregation="mean",
@@ -499,7 +503,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         color_bins=Binning(3, "values"),
         wrap_cols=2,
         smoothing=Smoothing("lowess", None, 0.5),
-        histogram=Histogram("y", 20),
+        histogram=Histogram("y", 20, "ecdf"),
         shape_size=7,
         line_width=3,
         line_aggregation="mean",
@@ -524,7 +528,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         ("color_bins", {"n": 1, "by": "rows"}, lambda r: parse_color_bins(r, 100)),
         ("wrap_cols", 0, parse_wrap_cols),
         ("smooth", {"method": "spline"}, parse_smoothing),
-        ("hist", {"axis": "z", "bins": 10}, parse_histogram),
+        ("hist", {"axis": "z", "bins": 10, "kind": "hist"}, parse_histogram),
         ("shape_size", 4, parse_shape_size),
         ("line_width", 9, parse_line_width),
         ("line_aggregation", "sum", parse_line_aggregation),

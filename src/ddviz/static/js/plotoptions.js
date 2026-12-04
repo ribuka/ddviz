@@ -24,10 +24,11 @@ export class PlotOptions {
   // (`smoothRequest`).
   smoothing = DEFAULT_SMOOTHING;
   // How the histograms behind the points are drawn ({axis, bins, stat,
-  // front}), picked in the menu of their element icon (histmenu.js); kept for
-  // every graph. The axis and the bins go to the server
-  // (`ddviz.server.plotoptions.parse_histogram`); the height `stat` and what
-  // lies in front `front` are the page's alone (hist.js, layers.js).
+  // front, kind, multiple}), picked in the menu of their element icon
+  // (histmenu.js); kept for every graph. The axis, the bins and the kind go
+  // to the server (`ddviz.server.plotoptions.parse_histogram`); the height
+  // `stat`, what lies in front `front` and the way a figure of X alone puts
+  // the bars together `multiple` are the page's alone (hist.js, layers.js).
   histogram = DEFAULT_HISTOGRAM;
   // Size in pixels of the markers of every series
   // (`ddviz.server.plotoptions.parse_shape_size`), picked in the menu of the
@@ -85,7 +86,7 @@ export class PlotOptions {
       color_bins: this.colorBins,
       wrap_cols: this.wrapCols,
       smooth: smoothRequest(this.smoothing),
-      hist: { axis: this.histogram.axis, bins: this.histogram.bins },
+      hist: { axis: this.histogram.axis, bins: this.histogram.bins, kind: this.histogram.kind },
       shape_size: this.shapeSize,
       line_width: this.lineWidth,
       line_aggregation: this.lineAggregation,

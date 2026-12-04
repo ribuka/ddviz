@@ -10,6 +10,7 @@ from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.axisscale import parse_axis_scales
 from ddviz.shared.layout import MARGIN_BOTTOM, MARGIN_LEFT, bottom_margin, left_margin
 from ddviz.shared.scatter import (
+    ECDF_BINS,
     HIST_AXIS,
     LINE_WIDTH,
     MAX_AXIS_LEVELS,
@@ -559,7 +560,11 @@ def scatter_spec(
         smooth=(options.smoothing or Smoothing())
         if "smooth" in elements and has_smooth_pair(encoding, numeric)
         else None,
-        hist=_histogram(options.histogram or Histogram(), only_hist)
+        hist=_histogram(
+            options.histogram or Histogram(),
+            only_hist,
+            any(c not in categorical for c in x),
+        )
         if "hist" in elements and has_hist_pair(encoding)
         else None,
         line_width=(options.line_width or LINE_WIDTH)
@@ -592,6 +597,16 @@ def scatter_spec(
     )
 
 
-def _histogram(histogram: Histogram, only_hist: bool) -> Histogram:
-    """Return how the histograms are counted: the histograms of x columns alone (`hist_only`) count x, whatever axis is set."""
-    return replace(histogram, axis="x") if only_hist else histogram
+def _histogram(histogram: Histogram, only_hist: bool, numeric_x: bool) -> Histogram:
+    """Return how the histograms are counted and drawn.
+
+    The histograms of x columns alone (`hist_only`) count x, whatever axis
+    is set. Their ECDF is drawn only with a numeric x column (`numeric_x`),
+    counted in `ECDF_BINS` (a categorical one counts its levels whatever the
+    bins); else the histograms are drawn, the ECDF asked for or not.
+    """
+    if not only_hist:
+        return replace(histogram, kind="hist")
+    if histogram.kind == "ecdf" and numeric_x:
+        return replace(histogram, axis="x", bins=ECDF_BINS)
+    return replace(histogram, axis="x", kind="hist")

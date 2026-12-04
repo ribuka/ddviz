@@ -32,7 +32,7 @@ SETTINGS = {
     "options": {
         "colorBins": [10, 20],
         "smoothing": {"method": "ols_fixed", "intercept": 1.5, "coef": "pearson", "band": "confidence"},
-        "histogram": {"axis": "x", "bins": 10, "stat": "ratio", "front": "hist"},
+        "histogram": {"axis": "x", "bins": 10, "stat": "ratio", "front": "hist", "kind": "hist", "multiple": "layer"},
         "shapeSize": 9,
         "lineWidth": 2,
         "lineAggregation": "mean",
