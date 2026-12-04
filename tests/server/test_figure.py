@@ -10,15 +10,24 @@ import polars as pl
 import pytest
 
 from ddviz.compute.tasks.plot import run_plot
+from ddviz.server import figure
 from ddviz.server.figure import (
     FRAME_COLOR,
     PAPER_COLOR,
     PLOT_COLOR,
     FigureMeta,
     build_figure,
+    count_range,
 )
 from ddviz.shared.manifest import IMAGES, PlotManifest
-from ddviz.shared.scatter import ONE_BAND, RefStat, ScatterSpec, View
+from ddviz.shared.scatter import (
+    HIST_AXIS,
+    ONE_BAND,
+    Histogram,
+    RefStat,
+    ScatterSpec,
+    View,
+)
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -191,6 +200,45 @@ def test_the_panels_of_one_axis_column_share_its_axis(
     # The facet label spans the panels of its cell.
     label = next(a for a in layout["annotations"] if a["text"] == "facet = p")
     assert layout["xaxis"]["domain"][1] < label["x"] < layout["xaxis2"]["domain"][0]
+
+
+def test_the_counts_axes_of_every_panel_take_the_largest_bar_found_once(
+    tmp_path: Path, scatter_spec: ScatterSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """X alone: every panel's y axis spans the largest bar of the whole figure, which the figure finds once."""
+    only = replace(
+        scatter_spec,
+        x=["x", "y"],
+        y=[HIST_AXIS],
+        files={**scatter_spec.files, HIST_AXIS: []},
+        points=False,
+        hover=["x"],
+        hist=Histogram("x", 10),
+        width=900,
+        height=400,
+    )
+    out = tmp_path / "task"
+    out.mkdir()
+    run_plot(only, out, lambda _: None)
+    manifest = PlotManifest.read(out)
+    calls = []
+    found = figure.hist_max
+
+    def counted(manifest: PlotManifest) -> dict[str, float]:
+        calls.append(manifest)
+        return found(manifest)
+
+    monkeypatch.setattr(figure, "hist_max", counted)
+    result = build_figure(manifest)
+    layout, meta = result["figure"]["layout"], result["meta"]
+    assert len(calls) == 1
+    assert len(meta["panels"]) == 4
+    assert meta["hist_max"] == found(manifest)
+    top = count_range(meta["hist_max"]["count"])
+    assert meta["hist_max"]["count"] > 0
+    for panel in meta["panels"]:
+        axis = layout[f"yaxis{panel['yaxis'][1:]}"]
+        assert (axis["range"], axis["fixedrange"]) == (top, True)
 
 
 def test_every_panel_is_framed_on_a_gray_figure(
