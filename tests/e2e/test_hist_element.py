@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.test_axis_freeze import hold
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
 
@@ -140,4 +141,38 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio"))
     settle(page)
     assert plots[-1]["hist"] == {"axis": "x", "bins": 10}
+    assert errors == []
+
+
+def test_a_height_picked_while_bins_are_plotted_is_a_step_of_its_own(app_page: Page) -> None:
+    """A height picked before the plot of other bins ends takes a step with the bins shown; the plot then takes its own, so undo goes back one at a time."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+
+    release = hold(page, "**/api/plot")
+    bins = open_menu(page).get_by_label("ビン")
+    bins.fill("20")
+    with page.expect_request(PLOT):
+        bins.press("Enter")
+    open_menu(page).get_by_text("count", exact=True).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、count"))
+    with page.expect_response(PLOT):
+        release()
+    settle(page)
+
+    page.get_by_role("button", name=UNDO).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、count"))
+    settle(page)
+    page.get_by_role("button", name=UNDO).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio"))
+    settle(page)
+    expect(page.get_by_role("button", name=UNDO)).to_be_enabled()
     assert errors == []

@@ -1726,7 +1726,8 @@ function setSmoothing(picked) {
 
 // Draws the histograms another way: another axis or number of bins counts
 // them again (a graph with them is plotted again); another height only draws
-// the bars again, committed at once.
+// the bars again, committed at once: its step takes the height alone, not an
+// axis or a number of bins still being plotted.
 function setHistogram(picked) {
   const recount = picked.axis !== options.histogram.axis || picked.bins !== options.histogram.bins;
   options.histogram = picked;
@@ -1736,7 +1737,10 @@ function setHistogram(picked) {
     return;
   }
   layers.draw();
-  recordImmediate("options", (settings) => ({ ...settings, histogram: { ...picked } }));
+  recordImmediate("options", (settings) => ({
+    ...settings,
+    histogram: { ...settings.histogram, stat: picked.stat },
+  }));
 }
 
 let drawnRolesKey = drawnRoles({
