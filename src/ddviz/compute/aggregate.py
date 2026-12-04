@@ -891,6 +891,22 @@ def _smooths(
 ) -> Smooths:
     """Return the smoothing lines of a pair over the drawn rows that pass the local filter, one per facet cell and series (`ddviz.compute.smooth`)."""
     spec = drawn.spec
+    frame, x, y, cells, n_col = _smooth_rows(drawn, x_col, y_col)
+    bins = bin_query(frame, x, y, cells, drawn.series, bounds).collect(
+        engine="streaming"
+    )
+    lines = [
+        [cell // n_col, cell % n_col, s, xs, ys]
+        for cell, s, xs, ys in fit_lines(bins, spec.smooth)
+    ]
+    return Smooths(x=x_col, y=y_col, lines=lines)
+
+
+def _smooth_rows(
+    drawn: _Drawn, x_col: str, y_col: str
+) -> tuple[pl.LazyFrame, pl.Expr, pl.Expr, pl.Expr, int]:
+    """Return the rows of a pair's smoothing lines: the drawn rows that pass the local filter with x and y on their axes, their x and y, facet cell, and the facet columns."""
+    spec = drawn.spec
     x = pl.col(x_col).cast(pl.Float64)
     y = pl.col(y_col).cast(pl.Float64)
     # On a log axis, only the positive values have a place to be drawn.
@@ -901,14 +917,7 @@ def _smooths(
     )
     n_col = len(drawn.found.levels["col"])
     cells = drawn.row_level * n_col + drawn.col_level
-    bins = bin_query(frame, x, y, cells, drawn.series, bounds).collect(
-        engine="streaming"
-    )
-    lines = [
-        [cell // n_col, cell % n_col, s, xs, ys]
-        for cell, s, xs, ys in fit_lines(bins, spec.smooth)
-    ]
-    return Smooths(x=x_col, y=y_col, lines=lines)
+    return frame, x, y, cells, n_col
 
 
 def _boxes(x: str, y: str, stats: dict[int, list[float]], groups: BoxGroups) -> Boxes:
