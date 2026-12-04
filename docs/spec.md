@@ -707,7 +707,7 @@ untime\Python.Runtime.dll` で落ちた。ダウンロードした zip を Explo
 - 起動のスプラッシュ（2026-11-17 決定・実装。Issue #267。`packaging/ddviz.spec` の `Splash`、`src/ddviz/desktop/splash.py`）：
   - 経緯：配布の zip を展開して初めて exe を起動すると、窓（起動中の画面か選択の画面）が出るまで数秒、何も表示されなかった（ユーザー指摘）。Explorer の「矢印＋砂時計」のカーソルは OS が出し、窓が出ないまま数秒たつと消える。窓の無いプロセスは自分でカーソルを変えられない。初回に長いのは、展開したばかりの DLL や `.pyd` を最初に読むときの Windows Defender のスキャンと見ている（未計測）。
   - 方式：PyInstaller（6.22.3）の `Splash`。exe のローダー（bootloader）が Python を読む前に Tk の窓で出す。理由：無表示の時間を最も短くできる。Python から Win32 の窓を出す案は Python 本体の読み込みを覆えず、カーソルだけ変える案は窓が無いと実現できない。
-  - 見た目：#f3f3f3（タイトルバーの段と同じ色）の無地の PNG、360 × 100 px に、英語の固定の 1 文 `Starting ddviz…`（末尾は U+2026）。文字は Tk の既定のフォント（Windows では Segoe UI）、大きさ -20（負の値は px）、色 `#1f1f1f`、左下の位置 (24, 62)。起動中に書き換えない。画像は `packaging/build.py` の `write_splash_png` が、ビルドのたびに標準ライブラリ（`zlib`・`struct`）だけで `build\splash.png`（固定のパス。PyInstaller の `--clean` が消す `build\ddviz` の外）に書き、`ddviz.spec` がそのパスを読む。理由：ロゴが無く、リポジトリにバイナリを置かずに済む。段階ごとに文言を変えると、書き換えの箇所とテストが増える。
+  - 見た目：#f3f3f3（タイトルバーの段と同じ色）の無地の PNG、360 × 100 px に、英語の固定の 1 文 `Starting ddviz…`（末尾は U+2026）。文字は Tk の既定のフォント（Windows では Segoe UI）、大きさ -20（負の値は px）、色 `#1f1f1f`、左下の位置 (24, 62)。起動中に書き換えない。画像は `packaging/build.py` の `write_splash_png` が、ビルドのたびに標準ライブラリ（`zlib`・`struct`）だけで `build\splash.png`（固定のパス。PyInstaller の `--clean` が消す `build\ddviz` の外）に書き、`ddviz.spec` がそのパスを読む。理由：決めた時（2026-11-17）はロゴが無く（アイコンは後の「アプリのアイコン」）、リポジトリにバイナリを置かずに済む。段階ごとに文言を変えると、書き換えの箇所とテストが増える。
     - フォントの名前に空白があると（`Segoe UI`）、PyInstaller が Tcl の台本に引用符なしで書くため台本が途中で失敗し、画像も文字も無い Tk の既定の窓（タイトル `tk`、200 × 200）が出た（2026-11-17、開発機で確認）。名前を指定せず既定のフォントを使う。
   - 最前面にしない（`always_on_top=False`）：起動中にほかのアプリへ切り替えれば、その後ろに隠れる。理由：待つ間にほかの作業の邪魔をしない。
   - 出るのは、ブートローダーが動く起動すべて（exe のみ）。初回かどうかは区別しない（区別できない）。開発環境（`uv run -m ddviz`）では出ない。
@@ -719,6 +719,13 @@ untime\Python.Runtime.dll` で落ちた。ダウンロードした zip を Explo
   - worker では出さない：worker は同じ `ddviz.exe --worker` なので、`ddviz.workers.runner` は環境変数 `PYINSTALLER_SUPPRESS_SPLASH_SCREEN=1` を足した `env` で起動する（ブートローダーはこのときスプラッシュを出さない。6.22.3 のブートローダーにこの名前があることを確かめた）。`packaging/smoke.py`・`packaging/desktop_check.py`（`desktop_check.no_splash_env`）も同じ変数で起動し、CI の runner でも窓を出さない。理由：worker の起動のたびに出さないため。
   - 確かめたこと（2026-11-17、Windows 11 Pro 26200、表示スケール 150%、`uv run --group build packaging/build.py` でビルドした `dist\ddviz\ddviz.exe`。50ms ごとに `EnumWindows` でそのプロセスの見えているトップレベルの窓を調べた）：引数なしの起動で、スプラッシュ（クラス `TkTopLevel`、540 × 150 物理 px）が起動から 0.05 秒で見え、ddviz の窓（WinForms のフォーム）が 0.82 秒で見えた同じ測定で消えた（1 秒以内）。窓が開いている間の 2 つ目の起動は、スプラッシュが 0.05〜0.26 秒に見え、プロセスが 0.36 秒で終わる前に消え、終了コード 0。`--worker`（変数付き）は 3 秒間一度もスプラッシュを出さなかった。フォームに `WM_CLOSE` を送ると終了コード 0。スクリーンショットで、#f3f3f3 の長方形に `Starting ddviz…` が収まって読めた（目で確かめた。画像は PR #271 の本文。ファイルは孤立ブランチ `pr-assets/271`）。開発機では DLL がスキャン済みなので、本物の初回の起動（Defender のスキャンを含む）は再現できない（マージ後にユーザーが確かめる）。
   - zip の大きさ：Tcl/Tk の 2 つの DLL（`tcl86t.dll`・`tk86t.dll`）と `_tcl_data`・`_tk_data`（8 ファイル）が増える。展開後で約 3.5 MB（331,470,440 − 327,965,561 = 3,504,879 バイト）、`tar -a` の zip で約 1.6 MB（115,344,570 − 113,702,124 = 1,642,446 バイト。同じビルドからそれらを除いたフォルダとの比較。exe に入るスプラッシュの資源の分は含まない）。
+- アプリのアイコン（2026-12-04 ユーザー判断・実装）：
+  - 見た目：暗い背景（`#0b1020`）の角の丸い正方形に、大文字の D と左右反転の D を、縦棒が外の両端にくるように並べ、丸い側を中央で重ねる。重なり（レンズ形）は背景色で抜き、隙間を左右の D の両側に同じ幅で付けて、左右を鏡写しの形にする。塗りは左から右への 6 色のグラデーション（Tailwind CSS の indigo-700 `#4338ca`・blue-600 `#2563eb`・cyan-600 `#0891b2`・emerald-500 `#10b981`・lime-500 `#84cc16`・yellow-400 `#facc15`）。理由：名前の dd（drag & drop）を形にし、色で数値の列の色（カラーバー）を思わせる。ほかの候補（散布図に列のチップを落とす絵、寄木の棒グラフ、ヒートマップ、列から折れ線など）は、ありふれているか、細かすぎるか、ddviz に無い機能を思わせた（候補を並べてユーザーが選んだ）
+  - 色の権利：値は Tailwind CSS の標準パレット（MIT）と同じで、plotly のカラースケールではない。流れの似ている Viridis も、matplotlib のために作られた CC0 で、plotly のものではない（2026-12-04 確認）
+  - ファイル：元は `src/ddviz/static/icon.svg`（64 × 64 の `viewBox`）。`uv run packaging/icon.py` が、インストール済みの Chrome（dev の Playwright）で 16・24・32・48・64・128・256 px の透過の PNG に描き、そのまま `src/ddviz/static/ddviz.ico`（約 18 KB）に入れる（PNG を入れた ICO。Windows Vista 以降が読める）。SVG を変えたら実行し、両方をコミットする。理由：SVG を描くにはブラウザが要る。ビルド（`packaging/build.py`）のたびに描くと、ビルドが Chrome に頼る
+  - 使う所：`packaging/ddviz.spec` の `EXE(icon=...)`（exe のファイル、タスクバー、窓。pywebview は `icon` を渡さないと exe のアイコンを窓に付ける）と、`index.html` の favicon（SVG）。開発環境（`uv run -m ddviz`）の窓は python.exe のアイコンのまま。スプラッシュには入れない
+  - テスト：`tests/test_packaging_icon.py`（ICO の組み立て、コミットした ICO に各サイズの RGBA の PNG があること、favicon のリンク）。SVG と ICO が同じ絵かは確かめない（ブラウザが要る）
+  - 確かめたこと（2026-12-04、Windows 11 Pro 26200）：`uv run --group build packaging/build.py` でビルドした `dist\ddviz\ddviz.exe` に、アイコンの画像のリソース（`RT_ICON`）が 7 つと、その組（`RT_GROUP_ICON`）が 1 つ入った。窓とタスクバーでの見た目は確かめていない
 
 WebView2 の固定版の再配布の条件（2026-11-02 確認。同梱をやめた理由）：
 
