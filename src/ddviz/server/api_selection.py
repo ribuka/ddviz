@@ -17,6 +17,7 @@ from ddviz.server.broker import TaskBroker
 from ddviz.server.derive import box_selection, selection_spec
 from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
+from ddviz.server.figure import selection_hists
 from ddviz.server.models import SelectionRequest
 from ddviz.server.results import Layer, Results
 from ddviz.server.source import Source
@@ -86,6 +87,10 @@ def selection_router(  # noqa: C901
             "base": request.task,
             "images": layer.images,
             "rows": layer.rows,
+            # The bars of the selected rows of a figure of X alone, per panel.
+            "hists": selection_hists(manifest, layer.hists)
+            if manifest.spec.hist_only()
+            else None,
             "selection": asdict(selection),
             "task_seconds": time.perf_counter() - started,
         }

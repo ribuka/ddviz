@@ -8,11 +8,17 @@
 // the direction of the axes. A figure of X alone (`meta.hist_only`,
 // `ddviz.server.plan.hist_only`) draws only the histograms, along the y axis
 // of their counts (`countRange`): each bar reaches its value on that axis.
+// Its box selection draws the bars of the selected rows over its bars, in the
+// same bins and on the same axis (`HIST_SELECTED_OPACITY`, layers.js).
 import { axisKey } from "./axiskey.js";
 import { BAND } from "./boxes.js";
 
 // Opacity of the bars of an active level.
 export const HIST_OPACITY = 0.3;
+// Opacity of the bars of an active level's selected rows in a figure of X
+// alone: twice the bars', which the selection fades by `SELECTION_DIM`
+// (layers.js), so that the two differ.
+export const HIST_SELECTED_OPACITY = 0.6;
 // The longest bar of all the panels, as a part of a panel's height (width
 // for "y").
 export const HIST_LENGTH = 1 / 3;
@@ -50,11 +56,15 @@ export function histOrder(meta, legend) {
 
 // Returns the bars' values of a panel's histogram for the height `stat`:
 // `[level, values]` of each level, the rows of each bin ("count") or their
-// percentage of the level's rows in the panel ("ratio").
+// percentage of the level's rows in the panel ("ratio"). The histogram of a
+// selection's rows (`ddviz.server.figure.selection_hists`) holds in `totals`
+// (`[[level, rows]]`) the rows of the result's histogram of each level, which
+// its percentages are of.
 export function histValues(hist, stat) {
   if (stat === "count") return hist.counts;
+  const totals = new Map(hist.totals ?? []);
   return hist.counts.map(([level, counts]) => {
-    const total = counts.reduce((sum, n) => sum + n, 0);
+    const total = totals.get(level) ?? counts.reduce((sum, n) => sum + n, 0);
     return [level, counts.map((n) => (total > 0 ? (n / total) * 100 : 0))];
   });
 }
@@ -97,8 +107,9 @@ function drawBars(ctx, hist, xa, ya, values, length) {
 // `colors` holds the color levels' colors (null for a gradient's own level),
 // `alpha(level)` the legend's opacity of a level, and `order` the levels from
 // the first drawn (bottom) to the last; `stat` the height ("ratio" or
-// "count"). The context's transform must map CSS pixels.
-export function drawHists(ctx, full, meta, colors, alpha, order, stat) {
+// "count"); `opacity` the bars' opacity of an active level. The context's
+// transform must map CSS pixels.
+export function drawHists(ctx, full, meta, colors, alpha, order, stat, opacity = HIST_OPACITY) {
   const top = largestValue(meta, stat);
   if (!(top > 0)) return;
   const rank = new Map(order.map((level, i) => [level, i]));
@@ -116,9 +127,9 @@ export function drawHists(ctx, full, meta, colors, alpha, order, stat) {
     ctx.clip();
     const levels = [...histValues(hist, stat)].sort((a, b) => (rank.get(a[0]) ?? 0) - (rank.get(b[0]) ?? 0));
     for (const [level, values] of levels) {
-      const opacity = HIST_OPACITY * alpha(level);
-      if (!(opacity > 0)) continue;
-      ctx.globalAlpha = opacity;
+      const shown = opacity * alpha(level);
+      if (!(shown > 0)) continue;
+      ctx.globalAlpha = shown;
       ctx.fillStyle = colors[level] ?? GRADIENT_BAR;
       drawBars(ctx, hist, xa, ya, values, length);
     }

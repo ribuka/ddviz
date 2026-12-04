@@ -147,6 +147,10 @@ class Aggregation:
     selected_rows : int or None
         For a spec with a selection, the number of selected rows; a row in
         several panels counts once.
+    selected_hists : list of Hists
+        For the histograms of x alone (`ddviz.shared.scatter.ScatterSpec.hist_only`)
+        with a selection, the histograms of the selected rows, in the bins
+        of `hists`; none otherwise.
     nonpositive : list of tuple of str
         The role (``"x"`` or ``"y"``) and the name of each column on a log
         axis with a finite value that is not positive among the rows of
@@ -171,6 +175,7 @@ class Aggregation:
     bins: pl.DataFrame | None
     selected: pl.DataFrame | None = None
     selected_rows: int | None = None
+    selected_hists: list[Hists] = field(default_factory=list)
     cuts: dict[str, dict] = field(default_factory=dict)
     color_range: tuple[float, float] | None = None
     axis_levels: dict[str, list[str]] = field(default_factory=dict)
@@ -356,7 +361,9 @@ def aggregate(
     its filter.
 
     With a selection, the selected rows are also aggregated into bins of
-    their own, in every panel (`ddviz.compute.selection.selection_filter`).
+    their own, in every panel (`ddviz.compute.selection.selection_filter`);
+    in the histograms of x alone, they are counted in the bins of the
+    histograms instead (`Aggregation.selected_hists`).
 
     Parameters
     ----------
@@ -424,10 +431,15 @@ def aggregate(
         )
         bins = bins.join(rows, on=INDEX, how="left", maintain_order="left")
     selected = selected_rows = None
+    selected_hists = []
     if spec.selection is not None:
         progress("selection")
         conditions = selection_filter(spec, INDEX)
         columns = selection_columns(spec)
+        if spec.hist_only():
+            selected_hists = [
+                _hists(drawn, xi, 0, conditions, columns) for xi in range(len(spec.x))
+            ]
         selected = _all_pairs(drawn, boxes_of, n_rows, conditions, columns)
         if spec.gradient:
             # The top selected row of each bin colors it, as in the result.
@@ -462,6 +474,7 @@ def aggregate(
         bins=bins,
         selected=selected,
         selected_rows=selected_rows,
+        selected_hists=selected_hists,
         cuts=found.cuts,
         color_range=found.color_range,
         axis_levels=found.axis_levels,
@@ -559,23 +572,33 @@ def _all_hists(drawn: _Drawn, progress: Callable[[str], None]) -> list[Hists]:
     return found
 
 
-def _hists(drawn: _Drawn, xi: int, yj: int) -> Hists:
+def _hists(
+    drawn: _Drawn,
+    xi: int,
+    yj: int,
+    conditions: list[pl.Expr] | None = None,
+    columns: list[str] | None = None,
+) -> Hists:
     """Return the histograms of a pair over the rows its panels draw, one per facet cell and color level (`ddviz.compute.hist`).
 
     The rows are those of the reference lines' statistics
     (`_all_ref_stats`): through the local filter, with a drawn color,
-    symbol, row and col, and an x and a y on their axes. A numeric column
-    is cut over its automatic range (the overview's, which a view keeps);
-    a categorical one counts its levels.
+    symbol, row and col, and an x and a y on their axes; with
+    `conditions` (reading `columns`), only those of them that pass them,
+    such as the selected rows. A numeric column is cut over its automatic
+    range (the overview's, which a view keeps); a categorical one counts
+    its levels.
     """
     spec, found = drawn.spec, drawn.found
     x_col, y_col = spec.x[xi], spec.y[yj]
     axis = spec.hist.axis
     column = x_col if axis == "x" else y_col
-    frame = plot_scan(spec, _kept_columns(spec, [x_col, y_col, *drawn.used])).filter(
+    read = _kept_columns(spec, [x_col, y_col, *drawn.used, *(columns or [])])
+    frame = plot_scan(spec, list(dict.fromkeys(read))).filter(
         _on_its_axis(spec, x_col, spec.log_x),
         _on_its_axis(spec, y_col, spec.log_y),
         *_kept(spec),
+        *(conditions or []),
     )
     if column in spec.categorical:
         levels = found.axis_levels[column]

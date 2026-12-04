@@ -290,4 +290,5 @@ def run_selection(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         grid=agg.grid,
         images=images,
         rows=agg.selected_rows,
+        hists=agg.selected_hists,
     ).write(out)
