@@ -9,8 +9,12 @@ from itertools import pairwise
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
+    HIST_AXES,
+    HIST_BINS_MAX,
+    HIST_BINS_MIN,
     LINE_AGGREGATIONS,
     Binning,
+    Histogram,
     RefStat,
     ScatterSpec,
     Smoothing,
@@ -50,6 +54,9 @@ class PlotOptions:
     smoothing : Smoothing or None
         How to fit the smoothing lines (`parse_smoothing`); None for the
         default.
+    histogram : Histogram or None
+        How to count the histograms behind the points (`parse_histogram`);
+        None for the default.
     shape_size : int or None
         Size of the markers in pixels (`parse_shape_size`); None for the
         default, `ddviz.shared.scatter.SHAPE_SIZE` for the symbol's shapes
@@ -111,6 +118,7 @@ class PlotOptions:
     color_bins: Binning | None = None
     wrap_cols: int | None = None
     smoothing: Smoothing | None = None
+    histogram: Histogram | None = None
     shape_size: int | None = None
     line_width: int | None = None
     line_aggregation: str = "raw"
@@ -157,6 +165,7 @@ def parse_plot_options(request: PlotRequest, max_levels: int) -> PlotOptions:
         color_bins=parse_color_bins(request.color_bins, max_levels),
         wrap_cols=parse_wrap_cols(request.wrap_cols),
         smoothing=parse_smoothing(request.smooth),
+        histogram=parse_histogram(request.hist),
         shape_size=parse_shape_size(request.shape_size),
         line_width=parse_line_width(request.line_width),
         line_aggregation=parse_line_aggregation(request.line_aggregation),
@@ -490,6 +499,39 @@ def parse_smoothing(raw: dict | None) -> Smoothing | None:
     if not (_finite_number(frac) and 0 < frac <= 1):
         raise ValueError(f"frac is above 0 and at most 1: {frac}")
     return Smoothing(method, None if p is None else float(p), float(frac))
+
+
+def parse_histogram(raw: object) -> Histogram | None:
+    """Return how the page asks to count the histograms behind the points, checked.
+
+    Parameters
+    ----------
+    raw : object
+        ``{"axis": "x" | "y", "bins": int}``, ``bins`` a JSON integer from
+        `HIST_BINS_MIN` to `HIST_BINS_MAX`; None for the default.
+
+    Returns
+    -------
+    Histogram or None
+        The histogram.
+
+    Raises
+    ------
+    ValueError
+        When `raw` has another form.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or set(raw) != {"axis", "bins"}:
+        raise ValueError(f"hist takes axis and bins only: {raw}")
+    axis, bins = raw["axis"], raw["bins"]
+    if axis not in HIST_AXES:
+        raise ValueError(f"hist needs an axis in {HIST_AXES}: {axis}")
+    if not (is_int(bins) and HIST_BINS_MIN <= bins <= HIST_BINS_MAX):
+        raise ValueError(
+            f"hist needs bins an integer from {HIST_BINS_MIN} to {HIST_BINS_MAX}: {bins}"
+        )
+    return Histogram(axis, bins)
 
 
 def parse_ref_stats(raw: object) -> list[RefStat]:

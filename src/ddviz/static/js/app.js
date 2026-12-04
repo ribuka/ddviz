@@ -27,7 +27,8 @@ import {
 } from "./flagdialog.js";
 import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
-import { drawable, drawnRoles, hasBoxPair, hasLinePair, hasSmoothPair } from "./graph.js";
+import { drawable, drawnRoles, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair } from "./graph.js";
+import { histogramText, openHistMenu } from "./histmenu.js";
 import { SettingsHistory } from "./history.js";
 import { attachHover } from "./hover.js";
 import { JOIN_ONCE, JoinDialog, comparingText, joinedText } from "./joindialog.js";
@@ -155,6 +156,7 @@ const STAGES = {
   facets: "パネルの水準を調べ中…",
   boxes: "箱ひげを計算中…",
   smooth: "平滑化を計算中…",
+  hist: "ヒストグラムを計算中…",
   ref_stats: "統計を計算中…",
   lines: "点を結ぶ線を計算中…",
   bins: "点を集約中…",
@@ -219,7 +221,7 @@ const legend = new Legend(
     }
   },
 );
-const layers = new ImageLayers(gd, legend);
+const layers = new ImageLayers(gd, legend, () => options.histogram.stat);
 // The DPI of the copied graph image (`plot.image_copy.dpi`); the copy waits for it.
 let imageCopyDpi = null;
 // The most intervals of a numeric color column (`plot.max_levels`); null
@@ -1722,6 +1724,21 @@ function setSmoothing(picked) {
   replot("smooth");
 }
 
+// Draws the histograms another way: another axis or number of bins counts
+// them again (a graph with them is plotted again); another height only draws
+// the bars again, committed at once.
+function setHistogram(picked) {
+  const recount = picked.axis !== options.histogram.axis || picked.bins !== options.histogram.bins;
+  options.histogram = picked;
+  elementBar.setHistText(histogramText(picked));
+  if (recount) {
+    replot("hist");
+    return;
+  }
+  layers.draw();
+  recordImmediate("options", (settings) => ({ ...settings, histogram: { ...picked } }));
+}
+
 let drawnRolesKey = drawnRoles({
   x: [],
   y: [],
@@ -1793,7 +1810,8 @@ const builder = new Builder(
     // Elements no longer possible are turned off; that edit comes back here.
     const smooth = hasSmoothPair(encoding, builder.numeric);
     const line = hasLinePair(encoding, builder.numeric);
-    if (elementBar?.allow({ line, box: hasBoxPair(encoding, builder.numeric), smooth })) return;
+    const box = hasBoxPair(encoding, builder.numeric);
+    if (elementBar?.allow({ line, box, smooth, hist: hasHistPair(encoding) })) return;
     // The settings of a column go with the column of its chip, not the one
     // drawn: a stash (`Builder.toggleStash`) keeps them.
     const placed = placedRoles(builder.encoding);
@@ -1886,12 +1904,14 @@ function keepShown(index, settings) {
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
 // as they are now: the axes' but their scales and the columns that keep their
-// levels, which a plot commits, and the
+// levels, which a plot commits, the height of the histograms' bars, and the
 // cards of the filter pane with the conditions of `settings`
 // (`FilterPane.withCards`).
 function withImmediate(settings) {
+  const histogram = { ...settings.options.histogram, stat: options.histogram.stat };
   return {
     ...settings,
+    options: { ...settings.options, histogram },
     axes: { ...axes.settings(), logs: settings.axes.logs, keepLevels: settings.axes.keepLevels },
     filters: filterPane.withCards(settings.filters),
   };
@@ -1920,7 +1940,8 @@ function record(settings, mine = null) {
 
 // Takes a change drawn at once, without a plot, as committed: the dialog's
 // settings, the angle or the direction of an axis column (`part` "axes"), a
-// card of the filter pane added, removed or moved ("filters"). Its step is
+// card of the filter pane added, removed or moved ("filters"), the height of
+// the histograms' bars ("options"). Its step is
 // the step shown with that change alone (`edit` of that part): an edit
 // being plotted or applied (`applySettings`), or a condition whose result is
 // not drawn yet, is not in it, but in the step its result makes. The step
@@ -1939,6 +1960,7 @@ function recordImmediate(part, edit) {
 function applyOthers(settings) {
   options.applySettings(settings.options);
   elementBar.setSmoothText(smoothingText(options.smoothing));
+  elementBar.setHistText(histogramText(options.histogram));
   axes.applySettings(settings.axes);
   elementBar.restore(settings.elements);
   filterPane.applySettings(settings.filters);
@@ -2499,8 +2521,10 @@ elementBar = new ElementBar(
       },
     });
   },
+  (event) => openHistMenu(event, options.histogram, setHistogram),
 );
 elementBar.setSmoothText(smoothingText(options.smoothing));
+elementBar.setHistText(histogramText(options.histogram));
 // The file of the drawing settings the window's chooser opened with the
 // input (docs/spec.md, "描画設定のファイル"), or null.
 let initialDraw = null;

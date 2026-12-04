@@ -11,8 +11,9 @@ AXES = ("x", "y")
 SINGLES = ("color", "symbol", "row", "col", "wrap")
 ROLES = AXES + SINGLES
 # Elements of a graph, which the icons above the figure toggle: points,
-# lines joining them, box plots and smoothing lines.
-ELEMENTS = ("points", "line", "box", "smooth")
+# lines joining them, box plots, smoothing lines and the histograms behind
+# the points.
+ELEMENTS = ("points", "line", "box", "smooth", "hist")
 
 
 @dataclass(frozen=True)

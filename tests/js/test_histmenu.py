@@ -1,0 +1,95 @@
+"""JS: histmenu.js, the menu of the histograms behind the points: the axis, the number of bins and the height (Issue #459)."""
+
+from __future__ import annotations
+
+import pytest
+from playwright.sync_api import Page, expect
+
+from tests.js.test_keys import press_conversion_enters, press_plain_enter
+
+pytestmark = pytest.mark.js
+
+DEFAULT = {"axis": "x", "bins": 10, "stat": "ratio"}
+
+
+def test_the_number_of_bins_takes_whole_numbers_from_2_to_1000(js_page: Page) -> None:
+    """2, 10 and 1000 are taken, with blanks and leading zeros; 0, 1, 1001, fractions, signs, exponents and letters are refused."""
+    good = {"2": 2, "10": 10, "1000": 1000, " 020 ": 20}
+    wrong = ["", "0", "1", "1001", "10.5", "10.0", "+3", "1e1", "abc", "１０"]
+    found = js_page.evaluate(
+        """async (texts) => {
+          const { parseHistBins } = await import("/static/js/histmenu.js");
+          return texts.map(parseHistBins);
+        }""",
+        [*good, *wrong],
+    )
+    assert found == list(good.values()) + [None] * len(wrong)
+
+
+def test_the_text_of_the_settings(js_page: Page) -> None:
+    """The icon's title shows the axis, the bins and the height."""
+    texts = js_page.evaluate(
+        """async () => {
+          const { histogramText } = await import("/static/js/histmenu.js");
+          return [histogramText({ axis: "x", bins: 10, stat: "ratio" }), histogramText({ axis: "y", bins: 25, stat: "count" })];
+        }"""
+    )
+    assert texts == ["X、10 ビン、ratio", "Y、25 ビン、count"]
+
+
+def _open(page: Page, histogram: dict) -> None:
+    """Open the menu with `histogram`; `window.picked` gets each histogram passed to `onPick`."""
+    page.evaluate(
+        """async (histogram) => {
+          const { openHistMenu } = await import("/static/js/histmenu.js");
+          window.picked = [];
+          openHistMenu({ clientX: 10, clientY: 10 }, histogram, (h) => window.picked.push(h));
+        }""",
+        histogram,
+    )
+
+
+def test_the_items_check_the_settings_and_pick_another(js_page: Page) -> None:
+    """The axis and the height drawn are checked; another is picked with the other settings kept, the same one picks nothing."""
+    _open(js_page, DEFAULT)
+    menu = js_page.locator(".scale-menu")
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["ヒストグラムの軸", "ビンの数", "高さ"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["X", "ratio"])
+    expect(menu.get_by_label("ビン")).to_have_value("10")
+    menu.get_by_text("count", exact=True).click()
+    expect(menu).to_have_count(0)
+    _open(js_page, DEFAULT)
+    js_page.locator(".scale-menu").get_by_text("ratio", exact=True).click()
+    assert js_page.evaluate("window.picked") == []
+    _open(js_page, DEFAULT)
+    js_page.locator(".scale-menu").get_by_text("Y", exact=True).click()
+    assert js_page.evaluate("window.picked") == [{**DEFAULT, "axis": "y"}]
+
+
+def test_the_number_of_bins_is_applied_by_enter_or_the_button(js_page: Page) -> None:
+    """Enter (not the one of a conversion) or Apply picks the number typed; the same number picks nothing."""
+    _open(js_page, DEFAULT)
+    bins = js_page.get_by_label("ビン")
+    bins.fill("20")
+    press_conversion_enters(bins)
+    assert js_page.evaluate("window.picked") == []
+    press_plain_enter(bins)
+    expect(js_page.locator(".scale-menu")).to_have_count(0)
+    assert js_page.evaluate("window.picked") == [{**DEFAULT, "bins": 20}]
+    _open(js_page, DEFAULT)
+    js_page.get_by_role("button", name="Apply").click()
+    assert js_page.evaluate("window.picked") == []
+
+
+@pytest.mark.parametrize("text", ["0", "1001", "abc"])
+def test_a_wrong_number_shows_the_reason_and_picks_nothing(js_page: Page, text: str) -> None:
+    """A wrong number keeps the menu open with the reason beside the field; Escape then drops the draft."""
+    _open(js_page, DEFAULT)
+    bins = js_page.get_by_label("ビン")
+    bins.fill(text)
+    js_page.get_by_role("button", name="Apply").click()
+    expect(js_page.locator(".scale-menu-count-error")).to_have_text("2 以上 1000 以下の整数を入力してください")
+    assert js_page.evaluate("window.picked") == []
+    js_page.keyboard.press("Escape")
+    expect(js_page.locator(".scale-menu")).to_have_count(0)
+    assert js_page.evaluate("window.picked") == []

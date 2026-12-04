@@ -133,15 +133,15 @@ def _view(
     empty_levels: dict[str, list[int]] | None = None,
     find_empty_levels: bool = False,
 ) -> View:
-    """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines and statistics of the reference lines.
+    """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms and statistics of the reference lines.
 
     A range None is the column's automatic range: that of `auto`, a result
     of the view's filter, or else one the worker finds. The view carries
     the automatic ranges of `auto`, so that the worker does not find them
     again.
 
-    For another filter, the facet levels, the boxes, the smoothing lines
-    and the statistics of the reference lines are left for the worker to
+    For another filter, the facet levels, the boxes, the smoothing lines,
+    the histograms and the statistics of the reference lines are left for the worker to
     find again over the rows it keeps, and so
     are the levels of the roles that it finds over those rows
     (`ddviz.shared.scatter.ScatterSpec.levels_of_filter`), unless
@@ -162,10 +162,11 @@ def _view(
     the numeric symbol, row and col columns with the cuts of `role_cuts`
     (`drawn_cuts`), the worker finding those of the roles left out
     (`ddviz.shared.scatter.View.find_cuts`). The facet levels, the boxes,
-    the smoothing lines and the statistics of the reference lines of the
+    the smoothing lines, the histograms and the statistics of the reference lines of the
     same filter are those of other panels when the cuts or the axis levels
     differ from the result's: the worker finds them again. A zoom keeps the
-    statistics of the overview, so that the lines stay where they are.
+    statistics and the histograms of the overview, so that the lines and
+    the bars stay where they are.
     The levels without rows of the roles that keep the levels of every row
     are `empty_levels`, or found by the worker with `find_empty_levels`
     (`ddviz.shared.scatter.View.empty_levels`).
@@ -223,6 +224,7 @@ def _view(
         },
         boxes=manifest.boxes if same_panels else [],
         smooths=manifest.smooths if same_panels else [],
+        hists=manifest.hists if same_panels else [],
         ref_stats=manifest.ref_stats if same_panels else [],
         find_levels=find_levels,
         find_axis_levels=find_axis_levels,

@@ -309,6 +309,13 @@ SETTINGS_SHAPE = {
         "colorBins": _Optional({"n": _ANY, "by": _ANY}),
         # `METHODS` of ``static/js/smoothmenu.js``, whose text the icon shows.
         "smoothing": {"method": _OneOf(("gcv", "csaps", "lowess"))},
+        # `AXES` and `STATS` of ``static/js/histmenu.js``, whose text the icon
+        # shows; the server checks the bins (`ddviz.server.plotoptions.parse_histogram`).
+        "histogram": {
+            "axis": _OneOf(("x", "y")),
+            "bins": _ANY,
+            "stat": _OneOf(("ratio", "count")),
+        },
         "shapeSize": _OPTIONAL_NUMBER,
         "lineWidth": _OPTIONAL_NUMBER,
         "lineAggregation": str,

@@ -69,6 +69,10 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         "m.METHODS.map((method) => method[0])",
         list(plotoptions.SMOOTH_METHODS),
     ),
+    "histmenu.js:HIST_BINS_MIN": ("histmenu.js", "m.HIST_BINS_MIN", scatter.HIST_BINS_MIN),
+    "histmenu.js:HIST_BINS_MAX": ("histmenu.js", "m.HIST_BINS_MAX", scatter.HIST_BINS_MAX),
+    "histmenu.js:DEFAULT_HISTOGRAM": ("histmenu.js", "m.DEFAULT_HISTOGRAM.bins", scatter.HIST_BINS),
+    "histmenu.js:AXES": ("histmenu.js", "m.AXES.map((axis) => axis[0])", list(scatter.HIST_AXES)),
     "elements.js:ELEMENTS": (
         "elements.js",
         "m.ELEMENTS.map((element) => element.name)",

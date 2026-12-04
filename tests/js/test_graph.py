@@ -20,7 +20,7 @@ NUMERIC = {"n": True, "c": False}
 
 
 def test_the_judgements_match_the_server(js_page: Page) -> None:
-    """For 16 placements of x and y, oneBand, drawable, hasBoxPair and hasSmoothPair give what the server's functions give."""
+    """For 16 placements of x and y, oneBand, drawable, hasBoxPair, hasSmoothPair and hasHistPair give what the server's functions give."""
     pairs = list(itertools.product(XS, YS))
     result = js_page.evaluate(
         """async ({ pairs, numeric }) => {
@@ -33,6 +33,7 @@ def test_the_judgements_match_the_server(js_page: Page) -> None:
               m.drawable(encoding, map),
               m.hasBoxPair(encoding, map),
               m.hasSmoothPair(encoding, map),
+              m.hasHistPair(encoding),
             ];
           });
         }""",
@@ -47,6 +48,7 @@ def test_the_judgements_match_the_server(js_page: Page) -> None:
                 plan.drawable(encoding, NUMERIC),
                 plan.has_box_pair(encoding, NUMERIC),
                 plan.has_smooth_pair(encoding, NUMERIC),
+                plan.has_hist_pair(encoding),
             ]
         )
     assert dict(zip(map(str, pairs), result, strict=True)) == dict(

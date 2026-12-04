@@ -43,6 +43,7 @@ SETTINGS = {
     "options": {
         "colorBins": None,
         "smoothing": {"method": "lowess", "frac": 0.3},
+        "histogram": {"axis": "y", "bins": 20, "stat": "count"},
         "shapeSize": 9,
         "lineWidth": None,
         "lineAggregation": "mean",
@@ -231,6 +232,11 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
         ("options.smoothing", None, "key settings.options.smoothing has a value of the wrong shape"),
         ("options.smoothing", {}, "key settings.options.smoothing.method is missing"),
         ("options.smoothing", {"method": "spline"}, "key settings.options.smoothing.method has a value of the wrong shape"),
+        ("options.histogram", ..., "key settings.options.histogram is missing"),
+        ("options.histogram", None, "key settings.options.histogram has a value of the wrong shape"),
+        ("options.histogram.axis", "z", "key settings.options.histogram.axis has a value of the wrong shape"),
+        ("options.histogram.stat", "density", "key settings.options.histogram.stat has a value of the wrong shape"),
+        ("options.histogram.bins", ..., "key settings.options.histogram.bins is missing"),
         ("options.colorBins", 5, "key settings.options.colorBins has a value of the wrong shape"),
         ("options.shapeSize", "9", "key settings.options.shapeSize has a value of the wrong shape"),
         ("options.lineAggregation", None, "key settings.options.lineAggregation has a value of the wrong shape"),
@@ -241,7 +247,8 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
     ],
     ids=[
         "elements", "x", "wrap", "numeric", "level-sizes", "level-shapes", "logs", "dialog", "card-name",
-        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "color-bins", "shape-size",
+        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "histogram-missing",
+        "histogram-null", "histogram-axis", "histogram-stat", "histogram-bins", "color-bins", "shape-size",
         "line-aggregation", "line-type", "dialog-format", "angle", "card-mode",
     ],
 )

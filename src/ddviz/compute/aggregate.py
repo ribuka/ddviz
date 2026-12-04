@@ -20,6 +20,7 @@ from ddviz.compute.boxes import (
 )
 from ddviz.compute.found import Found, empty_levels, find
 from ddviz.compute.foundranges import LogAxes, log_axes
+from ddviz.compute.hist import bin_index, count_query, edges, histograms
 from ddviz.compute.lines import VALUE as LINE_VALUE
 from ddviz.compute.lines import LinePixels, line_frame, line_pixels
 from ddviz.compute.missing import (
@@ -41,6 +42,7 @@ from ddviz.shared.layout import AxisGrid, GridLayout
 from ddviz.shared.scatter import (
     ONE_BAND,
     Boxes,
+    Hists,
     RefStats,
     ScatterSpec,
     Smooths,
@@ -116,6 +118,9 @@ class Aggregation:
     smooths : list of Smooths
         Smoothing lines of each pair of
         `ddviz.shared.scatter.ScatterSpec.smooth_pairs`.
+    hists : list of Hists
+        Histograms behind the points of each pair of
+        `ddviz.shared.scatter.ScatterSpec.hist_pairs` (`ddviz.compute.hist`).
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role whose
         column is in `ddviz.shared.scatter.ScatterSpec.ref_stats`, over the
@@ -169,6 +174,7 @@ class Aggregation:
     axis_levels: dict[str, list[str]] = field(default_factory=dict)
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
+    hists: list[Hists] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     nonpositive: list[tuple[str, str]] = field(default_factory=list)
     lines: LinePixels | None = None
@@ -388,6 +394,7 @@ def aggregate(
     boxes = _all_boxes(drawn, progress)
     boxes_of = {(b.x, b.y): b for b in boxes}
     smooths = _all_smooths(drawn, progress)
+    hists = _all_hists(drawn, progress)
     lines = line_values = None
     ref_stats = []
     if not selection_only:
@@ -458,6 +465,7 @@ def aggregate(
         axis_levels=found.axis_levels,
         boxes=boxes,
         smooths=smooths,
+        hists=hists,
         ref_stats=ref_stats,
         nonpositive=logs.nonpositive,
         lines=lines,
@@ -523,6 +531,70 @@ def _all_smooths(drawn: _Drawn, progress: Callable[[str], None]) -> list[Smooths
             bounds = values(drawn.found.x_auto[xi], x_col in spec.log_x)
             smooths.append(_smooths(drawn, x_col, y_col, bounds))
     return smooths
+
+
+def _all_hists(drawn: _Drawn, progress: Callable[[str], None]) -> list[Hists]:
+    """Return the histograms of each pair that has them: those the view knows, the others counted again (`_hists`)."""
+    spec = drawn.spec
+    pairs = spec.hist_pairs()
+    if not pairs:
+        return []
+    known_of = {(k.x, k.y): k for k in drawn.found.known_hists}
+    found = []
+    started = False
+    for yj, y_col in enumerate(spec.y):
+        for xi, x_col in enumerate(spec.x):
+            if (x_col, y_col) in known_of:
+                found.append(known_of[x_col, y_col])
+                continue
+            if not started:
+                progress("hist")
+                started = True
+            found.append(_hists(drawn, xi, yj))
+    return found
+
+
+def _hists(drawn: _Drawn, xi: int, yj: int) -> Hists:
+    """Return the histograms of a pair over the rows its panels draw, one per facet cell and color level (`ddviz.compute.hist`).
+
+    The rows are those of the reference lines' statistics
+    (`_all_ref_stats`): through the local filter, with a drawn color,
+    symbol, row and col, and an x and a y on their axes. A numeric column
+    is cut over its automatic range (the overview's, which a view keeps);
+    a categorical one counts its levels.
+    """
+    spec, found = drawn.spec, drawn.found
+    x_col, y_col = spec.x[xi], spec.y[yj]
+    axis = spec.hist.axis
+    column = x_col if axis == "x" else y_col
+    frame = plot_scan(spec, _kept_columns(spec, [x_col, y_col, *drawn.used])).filter(
+        _on_its_axis(spec, x_col, spec.log_x),
+        _on_its_axis(spec, y_col, spec.log_y),
+        *_kept(spec),
+    )
+    if column in spec.categorical:
+        levels = found.axis_levels[column]
+        bins = level_index(column, levels)
+        n_bins, cut = len(levels), None
+    else:
+        bounds = found.x_auto[xi] if axis == "x" else found.y_auto[yj]
+        logs = spec.log_x if axis == "x" else spec.log_y
+        value = position(pl.col(column).cast(pl.Float64), column in logs)
+        bins = bin_index(value, bounds, spec.hist.bins)
+        n_bins, cut = spec.hist.bins, edges(bounds, spec.hist.bins)
+    n_col = len(found.levels["col"])
+    cells = drawn.row_level * n_col + drawn.col_level
+    counts = count_query(frame, cells, drawn.index("color"), bins).collect(
+        engine="streaming"
+    )
+    return Hists(
+        x=x_col,
+        y=y_col,
+        axis=axis,
+        edges=cut,
+        levels=None if cut is not None else n_bins,
+        counts=histograms(counts, n_bins, n_col),
+    )
 
 
 def _all_ref_stats(drawn: _Drawn, progress: Callable[[str], None]) -> list[RefStats]:
@@ -611,10 +683,17 @@ def _pair(
         else:
             x = pl.col(x_col).cast(pl.Float64)
         y = pl.col(y_col).cast(pl.Float64)
-    elif (x_col, y_col) in spec.smooth_pairs():
-        # Only the smoothing lines: no row is drawn as a point.
-        x = pl.col(x_col).cast(pl.Float64)
-        y = pl.col(y_col).cast(pl.Float64)
+    elif (x_col, y_col) not in spec.box_pairs():
+        # Only the smoothing lines or the histograms: no row is drawn as a
+        # point. The rows keep no bins either.
+        if x_col in spec.categorical:
+            x = level_index(x_col, found.axis_levels[x_col]).cast(pl.Float64)
+        else:
+            x = pl.col(x_col).cast(pl.Float64)
+        if y_col in spec.categorical:
+            y = level_index(y_col, found.axis_levels[y_col]).cast(pl.Float64)
+        else:
+            y = pl.col(y_col).cast(pl.Float64)
         outlier = pl.lit(False)
     else:
         # Only the outliers, spread in the slot of their series' box.

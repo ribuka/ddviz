@@ -40,8 +40,9 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
     (`ddviz.shared.scatter.ScatterSpec.draws_points`), its level's band
     overlaps the box and its y is in the box, inside a box plot or not.
     In a panel of smoothing lines without the points, its x and y are in
-    the box, as if the points were drawn; in a panel of lines without them,
-    too, a categorical axis's at the center of its level's band.
+    the box, as if the points were drawn; in a panel of lines or of
+    histograms without them, too, a categorical axis's at the center of its
+    level's band.
 
     Parameters
     ----------

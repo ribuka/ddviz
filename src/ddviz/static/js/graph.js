@@ -46,3 +46,10 @@ export function hasLinePair(encoding, numeric) {
   const isNumeric = (name) => numeric.get(name) !== false;
   return encoding.x.length > 0 && encoding.y.some(isNumeric);
 }
+
+// Whether the graph's panels can have histograms behind their points: an x
+// column and a y column, of any kind (`ddviz.server.plan.has_hist_pair`).
+// The one band and a graph of X or Y alone have none.
+export function hasHistPair(encoding) {
+  return encoding.x.length > 0 && encoding.y.length > 0;
+}

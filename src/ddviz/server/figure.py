@@ -325,6 +325,22 @@ def _panel_smooths(manifest: PlotManifest) -> dict[tuple, list[list]]:
     return smooths
 
 
+def _panel_hists(manifest: PlotManifest) -> dict[tuple, dict]:
+    """Return the histograms of each pair of axis columns and facet cell, as the page draws them.
+
+    Each is ``{"axis", "edges" | "levels", "counts": [[level, counts], ...]}``
+    (`ddviz.shared.scatter.Hists`), keyed by ``(x, y, row, col)``.
+    """
+    found: dict[tuple, dict] = {}
+    for pair in manifest.hists:
+        bins = {"edges": pair.edges} if pair.edges is not None else {"levels": pair.levels}
+        for row, col, level, counts in pair.counts:
+            key = (pair.x, pair.y, int(row), int(col))
+            panel = found.setdefault(key, {"axis": pair.axis, **bins, "counts": []})
+            panel["counts"].append([int(level), counts])
+    return found
+
+
 def _panel_ref_stats(manifest: PlotManifest) -> dict[tuple, dict]:
     """Return the statistics of the reference lines of each pair of axis columns, facet cell and role, as the page draws them.
 
@@ -351,12 +367,17 @@ class FigureMeta(TypedDict):
     """
 
     # The panels in grid order, each ``{"xaxis", "yaxis", "x", "y", "facet",
-    # "points", "boxes", "smooths", "ref_stats"}``: its axes, the indices of
+    # "points", "boxes", "smooths", "hist", "ref_stats"}``: its axes, the indices of
     # its axis columns, its facet levels (row and col as text, or None),
     # whether the points of every row are drawn, its box plots (``[level,
     # series, n, low, q1, median, q3, high]`` each,
     # `ddviz.shared.scatter.Boxes`), smoothing lines (``[series, xs, ys]``
-    # each, `ddviz.shared.scatter.Smooths`) and the statistics of the
+    # each, `ddviz.shared.scatter.Smooths`), the histogram behind its points
+    # (``{"axis", "edges" | "levels", "counts"}``: the axis counted, the
+    # edges of the bins as positions on a numeric axis or the number of
+    # levels of a categorical one, and ``[level, [rows of each bin]]`` of
+    # each color level with rows; None without histograms or rows,
+    # `ddviz.shared.scatter.Hists`) and the statistics of the
     # reference lines of its x and y columns (``{"x", "y"}``, each ``{"n",
     # "mean", "std", "quantiles": [[p, value], ...]}`` or None: not asked
     # for, or no rows; `ddviz.shared.scatter.RefStats`).
@@ -627,6 +648,7 @@ def _panel(
     panel: int,
     boxes: dict[tuple, list[list[float]]],
     smooths: dict[tuple, list[list]],
+    hists: dict[tuple, dict],
     ref_stats: dict[tuple, dict],
 ) -> dict:
     """Return what the page needs of a panel (`FigureMeta.panels`).
@@ -641,6 +663,8 @@ def _panel(
         The box plots of each panel (`_panel_boxes`).
     smooths : dict
         The smoothing lines of each panel (`_panel_smooths`).
+    hists : dict
+        The histograms of each panel (`_panel_hists`).
     ref_stats : dict
         The statistics of the reference lines of each panel and role
         (`_panel_ref_stats`).
@@ -649,7 +673,7 @@ def _panel(
     -------
     dict
         The axes, axis columns and facet levels of the panel, whether its
-        points are drawn, its box plots and smoothing lines, and the
+        points are drawn, its box plots, smoothing lines and histogram, and the
         statistics of its reference lines.
     """
     spec, axes, levels = manifest.spec, manifest.axes, manifest.levels
@@ -669,6 +693,7 @@ def _panel(
         "points": spec.draws_points(spec.x[xi], spec.y[yj]),
         "boxes": boxes.get((spec.x[xi], spec.y[yj], row, col), []),
         "smooths": smooths.get((spec.x[xi], spec.y[yj], row, col), []),
+        "hist": hists.get((spec.x[xi], spec.y[yj], row, col)),
         "ref_stats": {
             role: ref_stats.get((spec.x[xi], spec.y[yj], row, col, role))
             for role in ("x", "y")
@@ -786,6 +811,7 @@ def build_figure(manifest: PlotManifest) -> dict:
     fig_layout = _base_layout(manifest)
     boxes = _panel_boxes(manifest)
     smooths = _panel_smooths(manifest)
+    hists = _panel_hists(manifest)
     ref_stats = _panel_ref_stats(manifest)
     panels = []
     for panel in range(axes.panels):
@@ -793,7 +819,7 @@ def build_figure(manifest: PlotManifest) -> dict:
         suffix = _axis_suffix(panel)
         fig_layout[f"xaxis{suffix}"] = _x_axis(manifest, panel, xi, x_axes)
         fig_layout[f"yaxis{suffix}"] = _y_axis(manifest, panel, yj, y_axes)
-        panels.append(_panel(manifest, panel, boxes, smooths, ref_stats))
+        panels.append(_panel(manifest, panel, boxes, smooths, hists, ref_stats))
     # A grid that scrolls has its tick labels and facet labels in strips
     # along the edges of the area (``static/js/sticky.js``), so that they
     # stay in sight: plotly draws neither.

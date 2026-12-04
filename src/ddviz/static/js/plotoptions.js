@@ -1,6 +1,7 @@
 // How the page asks the server to draw a graph: the settings of a plot
 // request that are not the graph's roles, its size, the filter or the axes.
 
+import { DEFAULT_HISTOGRAM } from "./histmenu.js";
 import { DEFAULT_SMOOTHING } from "./smoothmenu.js";
 
 // Returns a copy of an object of level names as one with a prototype, for
@@ -19,6 +20,12 @@ export class PlotOptions {
   // How the smoothing lines are fitted (`ddviz.server.plotoptions.parse_smoothing`),
   // picked in the menu of their element icon; kept for every graph.
   smoothing = DEFAULT_SMOOTHING;
+  // How the histograms behind the points are drawn ({axis, bins, stat}),
+  // picked in the menu of their element icon (histmenu.js); kept for every
+  // graph. The axis and the bins go to the server
+  // (`ddviz.server.plotoptions.parse_histogram`); the height `stat` is the
+  // page's alone (hist.js).
+  histogram = DEFAULT_HISTOGRAM;
   // Size in pixels of the markers of every series
   // (`ddviz.server.plotoptions.parse_shape_size`), picked in the menu of the
   // points' element icon or of the legend's color markers; kept for every
@@ -75,6 +82,7 @@ export class PlotOptions {
       color_bins: this.colorBins,
       wrap_cols: this.wrapCols,
       smooth: this.smoothing,
+      hist: { axis: this.histogram.axis, bins: this.histogram.bins },
       shape_size: this.shapeSize,
       line_width: this.lineWidth,
       line_aggregation: this.lineAggregation,
@@ -148,6 +156,7 @@ export class PlotOptions {
     return {
       colorBins: structuredClone(this.colorBins),
       smoothing: structuredClone(this.smoothing),
+      histogram: { ...this.histogram },
       shapeSize: this.shapeSize,
       lineWidth: this.lineWidth,
       lineAggregation: this.lineAggregation,
@@ -163,6 +172,7 @@ export class PlotOptions {
   applySettings(state) {
     this.colorBins = structuredClone(state.colorBins);
     this.smoothing = structuredClone(state.smoothing);
+    this.histogram = { ...state.histogram };
     this.shapeSize = state.shapeSize;
     this.lineWidth = state.lineWidth;
     this.lineAggregation = state.lineAggregation;

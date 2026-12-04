@@ -45,8 +45,8 @@ const INACTIVE_OPACITY = 0.15;
 
 // Returns the levels of a result (its meta) that draw nothing, each
 // legend's indexes (`{color, shape}` sets): no series of theirs has an
-// image, a box plot or a smoothing line, and they have no lines. They have
-// no rows over the result's ranges.
+// image, a box plot or a smoothing line, and they have no lines and no bars
+// of a histogram. They have no rows over the result's ranges.
 export function drawnNothing(meta) {
   const drawn = new Set(meta.images.flatMap((image, i) => (image === null ? [] : [i])));
   // The lines of color level `c` (`meta.line_images`) are of its first series.
@@ -56,6 +56,8 @@ export function drawnNothing(meta) {
   for (const panel of meta.panels) {
     for (const box of panel.boxes) drawn.add(box[1]);
     for (const line of panel.smooths) drawn.add(line[0]);
+    // The bars of color level `c` are of its first series, as its lines.
+    for (const [c] of panel.hist?.counts ?? []) drawn.add(c * meta.color.shapes);
   }
   const shapes = meta.color.shapes;
   const hasColor = new Set([...drawn].map((s) => Math.floor(s / shapes)));

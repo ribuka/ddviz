@@ -17,6 +17,7 @@ from ddviz.shared.scatter import (
     SHAPE_SIZE,
     Binning,
     Filter,
+    Histogram,
     ScatterSpec,
     Smoothing,
 )
@@ -109,6 +110,24 @@ def has_smooth_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     )
 
 
+def has_hist_pair(encoding: Encoding) -> bool:
+    """Return whether the graph's panels can have histograms behind their points: an x column and a y column, of any kind.
+
+    The one band (`one_band`) and a graph of X or Y alone have none.
+
+    Parameters
+    ----------
+    encoding : Encoding
+        The graph.
+
+    Returns
+    -------
+    bool
+        Whether both axes have a column.
+    """
+    return bool(encoding.x) and bool(encoding.y)
+
+
 def has_line_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     """Return whether a pair of the graph's axis columns can join its points with lines: any x column and a numeric y.
 
@@ -145,8 +164,9 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
     list of str
         ``"box"`` without a pair of a categorical x and a numeric y
         (`has_box_pair`), ``"smooth"`` without a pair of a numeric x
-        and a numeric y (`has_smooth_pair`), and ``"line"`` without an x
-        column and a numeric y (`has_line_pair`).
+        and a numeric y (`has_smooth_pair`), ``"line"`` without an x
+        column and a numeric y (`has_line_pair`), and ``"hist"`` without an
+        x and a y column (`has_hist_pair`).
     """
     return [
         e
@@ -154,6 +174,7 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
         if (e == "box" and not has_box_pair(encoding, numeric))
         or (e == "smooth" and not has_smooth_pair(encoding, numeric))
         or (e == "line" and not has_line_pair(encoding, numeric))
+        or (e == "hist" and not has_hist_pair(encoding))
     ]
 
 
@@ -373,8 +394,10 @@ def scatter_spec(
     points in a marker shape per level (`ScatterSpec.symbol`), with or
     without a color column; without one, the points have the one color. The panels of a categorical x and a numeric y have box
     plots when the elements have them (`ScatterSpec.box`), and those of a
-    numeric x and a numeric y smoothing lines (`ScatterSpec.smooth`); the
-    other panels draw the points even without the points element. A categorical x or y column is drawn in bands, one per
+    numeric x and a numeric y smoothing lines (`ScatterSpec.smooth`); every
+    panel of an x and a y column has the histograms behind its points when
+    the elements have them (`ScatterSpec.hist`). A panel of none of these
+    draws the points even without the points element. A categorical x or y column is drawn in bands, one per
     level (`ScatterSpec.categorical`); without an x column, every row lies
     in one band (`one_band`), a categorical x of its own. A wrap column takes the col role of the spec, its levels
     wrapping into rows (`ScatterSpec.wrap`). The hover shows the drawn
@@ -501,6 +524,9 @@ def scatter_spec(
         box="box" in encoding.elements and has_box_pair(encoding, numeric),
         smooth=(options.smoothing or Smoothing())
         if "smooth" in encoding.elements and has_smooth_pair(encoding, numeric)
+        else None,
+        hist=(options.histogram or Histogram())
+        if "hist" in encoding.elements and has_hist_pair(encoding)
         else None,
         line_width=(options.line_width or LINE_WIDTH)
         if "line" in encoding.elements and has_line_pair(encoding, numeric)

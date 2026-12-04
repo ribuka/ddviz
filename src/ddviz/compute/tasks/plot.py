@@ -78,8 +78,8 @@ def _shown(
     (`ddviz.compute.aggregate.aggregate`).
     """
     # Only the panels of lines: those of box plots without points draw
-    # their outliers, with lines or not, and those of smoothing lines have
-    # no bins.
+    # their outliers, with lines or not, and those of smoothing lines or
+    # histograms have no bins.
     lines = spec.line_pairs() - spec.box_pairs()
     hidden = []
     for p in range(axes.panels):
@@ -235,6 +235,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         axis_levels=agg.axis_levels,
         boxes=agg.boxes,
         smooths=agg.smooths,
+        hists=agg.hists,
         ref_stats=agg.ref_stats,
         nonpositive=[list(p) for p in agg.nonpositive],
         empty_levels=agg.empty_levels,

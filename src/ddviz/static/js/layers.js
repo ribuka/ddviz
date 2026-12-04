@@ -4,8 +4,9 @@
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
-import { colorsNow, decode, seriesColors } from "./colorscale.js";
+import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
+import { drawHists } from "./hist.js";
 import { drawSmooths } from "./smooth.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
@@ -51,11 +52,13 @@ export function closeImages(bitmaps) {
 
 // The canvas sits between plotly's two SVG layers: above the panels' grid and
 // below the zoom box and the selection. It takes no pointer events. The
-// series' state comes from the legend (legend.js).
+// series' state comes from the legend (legend.js); `histStat()` returns the
+// height of the histograms' bars ("ratio" or "count", hist.js).
 export class ImageLayers {
-  constructor(gd, legend) {
+  constructor(gd, legend, histStat) {
     this.gd = gd;
     this.legend = legend;
+    this.histStat = histStat;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "image-layers";
     this.meta = null;
@@ -127,7 +130,7 @@ export class ImageLayers {
 }
 
 // Paints the layers of `state` ({meta, bitmaps, selection, legend,
-// composites}, as ImageLayers holds them) on `ctx`, whose pixels are the
+// composites, histStat}, as ImageLayers holds them) on `ctx`, whose pixels are the
 // figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
 // DOMMatrix): the device pixel ratio on screen, the output's scale and
 // offset in a copied image (`plotimage.js`). Each layer of series is drawn
@@ -143,6 +146,8 @@ export function paintLayers(ctx, full, base, state) {
   if (!meta || !bitmaps) return;
   ctx.imageSmoothingEnabled = false;
   const alpha = (s) => legend.opacity(s);
+  paintHists(ctx, full, state);
+  reset();
   paintLines(ctx, full, base, state);
   paintPoints(ctx, full, base, state);
   reset();
@@ -155,6 +160,20 @@ export function paintLayers(ctx, full, base, state) {
   reset();
   drawSmooths(ctx, full, meta, seriesColors(meta), alpha, order);
   reset();
+}
+
+// Paints the histograms, under every other layer. Like the lines joining the
+// points they stay at full opacity over a selection, and only the color legend
+// fades and orders them: the symbol levels do not split them.
+function paintHists(ctx, full, { meta, legend, histStat }) {
+  if (!meta.panels.some((panel) => panel.hist)) return;
+  const shapes = meta.color.shapes;
+  const order = legend
+    .lineOrder(meta.grid.n_series)
+    .filter((s) => s % shapes === 0)
+    .reverse()
+    .map((s) => s / shapes);
+  drawHists(ctx, full, meta, levelColors(meta), (c) => legend.colorOpacity(c), order, histStat());
 }
 
 // Paints the lines joining the points, under them. Like the smoothing lines
