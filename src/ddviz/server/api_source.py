@@ -7,6 +7,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 
 from ddviz.server.columns import search_columns
+from ddviz.server.flags import SelectionFlag
 from ddviz.server.source import Source
 
 
@@ -66,7 +67,9 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         ``"shares"`` tells whether the non-null values are counted
         yet: ``"pending"``, ``"done"`` or ``"failed"``. ``"flags"`` holds
         the definition of each flag column, ``{"column", "op", "value", "labels"}``
-        by name, which the column list's mark tells (Issue #387, #403).
+        by name, which the column list's mark tells (Issue #387, #403); a
+        flag of the selected rows, ``{"kind": "selection", "base", "labels"}``
+        with the value of each step and no spec (Issue #464).
         """
         try:
             found = search_columns(
@@ -81,7 +84,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        flags = {f.name: f.definition() for f in source.flags}
+        flags = {f.name: f.listed() if isinstance(f, SelectionFlag) else f.definition() for f in source.flags}
         return {**found, "shares": source.shares_state, "flags": flags}
 
 

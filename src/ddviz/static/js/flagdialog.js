@@ -316,14 +316,19 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 // another its condition, values and name.
 function flagRequest(flag) {
   if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr, name: flag.name })];
+  if (flag.kind === "selection") {
+    const { name, base, steps } = flag;
+    return ["/api/flags/selection/restore", JSON.stringify({ name, base, steps })];
+  }
   const { column, op, value, labels, name } = flag;
   return ["/api/flags", flagBody({ column, op, value, labels, name })];
 }
 
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
-// `[{kind, column, op, value, labels, name}]` and `[{kind, expr, name}]` by
-// expression) in their order (`POST /api/flags`, `POST
-// /api/flags/expression`), under their names, and returns those refused,
+// `[{kind, column, op, value, labels, name}]`, `[{kind, expr, name}]` by
+// expression and `[{kind, name, base, steps}]` of the selected rows) in
+// their order (`POST /api/flags`, `POST /api/flags/expression`, `POST
+// /api/flags/selection/restore`), under their names, and returns those refused,
 // `[{name, detail}]`: one the server has already (the page loaded again) is
 // not refused.
 export async function createFlags(flags) {

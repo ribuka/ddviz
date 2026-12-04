@@ -455,6 +455,18 @@ export class FilterPane {
     this.known.delete(name);
   }
 
+  // Loads again the summary of the card of the column `name`, whose values
+  // changed (a flag of the selected rows painted over); nothing without one.
+  reloadSummary(name) {
+    this.known.delete(name);
+    const card = this.cards.find((c) => c.name === name);
+    if (!card) return;
+    card.summary = null;
+    card.error = null;
+    this.render();
+    this.loadSummary(card);
+  }
+
   // Whether the pane has a card of the column `name`.
   has(name) {
 

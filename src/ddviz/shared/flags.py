@@ -1,4 +1,4 @@
-"""The flag columns: a column cut by one condition, named and valued by it (Issue #387, #403).
+"""The flag columns: a column cut by one condition, named and valued by it, and the keys of the parts of every flag (Issue #387, #403, #404, #464).
 
 A flag column holds, per row, a text for the rows the condition holds of
 (``>= 10``) and another for the others (``< 10``), and null where the value
@@ -9,6 +9,8 @@ temporal value is the column's number (`ddviz.compute.temporal.as_number`:
 milliseconds, seconds for a duration). The default name is
 ``<column>_<op>_<v>`` (``Temperature_ge_10``), the default texts the
 condition and its opposite; the page writes them alike (``flagtexts.js``).
+The parts of each kind of flag are named by its definition and the parts it
+reads (`flag_part_key`, `expression_part_key`, `selection_part_key`).
 """
 
 from __future__ import annotations
@@ -212,3 +214,27 @@ def expression_part_key(expr: str, source_keys: list[str]) -> str:
         The key: a flag of the same expression over the same parts takes the same parts.
     """
     return f"String\0expression:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"
+
+
+def selection_part_key(base: str, steps: list[tuple[str, dict, dict[str, str]]]) -> str:
+    """Return what names the parts of a flag of the selected rows besides its name (Issue #464).
+
+    Parameters
+    ----------
+    base : str
+        The value of the rows no step paints.
+    steps : list of tuple
+        Per step, in order: the value it paints, the spec of its selection
+        layer (``files`` the names of the columns it reads) and what named
+        the parts of each of those columns besides their names when it was
+        painted; the flag itself, which a later step may read, is named by
+        the steps before.
+
+    Returns
+    -------
+    str
+        The key: a flag painted alike over the same parts takes the same
+        parts, and painting it again makes another key.
+    """
+    painted = [[label, spec, keys] for label, spec, keys in steps]
+    return f"String\0selection:{json.dumps(base)}\0{json.dumps(painted, sort_keys=True)}"

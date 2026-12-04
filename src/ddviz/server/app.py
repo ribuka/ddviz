@@ -165,7 +165,7 @@ def create_app(
 
     app.include_router(source_router(source, lambda: settings.current.columns.max_listed))
     app.include_router(join_router(source, lambda: settings.current.columns.max_listed))
-    app.include_router(flags_router(source))
+    app.include_router(flags_router(source, results))
     app.include_router(history_router(history))
     app.include_router(drawfile_router(source, initial_draw))
     app.include_router(memory_router(meter))

@@ -316,6 +316,41 @@ class FlagExpressionTask:
 
 
 @dataclass(frozen=True)
+class SelectionFlagTask:
+    """Write the parts of a flag of the selected rows: one step painted over the parts before it, or over the base (`ddviz.compute.selectionflags`, Issue #464).
+
+    Parameters
+    ----------
+    name : str
+        The flag column, as named in its parts.
+    base : str
+        The value of the rows no step painted.
+    label : str
+        The value the step paints its selected rows with.
+    spec : ScatterSpec
+        The spec of the step's selection layer, its ``files`` the parts of
+        the columns it reads as the step read them (the flag itself as the
+        steps before left it, `previous`).
+    previous : list of str or None
+        The parts of the flag before the step, one per source file; None for
+        its first step, painted over the base.
+    parts : list of str
+        The part to write of each source file.
+    rows : list of int
+        The rows of each source file.
+    """
+
+    KIND: ClassVar[str] = "selection-flag"
+    name: str
+    base: str
+    label: str
+    spec: ScatterSpec
+    previous: list[str] | None
+    parts: list[str]
+    rows: list[int]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -559,6 +594,7 @@ Task = (
     | FlagTask
     | FlagCheckTask
     | FlagExpressionTask
+    | SelectionFlagTask
     | PlotTask
     | SelectionTask
     | TableTask
@@ -581,6 +617,7 @@ TASKS: dict[str, type[Task]] = {
         FlagTask,
         FlagCheckTask,
         FlagExpressionTask,
+        SelectionFlagTask,
         PlotTask,
         SelectionTask,
         TableTask,

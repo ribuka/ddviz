@@ -33,7 +33,9 @@ from tests.e2e.test_join_dialog import (
     read_source,
     run_join,
 )
+from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
+from tests.e2e.test_selection_flag_columns import select, summary
 from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -112,7 +114,7 @@ def test_a_saved_file_draws_the_same_graph_again(
     name, content = download(page)
     assert name == "scatter.ddviz.json"
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 9
+    assert content["version"] == 10
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,
@@ -587,3 +589,73 @@ def test_a_file_keeps_the_values_and_the_name_of_a_flag(
         assert request.value.post_data_json["encoding"]["color"] == "is_a"
         wait_idle(page)
         expect(page.locator("#legend .legend-item .legend-name")).to_have_text(["A", "not A", "(null)"])
+
+
+# ---- the flags of the selected rows (Issue #464) ----
+
+
+def table_column(page: Page, column: str) -> list:
+    """Return the values of `column` in the first page of the selection table, as the server reads it."""
+    return page.evaluate(
+        """async (c) => {
+          const page = await (await fetch("/api/table")).json();
+          return page.columns.find((column) => column.name === c).values;
+        }""",
+        column,
+    )
+
+
+def select_all(page: Page) -> None:
+    """Select a box just inside the first panel's ranges (`select`)."""
+    corners = page.evaluate(
+        """() => {
+          const { xaxis, yaxis } = document.getElementById("plot")._fullLayout;
+          const inside = ([lo, hi], at) => lo + (hi - lo) * at;
+          return [0.01, 0.99].map((at) => [inside(xaxis.range, at), inside(yaxis.range, at)]);
+        }"""
+    )
+    select(page, *corners)
+
+
+def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
+    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
+) -> None:
+    """A flag of two boxes painted over, on Color, is kept with its steps; opened, it is made again with the same levels and values."""
+    x_and_y(app_page)
+    select(app_page, (-1.0, -1.0), (0.0, 0.0))
+    open_plot_menu(app_page)
+    app_page.locator(".plot-menu .scale-menu-item", has_text="Create flag from selection…").click()
+    root = app_page.locator("#selection-flag")
+    root.get_by_role("button", name="Create").click()
+    made(app_page, "selection")
+    with app_page.expect_response("**/api/plot"):
+        open_column_menu(app_page, "selection")
+        column_item(app_page, "Add to Color").click()
+    wait_idle(app_page)
+    select(app_page, (-0.5, -0.5), (1.0, 1.0))
+    app_page.locator("#table .table-flag").click()
+    root.get_by_role("textbox", name="Name").fill("selection")
+    root.get_by_role("textbox", name="選んだ行").fill("B")
+    with app_page.expect_response("**/api/plot"):
+        root.get_by_role("button", name="Merge").click()
+    wait_idle(app_page)
+    legend = ["B", "selected", "unselected"]
+    expect(app_page.locator("#legend .legend-item .legend-name")).to_have_text(legend)
+    levels = summary(app_page, "selection")
+    select_all(app_page)
+    values = table_column(app_page, "selection")
+    assert set(values) == set(legend)
+    content = download(app_page)[1]
+    (flag,) = content["source"]["flags"]
+    assert (flag["kind"], flag["name"], flag["base"]) == ("selection", "selection", "unselected")
+    assert [step["label"] for step in flag["steps"]] == ["selected", "B"]
+    assert content["columns"]["selection"] == "categorical"
+    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
+        with page.expect_request("**/api/plot") as request:
+            page.goto(url)
+        assert request.value.post_data_json["encoding"]["color"] == "selection"
+        wait_idle(page)
+        expect(page.locator("#legend .legend-item .legend-name")).to_have_text(legend)
+        assert summary(page, "selection") == levels
+        select_all(page)
+        assert table_column(page, "selection") == values

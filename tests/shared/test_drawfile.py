@@ -129,7 +129,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 9,
+        "version": 10,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -195,18 +195,19 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 9)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 9)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 9)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 9)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 9)."),
-        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 9)."),
-        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 9)."),
-        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 9)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 10)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 10)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 10)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 10)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 10)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 10)."),
+        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 10)."),
+        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 10)."),
+        (_text(version=9), "These drawing settings cannot be read (version 9; this ddviz reads version 10)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
-        "version-2", "version-3", "version-4", "version-5", "version-6", "version-7", "version-8",
+        "version-2", "version-3", "version-4", "version-5", "version-6", "version-7", "version-8", "version-9",
     ],
 
 )
@@ -561,5 +562,76 @@ def test_flags_by_expression_are_written_and_read() -> None:
 )
 def test_a_flag_by_expression_of_the_wrong_form_is_refused(flag: dict) -> None:
     """A flag by expression is its 3 keys alone, the expression and the name strings not empty."""
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(_text(source=_source(None, [flag])))
+
+
+#: A flag of the selected rows, as the file's `build` is given it and keeps it (Issue #464), a step reading flags of each kind; the server reads its specs.
+SELECTION_FLAG = {
+    "kind": "selection",
+    "name": "selection",
+    "base": "unselected",
+    "steps": [
+        {"label": "selected", "spec": {"files": ["x", "y"]}, "refs": {}},
+        {
+            "label": "B",
+            "spec": {},
+            "refs": {
+                "f": {k: v for k, v in FLAG.items() if k != "name"},
+                "e": {"kind": "expression", "expr": "pl.col('x') > 1"},
+                "s": {"kind": "selection", "base": "u", "steps": [{"label": "a", "spec": {}, "refs": {}}]},
+            },
+        },
+    ],
+}
+
+
+def _read(refs: object) -> dict:
+    """Return `SELECTION_FLAG` whose first step read `refs`."""
+    return {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "refs": refs}]}
+
+
+def test_flags_of_the_selected_rows_are_written_and_read() -> None:
+    """A flag of the selected rows keeps its 4 keys among the other flags, in their order."""
+    content = build(
+        SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0", flags=[FLAG, {**SELECTION_FLAG, "labels": ["B"]}]
+    )
+    assert content["source"]["flags"] == [FLAG, SELECTION_FLAG]
+    draw = parse(_text(source=_source(None, [SELECTION_FLAG, EXPRESSION_FLAG, FLAG])))
+    assert draw.content["source"]["flags"] == [SELECTION_FLAG, EXPRESSION_FLAG, FLAG]
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {k: v for k, v in SELECTION_FLAG.items() if k != "base"},
+        {**SELECTION_FLAG, "labels": ["selected"]},
+        {**SELECTION_FLAG, "name": ""},
+        {**SELECTION_FLAG, "base": ""},
+        {**SELECTION_FLAG, "base": 1},
+        {**SELECTION_FLAG, "steps": []},
+        {**SELECTION_FLAG, "steps": {"label": "a", "spec": {}, "refs": {}}},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "refs": {}, "extra": 1}]},
+        {**SELECTION_FLAG, "steps": [{"label": "", "spec": {}, "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": 1, "spec": {}, "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": [], "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": None, "refs": {}}]},
+        {**SELECTION_FLAG, "steps": ["a"]},
+        _read([]),
+        _read({"f": FLAG}),
+        _read({"f": {"kind": "expression", "expr": ""}}),
+        _read({"f": {"kind": "other"}}),
+        _read({"s": {"kind": "selection", "base": "u", "steps": []}}),
+    ],
+    ids=[
+        "base-missing", "extra-key", "name-empty", "base-empty", "base-number", "steps-empty", "steps-object",
+        "spec-missing", "refs-missing", "step-extra-key", "label-empty", "label-number", "spec-list", "spec-null",
+        "step-text", "refs-list", "read-named", "read-expression-empty", "read-kind", "read-selection-no-step",
+    ],
+)
+def test_a_flag_of_the_selected_rows_of_the_wrong_form_is_refused(flag: dict) -> None:
+    """A flag of the selected rows is its 4 keys alone: name and base strings not empty, steps a list not empty of a label (not empty), a spec (an object) and the flags read (an object of names to flags of the shape of ``source.flags`` but the name) alone."""
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(_text(source=_source(None, [flag])))

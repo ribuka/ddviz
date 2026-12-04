@@ -248,3 +248,33 @@ class FlagDeleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
+
+
+class SelectionFlagRequest(BaseModel):
+    """Body of ``POST /api/flags/selection``: the value of the selected rows, that of the others and the name (`ddviz.server.source.Source.create_selection_flag`, Issue #464); null for the defaults."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = None
+    base: str | None = None
+    name: str | None = None
+
+
+class SelectionFlagStep(BaseModel):
+    """A step of a flag of the selected rows a file of the drawing settings holds: its value, the spec of its selection layer, ``files`` the names of its columns, and the definition of each flag it read by name (`ddviz.server.flags.SelectionStep`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    spec: dict
+    refs: dict[str, dict]
+
+
+class SelectionFlagRestore(BaseModel):
+    """Body of ``POST /api/flags/selection/restore``: a flag of the selected rows of a file of the drawing settings (`ddviz.server.source.Source.restore_selection_flag`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    base: str
+    steps: list[SelectionFlagStep]
