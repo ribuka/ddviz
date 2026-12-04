@@ -82,7 +82,7 @@ export class ElementBar {
     this.lineText = null;
     // How the smoothing lines are fitted, shown in their icon's title.
     this.smoothText = "";
-    // How the histograms are drawn ({axis, bins, stat}), shown in their
+    // How the histograms are drawn ({axis, bins, stat, front}), shown in their
     // icon's title; null for nothing shown.
     this.histogram = null;
     // Size of the markers of the graph drawn, shown in the points' icon's
@@ -220,8 +220,8 @@ export class ElementBar {
     this.render();
   }
 
-  // Shows how the histograms are drawn ({axis, bins, stat}) in their icon's
-  // title.
+  // Shows how the histograms are drawn ({axis, bins, stat, front}) in their
+  // icon's title.
   setHistogram(histogram) {
     this.histogram = histogram;
     this.render();

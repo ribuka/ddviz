@@ -79,7 +79,7 @@ export function captureScene({ gd, meta, layers, legend }) {
     height: full.height,
     figure: outputFigure(gd, meta),
     selection: selection ? selectionSvg(gd, selection) : null,
-    names: axisNames(full, meta, meta.hist_only ? countAxisName(layers.histStat()) : null),
+    names: axisNames(full, meta, meta.hist_only ? countAxisName(layers.histogram().stat) : null),
     wrap: meta.wrap_column,
     font: { family: full.font.family, color: full.font.color },
     entries: legend.entries(),

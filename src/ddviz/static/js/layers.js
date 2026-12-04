@@ -6,7 +6,7 @@ import { axisKey } from "./axiskey.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
-import { HIST_SELECTED_OPACITY, drawHists, histOrder } from "./hist.js";
+import { HIST_OPACITY, HIST_SELECTED_OPACITY, drawHists, histOrder } from "./hist.js";
 import { drawSmooths } from "./smooth.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
@@ -52,15 +52,17 @@ export function closeImages(bitmaps) {
 
 // The canvas sits between plotly's two SVG layers: above the panels' grid and
 // below the zoom box and the selection. It takes no pointer events. The
-// series' state comes from the legend (legend.js); `histStat()` returns the
-// height of the histograms' bars ("ratio" or "count", hist.js) and
+// series' state comes from the legend (legend.js); `histogram()` returns how
+// the histograms are drawn ({stat, front, ...}: the height of their bars,
+// "ratio" or "count", hist.js, and what lies in front, "points" or "hist",
+// histmenu.js) and
 // `smoothBand()` the band of the straight smoothing lines ("none",
 // "prediction" or "confidence", smooth.js).
 export class ImageLayers {
-  constructor(gd, legend, histStat, smoothBand) {
+  constructor(gd, legend, histogram, smoothBand) {
     this.gd = gd;
     this.legend = legend;
-    this.histStat = histStat;
+    this.histogram = histogram;
     this.smoothBand = smoothBand;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "image-layers";
@@ -133,12 +135,14 @@ export class ImageLayers {
 }
 
 // Paints the layers of `state` ({meta, bitmaps, selection, legend,
-// composites, histStat, smoothBand}, as ImageLayers holds them) on `ctx`, whose pixels are the
+// composites, histogram, smoothBand}, as ImageLayers holds them) on `ctx`, whose pixels are the
 // figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
 // DOMMatrix): the device pixel ratio on screen, the output's scale and
 // offset in a copied image (`plotimage.js`). Each layer of series is drawn
-// from its composite (composite.js), one tile per panel. The canvas is left
-// with `base` and full opacity.
+// from its composite (composite.js), one tile per panel. The bars lie under
+// every other layer, or with the bars in front (`barsInFront`) over the
+// points, under the boxes, the selected rows and the smoothing lines, which
+// lie over the points. The canvas is left with `base` and full opacity.
 export function paintLayers(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
@@ -149,10 +153,13 @@ export function paintLayers(ctx, full, base, state) {
   if (!meta || !bitmaps) return;
   ctx.imageSmoothingEnabled = false;
   const alpha = (s) => legend.opacity(s);
-  paintHists(ctx, full, state);
+  const front = barsInFront(state);
+  if (!front) paintHists(ctx, full, state);
   reset();
   paintLines(ctx, full, base, state);
   paintPoints(ctx, full, base, state);
+  reset();
+  if (front) paintHists(ctx, full, state);
   reset();
   const order = legend.order(meta.grid.n_series).reverse();
   drawBoxes(ctx, full, meta, seriesColors(meta), alpha, order);
@@ -166,16 +173,26 @@ export function paintLayers(ctx, full, base, state) {
   reset();
 }
 
-// Paints the histograms, under every other layer. Behind the points, like the
-// lines joining them, they stay at full opacity over a selection; a figure of
-// X alone fades them, as the points, under the selected rows' bars
-// (`paintSelection`). Only the color legend fades and orders them: the symbol
-// levels do not split them.
-function paintHists(ctx, full, { meta, selection, legend, histStat }) {
+// Whether the bars lie in front of the points (`histogram().front` "hist"):
+// a figure of X alone draws no point, whatever is set.
+function barsInFront({ meta, histogram }) {
+  return !meta.hist_only && histogram().front === "hist";
+}
+
+// Paints the histograms. Behind the points, like the lines joining them, or
+// in front of them, they stay at full opacity over a selection, which draws
+// the selected rows' points over them; in front they take
+// `HIST_SELECTED_OPACITY`. A figure of X alone fades them, as the points,
+// under the selected rows' bars (`paintSelection`). Only the color legend
+// fades and orders them: the symbol levels do not split them.
+function paintHists(ctx, full, state) {
+  const { meta, selection, legend, histogram } = state;
   if (!meta.panels.some((panel) => panel.hist)) return;
   const order = histOrder(meta, legend);
   const dim = meta.hist_only && selection ? SELECTION_DIM : 1;
-  drawHists(ctx, full, meta, levelColors(meta), (c) => legend.colorOpacity(c) * dim, order, histStat());
+  const opacity = barsInFront(state) ? HIST_SELECTED_OPACITY : HIST_OPACITY;
+  const alpha = (c) => legend.colorOpacity(c) * dim;
+  drawHists(ctx, full, meta, levelColors(meta), alpha, order, histogram().stat, opacity);
 }
 
 // Paints the lines joining the points, under them. Like the smoothing lines
@@ -191,17 +208,22 @@ function paintLines(ctx, full, base, { meta, bitmaps, legend, composites }) {
 }
 
 // Paints the points. With a selection every row fades, and the selected rows
-// are drawn again on top (`paintSelection`). The points under box plots fade
-// too, so that the boxes stand out: their panels take a composite of their own.
-function paintPoints(ctx, full, base, { meta, bitmaps, selection, legend, composites }) {
+// are drawn again on top (`paintSelection`). The points under box plots, or
+// under bars in front of them (`barsInFront`), fade too by
+// `POINTS_UNDER_BOXES`, once in a panel under both, so that the boxes and the
+// bars stand out: their panels take a composite of their own.
+function paintPoints(ctx, full, base, state) {
+  const { meta, bitmaps, selection, legend, composites } = state;
   const dim = selection ? SELECTION_DIM : 1;
   const alpha = (s) => legend.opacity(s) * dim;
   const order = legend.pointOrder(meta.grid.n_series).reverse();
   const points = composites.take("points", compositeKey(bitmaps, order, alpha));
-  const faded = meta.panels.some(underBoxes)
+  const front = barsInFront(state);
+  const fades = (panel) => underBoxes(panel) || (front && Boolean(panel.points && panel.hist));
+  const faded = meta.panels.some(fades)
     ? composites.take("faded", compositeKey(bitmaps, order, (s) => alpha(s) * POINTS_UNDER_BOXES))
     : null;
-  drawTiles(ctx, full, base, meta, (panel) => (underBoxes(panel) ? faded : points));
+  drawTiles(ctx, full, base, meta, (panel) => (fades(panel) ? faded : points));
 }
 
 // Paints the selected rows over the boxes, at the legend's opacity: their
@@ -232,13 +254,13 @@ function paintSelection(ctx, full, base, state) {
 // layer (`selection.hists`, a histogram or null per panel of the result
 // `selection.meta`, `ddviz.server.figure.selection_hists`), or until it comes,
 // the drawn result's bars in the box's panel, clipped to the box.
-function paintSelectedHists(ctx, full, { meta, selection, legend, histStat }) {
+function paintSelectedHists(ctx, full, { meta, selection, legend, histogram }) {
   const alpha = (c) => legend.colorOpacity(c);
   if (selection?.hists) {
     const { meta: drawn, hists } = selection;
     const selected = { ...drawn, panels: drawn.panels.map((panel, p) => ({ ...panel, hist: hists[p] })) };
     const order = histOrder(drawn, legend);
-    drawHists(ctx, full, selected, levelColors(drawn), alpha, order, histStat(), HIST_SELECTED_OPACITY);
+    drawHists(ctx, full, selected, levelColors(drawn), alpha, order, histogram().stat, HIST_SELECTED_OPACITY);
   } else if (selection?.box) {
     const { box } = selection;
     const panel = meta.panels[box.panel];
@@ -252,7 +274,8 @@ function paintSelectedHists(ctx, full, { meta, selection, legend, histStat }) {
     ctx.rect(Math.min(...bx), Math.min(...by), Math.abs(bx[1] - bx[0]), Math.abs(by[1] - by[0]));
     ctx.clip();
     const boxed = { ...meta, panels: [panel] };
-    drawHists(ctx, full, boxed, levelColors(meta), alpha, histOrder(meta, legend), histStat(), HIST_SELECTED_OPACITY);
+    const stat = histogram().stat;
+    drawHists(ctx, full, boxed, levelColors(meta), alpha, histOrder(meta, legend), stat, HIST_SELECTED_OPACITY);
     ctx.restore();
   }
 }

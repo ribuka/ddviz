@@ -304,7 +304,7 @@ PAINT = """async ({ hist, selection, stat, samples }) => {
     selection: selection && { ...selection, ...(selection.hists ? { meta } : {}) },
     legend,
     composites: new Composites(),
-    histStat: () => stat,
+    histogram: () => ({ stat, front: "points" }),
     smoothBand: () => "none",
   };
   paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
@@ -348,3 +348,224 @@ def test_until_the_layer_comes_the_box_shows_the_bars_in_it(js_page: Page) -> No
     box = {"panel": 0, "x_range": [30, 70], "y_range": [0, 80]}
     found = paint(js_page, [[20, 85], [40, 75], [60, 85], [80, 85]], {"box": box})
     assert found == pytest.approx([DIMMED, OVER, OVER, 0], abs=0.01)
+
+
+def bar_at(
+    page: Page,
+    hist: dict,
+    points: list,
+    stat: str = "count",
+    hidden: list[int] = (),
+    categorical: bool = False,
+    reversed_: bool = False,
+) -> list:
+    """Return `barAt` of a scatter plot's panel at each CSS pixel `[x, y]` of `points`, levels 0 then 1 drawn: the panel spans x and y 10..90, a position p at x 10 + p (10 + 40 p + 20 with `categorical`) and at y 90 − p; both axes reversed with `reversed_`, p at x 90 − p and y 10 + p."""
+    return page.evaluate(
+        """async ({ hist, points, stat, hidden, categorical, reversed }) => {
+          const { barAt } = await import("/static/js/hist.js");
+          // An axis of the positions `l2p` maps to its pixels, and back.
+          const axis = (l2p, p2l) => ({ _offset: 10, _length: 80, l2p, p2l });
+          const flip = (v) => 80 - v;
+          const same = (v) => v;
+          const xaxis = categorical
+            ? axis((v) => v * 40 + 20, (p) => (p - 20) / 40)
+            : reversed ? axis(flip, flip) : axis(same, same);
+          const full = { xaxis, yaxis: reversed ? axis(same, same) : axis(flip, flip) };
+          const meta = { panels: [{ xaxis: "x", yaxis: "y", hist }] };
+          const opacity = (level) => (hidden.includes(level) ? 0 : 1);
+          return points.map(([x, y]) => barAt(meta, full, 0, x, y, stat, [0, 1], opacity));
+        }""",
+        {
+            "hist": hist,
+            "points": points,
+            "stat": stat,
+            "hidden": list(hidden),
+            "categorical": categorical,
+            "reversed": reversed_,
+        },
+    )
+
+
+def test_the_bar_in_front_under_a_pixel_is_the_frontmost_that_holds_it(js_page: Page) -> None:
+    """Along x the bars rise from the panel's bottom edge, the longest (40 rows) a third of its 80 px: of the bars of the bin under the pixel, the last drawn that reaches it answers (Issue #475)."""
+    # Bin 1 (x 30..50): level 1's 30 rows reach y 70, level 0's 20 rows y 76.7.
+    both, front_only, above, other, outside, left = bar_at(
+        js_page, HOVERED, [[40, 85], [40, 72], [40, 65], [60, 85], [40, 95], [5, 85]]
+    )
+    assert both == {"level": 1, "bin": 1, "count": 30, "ratio": pytest.approx(30 / 45 * 100)}
+    assert front_only["level"] == 1
+    assert above is None
+    # Bin 2: level 1's 5 rows reach y 86.7 only, level 0's 40 rows y 63.3.
+    assert other == {"level": 0, "bin": 2, "count": 40, "ratio": pytest.approx(40 / 70 * 100)}
+    assert outside is None
+    assert left is None
+
+
+def test_the_bar_in_front_follows_the_height_and_skips_the_hidden_levels(js_page: Page) -> None:
+    """In ratios level 1's 66.7 % of bin 1 is the longest bar and reaches y 63.3; a level of opacity 0 has no bar."""
+    ratio, count, hidden = bar_at(js_page, HOVERED, [[40, 68]], stat="ratio") + bar_at(
+        js_page, HOVERED, [[40, 68], [40, 85]], hidden=[1]
+    )
+    assert ratio["level"] == 1
+    assert count is None
+    assert hidden == {"level": 0, "bin": 1, "count": 20, "ratio": pytest.approx(20 / 70 * 100)}
+
+
+def test_the_bar_in_front_along_y_and_of_a_categorical_x(js_page: Page) -> None:
+    """Along y the bars rise from the left edge in the bins' rows; a categorical x's bins are its levels' bands, i ± 0.4."""
+    along_y = {"axis": "y", "edges": EDGES, "counts": [[0, [10, 20, 40, 0]]]}
+    # Bin 1 spans y 70..50 and reaches x 23.3; bin 2 spans y 50..30 and reaches x 36.7.
+    inside, beyond, longest = bar_at(js_page, along_y, [[15, 60], [30, 60], [30, 40]])
+    assert inside == {"level": 0, "bin": 1, "count": 20, "ratio": pytest.approx(20 / 70 * 100)}
+    assert beyond is None
+    assert longest["bin"] == 2
+    # Level 0's band spans x 14..46 (3 rows, to y 78.6), level 1's x 54..86 (7 rows, to y 63.3).
+    categorical = {"axis": "x", "levels": 2, "counts": [[0, [3, 7]]]}
+    second, gap, first = bar_at(js_page, categorical, [[70, 70], [50, 88], [30, 88]], categorical=True)
+    assert second == {"level": 0, "bin": 1, "count": 7, "ratio": pytest.approx(70)}
+    assert gap is None
+    assert first["bin"] == 0
+
+
+@pytest.mark.parametrize("reversed_", [False, True], ids=["axes", "reversed-axes"])
+def test_a_pixel_on_the_edge_of_two_bins_is_of_the_right_one(js_page: Page, reversed_: bool) -> None:
+    """A numeric bin holds its left edge, as its values do: the pixel of position 40, between an empty bin and one of 10 rows, is of the second along x and along y, whatever the axes' direction (review of PR #481)."""
+    along_x = {"axis": "x", "edges": [0, 40, 80], "counts": [[0, [0, 10]]]}
+    along_y = {**along_x, "axis": "y"}
+    # Position 40 is at x 50 and y 50 either way; the bars rise 26.7 px from
+    # the bottom (left) edge on screen, whatever the direction.
+    on_x, on_y = bar_at(js_page, along_x, [[50, 85]], reversed_=reversed_) + bar_at(
+        js_page, along_y, [[15, 50]], reversed_=reversed_
+    )
+    assert on_x == {"level": 0, "bin": 1, "count": 10, "ratio": pytest.approx(100)}
+    assert on_y == {"level": 0, "bin": 1, "count": 10, "ratio": pytest.approx(100)}
+
+
+def test_a_figure_of_x_alone_has_no_bar_in_front(js_page: Page) -> None:
+    """A figure of X alone finds its bars by `histAt`, on its counts' axis."""
+    found = js_page.evaluate(
+        """async () => {
+          const { barAt } = await import("/static/js/hist.js");
+          const full = {
+            xaxis: { _offset: 10, _length: 80, l2p: (v) => v },
+            yaxis: { _offset: 10, _length: 80, l2p: (v) => 80 - v },
+          };
+          const hist = { axis: "x", edges: [0, 40, 80], counts: [[0, [5, 5]]] };
+          const meta = { hist_only: true, panels: [{ xaxis: "x", yaxis: "y", hist }] };
+          return barAt(meta, full, 0, 30, 85, "count", [0], () => 1);
+        }"""
+    )
+    assert found is None
+
+
+# Paints the layers (layers.js) of a scatter plot of two panels and one red
+# level on a canvas of 200 × 100 CSS px: panel 0 spans x 10..90 with the bars
+# of `WHOLE` (bin 2, x 50..70, 40 rows up to y 63.3) and panel 1 x 110..190
+# without bars, both y 10..90. The points cover both panels in blue at an
+# opacity of 0.5. `boxes` puts a box plot in panel 0, away from the samples;
+# `selection` is that of `ImageLayers`. Returns the pixels asked for as
+# [r, g, b, a].
+PAINT_FRONT = """async ({ front, boxes, selection, samples }) => {
+  const { paintLayers } = await import("/static/js/layers.js");
+  const { Composites } = await import("/static/js/composite.js");
+  const canvas = document.createElement("canvas");
+  canvas.width = 200;
+  canvas.height = 100;
+  const ctx = canvas.getContext("2d");
+  const xaxis = (offset) => ({ _offset: offset, _length: 80, l2p: (v) => v });
+  const yaxis = { _offset: 10, _length: 80, l2p: (v) => 80 - v };
+  const full = { xaxis: xaxis(10), xaxis2: xaxis(110), yaxis, yaxis2: yaxis };
+  const points = new OffscreenCanvas(160, 80);
+  const pc = points.getContext("2d");
+  pc.fillStyle = "rgba(0, 0, 255, 0.5)";
+  pc.fillRect(0, 0, 160, 80);
+  const panel = { x: 0, y: 0, points: true, smooths: [] };
+  const meta = {
+    hist_only: false,
+    color: { kind: "levels", shapes: 1, column: "c" },
+    series: ["a"],
+    colors: ["#ff0000"],
+    grid: { n_series: 1, width: 80, height: 80 },
+    ncol: 2,
+    x_ranges: [[0, 80]],
+    y_ranges: [[0, 80]],
+    panels: [
+      { ...panel, xaxis: "x", yaxis: "y", hist: HIST, boxes: boxes ? [[1, 0, 10, 70, 72, 74, 76, 78]] : [] },
+      { ...panel, xaxis: "x2", yaxis: "y2", hist: null, boxes: [] },
+    ],
+  };
+  const all = (n) => [...Array(n).keys()];
+  const legend = {
+    opacity: () => 1,
+    colorOpacity: () => 1,
+    order: all,
+    lineOrder: all,
+    pointOrder: all,
+    inactive: new Set(),
+  };
+  const state = {
+    meta,
+    bitmaps: [points],
+    selection,
+    legend,
+    composites: new Composites(),
+    histogram: () => ({ stat: "count", front }),
+    smoothBand: () => "none",
+  };
+  paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
+  const { data } = ctx.getImageData(0, 0, 200, 100);
+  return samples.map(([x, y]) => Array.from(data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 4)));
+}""".replace("HIST", str(WHOLE).replace("'", '"'))
+
+RED = (255, 0, 0)
+BLUE = (0, 0, 255)
+# Over the bars of bin 2, beside them in panel 0, and in panel 1.
+FRONT_SAMPLES = [[60, 85], [60, 40], [160, 85]]
+
+
+def over(*layers: tuple[tuple[int, int, int], float]) -> list[float]:
+    """Return the pixel of `layers` (color, opacity) drawn bottom first on a clear canvas, as [r, g, b, a]."""
+    color, alpha = (0.0, 0.0, 0.0), 0.0
+    for top, opacity in layers:
+        out = opacity + alpha * (1 - opacity)
+        color = tuple((t * opacity + c * alpha * (1 - opacity)) / out for t, c in zip(top, color, strict=True))
+        alpha = out
+    return [*color, alpha * 255]
+
+
+def paint_front(page: Page, front: str, boxes: bool = False, selection: dict | None = None) -> list:
+    """Return the pixels of `FRONT_SAMPLES` after painting the layers with the bars or the points in front."""
+    args = {"front": front, "boxes": boxes, "selection": selection, "samples": FRONT_SAMPLES}
+    return page.evaluate(PAINT_FRONT, args)
+
+
+def assert_pixels(found: list, expected: list) -> None:
+    """Assert each pixel's channels within the rounding of 8 bits over a few layers."""
+    for pixel, want in zip(found, expected, strict=True):
+        assert pixel == pytest.approx(want, abs=4)
+
+
+def test_the_points_in_front_lie_over_the_bars(js_page: Page) -> None:
+    """With the points in front the bars (0.3) lie under the points, as before (Issue #459)."""
+    assert_pixels(paint_front(js_page, "points"), [over((RED, 0.3), (BLUE, 0.5)), over((BLUE, 0.5)), over((BLUE, 0.5))])
+
+
+@pytest.mark.parametrize("boxes", [False, True], ids=["bars", "bars-and-boxes"])
+def test_the_bars_in_front_lie_over_the_faded_points(js_page: Page, boxes: bool) -> None:
+    """With the bars in front they lie over the points at 0.6, and the points of their panel fade by 0.3, once under box plots too; a panel without bars keeps its points (Issue #475)."""
+    found = paint_front(js_page, "hist", boxes=boxes)
+    faded = (BLUE, 0.5 * 0.3)
+    assert_pixels(found, [over(faded, (RED, 0.6)), over(faded), over((BLUE, 0.5))])
+
+
+def test_the_selected_points_lie_over_the_bars_in_front(js_page: Page) -> None:
+    """Under a selection every point fades by 0.25 more, the bars stay at 0.6, and the selected rows' points (the box's, x 40..80 of panel 0) lie over the bars at their opacity."""
+    box = {"panel": 0, "x_range": [40, 80], "y_range": [0, 80]}
+    found = paint_front(js_page, "hist", selection={"box": box})
+    dimmed = (BLUE, 0.5 * 0.3 * 0.25)
+    expected = [
+        over(dimmed, (RED, 0.6), (BLUE, 0.5)),
+        over(dimmed, (BLUE, 0.5)),
+        over((BLUE, 0.5 * 0.25)),
+    ]
+    assert_pixels(found, expected)

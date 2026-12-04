@@ -23,11 +23,11 @@ export class PlotOptions {
   // straight line is the page's alone (smooth.js): the request leaves it out
   // (`smoothRequest`).
   smoothing = DEFAULT_SMOOTHING;
-  // How the histograms behind the points are drawn ({axis, bins, stat}),
-  // picked in the menu of their element icon (histmenu.js); kept for every
-  // graph. The axis and the bins go to the server
-  // (`ddviz.server.plotoptions.parse_histogram`); the height `stat` is the
-  // page's alone (hist.js).
+  // How the histograms behind the points are drawn ({axis, bins, stat,
+  // front}), picked in the menu of their element icon (histmenu.js); kept for
+  // every graph. The axis and the bins go to the server
+  // (`ddviz.server.plotoptions.parse_histogram`); the height `stat` and what
+  // lies in front `front` are the page's alone (hist.js, layers.js).
   histogram = DEFAULT_HISTOGRAM;
   // Size in pixels of the markers of every series
   // (`ddviz.server.plotoptions.parse_shape_size`), picked in the menu of the

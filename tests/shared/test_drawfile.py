@@ -43,7 +43,7 @@ SETTINGS = {
     "options": {
         "colorBins": None,
         "smoothing": {"method": "lowess", "frac": 0.3, "intercept": 2.5, "coef": "spearman", "band": "prediction"},
-        "histogram": {"axis": "y", "bins": 20, "stat": "count"},
+        "histogram": {"axis": "y", "bins": 20, "stat": "count", "front": "hist"},
         "shapeSize": 9,
         "lineWidth": None,
         "lineAggregation": "mean",
@@ -247,6 +247,8 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
         ("options.histogram.axis", "z", "key settings.options.histogram.axis has a value of the wrong shape"),
         ("options.histogram.stat", "density", "key settings.options.histogram.stat has a value of the wrong shape"),
         ("options.histogram.bins", ..., "key settings.options.histogram.bins is missing"),
+        ("options.histogram.front", ..., "key settings.options.histogram.front is missing"),
+        ("options.histogram.front", "bars", "key settings.options.histogram.front has a value of the wrong shape"),
         ("options.colorBins", 5, "key settings.options.colorBins has a value of the wrong shape"),
         ("options.shapeSize", "9", "key settings.options.shapeSize has a value of the wrong shape"),
         ("options.lineAggregation", None, "key settings.options.lineAggregation has a value of the wrong shape"),
@@ -260,7 +262,8 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
         "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "smoothing-intercept-missing",
         "smoothing-intercept", "smoothing-coef-missing", "smoothing-coef", "smoothing-band-missing", "smoothing-band",
         "histogram-missing",
-        "histogram-null", "histogram-axis", "histogram-stat", "histogram-bins", "color-bins", "shape-size",
+        "histogram-null", "histogram-axis", "histogram-stat", "histogram-bins", "histogram-front-missing",
+        "histogram-front", "color-bins", "shape-size",
         "line-aggregation", "line-type", "dialog-format", "angle", "card-mode",
     ],
 )
