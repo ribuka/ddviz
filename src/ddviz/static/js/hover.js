@@ -1,13 +1,13 @@
 // Row-level hover over the image layers: the server looks up the row of the
 // pixel under the cursor, and this module draws a plotly-like label. Over a
 // box plot, near a straight smoothing line (fithover.js) or over a bar of a
-// figure of X alone (hist.js), the label shows its numbers instead, from the
-// meta.
+// figure of X alone or in front of the points (hist.js), the label shows its
+// numbers instead, from the meta.
 import { axisKey } from "./axiskey.js";
 import { boxAt } from "./boxes.js";
 import { levelColors, seriesColors, valueColor } from "./colorscale.js";
 import { fitAt, fitText } from "./fithover.js";
-import { GRADIENT_BAR, histAt, histOrder } from "./hist.js";
+import { GRADIENT_BAR, barAt, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
 import { formatTemporal, linearRange } from "./temporal.js";
 
@@ -65,16 +65,19 @@ function colorLine(meta, level) {
   return [`${meta.color.column}: ${levelText(color, meta.series)}`];
 }
 
-// Returns the text of bin `bin` of a panel's histogram `hist` along the x
-// column `x`: a numeric column's range, "[a, b)" ("[a, b]" for the last
-// bin), its edges as values (powers of 10 of the positions of a log axis);
-// a categorical one's level.
-export function binText(meta, hist, x, bin) {
-  if (!hist.edges) return levelText(meta.axis_levels[x][bin], meta.axis_levels[x]);
-  const log = meta.x_log[meta.x_columns.indexOf(x)];
-  const value = (position) => formatValue(log ? 10 ** position : position, meta.temporal[x] ?? null);
+// Returns the line of bin `bin` of the histogram of `panel` (one of meta's
+// panels), along its x or its y column (`hist.axis`): the column's name and
+// a numeric column's range, "[a, b)" ("[a, b]" for the last bin), its edges
+// as values (powers of 10 of the positions of a log axis); a categorical
+// one's level.
+function binLine(meta, panel, bin) {
+  const { hist } = panel;
+  const column = hist.axis === "x" ? meta.x_columns[panel.x] : meta.y_columns[panel.y];
+  if (!hist.edges) return `${column}: ${levelText(meta.axis_levels[column][bin], meta.axis_levels[column])}`;
+  const log = hist.axis === "x" ? meta.x_log[panel.x] : meta.y_log[panel.y];
+  const value = (position) => formatValue(log ? 10 ** position : position, meta.temporal[column] ?? null);
   const last = bin === hist.edges.length - 2;
-  return `[${value(hist.edges[bin])}, ${value(hist.edges[bin + 1])}${last ? "]" : ")"}`;
+  return `${column}: [${value(hist.edges[bin])}, ${value(hist.edges[bin + 1])}${last ? "]" : ")"}`;
 }
 
 // Puts the label right of the cursor, or left of it where the right has no
@@ -134,9 +137,11 @@ function locate(gd, meta, event) {
 // lookup is in flight; moves during it collapse into the latest one. It
 // returns what hides the hover and drops the answers still in flight, for a
 // change that makes them wrong (another result, the series made invisible
-// by the opacity 0 or visible again). `histStat()` returns the height of the
-// histograms' bars ("ratio" or "count", hist.js).
-export function attachHover(gd, getMeta, legend, onTiming, histStat) {
+// by the opacity 0 or visible again). `histogram()` returns how the
+// histograms are drawn ({stat, front, ...}: the height of their bars, "ratio"
+// or "count", hist.js, and what lies in front, "points" or "hist",
+// histmenu.js).
+export function attachHover(gd, getMeta, legend, onTiming, histogram) {
   const label = document.getElementById("hover-label");
   const ring = document.getElementById("hover-ring");
   let queued = null;
@@ -247,12 +252,25 @@ export function attachHover(gd, getMeta, legend, onTiming, histStat) {
 
   // Shows what the meta holds under the cursor (`at`, `locate`), without a
   // lookup: the bars of a figure of X alone (which draws no point; the label
-  // hides off them), a box plot or a straight smoothing line. Returns whether
-  // it did, so that no row is looked up.
+  // hides off them), a bar in front of the points, a box plot or a straight
+  // smoothing line, the first found. Returns whether it did, so that no row
+  // is looked up.
   function showOwn(meta, at, event) {
     if (meta.hist_only) {
       showBar(meta, at, event);
       return true;
+    }
+    const rect = gd.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const { stat, front } = histogram();
+    if (front === "hist") {
+      const opacity = (c) => legend.colorOpacity(c);
+      const bar = barAt(meta, gd._fullLayout, at.panel, px, py, stat, histOrder(meta, legend), opacity);
+      if (bar) {
+        showBarLabel(meta, at.panel, bar, px, py);
+        return true;
+      }
     }
     // The series drawn invisible (inactive at opacity 0) are not found.
     const hidden = legend.hidden();
@@ -261,9 +279,6 @@ export function attachHover(gd, getMeta, legend, onTiming, histStat) {
       showBox(meta, at.panel, box, event);
       return true;
     }
-    const rect = gd.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
     const fit = fitAt(meta.panels[at.panel], at.xa, at.ya, px, py, HOVER_DISTANCE, hidden);
     if (fit) showFit(meta, at.panel, fit, px, py);
     return Boolean(fit);
@@ -276,25 +291,29 @@ export function attachHover(gd, getMeta, legend, onTiming, histStat) {
     const x = at.x0 + at.fx * at.dxBin;
     const y = at.y0 + at.fy * at.dyBin;
     const order = histOrder(meta, legend);
-    const bar = histAt(meta, at.panel, x, y, histStat(), order, (c) => legend.colorOpacity(c));
+    const bar = histAt(meta, at.panel, x, y, histogram().stat, order, (c) => legend.colorOpacity(c));
     if (!bar) {
       hide();
       return;
     }
-    const { level, bin, count, ratio } = bar;
-    const panel = meta.panels[at.panel];
-    const column = meta.x_columns[panel.x];
+    const rect = gd.getBoundingClientRect();
+    showBarLabel(meta, at.panel, bar, event.clientX - rect.left, event.clientY - rect.top);
+  }
+
+  // Shows the numbers of bar `bar` ({level, bin, count, ratio}, hist.js) of
+  // panel `p` beside the cursor at (cx, cy): its color level, its bin, its
+  // rows and their percentage of the level's rows in the panel.
+  function showBarLabel(meta, p, { level, bin, count, ratio }, cx, cy) {
     label.textContent = [
       ...colorLine(meta, level),
-      `${column}: ${binText(meta, panel.hist, column, bin)}`,
+      binLine(meta, meta.panels[p], bin),
       `Count: ${count.toLocaleString()}`,
       `Ratio: ${ratio.toFixed(1)}%`,
     ].join("\n");
     label.style.background = levelColors(meta)[level] ?? GRADIENT_BAR;
     label.hidden = false;
     ring.hidden = true;
-    const rect = gd.getBoundingClientRect();
-    placeLabel(label, gd, event.clientX - rect.left, event.clientY - rect.top);
+    placeLabel(label, gd, cx, cy);
   }
 
   // Shows the numbers of a straight smoothing line beside the cursor at

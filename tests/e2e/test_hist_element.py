@@ -179,3 +179,79 @@ def test_a_height_picked_while_bins_are_plotted_is_a_step_of_its_own(app_page: P
     settle(page)
     expect(page.get_by_role("button", name=UNDO)).to_be_enabled()
     assert errors == []
+
+
+# The CSS pixel of the plot of a position (x, y) on the first panel's axes,
+# in the page.
+AT = """([x, y]) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const rect = document.getElementById("plot").getBoundingClientRect();
+  return [rect.left + full.xaxis._offset + full.xaxis.l2p(x), rect.top + full.yaxis._offset + full.yaxis.l2p(y)];
+}"""
+
+# The CSS pixel of the plot, in the page, at the middle of a bar of the first
+# panel: along x at `middle` (a position), half `part` of the panel's height
+# (the bar's length) up from its bottom edge.
+BAR_MIDDLE = """([middle, part]) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const rect = document.getElementById("plot").getBoundingClientRect();
+  const { xaxis, yaxis } = full;
+  return [
+    rect.left + xaxis._offset + xaxis.l2p(middle),
+    rect.top + yaxis._offset + yaxis._length * (1 - part / 2),
+  ];
+}"""
+
+
+def test_the_bars_in_front_show_their_hover_without_a_plot(app_page: Page, scatter_path: Path) -> None:
+    """The front picks the bars without a plot; over the highest bar the label shows its rows, over a point above the bars the point's row; undo goes back to the points in front (Issue #475)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    with page.expect_response(PLOT) as answer:
+        icon(page).click()
+    settle(page)
+    hist = answer.value.json()["meta"]["panels"][0]["hist"]
+    plots: list[str] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.url))
+
+    menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["ヒストグラムの軸", "前面", "ビンの数", "高さ"])
+    menu.get_by_text("ヒストグラム", exact=True).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio、前面"))
+    settle(page)
+    assert plots == []
+
+    # The highest bar of every level in ratios is a third of the panel high.
+    edges = hist["edges"]
+    ratios = {level: [n / sum(counts) * 100 for n in counts] for level, counts in hist["counts"]}
+    bars = [(value, i) for values in ratios.values() for i, value in enumerate(values)]
+    _, highest_bin = max(bars)
+    x, y = page.evaluate(BAR_MIDDLE, [(edges[highest_bin] + edges[highest_bin + 1]) / 2, 1 / 3])
+    page.mouse.move(x, y)
+    label = page.locator("#hover-label")
+    expect(label).to_be_visible()
+    expect(label).to_contain_text("Count:")
+    expect(label).to_contain_text("Ratio:")
+    expect(label).to_contain_text(re.compile(r"^c: \w+\nx: \["))
+
+    # The highest point lies above every bar: its row shows.
+    frame = pl.read_parquet(scatter_path)
+    highest = frame.row(int(frame["y"].arg_max()), named=True)
+    page.mouse.move(*page.evaluate(AT, [highest["x"], highest["y"]]))
+    expect(label).to_contain_text("行番号:")
+    expect(label).not_to_contain_text("Count:")
+
+    # Undo goes back to the points in front (a step applied is plotted, as
+    # one of another height).
+    page.get_by_role("button", name=UNDO).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio）"))
+    settle(page)
+    open_menu(page)
+    expect(page.locator(".scale-menu .scale-menu-item.checked")).to_have_text(["X", "点", "ratio"])
+    page.keyboard.press("Escape")
+    assert errors == []

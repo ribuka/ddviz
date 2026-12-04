@@ -226,7 +226,7 @@ const legend = new Legend(
 const layers = new ImageLayers(
   gd,
   legend,
-  () => options.histogram.stat,
+  () => options.histogram,
   () => options.smoothing.band,
 );
 // The DPI of the copied graph image (`plot.image_copy.dpi`); the copy waits for it.
@@ -382,7 +382,7 @@ const hideHover = attachHover(
     timings.hover.push(ms);
     if (timings.hover.length % 20 === 0) setInfo();
   },
-  () => options.histogram.stat,
+  () => options.histogram,
 );
 
 // The mode bar holds zoom, pan, box select and reset, and a button that saves
@@ -1770,8 +1770,9 @@ function setSmoothing(picked) {
 // Draws the histograms another way: another axis or number of bins counts
 // them again (a graph with them is plotted again); another height only draws
 // the bars again, committed at once: its step takes the height alone, not an
-// axis or a number of bins still being plotted. A figure of X alone moves its
-// counts' axes to the new height's range and names it in the Y zone.
+// axis or a number of bins still being plotted. So does what lies in front,
+// the points or the bars. A figure of X alone moves its counts' axes to the
+// new height's range and names it in the Y zone.
 function setHistogram(picked) {
   const recount = picked.axis !== options.histogram.axis || picked.bins !== options.histogram.bins;
   options.histogram = picked;
@@ -1785,7 +1786,7 @@ function setHistogram(picked) {
   if (current?.hist_only && gd._fullLayout) moveAxes(shownRanges(gd, current));
   recordImmediate("options", (settings) => ({
     ...settings,
-    histogram: { ...settings.histogram, stat: picked.stat },
+    histogram: { ...settings.histogram, stat: picked.stat, front: picked.front },
   }));
 }
 
@@ -1958,11 +1959,12 @@ function keepShown(index, settings) {
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
 // as they are now: the axes' but their scales and the columns that keep their
-// levels, which a plot commits, the height of the histograms' bars, the band
-// of the straight smoothing lines, and the cards of the filter pane with the
-// conditions of `settings` (`FilterPane.withCards`).
+// levels, which a plot commits, the height of the histograms' bars and what
+// lies in front, the band of the straight smoothing lines, and the cards of
+// the filter pane with the conditions of `settings` (`FilterPane.withCards`).
 function withImmediate(settings) {
-  const histogram = { ...settings.options.histogram, stat: options.histogram.stat };
+  const { stat, front } = options.histogram;
+  const histogram = { ...settings.options.histogram, stat, front };
   const smoothing = { ...settings.options.smoothing, band: options.smoothing.band };
   return {
     ...settings,
@@ -1996,8 +1998,8 @@ function record(settings, mine = null) {
 // Takes a change drawn at once, without a plot, as committed: the dialog's
 // settings, the angle or the direction of an axis column (`part` "axes"), a
 // card of the filter pane added, removed or moved ("filters"), the height of
-// the histograms' bars or the band of the straight smoothing lines
-// ("options"). Its step is
+// the histograms' bars, what lies in front of them or the band of the
+// straight smoothing lines ("options"). Its step is
 // the step shown with that change alone (`edit` of that part): an edit
 // being plotted or applied (`applySettings`), or a condition whose result is
 // not drawn yet, is not in it, but in the step its result makes. The step
