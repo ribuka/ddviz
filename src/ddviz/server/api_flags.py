@@ -68,7 +68,7 @@ def flags_router(source: Source, results: Results) -> APIRouter:
     @router.post("/api/flags/selection/restore")
     async def restore_selection(request: SelectionFlagRestore) -> dict:
         """Make again a flag of the selected rows of a file of the drawing settings and return its name."""
-        steps = [(step.label, step.spec) for step in request.steps]
+        steps = [step.model_dump() for step in request.steps]
         return {"name": await source.restore_selection_flag(request.name, request.base, steps)}
 
     @router.get("/api/flags/allowed")

@@ -261,12 +261,13 @@ class SelectionFlagRequest(BaseModel):
 
 
 class SelectionFlagStep(BaseModel):
-    """A step of a flag of the selected rows a file of the drawing settings holds: its value and the spec of its selection layer, ``files`` the names of its columns (`ddviz.server.flags.SelectionStep`)."""
+    """A step of a flag of the selected rows a file of the drawing settings holds: its value, the spec of its selection layer, ``files`` the names of its columns, and the definition of each flag it read by name (`ddviz.server.flags.SelectionStep`)."""
 
     model_config = ConfigDict(extra="forbid")
 
     label: str
     spec: dict
+    refs: dict[str, dict]
 
 
 class SelectionFlagRestore(BaseModel):

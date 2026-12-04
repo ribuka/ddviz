@@ -1,4 +1,4 @@
-"""The flags of the selected rows in the child: each step paints the rows its selection picks, across the source files (`ddviz.compute.selectionflags`, Issue #464)."""
+"""The flags of the selected rows in the child: a step paints the rows its selection picks, across the source files, over the parts before (`ddviz.compute.selectionflags`, Issue #464)."""
 
 from __future__ import annotations
 
@@ -107,15 +107,13 @@ def _picked(spec: ScatterSpec) -> list[int]:
     )
 
 
-def _paint(
-    tmp_path: Path, labels: list[str], specs: list[ScatterSpec], previous: list[str] | None, name: str = "flag"
-) -> tuple[list[str], dict]:
-    """Write the parts of a flag of `specs` painted with `labels`; return them and the manifest."""
+def _paint(tmp_path: Path, label: str, spec: ScatterSpec, previous: list[str] | None) -> tuple[list[str], dict]:
+    """Write the parts of the flag painted by the step of `spec` with `label` over `previous`; return them and the manifest."""
     key = len(list(tmp_path.glob("out*")))
     out = tmp_path / f"out{key}"
     out.mkdir()
     parts = [str(tmp_path / f"flag{key}" / f"{i}.parquet") for i in range(len(ROWS))]
-    run_selection_flag(SelectionFlagTask(name, BASE, labels, specs, previous, parts, ROWS), out, lambda _: None)
+    run_selection_flag(SelectionFlagTask("flag", BASE, label, spec, previous, parts, ROWS), out, lambda _: None)
     return parts, read_manifest(out)
 
 
@@ -142,7 +140,7 @@ def test_a_flag_holds_the_selected_rows_and_the_base_elsewhere(
     # Some rows of more than one file, not every row.
     assert 0 < len(picked) < sum(ROWS) // 4
     assert len({np.searchsorted(np.cumsum(ROWS), i, side="right") for i in picked}) > 1
-    parts, manifest = _paint(tmp_path, ["selected"], [spec], None)
+    parts, manifest = _paint(tmp_path, "selected", spec, None)
     assert _values(parts) == _expected([("selected", spec)])
     for part, rows in zip(parts, ROWS, strict=True):
         written = pl.read_parquet(part)
@@ -153,7 +151,7 @@ def test_a_flag_holds_the_selected_rows_and_the_base_elsewhere(
 
 
 def test_the_later_step_wins_and_the_base_erases(tmp_path: Path, files: dict[str, list[str]]) -> None:
-    """Steps of overlapping boxes paint in order; painted over the parts before or all again, the values are the same."""
+    """Steps of overlapping boxes painted in order, each over the parts before: the later step wins, and the base erases."""
     numeric = _specs(files)["numeric"]
     a = numeric
     b = replace(numeric, selection=Selection("x", "y", [1.5, 5.0], [1.0, 4.0], col="q"))
@@ -162,23 +160,19 @@ def test_the_later_step_wins_and_the_base_erases(tmp_path: Path, files: dict[str
     paints = [("selected", a), ("selected", b), ("C", c), (BASE, erase)]
     assert set(_picked(a)) & set(_picked(b)) and set(_picked(b)) & set(_picked(c))
     assert set(_picked(c)) & set(_picked(erase))
-    labels, specs = [p[0] for p in paints], [p[1] for p in paints]
     previous = None
-    for count in range(1, len(paints) + 1):
-        previous, _ = _paint(tmp_path, labels[:count], specs[:count], previous)
-        expected = _expected(paints[:count])
-        assert _values(previous) == expected
-        whole, _ = _paint(tmp_path, labels[:count], specs[:count], None)
-        assert _values(whole) == expected
+    for count, (label, spec) in enumerate(paints, start=1):
+        previous, _ = _paint(tmp_path, label, spec, previous)
+        assert _values(previous) == _expected(paints[:count])
     values = _values(previous)
     assert {"selected", "C", BASE} == set(values)
     assert all(values[i] == BASE for i in _picked(erase))
 
 
 def test_a_step_reads_the_flag_as_the_steps_before_left_it(tmp_path: Path, files: dict[str, list[str]]) -> None:
-    """A later step with the flag on Color (filtered to a level) reads its values before that step: painted over the parts before or all again alike."""
+    """A later step with the flag on Color (filtered to a level) reads it from the parts before, which it paints over."""
     numeric = _specs(files)["numeric"]
-    first, _ = _paint(tmp_path, ["selected"], [numeric], None)
+    first, _ = _paint(tmp_path, "selected", numeric, None)
     # The flag on Color, keeping its rows of ``selected`` alone.
     colored = replace(
         numeric,
@@ -189,10 +183,6 @@ def test_a_step_reads_the_flag_as_the_steps_before_left_it(tmp_path: Path, files
     later = _drawn(colored, Selection("x", "y", [0.0, 100.0], [0.0, 100.0], col="q"))
     picked = set(_picked(later))
     assert picked and picked <= set(_picked(numeric))
-    # The child fills in the flag's own parts.
-    step = replace(later, files={**later.files, "flag": []})
     expected = ["B" if i in picked else v for i, v in enumerate(_values(first))]
-    painted, _ = _paint(tmp_path, ["selected", "B"], [numeric, step], first)
+    painted, _ = _paint(tmp_path, "B", later, first)
     assert _values(painted) == expected
-    whole, _ = _paint(tmp_path, ["selected", "B"], [numeric, step], None)
-    assert _values(whole) == expected

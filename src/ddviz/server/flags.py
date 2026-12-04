@@ -10,8 +10,9 @@ and its name are those given, or by default the condition's
 expression over columns of the input, named apart from it
 (`ddviz.shared.flagexpr`). A flag of the selected rows holds a value for
 the rows a selection picked and another for the others; painted again
-under its name, the rows the selection then picks take a new value (Issue
-#464).
+under its name, the rows the selection then picks take a new value. Each
+step keeps the flags it read as they were then, so that its rows are
+picked again alike once they changed or were removed (Issue #464).
 """
 
 from __future__ import annotations
@@ -133,12 +134,18 @@ class SelectionStep:
     keys : dict of str to str
         What named the parts of each of those columns besides its name when
         it was painted (`ddviz.server.source.Source._key`), but the flag
-        itself and the columns no files hold.
+        itself (as the steps before left it) and the columns no files hold.
+    refs : dict of str to Flag, ExpressionFlag or SelectionFlag
+        Each flag column it read, but the flag itself, as it was when it
+        was painted: its parts are written again from it once the column
+        changed (another flag of the selected rows painted over) or was
+        removed.
     """
 
     label: str
     spec: dict
     keys: dict[str, str]
+    refs: dict[str, Flag | ExpressionFlag | SelectionFlag]
 
     @property
     def columns(self) -> list[str]:
@@ -165,23 +172,24 @@ class SelectionFlag:
     base: str
     steps: tuple[SelectionStep, ...]
 
-    @property
-    def columns(self) -> tuple[str, ...]:
-        """Return the columns its steps read, in the order first read, but the flag itself."""
-        found = (c for step in self.steps for c in step.columns if c != self.name)
-        return tuple(dict.fromkeys(found))
-
     def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
-        """Return whether `other` is a flag of the selected rows of the same base value and steps (values and specs)."""
+        """Return whether `other` is a flag of the selected rows of the same base value and steps (values, specs and the keys of the columns read)."""
         return isinstance(other, SelectionFlag) and (self.base, self._painted()) == (other.base, other._painted())
 
-    def _painted(self) -> list[tuple[str, dict]]:
-        """Return the value and the spec of each step."""
-        return [(step.label, step.spec) for step in self.steps]
+    def _painted(self) -> list[tuple[str, dict, dict[str, str]]]:
+        """Return the value, the spec and the keys of the columns read of each step."""
+        return [(step.label, step.spec, step.keys) for step in self.steps]
 
     def definition(self) -> dict:
-        """Return ``{"kind": "selection", "base", "steps": [{"label", "spec"}]}``."""
-        return {"kind": "selection", "base": self.base, "steps": [{"label": s.label, "spec": s.spec} for s in self.steps]}
+        """Return ``{"kind": "selection", "base", "steps": [{"label", "spec", "refs"}]}``, ``refs`` the definition of each flag a step read by name."""
+        steps = [
+            {"label": s.label, "spec": s.spec, "refs": {c: f.definition() for c, f in s.refs.items()}} for s in self.steps
+        ]
+        return {"kind": "selection", "base": self.base, "steps": steps}
+
+    def before(self, count: int) -> SelectionFlag:
+        """Return the flag as its first `count` steps left it."""
+        return SelectionFlag(self.name, self.base, self.steps[:count])
 
     def listed(self) -> dict:
         """Return what ``/api/columns`` tells of it: ``{"kind": "selection", "base", "labels"}``, the value of each step (no spec)."""
@@ -216,6 +224,35 @@ def read_step_spec(raw: dict) -> dict:
     except (KeyError, TypeError, ValueError) as error:
         raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{error}") from error
     return step_spec(spec)
+
+
+def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag:
+    """Return the flag by condition or by expression `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`).
+
+    Its column (by condition) is checked as a new flag's; the columns of an
+    expression are checked when its parts are written.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 as `check_condition` and `check_labels` refuse, and for an
+        expression `ddviz.shared.flagexpr.check_expression` refuses.
+    KeyError, TypeError
+        For a definition of the wrong shape.
+    """
+    if definition["kind"] == "expression":
+        try:
+            checked = check_expression(definition["expr"])
+        except ExpressionError as error:
+            raise HTTPException(400, str(error)) from error
+        return ExpressionFlag(definition["expr"], tuple(checked.columns), name)
+    if definition["kind"] != "condition":
+        raise TypeError(f"unknown kind: {definition['kind']}")
+    column, op = definition["column"], definition["op"]
+    value, _ = check_condition(column, op, definition["value"], schema)
+    if definition["labels"] is None:
+        raise TypeError("labels must be two strings")
+    return Flag(column, op, value, check_labels(definition["labels"], ("", "")), name)
 
 
 def check_label(label: str) -> str:

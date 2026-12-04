@@ -69,9 +69,7 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
         FlagTask("t", "t_ge_10", "ge", 10.0, [">= 10", "< 10"], ["a/t.parquet"], ["a/f.parquet"]),
         FlagCheckTask('pl.col("t")', {"t": ["schema.parquet", "t"]}, ["label"]),
         FlagExpressionTask('pl.col("t")', "f", {"t": ["a/t.parquet"]}, ["a/f.parquet"]),
-        SelectionFlagTask(
-            "s", "unselected", ["selected", "B"], [spec, spec], ["a/p.parquet"], ["a/s.parquet"], [10]
-        ),
+        SelectionFlagTask("s", "unselected", "B", spec, ["a/p.parquet"], ["a/s.parquet"], [10]),
         JoinEqualTask(
             [{"left": "v", "right": "v"}],
             {"v": ["a/v.parquet", "b/v.parquet"]},

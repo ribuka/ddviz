@@ -469,8 +469,16 @@ def _expression_shaped(flag: dict) -> bool:
     return all(isinstance(flag[k], str) and flag[k] for k in ("expr", "name"))
 
 
+def _read_shaped(read: object) -> bool:
+    """Return whether `read` has the shape of the flags a step of a flag of the selected rows read: an object of names to items of ``source.flags`` without ``name`` (`_flag_shaped`)."""
+    return isinstance(read, dict) and all(
+        isinstance(definition, dict) and "name" not in definition and _flag_shaped({**definition, "name": name})
+        for name, definition in read.items()
+    )
+
+
 def _selection_shaped(flag: dict) -> bool:
-    """Return whether `flag` has the shape of a flag of the selected rows: the keys `_SELECTION_KEYS` alone, ``name`` and ``base`` strings not empty, ``steps`` a list not empty of objects of ``label`` (a string not empty) and ``spec`` (an object) alone.
+    """Return whether `flag` has the shape of a flag of the selected rows: the keys `_SELECTION_KEYS` alone, ``name`` and ``base`` strings not empty, ``steps`` a list not empty of objects of ``label`` (a string not empty), ``spec`` (an object) and ``refs`` (`_read_shaped`) alone.
 
     What the specs hold is checked when the server makes the flag again
     (``POST /api/flags/selection/restore``).
@@ -485,10 +493,11 @@ def _selection_shaped(flag: dict) -> bool:
         and bool(steps)
         and all(
             isinstance(step, dict)
-            and set(step) == {"label", "spec"}
+            and set(step) == {"label", "spec", "refs"}
             and isinstance(step["label"], str)
             and bool(step["label"])
             and isinstance(step["spec"], dict)
+            and _read_shaped(step["refs"])
             for step in steps
         )
     )

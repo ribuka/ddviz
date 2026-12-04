@@ -565,13 +565,29 @@ def test_a_flag_by_expression_of_the_wrong_form_is_refused(flag: dict) -> None:
         parse(_text(source=_source(None, [flag])))
 
 
-#: A flag of the selected rows, as the file's `build` is given it and keeps it (Issue #464); the server reads its specs.
+#: A flag of the selected rows, as the file's `build` is given it and keeps it (Issue #464), a step reading flags of each kind; the server reads its specs.
 SELECTION_FLAG = {
     "kind": "selection",
     "name": "selection",
     "base": "unselected",
-    "steps": [{"label": "selected", "spec": {"files": ["x", "y"]}}, {"label": "B", "spec": {}}],
+    "steps": [
+        {"label": "selected", "spec": {"files": ["x", "y"]}, "refs": {}},
+        {
+            "label": "B",
+            "spec": {},
+            "refs": {
+                "f": {k: v for k, v in FLAG.items() if k != "name"},
+                "e": {"kind": "expression", "expr": "pl.col('x') > 1"},
+                "s": {"kind": "selection", "base": "u", "steps": [{"label": "a", "spec": {}, "refs": {}}]},
+            },
+        },
+    ],
 }
+
+
+def _read(refs: object) -> dict:
+    """Return `SELECTION_FLAG` whose first step read `refs`."""
+    return {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "refs": refs}]}
 
 
 def test_flags_of_the_selected_rows_are_written_and_read() -> None:
@@ -593,21 +609,28 @@ def test_flags_of_the_selected_rows_are_written_and_read() -> None:
         {**SELECTION_FLAG, "base": ""},
         {**SELECTION_FLAG, "base": 1},
         {**SELECTION_FLAG, "steps": []},
-        {**SELECTION_FLAG, "steps": {"label": "a", "spec": {}}},
-        {**SELECTION_FLAG, "steps": [{"label": "a"}]},
-        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "extra": 1}]},
-        {**SELECTION_FLAG, "steps": [{"label": "", "spec": {}}]},
-        {**SELECTION_FLAG, "steps": [{"label": 1, "spec": {}}]},
-        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": []}]},
-        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": None}]},
+        {**SELECTION_FLAG, "steps": {"label": "a", "spec": {}, "refs": {}}},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": {}, "refs": {}, "extra": 1}]},
+        {**SELECTION_FLAG, "steps": [{"label": "", "spec": {}, "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": 1, "spec": {}, "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": [], "refs": {}}]},
+        {**SELECTION_FLAG, "steps": [{"label": "a", "spec": None, "refs": {}}]},
         {**SELECTION_FLAG, "steps": ["a"]},
+        _read([]),
+        _read({"f": FLAG}),
+        _read({"f": {"kind": "expression", "expr": ""}}),
+        _read({"f": {"kind": "other"}}),
+        _read({"s": {"kind": "selection", "base": "u", "steps": []}}),
     ],
     ids=[
         "base-missing", "extra-key", "name-empty", "base-empty", "base-number", "steps-empty", "steps-object",
-        "spec-missing", "step-extra-key", "label-empty", "label-number", "spec-list", "spec-null", "step-text",
+        "spec-missing", "refs-missing", "step-extra-key", "label-empty", "label-number", "spec-list", "spec-null",
+        "step-text", "refs-list", "read-named", "read-expression-empty", "read-kind", "read-selection-no-step",
     ],
 )
 def test_a_flag_of_the_selected_rows_of_the_wrong_form_is_refused(flag: dict) -> None:
-    """A flag of the selected rows is its 4 keys alone: name and base strings not empty, steps a list not empty of a label (not empty) and a spec (an object) alone."""
+    """A flag of the selected rows is its 4 keys alone: name and base strings not empty, steps a list not empty of a label (not empty), a spec (an object) and the flags read (an object of names to flags of the shape of ``source.flags`` but the name) alone."""
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(_text(source=_source(None, [flag])))
