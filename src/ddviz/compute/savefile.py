@@ -332,7 +332,8 @@ def _write_csv(chunks: _Chunks, path: Path, received: Callable[[int], None]) -> 
 def _write_csv_tables(
     tables: Iterable[pl.DataFrame], path: Path, received: Callable[[int], None]
 ) -> None:
-    """Write tables of the same columns one after another as a CSV, reporting the rows written after each."""
+    """Write tables of the same columns one after another as a CSV, reporting none written before the first and the rows written after each."""
+    received(0)
     done = 0
     # The texts of the nested and binary columns, found from the first
     # table: every table has its types.
@@ -358,8 +359,10 @@ def _write_csv_tables(
             received(done)
 
 
-def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None]) -> None:
-    """Write the chunks as a Parquet file, reporting the rows the sink received.
+def _write_parquet(
+    chunks: _Chunks, path: Path, cut: Callable[[int], None], received: Callable[[int], None]
+) -> None:
+    """Write the chunks as a Parquet file, reporting the rows cut into chunks, then the rows the sink received.
 
     The sink makes the next chunk while it writes one: half the bytes and
     rows keep the two within those of a CSV chunk. Every chunk is cut
@@ -371,10 +374,14 @@ def _write_parquet(chunks: _Chunks, path: Path, received: Callable[[int], None])
     budget, max_rows = chunk_budget("parquet")
 
     def cuts() -> Iterator[tuple[int, np.ndarray | None]]:
-        """Yield the rows of each chunk and their bytes, the chunk's rows let go before the next is cut."""
+        """Yield the rows of each chunk and their bytes, the chunk's rows let go before the next is cut, reporting the rows cut."""
+        done = 0
+        cut(done)
         for chunk, held in chunks.cuts(budget, max_rows):
             rows = len(chunk)
             del chunk
+            done += rows
+            cut(done)
             yield rows, held
 
     sizes, group = _row_groups(cuts(), budget)
@@ -418,11 +425,12 @@ def _write_parquet_tables(
     total: int,
     received: Callable[[int], None],
 ) -> None:
-    """Write tables of the same columns, `total` rows, one after another as a Parquet file, reporting the rows the sink received.
+    """Write tables of the same columns, `total` rows, one after another as a Parquet file, reporting none received before the first, then the rows the sink received.
 
     The row groups have `group` rows (`sink_chunks`), or are the tables
     when it is None (`write_chunks`).
     """
+    received(0)
     if group is None:
         write_chunks(tables, path, received)
     else:
@@ -437,6 +445,7 @@ def write_rows(
     read: ReadChunk,
     path: Path,
     file_format: str,
+    cut: Callable[[int], None],
     received: Callable[[int], None],
 ) -> None:
     """Write the rows of a file to save, a chunk after another.
@@ -463,15 +472,19 @@ def write_rows(
         The file to write.
     file_format : str
         ``"csv"`` or ``"parquet"``.
+    cut : callable
+        For a Parquet file, called with 0 and then the rows cut into chunks
+        after each, all of them cut before any is written.
     received : callable
-        Called with the rows written so far (for a Parquet file, those the
-        sink received), and with `total` at the end of a Parquet file.
+        Called with 0 before the first row is written, then with the rows
+        written so far (for a Parquet file, those the sink received), and
+        with `total` at the end of a Parquet file.
     """
     chunks = _Chunks(rows, total, fixed, read)
     if file_format == "csv":
         _write_csv(chunks, path, received)
     else:
-        _write_parquet(chunks, path, received)
+        _write_parquet(chunks, path, cut, received)
 
 
 def write_tables(

@@ -23,7 +23,7 @@ def test_a_saves_state_in_words_and_its_bar(js_page: Page) -> None:
     states = js_page.evaluate(
         STATES,
         [
-            {"state": "counting"},
+            {"state": "preparing", "step": "rows"},
             {"state": "writing", "done": 12_000_000, "total": 100_000_000},
             {"state": "writing", "done": 0, "total": 0},
             {"state": "transfer"},
@@ -43,7 +43,7 @@ def test_a_saves_state_in_words_and_its_bar(js_page: Page) -> None:
     )
     toast, row, bar = zip(*states, strict=True)
     assert list(toast[:9]) == [
-        "書き出す行を数えています…",
+        "書く行を選んでいます…",
         "データを書き出しています（12,000,000 / 100,000,000 行）",
         "データを書き出しています（0 / 0 行）",
         "保存しています…",
@@ -78,6 +78,63 @@ def test_a_saves_state_in_words_and_its_bar(js_page: Page) -> None:
         "中止しました",
         "中止しました",
         "移動または削除されました",
+    ]
+
+
+def test_each_step_of_the_export_in_words_and_its_bar(js_page: Page) -> None:
+    """Before the rows are written, each step says its name, and the rows or batches done in the steps that count; only writing fills the bar, and a wait's words come first."""
+    states = js_page.evaluate(
+        STATES,
+        [
+            {"state": "preparing", "step": "rows"},
+            {"state": "preparing", "step": "cut", "done": 120_000, "total": 500_000},
+            {"state": "preparing", "step": "ranges"},
+            {"state": "preparing", "step": "batches", "done": 12, "total": 79},
+            {"state": "writing", "step": "write", "done": 250_000, "total": 500_000},
+            {"state": "preparing", "step": "rows", "waiting": "Waiting for free memory… (3 s)"},
+            {"state": "preparing", "step": "cut", "done": 1, "total": 2, "cancelling": True},
+        ],
+    )
+    toast, row, bar = zip(*states, strict=True)
+    assert list(toast) == [
+        "書く行を選んでいます…",
+        "書き出す区切りを決めています（120,000 / 500,000 行）",
+        "X の順の区間を決めています…",
+        "列を並べ替えています（12 / 79 束）",
+        "データを書き出しています（250,000 / 500,000 行）",
+        "Waiting for free memory… (3 s)",
+        "中止しています…",
+    ]
+    # The history's rows say the same.
+    assert row == toast
+    assert list(bar) == [None, None, None, None, pytest.approx(45), None, None]
+
+
+def test_a_progress_message_sets_the_step_of_the_export(js_page: Page) -> None:
+    """Each step's message sets the save's step, and its counts; ``write`` writes, the others prepare; a wait keeps the step."""
+    seen = js_page.evaluate(
+        """async () => {
+          const { Saves, saveText, savePercent } = await import("/static/js/saves.js");
+          const save = { id: "e1", format: "csv", state: "preparing", step: "rows", done: 0, total: 0 };
+          const saves = { exporting: save, update() {} };
+          const seen = [];
+          for (const message of [
+            { type: "progress", stage: "export", export: "e1", step: "rows" },
+            { type: "progress", stage: "export", export: "e1", step: "cut", done: 3, total: 9 },
+            { type: "progress", stage: "export", export: "e1", step: "write", done: 0, total: 9 },
+            { type: "progress", stage: "export", export: "e1", step: "write", done: 9, total: 9 },
+          ]) {
+            Saves.prototype.exportProgress.call(saves, message);
+            seen.push([save.state, saveText(save, true), savePercent(save)]);
+          }
+          return seen;
+        }"""
+    )
+    assert seen == [
+        ["preparing", "書く行を選んでいます…", None],
+        ["preparing", "書き出す区切りを決めています（3 / 9 行）", None],
+        ["writing", "データを書き出しています（0 / 9 行）", 0],
+        ["writing", "データを書き出しています（9 / 9 行）", 90],
     ]
 
 

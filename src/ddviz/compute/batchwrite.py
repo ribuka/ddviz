@@ -28,6 +28,7 @@ import polars as pl
 from ddviz.compute.aggregate import INDEX
 from ddviz.compute.joinread import ReadRight, joined_values
 from ddviz.compute.keyorder import SAMPLE_ROWS, Names, order_key, scan_conditions
+from ddviz.compute.progress import ExportProgress
 from ddviz.compute.rowscan import scan_source
 from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import (
@@ -194,22 +195,39 @@ def _map(task: PlotDataTask, order: pl.Series) -> pl.Series:
     return every.cast(pl.UInt64).gather(order).alias(MAP_COLUMN)
 
 
+@dataclass(frozen=True)
+class _Batches:
+    """The batches of the columns of the file (`_batches`): those of the column cache, of the source files, then of the join."""
+
+    cached: list[list[str]]
+    others: list[list[str]]
+    joined: list[list[str]]
+
+    @classmethod
+    def of(cls, task: PlotDataTask, plan: BatchPlan) -> _Batches:
+        """Return the batches of the columns of `task`."""
+        joined = _joined(task)
+        cached = [c for c in task.columns if c in task.parts]
+        others = [c for c in task.columns if c not in task.parts and c not in joined]
+        return cls(_batches(plan, cached), _batches(plan, others), _batches(plan, joined))
+
+    def __len__(self) -> int:
+        return len(self.cached) + len(self.others) + len(self.joined)
+
+
 def _readers(
-    task: PlotDataTask, plan: BatchPlan, order: pl.Series
+    task: PlotDataTask, batches: _Batches, order: pl.Series
 ) -> Iterator[Callable[[], pl.DataFrame]]:
-    """Yield what reads each batch of the columns of the file, every row in the order of `order`: those of the column cache, of the source files, then of the join."""
-    cached = [c for c in task.columns if c in task.parts]
-    joined = _joined(task)
-    others = [c for c in task.columns if c not in task.parts and c not in joined]
-    for batch in _batches(plan, cached):
+    """Yield what reads each batch of the columns of the file, every row in the order of `order`."""
+    for batch in batches.cached:
         yield lambda batch=batch: _gathered(_scans(task.parts, batch), order)
-    for batch in _batches(plan, others):
+    for batch in batches.others:
         yield lambda batch=batch: _gathered([scan_source(task.source, batch)], order)
-    if not joined:
+    if not batches.joined:
         return
     found = pl.DataFrame([order.alias(INDEX), _map(task, order)])
     read_right = _right_reader(task.source.joined)
-    for batch in _batches(plan, joined):
+    for batch in batches.joined:
         yield lambda batch=batch: joined_values(
             task.source.joined, batch, found, read_right
         ).drop(INDEX)
@@ -283,8 +301,7 @@ def write_in_batches(
     order: pl.Series,
     out: Path,
     path: Path,
-    counted: Callable[[int], None],
-    received: Callable[[int], None],
+    progress: ExportProgress,
 ) -> str | None:
     """Write the rows of a plot's file a batch of its columns after another, or refuse it when the batches do not fit in the free space.
 
@@ -306,10 +323,9 @@ def write_in_batches(
         The task's directory.
     path : pathlib.Path
         The file to write.
-    counted : callable
-        Called with the rows of the file before the batches are read.
-    received : callable
-        Called as `ddviz.compute.savefile.write_cut_tables` calls it.
+    progress : ExportProgress
+        Told of the batches written (``batches``), then of the rows
+        written (``write``).
 
     Returns
     -------
@@ -320,24 +336,24 @@ def write_in_batches(
     refusal = _refusal(task, plan, len(order), out)
     if refusal is not None:
         return refusal
-    counted(len(order))
+    progress.counted(len(order))
     folder = out / BATCHES
     folder.mkdir()
     try:
-        files, sizes = _write_batches(task, plan, order, folder)
+        files, sizes = _write_batches(task, plan, order, folder, progress)
         budget, max_rows = chunk_budget(task.file_format)
         chunks = cut_rows(sizes, budget, max_rows)
         tables = _tables(task, order, files, chunks)
-        write_cut_tables(tables, chunks, sizes, path, task.file_format, received)
+        write_cut_tables(tables, chunks, sizes, path, task.file_format, progress.write)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return None
 
 
 def _write_batches(
-    task: PlotDataTask, plan: BatchPlan, order: pl.Series, folder: Path
+    task: PlotDataTask, plan: BatchPlan, order: pl.Series, folder: Path, progress: ExportProgress
 ) -> tuple[list[Path], np.ndarray]:
-    """Write every batch's rows in the order of `order` into `folder`; return the files and the bytes of each row of the file, counted as `ddviz.compute.savefile.write_rows` counts them.
+    """Write every batch's rows in the order of `order` into `folder`, reporting the batches written; return the files and the bytes of each row of the file, counted as `ddviz.compute.savefile.write_rows` counts them.
 
     A batch's row groups hold as many rows as the budget of a chunk of the
     file holds of a row of the mean bytes, so that a chunk reads little
@@ -349,7 +365,9 @@ def _write_batches(
     group = max(1, min(max_rows, int(budget // mean)))
     sizes = np.full(len(order), fixed, dtype=np.int64)
     files = []
-    for i, read in enumerate(_readers(task, plan, order)):
+    batches = _Batches.of(task, plan)
+    progress.batches(0, len(batches))
+    for i, read in enumerate(_readers(task, batches, order)):
         table = read()
         variable = _value_bytes(table)
         if variable is not None:
@@ -357,6 +375,7 @@ def _write_batches(
         files.append(folder / f"batch_{i}.parquet")
         table.write_parquet(files[-1], row_group_size=group)
         del table, variable
+        progress.batches(i + 1, len(batches))
     return files, sizes
 
 

@@ -55,23 +55,32 @@ function clock(date) {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-// The bar of a save in progress, 0 to 100; null while the rows are counted
-// (the bar is indeterminate).
+// The bar of a save in progress, 0 to 100; null in the steps before the rows
+// are written (the bar is indeterminate).
 export function savePercent(save) {
-  if (save.state === "counting") return null;
+  if (save.state === "preparing") return null;
   if (save.state === "writing") return save.total ? (EXPORT_SHARE * save.done) / save.total : EXPORT_SHARE;
   return EXPORT_SHARE + (save.transferTotal > 0 ? ((100 - EXPORT_SHARE) * save.received) / save.transferTotal : 0);
 }
 
-const RUNNING = new Set(["counting", "writing", "transfer"]);
+const RUNNING = new Set(["preparing", "writing", "transfer"]);
+
+// The words of each step of an export before its rows are written, with what
+// is done of how many in the steps that count.
+const STEPS = {
+  rows: () => "書く行を選んでいます…",
+  cut: (done, total) => `書き出す区切りを決めています（${done.toLocaleString()} / ${total.toLocaleString()} 行）`,
+  ranges: () => "X の順の区間を決めています…",
+  batches: (done, total) => `列を並べ替えています（${done.toLocaleString()} / ${total.toLocaleString()} 束）`,
+};
 
 // Returns the text of a save's state: in its toast (`toast`) or in its row
 // of the history.
 export function saveText(save, toast) { // noqa: C901, PLR0912
   if (save.cancelling && RUNNING.has(save.state)) return "中止しています…";
   switch (save.state) {
-    case "counting":
-      return save.waiting ?? "書き出す行を数えています…";
+    case "preparing":
+      return save.waiting ?? STEPS[save.step](save.done, save.total);
     case "writing":
       return `データを書き出しています（${save.done.toLocaleString()} / ${save.total.toLocaleString()} 行）`;
     case "transfer":
@@ -163,7 +172,8 @@ export class Saves {
     const save = {
       id: crypto.randomUUID(),
       format,
-      state: "counting",
+      state: "preparing",
+      step: "rows",
       name: null,
       file: null,
       done: 0,
@@ -222,14 +232,14 @@ export class Saves {
   exportProgress(message) {
     const save = this.exporting;
     if (save === null || message.export !== save.id) return;
-    // While the export waits for the machine (Issue #409), its words say so.
+    // While the export waits for the machine (Issue #409), its words say so;
+    // the step it is in comes once it runs.
     save.waiting = waitingText(message);
-    if (message.total === undefined) {
-      save.state = "counting";
-    } else {
-      save.state = "writing";
-      save.done = message.done;
-      save.total = message.total;
+    if (message.step !== undefined) {
+      save.state = message.step === "write" ? "writing" : "preparing";
+      save.step = message.step;
+      save.done = message.done ?? 0;
+      save.total = message.total ?? 0;
     }
     this.update(save);
   }

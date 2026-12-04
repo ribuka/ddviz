@@ -31,7 +31,7 @@ from pathlib import Path
 import polars as pl
 
 from ddviz.compute.join import MATCHED, write_matched
-from ddviz.compute.progress import Emit
+from ddviz.compute.progress import Emit, ExportProgress
 from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import INDEX_NAME, VALUE_BYTES, numbered, write_rows
 from ddviz.compute.scan import scan_columns
@@ -152,9 +152,9 @@ def _sizes(frames: list[pl.DataFrame], rows: int, extra: int) -> pl.Series:
 def run_join_rows(task: JoinRowsTask, out: Path, emit: Emit) -> None:
     """Write the rows of both tables, a full outer join through the map of the dry run, as a file.
 
-    Progress messages carry the stage ``"export"`` and the task's
-    ``export``; once the rows are counted, also ``done`` and ``total``, as
-    those of a saved plot's (`ddviz.compute.tasks.plotdata.run_plot_data`).
+    Progress messages say the step the task is in (`ExportProgress`):
+    ``rows``, then ``cut`` for a Parquet file and ``write``, as those of a
+    saved plot in row order (`ddviz.compute.tasks.plotdata.run_plot_data`).
 
     Parameters
     ----------
@@ -166,11 +166,11 @@ def run_join_rows(task: JoinRowsTask, out: Path, emit: Emit) -> None:
     emit : callable
         Receives progress messages.
     """
-    progress = {"type": "progress", "stage": "export", "export": task.export}
-    emit(progress)
+    progress = ExportProgress(emit, task.export)
+    progress.rows()
     columns = join_rows_columns(task)
     rows, total = _rows(task, out)
-    emit({**progress, "done": 0, "total": total})
+    progress.counted(total)
     # The input's rows read with the joined table's columns through the map,
     # as a join adds them, with the state (None: both or left_only).
     joined = JoinedFiles(
@@ -211,12 +211,10 @@ def run_join_rows(task: JoinRowsTask, out: Path, emit: Emit) -> None:
             [pl.DataFrame(held), pl.DataFrame(alone_rows)], how="vertical"
         ).select(columns.names)
 
-    def received(done: int) -> None:
-        """Report the rows written so far."""
-        emit({**progress, "done": done, "total": total})
-
     file = f"data.{task.file_format}"
     fixed = VALUE_BYTES * len(columns.names)
-    write_rows(rows, total, fixed, read, out / file, task.file_format, received)
+    write_rows(
+        rows, total, fixed, read, out / file, task.file_format, progress.cut, progress.write
+    )
     (out / "rows.parquet").unlink(missing_ok=True)
     write_manifest(out, {"kind": "join_rows", "file": file})
