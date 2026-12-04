@@ -286,7 +286,7 @@ export function isEmpty(settings) {
 
 // Reads a number typed in a field: `{value}`, `{value: null}` for an empty
 // field when `optional`, or `{error}`.
-function readNumber(text, optional = false) {
+export function readNumber(text, optional = false) {
   const trimmed = text.trim();
   if (trimmed === "") return optional ? { value: null } : { error: "数値を入れてください" };
   const value = Number(trimmed);

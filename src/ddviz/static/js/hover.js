@@ -1,8 +1,11 @@
 // Row-level hover over the image layers: the server looks up the row of the
-// pixel under the cursor, and this module draws a plotly-like label.
+// pixel under the cursor, and this module draws a plotly-like label. Over a
+// box plot or near a straight smoothing line (fithover.js), the label shows
+// its numbers instead, from the meta.
 import { axisKey } from "./axiskey.js";
 import { boxAt } from "./boxes.js";
 import { seriesColors, valueColor } from "./colorscale.js";
+import { fitAt, fitText } from "./fithover.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
 import { formatTemporal, linearRange } from "./temporal.js";
 
@@ -138,6 +141,14 @@ export function attachHover(gd, getMeta, legend, onTiming) {
       showBox(meta, at.panel, box, event);
       return;
     }
+    const rect = gd.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const fit = fitAt(meta.panels[at.panel], at.xa, at.ya, px, py, HOVER_DISTANCE, hidden);
+    if (fit) {
+      showFit(meta, at.panel, fit, px, py);
+      return;
+    }
     // The points' order: the topmost drawn point answers.
     const order = legend.pointOrder(meta.grid.n_series);
     const query = new URLSearchParams({
@@ -219,6 +230,17 @@ export function attachHover(gd, getMeta, legend, onTiming) {
     const rect = gd.getBoundingClientRect();
     const cx = event.clientX - rect.left;
     const cy = event.clientY - rect.top;
+    placeLabel(label, gd, cx, cy);
+  }
+
+  // Shows the numbers of a straight smoothing line beside the cursor at
+  // (cx, cy): no lookup, the meta holds them.
+  function showFit(meta, p, [series, fit], cx, cy) {
+    const kind = meta.temporal[meta.x_columns[meta.panels[p].x]] ?? null;
+    label.textContent = fitText(fit, seriesName(meta, series), kind).join("\n");
+    label.style.background = seriesColors(meta)[series] ?? "#444";
+    label.hidden = false;
+    ring.hidden = true;
     placeLabel(label, gd, cx, cy);
   }
 

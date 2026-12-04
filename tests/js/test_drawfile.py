@@ -31,7 +31,7 @@ SETTINGS = {
     "elements": {"chosen": ["points", "smooth"], "blocked": ["box"]},
     "options": {
         "colorBins": [10, 20],
-        "smoothing": {"method": "lowess"},
+        "smoothing": {"method": "ols_fixed", "intercept": 1.5, "coef": "pearson", "band": "confidence"},
         "histogram": {"axis": "x", "bins": 10, "stat": "ratio"},
         "shapeSize": 9,
         "lineWidth": 2,

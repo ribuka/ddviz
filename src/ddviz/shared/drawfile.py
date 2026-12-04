@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 10
+VERSION = 11
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -308,8 +308,15 @@ SETTINGS_SHAPE = {
     "elements": {"chosen": _NAMES, "blocked": _NAMES},
     "options": {
         "colorBins": _Optional({"n": _ANY, "by": _ANY}),
-        # `METHODS` of ``static/js/smoothmenu.js``, whose text the icon shows.
-        "smoothing": {"method": _OneOf(("gcv", "csaps", "lowess"))},
+        # `METHODS`, `COEFS` and `BANDS` of ``static/js/smoothmenu.js``,
+        # whose text the icon shows, and the intercept it shows of a line
+        # through a fixed one (the server checks csaps' p and lowess' frac).
+        "smoothing": {
+            "method": _OneOf(("gcv", "csaps", "lowess", "ols", "ols_fixed", "tls")),
+            "intercept": _NUMBER,
+            "coef": _OneOf(("pearson", "spearman")),
+            "band": _OneOf(("none", "prediction", "confidence")),
+        },
         # `AXES` and `STATS` of ``static/js/histmenu.js``, whose text the icon
         # shows; the server checks the bins (`ddviz.server.plotoptions.parse_histogram`).
         "histogram": {
@@ -548,7 +555,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 10).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 11).``
         for another ``version``.
     """
     try:

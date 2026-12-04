@@ -1,7 +1,8 @@
-"""E2E: smoothing lines carry a white edge and lie over every marker (Issue #88)."""
+"""E2E: smoothing lines carry a white edge and lie over every marker (Issue #88); a straight line's menu, request, band and hover (Issue #462)."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -9,7 +10,8 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.test_scatter import PAINTED_PIXEL, SETTLED, place
+from tests.e2e.test_kept_ranges import settle
+from tests.e2e.test_scatter import PAINTED_PIXEL, SETTLED, place, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -21,16 +23,38 @@ def browser_context_args(browser_context_args: dict) -> dict:
 
 
 @pytest.fixture
-def scatter_path(tmp_path: Path) -> Path:
-    """Write dense rows of one color level around a flat trend: the points fill the line's surroundings in its own color."""
+def rows() -> pl.DataFrame:
+    """Return dense rows of one color level around a flat trend: the points fill the line's surroundings in its own color."""
     rng = np.random.default_rng(0)
     n = 20000
-    frame = pl.DataFrame(
+    return pl.DataFrame(
         {"x": rng.uniform(0, 1, n), "y": rng.normal(0, 0.3, n), "c": ["a"] * n}
     )
-    path = tmp_path / "dense.parquet"
-    frame.write_parquet(path)
+
+
+@pytest.fixture
+def scatter_path(tmp_path: Path, rows: pl.DataFrame) -> Path:
+    """Write `rows`."""
+    path = tmp_path / "rows.parquet"
+    rows.write_parquet(path)
     return path
+
+
+def linear_rows() -> pl.DataFrame:
+    """Return 2,000 rows along y = 2x + 1 with a little noise, of two colors, and a datetime t a day apart per unit of x."""
+    rng = np.random.default_rng(462)
+    n = 2000
+    x = rng.uniform(0, 10, n)
+    # 2026-01-01 and on, a day per unit of x.
+    days = pl.Series((1_767_225_600_000 + x * 86_400_000).astype(np.int64))
+    return pl.DataFrame(
+        {
+            "x": x,
+            "y": 2 * x + 1 + rng.normal(0, 0.1, n),
+            "c": rng.choice(["a", "b"], n),
+            "t": pl.from_epoch(days, time_unit="ms"),
+        }
+    )
 
 
 # Returns the runs of the image layers' pixels down the middle column of the
@@ -139,3 +163,140 @@ def test_the_line_shows_its_white_edge_over_dense_points_and_a_selection(
         {"width": size["width"] - 200, "height": size["height"] - 100}
     )
     wait_line(page, (0, 0, 0))
+
+
+PLOT = re.compile(r"/api/plot$")
+
+
+def smooth_icon(page: Page):  # noqa: ANN201 - a playwright Locator
+    """Return the icon of the smoothing lines."""
+    return page.locator('#elements .element[data-element="smooth"]')
+
+
+def open_smooth_menu(page: Page):  # noqa: ANN201 - a playwright Locator
+    """Open the smoothing lines' menu and return it."""
+    smooth_icon(page).click(button="right")
+    menu = page.locator(".scale-menu")
+    expect(menu).to_be_visible()
+    return menu
+
+
+# The opaque or translucent pixels of the image layers' canvas in the first
+# panel.
+PANEL_PAINTED = """() => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const left = Math.ceil(full.xaxis._offset * dpr);
+  const top = Math.ceil(full.yaxis._offset * dpr);
+  const width = Math.floor(full.xaxis._length * dpr);
+  const height = Math.floor(full.yaxis._length * dpr);
+  const { data } = canvas.getContext("2d").getImageData(left, top, width, height);
+  let painted = 0;
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) painted++;
+  return painted;
+}"""
+
+
+def hover_line(page: Page, line: list) -> str:
+    """Move the cursor 5 CSS px above the middle point of `line` (``[series, xs, ys]`` of the first panel) and return the hover label's text."""
+    _, xs, ys = line
+    at = page.evaluate(
+        """([x, y]) => {
+          const gd = document.getElementById("plot");
+          const { xaxis, yaxis } = gd._fullLayout;
+          const rect = gd.getBoundingClientRect();
+          return { x: rect.left + xaxis._offset + xaxis.l2p(x),
+                   y: rect.top + yaxis._offset + yaxis.l2p(y) - 5 };
+        }""",
+        [xs[64], ys[64]],
+    )
+    page.mouse.move(at["x"], at["y"])
+    label = page.locator("#hover-label")
+    expect(label).to_be_visible()
+    expect(label).to_contain_text("傾き")
+    return label.inner_text()
+
+
+@pytest.mark.parametrize("rows", [linear_rows()])
+def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
+    """Least squares plots with the coefficient in the request; its menu shows the coefficient and the band, which draws again without a plot; the hover near the line shows its numbers; another method hides the sections."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="t")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    plots: list[dict] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.post_data_json))
+    with page.expect_response(PLOT):
+        smooth_icon(page).click()
+    settle(page)
+    assert plots[-1]["smooth"] == {"method": "gcv"}
+
+    menu = open_smooth_menu(page)
+    with page.expect_response(PLOT) as answer:
+        menu.get_by_text("直線（最小二乗）", exact=True).click()
+    settle(page)
+    assert plots[-1]["smooth"] == {"method": "ols", "coef": "pearson"}
+    panel = answer.value.json()["meta"]["panels"][0]
+    assert sorted(s for s, _ in panel["smooth_fits"]) == [0, 1]
+    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"直線（最小二乗）、Pearson r"))
+
+    menu = open_smooth_menu(page)
+    expect(menu.locator(".scale-menu-heading")).to_contain_text(["相関係数", "帯"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["直線（最小二乗）", "Pearson r", "なし"])
+
+    # The band draws again without a plot.
+    before = page.evaluate(PANEL_PAINTED)
+    menu.get_by_text("予測帯 95%", exact=True).click()
+    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"直線（最小二乗）、Pearson r、予測帯 95%"))
+    page.wait_for_function(f"(before) => ({PANEL_PAINTED})() > before", arg=before)
+    page.wait_for_timeout(300)
+    assert len(plots) == 2
+
+    # Near the line, its numbers.
+    text = hover_line(page, panel["smooths"][0])
+    lines = text.split("\n")
+    assert lines[1] == "直線（最小二乗）"
+    slope = float(re.fullmatch(r"傾き: (\S+)", lines[2]).group(1))
+    assert slope == pytest.approx(2, abs=0.01)
+    assert lines[3].startswith("切片: ")
+    assert re.fullmatch(r"r: 0\.99\d+", lines[4])
+    assert re.fullmatch(r"R²: 0\.99\d+", lines[5])
+    assert lines[6] == "p: < 1e-16"
+    assert re.fullmatch(r"n: \d{1},?\d{3}", lines[7])
+
+    # Another method hides the sections of a straight line.
+    with page.expect_response(PLOT):
+        open_smooth_menu(page).get_by_text("GCV 平滑化スプライン", exact=True).click()
+    settle(page)
+    assert plots[-1]["smooth"] == {"method": "gcv"}
+    menu = open_smooth_menu(page)
+    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["相関係数"])
+    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["帯"])
+    page.keyboard.press("Escape")
+    assert errors == []
+
+
+@pytest.mark.parametrize("rows", [linear_rows()])
+def test_a_straight_line_of_a_datetime_x_has_a_slope_per_day(app_page: Page) -> None:
+    """A datetime x's line has its slope per day and no intercept in the hover."""
+    page = app_page
+    expect(page.locator("#columns .column").filter(has_text="t")).to_be_visible()
+    place(page, "t", "x")
+    place(page, "y", "y")
+    page.wait_for_function(PAINTED_PIXEL)
+    with page.expect_response(PLOT):
+        smooth_icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT) as answer:
+        open_smooth_menu(page).get_by_text("直線（最小二乗）", exact=True).click()
+    settle(page)
+    panel = answer.value.json()["meta"]["panels"][0]
+    lines = hover_line(page, panel["smooths"][0]).split("\n")
+    assert lines[0] == "直線（最小二乗）"
+    slope = re.fullmatch(r"傾き: (\S+) / 日", lines[1])
+    assert float(slope.group(1)) == pytest.approx(2, abs=0.01)
+    assert not any(line.startswith("切片") for line in lines)

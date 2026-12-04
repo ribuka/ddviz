@@ -1,4 +1,4 @@
-"""JS: smooth.js draws each line with a 1 CSS px white edge, clipped to its panel (Issue #88)."""
+"""JS: smooth.js draws each line with a 1 CSS px white edge, clipped to its panel (Issue #88), over the bands of its straight lines (Issue #462)."""
 
 from __future__ import annotations
 
@@ -109,3 +109,91 @@ def test_the_opacity_applies_to_the_edge_and_a_gradient_line_is_gray(
     assert abs(edge[3] - 0.35 * 255) <= 2
     assert abs(center[3] - (1 - 0.65 * 0.65) * 255) <= 2
     assert js_page.evaluate(DRAW, {**args, "opacity": 0}) == [CLEAR, CLEAR]
+
+
+# Draws two horizontal straight lines of series 0 (at data y 20) and 1 (at
+# 60) across the panel of `DRAW`, with their fits and band `band`, series in
+# `inactive` drawn inactive (at opacity 0.5), and returns the pixels asked
+# for, as `DRAW` does.
+DRAW_BANDS = """async ({ band, fits, inactive, samples }) => {
+  const { drawSmooths } = await import("/static/js/smooth.js");
+  const canvas = document.createElement("canvas");
+  canvas.width = 100;
+  canvas.height = 100;
+  const ctx = canvas.getContext("2d");
+  const axis = { _offset: 10, _length: 80, l2p: (v) => v };
+  const full = { xaxis: axis, yaxis: axis };
+  const xs = Array.from({ length: 128 }, (_, i) => (80 * i) / 127);
+  const smooths = [0, 1].map((s) => [s, xs, xs.map(() => (s ? 60 : 20))]);
+  const meta = { panels: [{ xaxis: "x", yaxis: "y", smooths, smooth_fits: fits }] };
+  const off = new Set(inactive);
+  drawSmooths(ctx, full, meta, ["#ff0000", "#0000ff"], (s) => (off.has(s) ? 0.5 : 1), [0, 1], band, off);
+  const { data } = ctx.getImageData(0, 0, 100, 100);
+  return samples.map(([x, y]) => Array.from(data.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 4)));
+}"""
+
+
+def fit(method: str = "ols") -> dict:
+    """Return a fit whose band at x̄ = 40 has half widths of 8 √(1/4) = 4 (confidence) and 8 √(1 + 1/4) ≈ 8.9 (prediction)."""
+    return {
+        "method": method,
+        "n": 4,
+        "t975": 1.0 if method != "tls" else None,
+        "s": 8.0 if method != "tls" else None,
+        "x_mean": 40.0,
+        "sxx": 1e12,
+        "sxx0": None,
+    }
+
+
+# Down the column at data x 40 (CSS 50): 6 px above each line, inside the
+# prediction band and outside the confidence band and the white edge, and 3
+# px above, inside both.
+SAMPLES = [[50, 10 + 20 - 6], [50, 10 + 60 - 6], [50, 10 + 20 - 3], [50, 10 + 60 - 3]]
+BAND_RED = [255, 0, 0, round(0.15 * 255)]
+BAND_BLUE = [0, 0, 255, round(0.15 * 255)]
+
+
+@pytest.mark.parametrize(
+    ("band", "inactive", "expected"),
+    [
+        ("none", [], [CLEAR, CLEAR, CLEAR, CLEAR]),
+        ("prediction", [], [BAND_RED, BAND_BLUE, BAND_RED, BAND_BLUE]),
+        ("confidence", [], [CLEAR, CLEAR, BAND_RED, BAND_BLUE]),
+        ("prediction", [1], [BAND_RED, CLEAR, BAND_RED, CLEAR]),
+    ],
+    ids=["none", "prediction", "confidence", "inactive"],
+)
+def test_the_bands_of_least_squares_lie_under_the_lines_at_0_15(
+    js_page: Page, band: str, inactive: list[int], expected: list[list[int]]
+) -> None:
+    """No band by default; the prediction band, at 0.15 in its series' color, is wider than the confidence band; an inactive series has none."""
+    fits = [[0, fit()], [1, fit()]]
+    pixels = js_page.evaluate(
+        DRAW_BANDS, {"band": band, "fits": fits, "inactive": inactive, "samples": SAMPLES}
+    )
+    assert [[*p[:3], p[3]] for p in pixels] == [
+        [*e[:3], e[3]] if e[3] == 0 else [*e[:3], pytest.approx(e[3], abs=1)] for e in expected
+    ]
+    # The lines are drawn over their bands: the colored stroke stays opaque.
+    line = js_page.evaluate(
+        DRAW_BANDS, {"band": band, "fits": fits, "inactive": [], "samples": [[50, 30], [50, 70]]}
+    )
+    assert line == [[255, 0, 0, 255], [0, 0, 255, 255]]
+
+
+def test_a_line_through_a_fixed_intercept_and_orthogonal_regression(js_page: Page) -> None:
+    """A line through a fixed intercept has its own band, narrowing to none at x = 0 for the confidence band; orthogonal regression has none."""
+    fixed = {**fit("ols_fixed"), "sxx0": 64.0}
+    # Confidence: 8 |x| / √64 = |x|: 5 px above the line, outside it at data
+    # x 3 and inside it at x 40.
+    samples = [[10 + 3, 10 + 20 - 5], [10 + 40, 10 + 20 - 5]]
+    found = js_page.evaluate(
+        DRAW_BANDS, {"band": "confidence", "fits": [[0, fixed]], "inactive": [], "samples": samples}
+    )
+    assert found[0] == CLEAR
+    assert found[1][:3] == [255, 0, 0]
+    tls = js_page.evaluate(
+        DRAW_BANDS, {"band": "prediction", "fits": [[0, fit("tls")], [1, fit("tls")]], "inactive": [], "samples": SAMPLES}
+    )
+    assert tls == [CLEAR] * 4

@@ -53,12 +53,15 @@ export function closeImages(bitmaps) {
 // The canvas sits between plotly's two SVG layers: above the panels' grid and
 // below the zoom box and the selection. It takes no pointer events. The
 // series' state comes from the legend (legend.js); `histStat()` returns the
-// height of the histograms' bars ("ratio" or "count", hist.js).
+// height of the histograms' bars ("ratio" or "count", hist.js) and
+// `smoothBand()` the band of the straight smoothing lines ("none",
+// "prediction" or "confidence", smooth.js).
 export class ImageLayers {
-  constructor(gd, legend, histStat) {
+  constructor(gd, legend, histStat, smoothBand) {
     this.gd = gd;
     this.legend = legend;
     this.histStat = histStat;
+    this.smoothBand = smoothBand;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "image-layers";
     this.meta = null;
@@ -130,7 +133,7 @@ export class ImageLayers {
 }
 
 // Paints the layers of `state` ({meta, bitmaps, selection, legend,
-// composites, histStat}, as ImageLayers holds them) on `ctx`, whose pixels are the
+// composites, histStat, smoothBand}, as ImageLayers holds them) on `ctx`, whose pixels are the
 // figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
 // DOMMatrix): the device pixel ratio on screen, the output's scale and
 // offset in a copied image (`plotimage.js`). Each layer of series is drawn
@@ -155,10 +158,11 @@ export function paintLayers(ctx, full, base, state) {
   drawBoxes(ctx, full, meta, seriesColors(meta), alpha, order);
   paintSelection(ctx, full, base, state);
   // The smoothing lines lie over every marker, the selected rows' too, and
-  // like the boxes stay at full opacity over a selection. Drawing the
-  // layers leaves transforms and opacities behind; start from CSS pixels.
+  // like the boxes stay at full opacity over a selection; so do their
+  // bands, which the inactive series do not draw. Drawing the layers leaves
+  // transforms and opacities behind; start from CSS pixels.
   reset();
-  drawSmooths(ctx, full, meta, seriesColors(meta), alpha, order);
+  drawSmooths(ctx, full, meta, seriesColors(meta), alpha, order, state.smoothBand(), legend.inactive);
   reset();
 }
 

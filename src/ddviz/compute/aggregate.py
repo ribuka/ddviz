@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 import polars as pl
 
+from ddviz.compute import regress
 from ddviz.compute.axisposition import on_axis, position, within
 from ddviz.compute.bands import JITTER_X, jitter, level_index
 from ddviz.compute.boxes import (
@@ -40,6 +41,7 @@ from ddviz.shared.axisscale import (
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import AxisGrid, GridLayout
 from ddviz.shared.scatter import (
+    LINE_METHODS,
     ONE_BAND,
     Boxes,
     Hists,
@@ -523,6 +525,9 @@ def _all_smooths(drawn: _Drawn, progress: Callable[[str], None]) -> list[Smooths
             if (x_col, y_col) in known_smooths_of:
                 smooths.append(known_smooths_of[x_col, y_col])
                 continue
+            if spec.smooth.method in LINE_METHODS:
+                smooths.append(_straight_lines(drawn, x_col, y_col))
+                continue
             # The automatic range of the filter, the overview's, whose bins
             # a view's lines keep: a view with another filter fits them
             # again over its own. On a log axis, the lines are fitted over
@@ -900,6 +905,24 @@ def _smooths(
         for cell, s, xs, ys in fit_lines(bins, spec.smooth)
     ]
     return Smooths(x=x_col, y=y_col, lines=lines)
+
+
+def _straight_lines(drawn: _Drawn, x_col: str, y_col: str) -> Smooths:
+    """Return the straight lines of a pair over the same rows as its smoothing lines', one per facet cell and series, with what was fitted (`ddviz.compute.regress`)."""
+    spec = drawn.spec
+    frame, x, y, cells, n_col = _smooth_rows(drawn, x_col, y_col)
+    sums = regress.line_sums(
+        frame, x, y, cells, drawn.series, spec.smooth.coef == "spearman"
+    )
+    lines, fits = regress.fit_lines(
+        sums, spec.smooth, x_col in spec.temporal, x_col in spec.log_x
+    )
+    return Smooths(
+        x=x_col,
+        y=y_col,
+        lines=[[c // n_col, c % n_col, s, xs, ys] for c, s, xs, ys in lines],
+        fits=[[c // n_col, c % n_col, s, fit] for c, s, fit in fits],
+    )
 
 
 def _smooth_rows(

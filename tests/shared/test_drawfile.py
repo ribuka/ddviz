@@ -42,7 +42,7 @@ SETTINGS = {
     "elements": {"chosen": ["points"], "blocked": ["smooth"]},
     "options": {
         "colorBins": None,
-        "smoothing": {"method": "lowess", "frac": 0.3},
+        "smoothing": {"method": "lowess", "frac": 0.3, "intercept": 2.5, "coef": "spearman", "band": "prediction"},
         "histogram": {"axis": "y", "bins": 20, "stat": "count"},
         "shapeSize": 9,
         "lineWidth": None,
@@ -129,7 +129,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 10,
+        "version": 11,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -195,19 +195,21 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 10)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 10)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 10)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 10)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 10)."),
-        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 10)."),
-        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 10)."),
-        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 10)."),
-        (_text(version=9), "These drawing settings cannot be read (version 9; this ddviz reads version 10)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 11)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 11)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 11)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 11)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 11)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 11)."),
+        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 11)."),
+        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 11)."),
+        (_text(version=9), "These drawing settings cannot be read (version 9; this ddviz reads version 11)."),
+        (_text(version=10), "These drawing settings cannot be read (version 10; this ddviz reads version 11)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
         "version-2", "version-3", "version-4", "version-5", "version-6", "version-7", "version-8", "version-9",
+        "version-10",
     ],
 
 )
@@ -233,7 +235,13 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
         ("filters.0.numeric", 0, "key settings.filters[0].numeric has a value of the wrong shape"),
         ("options.smoothing", None, "key settings.options.smoothing has a value of the wrong shape"),
         ("options.smoothing", {}, "key settings.options.smoothing.method is missing"),
-        ("options.smoothing", {"method": "spline"}, "key settings.options.smoothing.method has a value of the wrong shape"),
+        ("options.smoothing.method", "spline", "key settings.options.smoothing.method has a value of the wrong shape"),
+        ("options.smoothing.intercept", ..., "key settings.options.smoothing.intercept is missing"),
+        ("options.smoothing.intercept", "2.5", "key settings.options.smoothing.intercept has a value of the wrong shape"),
+        ("options.smoothing.coef", ..., "key settings.options.smoothing.coef is missing"),
+        ("options.smoothing.coef", "kendall", "key settings.options.smoothing.coef has a value of the wrong shape"),
+        ("options.smoothing.band", ..., "key settings.options.smoothing.band is missing"),
+        ("options.smoothing.band", "both", "key settings.options.smoothing.band has a value of the wrong shape"),
         ("options.histogram", ..., "key settings.options.histogram is missing"),
         ("options.histogram", None, "key settings.options.histogram has a value of the wrong shape"),
         ("options.histogram.axis", "z", "key settings.options.histogram.axis has a value of the wrong shape"),
@@ -249,7 +257,9 @@ def test_parse_refuses_with_the_message_shown(text: str, message: str) -> None:
     ],
     ids=[
         "elements", "x", "wrap", "numeric", "level-sizes", "level-shapes", "logs", "dialog", "card-name",
-        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "histogram-missing",
+        "card-numeric", "smoothing-null", "smoothing-empty", "smoothing-method", "smoothing-intercept-missing",
+        "smoothing-intercept", "smoothing-coef-missing", "smoothing-coef", "smoothing-band-missing", "smoothing-band",
+        "histogram-missing",
         "histogram-null", "histogram-axis", "histogram-stat", "histogram-bins", "color-bins", "shape-size",
         "line-aggregation", "line-type", "dialog-format", "angle", "card-mode",
     ],
@@ -265,7 +275,7 @@ def test_parse_takes_the_optional_and_any_values() -> None:
     """No shapes of the symbol levels, and any value of a setting the page passes on, are read."""
     settings = _with("options.levelShapes", None)
     settings["options"]["colorBins"] = {"n": 5, "by": "quantile"}
-    settings["options"]["smoothing"] = {"method": "csaps", "p": None}
+    settings["options"]["smoothing"] = {"method": "csaps", "p": None, "intercept": 0, "coef": "pearson", "band": "none"}
     assert parse(_text(settings=settings)).content["settings"] == settings
 
 

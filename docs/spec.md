@@ -21,7 +21,7 @@
 | パネルの境界 | パネルどうしの境界を、今より見分けやすくする（2026-10-29 ユーザー要望）。パネルの間の隙間は可能な限りなくす（2026-10-29 ユーザー判断）。方式は「インタラクションの設計案」の「パネルの境界」 |
 | 数値の列の facet | 数値の列を Group X / Group Y に置いたら、行数で 5 等分（各区間の行数がほぼ同じになる分位点で区切る）したカテゴリとして facet を作る（2026-10-29 ユーザー要望。同日実装。「数値の列の色と facet」） |
 | 数値の列の色 | 数値の列を Color に置いたら、既定は連続のグラデーション（カラーバー）で描く。カラーバーの右クリックのメニューで、n 個の区間に分けられる（値の幅で等分と、行数で等分）。n は 2 以上 `plot.max_levels` 以下の整数を入力する（2026-11-15 決定、Issue #209。それまでは 2、3、5、10 の固定候補）。カラーセットの切り替え（代表的な 3 つ）と、向きの反転もできる（2026-10-29 ユーザー要望。同日実装。「数値の列の色と facet」） |
-| 散布図の平滑線 | csaps、GCV 平滑化スプライン、lowess から選択（必須）。2026-10-30 実装。設計は「平滑線」 |
+| 散布図の平滑線 | csaps、GCV 平滑化スプライン、lowess から選択（必須）。2026-10-30 実装。直線（最小二乗・切片の固定・直交回帰）と係数・p 値のホバーを 2026-12-04 に足した（Issue #462）。設計は「平滑線」と「平滑線の直線」 |
 | インタラクティブ性 | いずれも必須（2026-10-26 ユーザー回答）。下の表を参照 |
 
 | 操作 | 内容 |
@@ -520,6 +520,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 - `selection.py` に、範囲選択の条件（`selection_filter`、`selection_columns`）を置く。集約（`aggregate.py`）と表のタスクの両方が使うため、集約から切り出した。描く行の条件（`drawn_conditions`）は `missing.py` にある。
 - 2 か所以上で使う小さな部品は、意味の近いモジュールに 1 つだけ置く（2026-11-15 決定。Issue #199）：行の中心（`bands.band_center`）、「位置が有限で範囲の中」の条件（`axisposition.within`）、非数値の列の番号とラベル（`codes.text_codes`。`tasks/plot.py` の `_column_array` が使う。2026-12-01 に件数付きのマーカーのファイルの `_array` がなくなり（Issue #426）、使うのは 1 か所）、facet の水準からのパネルの配置（`ScatterSpec.facet_layout`。`facet_grid` と `grid_layout` を `WRAP_GAP if wrap else GAP` で呼ぶ。集約の `_drawn`、範囲選択の `_panel_bins`、結果を使い回せるかの判定 `derive.py` が使う。2026-11-19 決定。Issue #305）、組の x・y の `Axis`（`stacks.pair_axes`。集約と範囲選択の `_stacked` が使う。Issue #305）。理由：片方だけ直すと、集約と範囲選択、ホバーと積み重ね、描く図と結果の使い回しの判定で食い違うため。配置を `shared/layout.py` ではなく `ScatterSpec` のメソッドに置くのは、`layout` が `scatter` を import すると `scatter → layout` の向きと循環するため。`pair_axes` を `compute/stacks.py` に置くのは、`Axis` が compute 側の型で `shared` から import できないため。
 - 全体図が求めるものは、`aggregate.py` から責務ごとのモジュールに分けて置く（2026-11-19 決定。Issue #309）：`plotscan.py` は図の列を読む scan（`plot_scan`）と数値の列の有限な最小・最大（`range_query`・`found_ranges`）、`foundranges.py` は軸の範囲（対数の軸の正の値 `log_axes`、自動範囲 `auto_ranges`、表示範囲 `view_ranges`）、`foundlevels.py` は列と役割の水準（全体図の走査 `overview`、ローカルフィルタの中の水準 `found_levels`、facet の水準 `facet_levels`）、`foundcolor.py` は色のスケール（`color_scale`）と数値の役割の区切り（`role_cuts`）、`found.py` はそれらをまとめて全体図が求め表示が持ち回るもの（`Found`）を返す `find`。`aggregate.py` には組ごとの集約（`_pair`・`_stacked`・`_lines` など）と全体の流れ（`aggregate`）だけを残す。依存の向きは `plotscan ← foundranges / foundlevels / foundcolor ← found ← aggregate` で循環しない。`found.py` は 3 つの段をモジュールごと import して `foundlevels.overview(...)` の形で呼ぶ（`find` の中に `found_levels`・`overview` という名前のローカル変数があり、関数を名前で import するとぶつかるため）。テストで段の関数を差し替えるときは、呼ぶ側のモジュールの名前を差し替える（`foundranges.found_ranges` など。関数を名前で import したモジュールは、自分の名前を引き当てて呼ぶため）。理由：1 つのファイル（約 1800 行）に範囲・水準・色の区分・組ごとの集約が同居していて、範囲・水準・色の区分を直すたびに全体を読むことになったため。責務ごとに読めるようにする。
+- `regress.py` に、平滑線の直線の方式（最小二乗・切片を固定した最小二乗・直交回帰）の当てはめを置く：線ごとの中心化した和の問い合わせ（`line_sums`）、3 方式の線と係数・R²・p 値（`fit_values`、`fit_lines`、`p_value`）、t 分布の分布関数と分位点（`t_cdf`、`t_quantile`）（2026-12-04。Issue #462。「平滑線の直線」）。ビンの平均に曲線を当てはめる `smooth.py` とは、行の集め方（ビンにしない全行の和）と結果（線に加えて係数）が違うので分けた。集約（`aggregate._straight_lines`）は `_smooths` と同じ行（`_smooth_rows`）を渡す。
 - `hist.py` に、点の後ろのヒストグラムのビンの式・境界・数える問い合わせ・結果の並べ替え（`bin_index`、`edges`、`count_query`、`histograms`）を置く（2026-12-04。Issue #459。「点の後ろのヒストグラム」）。集約（`aggregate._all_hists`）が組ごとに使い、後続の X だけの分布図（Issue #460）も使う。平滑線の `smooth.py` と同じく、`aggregate.py` には描く行の条件と組ごとの流れだけを残す。
 - 進捗のメッセージの型 `Emit` は `progress.py` の 1 か所に置く（以前は `task.py` と `convert.py` の 2 か所にあった）。
 - `sourceread.py` に、変換していない列の元ファイルの 1 つの値の式（`file_values`。追加の列はそのファイルの値、無い列は入力の型の null、型の違う列は入力の型への cast）を置く（2026-11-21 決定。Issue #357）。選択行の表（`tasks/table.py` の `_source_rows`）とデータの保存（`rowsread.py` の `_source`）の両方が使うため。読む範囲の決め方（表は `TABLE_GAP` の区切り、保存は連続した範囲を streaming で読む）と `input_dtypes` を読む時（表は要るファイルで初めて、保存は先に）はそれぞれに残す。`convert.py` に置かないのは、その責務が列キャッシュへの変換で、変換せずに読む処理を足すと責務が 2 つになるため。
@@ -1428,7 +1429,7 @@ X が空のときの、実装のときに決めたこと（2026-10-30。[#17](ht
 | ズーム・パン・大きさの変更 | 全体図の線を使い回す（`View.smooths`）。表示範囲の行で適合し直さない | 線は全行の傾向で、ズームで形が変わると比べにくい。箱ひげ図の統計と同じ扱い。集約し直す時間も増えない |
 | ローカルフィルタ | 条件を変えたら、絞った行で適合し直す（`ddviz.server.derive` が、別の条件では `smooths` を空にして渡す）。ビンは全体図の x の範囲のまま。ズーム中に条件を変えたときも、表示範囲ではなく全体図の範囲で適合する | 線は描いている行のものであるべき（箱ひげ図と同じ） |
 | 範囲選択 | 線も白い縁も薄くしない（`SELECTION_DIM` を掛けない。箱と同じ）。選んだ行の点より手前に描く（選択の層が来る前も後も）。選んだ行で線を引き直さない。点の要素が無いときも、矩形の範囲に x と y が入る行を選ぶ（点を描いたときと同じ行。`ddviz.compute.selection.selection_filter`） | 選択の層は行の層で、線は行ではない。点が無くても、矩形で選んで表を見る使い方は残す |
-| ホバー | 線の上では何も出さない。点の上は今までどおり行のホバー | 要件のホバーは行の値。線の値を出す要望はまだ無い |
+| ホバー | 曲線（GCV・csaps・lowess）の上では何も出さない。点の上は今までどおり行のホバー。直線の方式では線の数値を出す（「平滑線の直線」） | 要件のホバーは行の値。曲線の値を出す要望はまだ無い |
 
 - 集約の段（`ddviz.compute.aggregate` の `smooth` の段）は、組ごとに 1 回の問い合わせで、描く行（x と y が有限、Color・Group X・Group Y が有効、ローカルフィルタを通る）を `[facet のセル, 系列, x のビン]` で `group_by` し、行数と x と y の和を求める。適合は numpy で、線ごとに順に行う。
 - スプラインの適合は Reinsch の形で、帯行列（`R + λ Qᵀ W⁻¹ Q`、5 本の帯）を LDLᵀ に分け、GCV の hat 行列の跡は逆行列の中央の 5 本の帯から求める（Hutchinson–de Hoog）。numpy の LAPACK（`numpy.linalg.solve`）は使わず、節点の順のループを、罰の強さの候補（GCV では 81 個、続けて 41 個）の軸でベクトル化して回す。理由：手元の Windows 11 で、OpenBLAS のスレッドのため、128 × 128 の `solve`（LU 分解）が 1 回約 0.2 秒かかった（「平滑線の試作と集約」）。
@@ -1440,6 +1441,36 @@ X が空のときの、実装のときに決めたこと（2026-10-30。[#17](ht
   - 描く関数に固定の線を渡し、canvas の画素で確かめた（`tests/js/test_smooth.py`。2026-11-13 に E2E から移した）：devicePixelRatio 1 と 2 で、色の線が 2 CSS px、白い縁が左右に各 1 CSS px（画素の数がちょうど dpr 倍）。パネルの外（上と左）には縁も出ない。交差では後の線の縁と色が前の線を覆う。不透明度 0.35 では縁の α が 0.35、線の中心が 1 − 0.65²、0 では何も描かない。色の無い系列（グラデーション）は `#444`。
   - アプリで（`tests/e2e/test_smooth_lines.py`）、1 つの色の水準の 2 万行（y は平らな傾向の周りに密集）に GCV の線を引き、パネルの中央の列（dpr 2）で、点の色の中に「白・線の色（4 画素前後）・白」が並ぶことを確かめた：通常の表示、範囲選択の応答を止めている間（矩形の中の点を描き直した状態）、選択の層を描いた後、凡例で色を黒に変えた後、ズームの後、ウィンドウを小さくした後。描く順を変える前（線の後に選択の点を描く）は、選択の後に白い縁が見えなくなり、テストが失敗した。
   - 非アクティブの不透明度 0 で全系列を非アクティブにすると、平滑線を含めて canvas に何も残らない（`test_inactive_series_at_opacity_0_vanish_and_do_not_hover`）。
+
+#### 平滑線の直線（2026-12-04 決定・実装。Issue #462。計測は「平滑線の直線の集約」）
+
+平滑線の方式に直線の 3 つを足し、線の傾き・切片・相関係数・R²・p 値・行数をホバーで出す。seaborn の `regplot` に当たるもの。Color の系列が多い（最大 100 水準）とパネルの中の文字は収まらず、帯も何十枚も重なると面が濁るので、数値はホバーで出し、帯は既定で描かない。
+
+| 観点 | 決定 | 理由 |
+| --- | --- | --- |
+| 置き場所 | 平滑線の方式の 1 つ（`ddviz.shared.scatter.LINE_METHODS`：`ols` 直線（最小二乗）、`ols_fixed` 直線（最小二乗・切片を固定）、`tls` 直線（直交回帰））。平滑線と直線を同時には描かない | 同時に描く必要が薄く、アイコンを増やさずに済む |
+| 方式 | `ols`：b = Sxy / Sxx、a = ȳ − b x̄。`ols_fixed`（切片 c）：Σx² = Sxx + n x̄²、Σx(y − c) = Sxy + n x̄ (ȳ − c)、b = Σx(y − c) / Σx²、a = c。`tls`：Sxy ≠ 0 なら b = (Syy − Sxx + √((Syy − Sxx)² + 4 Sxy²)) / (2 Sxy)（Syy < Sxx では分子の桁落ちを避けて同じ値の 2 Sxy / (√(…) − (Syy − Sxx)) で求める）。Sxy = 0 なら Sxx ≥ Syy で b = 0、Sxx < Syy では縦の線になるので引かない。a = ȳ − b x̄ | 直交回帰は X にも誤差がある 2 つのセンサーや装置の比較で、最小二乗の傾きが小さめに出るのを避けるため。原点ではなく任意の切片に固定できるようにする。切片の固定は最小二乗だけ（直交回帰で点 (0, 切片) を通す線を使う場面は少ない） |
+| 線を引かない場合 | n < 2、Sxx = 0（x がすべて同じ。`ols_fixed` は Σx² = 0：x がすべて 0）、縦の直交回帰 | |
+| 対象の行 | 平滑線と同じ（`aggregate._smooth_rows`：ローカルフィルタを通り、Color・Group X・Group Y が有効で、x と y が軸の上。対数の軸では正の行）。単位も facet のセル × 系列 | |
+| 当てはめる値 | 128 ビンの平均ではなく全行から正確に求める。値は軸の位置ではなく元の値（対数の軸でも。日時の列は内部の値：`Datetime`・`Date`・`Time` はミリ秒、`Duration` は秒） | 和を数個取るだけで済み、ビンの平均では R² や p 値が行の値の統計にならない。対数の軸で元の値に当てはめるのは平滑線と同じで、傾き・切片が軸の切り替えで変わらないため（線は対数の軸で曲がって見える） |
+| 和の求め方 | `ddviz.compute.regress.line_sums`：2 回の問い合わせ（streaming）。1 回目でセル × 系列ごとの行数 n、x と y の平均、x の最小・最大、2 回目で行に平均を結合して中心化した和 Sxx = Σ(x − x̄)²、Sxy、Syy | Σx² − n x̄² の形は桁落ちする（日時の x はおよそ 1.7 × 10¹²）。中心化した和なら、x から最小を引いて求めた numpy の値と相対誤差 1e-9 以内で一致した |
+| 係数 | メニューで Pearson r（既定）か Spearman ρ。r = Sxy / √(Sxx Syy)（Syy = 0 なら求めない）。ρ は Spearman を選んだときだけ、セル × 系列ごとに x と y の順位（同じ値は平均の順位。polars の `rank("average")`）を付け、平均 (n + 1) / 2 で中心化した順位の和から r を求める。行は約 2,500 万行ずつの線のまとまり（`RANK_ROWS_PER_PASS`。1 本がそれより多ければその線だけ）で読み、線ごとに順位を付ける（`_rank_sums`）。Issue の挙げた `over` の形は 1 億行・5 系列で 8.6GB を超えた | Kendall τ は 1 億行では重く、Spearman で用が足りる。ρ は近似では numpy と値がずれるので全行の順位で正確に求め、重さは受け入れる（計測は「平滑線の直線の集約」） |
+| R² | `ols` は r²（係数の選択によらず Pearson の r²）。`ols_fixed` は 1 − SSE / Syy（負にもなる）。`tls` は出さない | |
+| p 値 | 選んだ係数 c（r か ρ）の「相関が 0」の検定。t = c √((n − 2) / (1 − c²))、自由度 n − 2 の t 分布の両側。\|c\| = 1 なら 0、n < 3 なら求めない。ρ も同じ式の t 近似。ホバーは有効数字 3 桁、1e-16 未満は `p: < 1e-16` | 行の少ない系列では p に意味がある（ユーザーの指定） |
+| 帯 | 既定は描かない。`ols`・`ols_fixed` だけ、メニューで予測帯 95%・信頼帯 95% を選べる。`ols`：s² = SSE / (n − 2)（SSE = Syy − b Sxy）、信頼帯 ± t₀.₉₇₅ s √(1/n + (x − x̄)² / Sxx)、予測帯 ± t₀.₉₇₅ s √(1 + 1/n + (x − x̄)² / Sxx)。`ols_fixed`：SSE = Σ(y − c)² − b Σx(y − c)（Σ(y − c)² = Syy + n (ȳ − c)²）、s² = SSE / (n − 1)、信頼帯 ± t₀.₉₇₅ s \|x\| / √Σx²、予測帯 ± t₀.₉₇₅ s √(1 + x² / Σx²)。自由度が 1 未満なら描かない。直交回帰には帯を作らない | 1 億行では信頼帯の幅がほぼ 0 になり、ばらつきは予測帯で見るので両方を選べるようにする |
+| t 分布 | scipy を使わずに `ddviz.compute.regress` に書く。分布関数は正則化不完全ベータ関数 I_x(ν/2, ½)（x = ν / (ν + t²)。1 − x も t² / (ν + t²) で直接求める）の連分数（Numerical Recipes の `betacf`、Lentz 法）。log B(a, b) は大きい方の引数が 20 以上なら Stirling の級数で log Γ(a) − log Γ(a + b) を求め、2 つの大きな log Γ の引き算の桁落ちを避ける。分位点は分布関数の二分法（相対幅 1e-12 まで）。t₀.₉₇₅ は自由度ごとに `lru_cache` | 依存に scipy が無く、exe の容量を増やさない。log Γ の引き算のままでは、自由度 10⁶ で約 1e-9 の相対誤差になる |
+| 線の点 | x の最小から最大までを、x の軸の位置（対数の軸では log10）で等間隔に 128 点（`LINE_POINTS`）取り、y = a + b x。`Smooths.lines`（`[row, col, series, xs, ys]`）に入れるので、線の描き方（`drawSmooths`）は曲線と同じ。対数の y 軸で y ≤ 0 の点は線が切れる | |
+| 日時の X | 線を引ける。`ols_fixed` は切片を固定せず `ols` で当てはめ、方式も `ols` と記録する（ホバーも「直線（最小二乗）」）。ホバーの傾きは `Datetime`・`Date`・`Time` は 1 日あたり（b × 86,400,000）で `/ 日`、`Duration` は `/ 秒` を付け、切片は出さない | エポックでの値に意味が無い |
+| 結果 | `ddviz.shared.scatter.Smooths.fits`：`[row, col, series, fit]`、fit は `{"method", "coef_name", "n", "slope", "intercept", "coef", "r2", "p", "df", "t975", "x_mean", "sxx", "sxx0", "s"}`（`fit_values`。求めないものは null）。図の meta の各パネルの `smooth_fits` に `[series, fit]` の並びで入れる（`ddviz.server.figure._panel_smooth_fits`）。曲線の方式では空。`coef_name`（`"pearson"`・`"spearman"`）は Issue の挙げたキーに足した：ホバーが `r:` と `ρ:` を、描いた結果の係数で決めるため（集約し直す間の画面の設定ではなく） | ズーム・フィルタの扱いは平滑線と同じ（`View.smooths` を使い回す） |
+| メニュー | `static/js/smoothmenu.js`。方式の一覧に 3 つを足す（今の 3 方式とその項目は変えない）。直線の方式のときだけ「相関係数」（Pearson r・Spearman ρ。変えると集約し直す）、`ols`・`ols_fixed` のときだけ「帯」（なし・予測帯 95%・信頼帯 95%。集約し直さず描き直すだけ）、`ols_fixed` のときだけ「切片」（数値の欄と `Apply`）の区画を出す。切片の欄は Color の区間数の欄と同じ `popup.js` の `integerForm`（`inputMode` を引数にした）：Enter（`plainEnter`）か `Apply` で決め、それ以外で閉じると下書きを捨てる。有限の数（軸のダイアログの `readNumber` で読める文字）でなければ欄の横に「数値を入れてください」と出し、何も変えない。アイコンの `title` に「平滑線（直線（最小二乗）、Pearson r、予測帯 95%）」「平滑線（直線（最小二乗・切片 = 2.5）、Spearman ρ）」のように添える | 直線のときだけ区画を出して、メニューが煩雑になるのを抑える |
+| 設定の持ち方 | `options.smoothing = {method, p, frac, intercept, coef, band}`（`p` は csaps、`frac` は lowess のときだけ）。`intercept`・`coef`・`band` はどの方式でも持ち、方式を替えても残す（切片を固定し直すと最後に決めた切片を使う。初めは 0）。要求（`smoothRequest`）には方式の設定だけを送り、`band` は送らない。`band` の変更は描画を通らないので、ヒストグラムの高さと同じく即時の確定（`recordImmediate("options", …)`）で段を積み、描画で段を積むときは今の `band` にそろえる（`withImmediate`）。undo/redo・お気に入り・描画設定のファイルに入る | |
+| 描画設定のファイル | 版 11。`SETTINGS_SHAPE` の `options.smoothing` に `intercept`（数）、`coef`（`pearson`・`spearman`）、`band`（`none`・`prediction`・`confidence`）を必須のキーで足し、`method` に 3 方式を足した。無いファイルは「key settings.options.smoothing.intercept is missing」などで断る | `options.histogram`（Issue #459）と同じく必須のキーにそろえ、ページの適用に既定の補いを足さない（0.x で互換を持たない） |
+| 帯の描き方 | `static/js/smooth.js` の `drawSmooths`。各線の 128 点の x で上下の端を求め（`bandHalfWidths`）、間を塗る。色は系列の色（グラデーションは灰色 `#444`）、不透明度 0.15（`BAND_OPACITY`）。凡例で非アクティブにした系列の帯は描かない。パネルごとに、すべての帯を先に描き、その上に線（白い縁と色の線）を描く。対数の y 軸で下の端が正でない点は、軸の範囲の 1 パネル分下に置く | |
+| ホバー | `static/js/fithover.js`。カーソルから 20px（`HOVER_DISTANCE`）以内にある直線のうち一番近い線（画面の画素での線分までの距離）の数値を出す。箱ひげ図のホバーの次、点の行のホバーより前に見る。凡例の不透明度が 0 の系列の線は対象にしない。行：系列の名前（Color の水準。無ければ出さない）、方式、`傾き`、`切片`（日時の X では出さない）、`r` か `ρ`（求められなければ出さない）、`R²`（`ols`・`ols_fixed`）、`p`、`n`（3 桁区切り）。数値は今のホバーと同じく有効数字 6 桁 | |
+| 範囲外とした事項 | 平滑線と直線を同時に描くこと、パネルの中への式・R² の文字、パネル × 系列の数値の表、Kendall τ・Theil–Sen などの頑健な回帰・多項式、直交回帰の帯・R²・切片の固定 | |
+
+- 確かめたこと（2026-12-04、Chrome（playwright））：`tests/compute/test_regress.py` で、3,000 行・Group X 2 水準・Color 2 水準（x と y に同じ値の行あり）の乱数のデータの各パネル・系列について、`ols` の傾き・切片が `numpy.polyfit`、r と R² が `numpy.corrcoef`、ρ が numpy で付けた平均の順位の `corrcoef`、`ols_fixed`（切片 2.5）の傾きが `numpy.linalg.lstsq`（x だけの計画行列、y − c）、`tls` の傾きが共分散行列の最大固有ベクトルと相対誤差 1e-9 以内で一致すること、x が 1.7 × 10¹² 前後（日時のミリ秒、`temporal` が datetime）のデータで 3 方式が x から最小を引いて求めた値と一致し、`ols_fixed` が `ols` として当てはまること、線の点が x の最小から最大まで等間隔（対数の軸では log10 で等間隔）で y = a + b x にあること、ズームで同じ線と値を使い回し、別のフィルタでは当てはめ直すこと、曲線の方式では `fits` が空のこと、n = 1・x がすべて同じ（`ols_fixed` はすべて 0）で線を引かないこと、`tls` の Sxy = 0 で Sxx ≥ Syy なら水平、Sxx < Syy なら引かないこと、n = 3・4 の p 値が自由度 1・2 の閉じた式と相対 1e-12 で一致すること、t 分布の分布関数が自由度 1（コーシー）と 2 の閉じた式と絶対誤差 1e-12、自由度 10⁶ で正規分布に 1/ν の項（−φ(t)(t³ + t) / (4ν)）を足した値と絶対誤差 1e-12、分位点が正規の分位点に同じ項（(z³ + z) / (4ν)）を足した値と相対 1e-10、t₀.₉₇₅ が自由度 1・2・10 の既知の値と相対 1e-10 で一致すること。`tests/server/test_plotoptions.py` で `parse_smoothing` の 3 方式の正しい値と誤った値。`tests/js/test_smooth.py` で、固定の meta（2 系列の `smooth_fits`）を描き、`band: "none"` では帯の画素が無く、予測帯では線の 6px 上（信頼帯の外）に α 0.15 の系列の色の画素があり、信頼帯では 3px 上だけにあること、非アクティブの系列には無いこと、`tls` では描かないこと、`ols_fixed` の信頼帯が x = 0 に向けて細くなること、帯の上に線が不透明に描かれること。`tests/js/test_smoothmenu.py` で表題の文、要求の形、切片の検査、方式ごとの区画、方式を替えても係数・帯・切片が残ること、切片の Enter と `Apply`。`tests/js/test_fithover.py` でホバーの行（日時の `/ 日`・Duration の `/ 秒`、`p: < 1e-16`）と 20px 以内の一番近い線。E2E（`tests/e2e/test_smooth_lines.py`）で、y = 2x + 1 + 雑音の 2,000 行・2 色で、直線（最小二乗）を選ぶと `/api/plot` の本文の `smooth` が `{"method": "ols", "coef": "pearson"}` で、メニューに相関係数・帯の区画が出て、帯を予測帯にすると `/api/plot` が走らずに塗った画素が増え、線の 5px 上で `傾き: 2.00…`（±0.01）・`切片`・`r`・`R²`・`p: < 1e-16`・`n` が出て、GCV に戻すと区画が消えること、日時の X では傾きに `/ 日` が付き切片が出ないこと。
+- 受け入れ条件の言い直し：Issue の「自由度 10⁶ の `statistics.NormalDist` と比べて絶対誤差 1e-12」は、t 分布（ν = 10⁶）と正規分布の差がおよそ φ(t)(t³ + t) / (4ν) ≈ 1e-7 あるため、そのままでは成り立たない。正規分布にこの 1/ν の項を足した値（残りの 1/ν² の項は 1e-13 以下）と絶対誤差 1e-12、分位点は同じ項を足した正規の分位点と相対 1e-10 で比べた（大きな自由度での分布関数の精度を、独立な参照で同じ許容誤差で確かめるという意図は同じ）。
 
 ### 点を結ぶ線（2026-11-13 決定・実装。Issue #149。2026-11-16 にカテゴリの X と同じ X の扱いを足した：Issue #192。計測は「点を結ぶ線の集約」）
 
@@ -2093,7 +2124,7 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
 
 グラフの画面で描画設定を JSON のファイルに保存し、起動時の選択の画面でそのファイルを開くと、データを Load して同じ描画設定で描く（Tableau の `.twb`、JMP のスクリプトに当たる）。undo/redo とお気に入りはページを開いている間だけなので、再起動や `New` の後に同じグラフを作るには、置き場・メニュー・軸・フィルタを手で設定し直すしかなかったため。
 
-- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（10。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 6 で `source.flags` を足した（Issue #387）。版 7 で `source.flags` の要素に `kind` と `labels` を足し、`op` と `value` を広げた（Issue #403）。版 8 で `source.flags` に式のフラグ（`kind: "expression"`）を足した（Issue #404）。版 9 で `settings.options.histogram` を足した（Issue #459）。版 10 で `source.flags` に範囲選択のフラグ（`kind: "selection"`）を足した（Issue #464）。版 1〜9 のファイルは `These drawing settings cannot be read (version <N>; this ddviz reads version 10).` で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
+- 形式（`src/ddviz/shared/drawfile.py`）：UTF-8 の JSON。キーは `format`（`"ddviz-draw-settings"`）、`version`（11。形式を変えるたびに 1 ずつ上げる。0.x なので古い版を読み替える処理は作らない。版 2 で `source.join` を足した（Issue #345）。版 3 で `source.join` に `columns` と `same_names` を足した（Issue #358）。版 4 で `same_names` に `"skip_equal"` を足した（Issue #359）。版 5 で `same_names` から `"rename"` を無くし、`columns` がリストのときは `null` にした（Issue #378）。版 6 で `source.flags` を足した（Issue #387）。版 7 で `source.flags` の要素に `kind` と `labels` を足し、`op` と `value` を広げた（Issue #403）。版 8 で `source.flags` に式のフラグ（`kind: "expression"`）を足した（Issue #404）。版 9 で `settings.options.histogram` を足した（Issue #459）。版 10 で `source.flags` に範囲選択のフラグ（`kind: "selection"`）を足した（Issue #464）。版 11 で `settings.options.smoothing` に `intercept`・`coef`・`band` を足した（Issue #462）。版 1〜10 のファイルは `These drawing settings cannot be read (version <N>; this ddviz reads version 11).` で断る）、`app_version`、`saved_at`（ローカルの時刻帯付きの ISO 8601、秒まで）、`source`、`columns`、`settings`。
   - `source.paths`：Load した入力の絶対パス（`create_app` の `data_paths` の順。サーバーの `Source.paths` を `Path.absolute()` で絶対にしたもの）。`source.recursive`：`create_app` の `recursive`。
   - `source.relative`：JSON のあるフォルダから各パスへの相対パス（`relative_paths`。上へは `..`）。1 つでも別のドライブ・ルートにあれば全体を `null`。Windows のパスは大文字小文字を区別せずに比べる。ブラウザのダウンロードでは保存先が分からないので常に `null`。
   - `source.join`（Issue #345）：横の結合（「横の結合」）の定義。結合していなければ `null`。結合していれば `{paths, recursive, relative, kind, keys, columns, same_names}`（`columns`・`same_names` は Issue #358）。理由：結合が残らないと、開き直したときに結合した列が今の照合の規則で「データに無い列」として外れ、再起動や `New` の後に同じグラフを作り直せないため（ユーザー判断）。
@@ -3732,6 +3763,24 @@ GPU の無い WebView2 で、凡例のクリックとパンが遅かった（#39
 - ピークは (b) が平均 2,128 MiB、(a) が 2,032 MiB で、差は +5%（95 MiB）。ヒストグラムの段のグループは セル × 水準 × ビン（ここでは 50）と少なく、点のビンの集約（25M 行ずつの区切り。「行を区切ったビン集約」）のピークを超えない。
 - 時間は同じ PC で別の作業者が動いていたため揺れが大きい（この前に同じ条件で 1 回ずつ測った値は (a) 2.84〜2.96s、(b) 3.45〜5.69s、段 0.63〜1.14s。そのときは子のピークを取り損ねたので表に載せない）。合否の閾値は設けない（Issue #459）。
 - スクリプトは `tmp/issue-459/`（作業後に削除）。
+
+### 平滑線の直線の集約（2026-12-04。Issue #462）
+
+「平滑線の直線」の集約の時間とピーク。
+
+- データ：「平滑線の試作と集約」と同じ構成の 1 億行（x はガンマ分布（形 2、尺度 1）、y は正規乱数の float64、color は 5 水準の文字列。3 列を 10 ファイル（1 ファイル 1,000 万行、1 行グループ 100 万行）、計 1.5GB）。
+- 条件：X に x、Y に y、Color に color（1 パネル × 5 系列、1 本あたり約 2,000 万行）、点と平滑線。`ScatterSpec` を直接作って `aggregate`（描画領域 1200 × 900、ホバーは x、y、color）。方式は `ols`、係数は (a) Pearson、(b) Spearman。(a) と (b) を交互に 3 回ずつ。計測ごとに別プロセスで、uv のランチャーを含むプロセスツリーの RSS を 50ms ごとに合計し、物理メモリの半分を超えるか空きが 1.5GiB を切ったら kill する（下の表の計測で kill は 0 回）。時間は子の中の `aggregate` 全体と、平滑線の段（段 `smooth` から次の段 `bins` まで）。ピークは子のプロセスのピークワーキングセット（`K32GetProcessMemoryInfo`）と、ツリーの合計のピーク。Windows 11、AMD Ryzen 5 7600X3D（12 論理コア）、物理メモリ 31GiB（計測の間、同じ PC の別の作業者のため空きは約 10GiB）、polars 2.1.0。
+
+| ケース | 時間 (s) | 平滑線の段 (s) | 子のピーク (MiB) | ツリーのピーク (MiB) |
+| --- | --- | --- | --- | --- |
+| (a) Pearson | 6.03 / 5.06 / 5.60 | 2.15 / 2.08 / 2.07 | 2,237 / 2,662 / 2,543 | 2,216 / 2,696 / 2,560 |
+| (b) Spearman | 24.77 / 19.51 / 23.16 | 20.91 / 16.50 / 19.60 | 5,775 / 5,916 / 5,540 | 5,808 / 5,950 / 5,563 |
+
+- 5 本の線の行数の和は 1 億、点のビンは 975,769 で、両方とも毎回同じ値（r と ρ も同じ）。
+- (a) の段は、行数と平均・最小・最大を求める走査と、平均を結合して中心化した和を求める走査の 2 回。点のビンの集約（約 2.1〜2.3s）と同じくらいで、ピークは点の集約のピークを超えない。
+- (b) は (a) より段が平均 17.0s 長く（19.0s 対 2.1s）、ピークは約 3.2GB 高い。順位の段は、約 2,500 万行ずつ（`ddviz.compute.regress.RANK_ROWS_PER_PASS`。ここでは 1 本ずつ）5 回読み、線ごとに `rank("average")` を付けて numpy で和を取る。Issue の形（全行を 1 つの問い合わせで `rank("average").over(セル, 系列)`）と、`group_by` の `agg` の中で順位を付ける形は、どちらも 8.6GB を超えたところで空きメモリの監視で kill された（`agg` の形は順位の式を和ごとに 6 回求めていた）。1 本 2,000 万行だけを読んで順位を付けると、`agg` の形で 6.1GB、線を取り出して順位を 1 回ずつ付ける形で 3.2GB だった。1 本の線がそれより多い行を持つと、その線は 1 回で読むので、ピークは行数に比例して上がる（Issue の決定どおり、重い場合のコストは受け入れる。合否の閾値は設けない）。
+- 最初の 1 回（(a) 3 回と、`over` の形の (b) 3 回。(b) はすべて kill）の (a) は 6.08 / 5.96 / 5.79s、段 2.03 / 2.14 / 2.26s、ツリーのピーク 2,507 / 2,457 / 2,804 MiB で、表と同じくらい。
+- スクリプトは `tmp/issue-462/`（作業後に削除）。
 
 ### フィルタ後の水準を求める段の集約（2026-11-18。Issue #283）
 

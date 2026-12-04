@@ -57,6 +57,12 @@ HIST_BINS_MIN = 2
 HIST_BINS_MAX = 1000
 # Axes the histograms count (`Histogram.axis`).
 HIST_AXES = ("x", "y")
+# Methods of the smoothing lines that fit a straight line to the rows
+# (`ddviz.compute.regress`): least squares, least squares through a fixed
+# intercept, orthogonal regression.
+LINE_METHODS = ("ols", "ols_fixed", "tls")
+# Coefficients of correlation of a straight line (`Smoothing.coef`).
+COEFS = ("pearson", "spearman")
 
 
 class FilteredLevelsError(ValueError):
@@ -149,11 +155,23 @@ class Smoothing:
     frac : float
         For lowess, the part of the rows each local fit uses, above 0 and
         at most 1.
+    intercept : float
+        For ``"ols_fixed"``, the intercept the line goes through at x = 0.
+    coef : str
+        For a straight line (`LINE_METHODS`), its coefficient of
+        correlation: ``"pearson"`` or ``"spearman"`` (`COEFS`).
+
+    The methods of `LINE_METHODS` fit a straight line to the rows
+    themselves (`ddviz.compute.regress`): ``"ols"`` (least squares),
+    ``"ols_fixed"`` (least squares through ``intercept``) and ``"tls"``
+    (orthogonal regression).
     """
 
     method: str = "gcv"
     p: float | None = None
     frac: float = 2 / 3
+    intercept: float = 0.0
+    coef: str = "pearson"
 
 
 @dataclass(frozen=True)
@@ -169,11 +187,17 @@ class Smooths:
         ``[row, col, series, xs, ys]``, where ``row`` and ``col`` index the
         drawn facet levels, and ``xs`` and ``ys`` are the points of the
         line, increasing in x.
+    fits : list of list
+        For a straight line (`LINE_METHODS`), what was fitted per facet
+        cell and series with a line: ``[row, col, series, fit]``, where
+        ``fit`` is the dict of `ddviz.compute.regress.fit_values`; empty for
+        the other methods.
     """
 
     x: str
     y: str
     lines: list[list]
+    fits: list[list] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

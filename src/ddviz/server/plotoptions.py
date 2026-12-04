@@ -9,10 +9,12 @@ from itertools import pairwise
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
+    COEFS,
     HIST_AXES,
     HIST_BINS_MAX,
     HIST_BINS_MIN,
     LINE_AGGREGATIONS,
+    LINE_METHODS,
     Binning,
     Histogram,
     RefStat,
@@ -26,8 +28,10 @@ COLOR_BINS_MIN = 2
 # The largest integer JavaScript holds exactly (``Number.MAX_SAFE_INTEGER``),
 # so that the page and the server take the same numbers of intervals.
 MAX_SAFE_INTEGER = 2**53 - 1
-# Methods of the smoothing lines (`ddviz.compute.smooth`).
-SMOOTH_METHODS = ("gcv", "csaps", "lowess")
+# Methods of the smoothing lines: curves fitted to the binned rows
+# (`ddviz.compute.smooth`), then the straight lines fitted to the rows
+# (`ddviz.shared.scatter.LINE_METHODS`, `ddviz.compute.regress`).
+SMOOTH_METHODS = ("gcv", "csaps", "lowess", *LINE_METHODS)
 # Sizes in pixels the markers can take: the shapes of the symbol levels, or
 # the circles without a symbol.
 SHAPE_SIZES = (3, 5, 7, 9, 11, 15)
@@ -471,8 +475,11 @@ def parse_smoothing(raw: dict | None) -> Smoothing | None:
     Parameters
     ----------
     raw : dict or None
-        ``{"method": "gcv"}``, ``{"method": "csaps", "p": float | None}``
-        or ``{"method": "lowess", "frac": float}``; None for the default.
+        ``{"method": "gcv"}``, ``{"method": "csaps", "p": float | None}``,
+        ``{"method": "lowess", "frac": float}``, ``{"method": "ols" |
+        "tls", "coef": str}`` or ``{"method": "ols_fixed", "intercept":
+        float, "coef": str}`` (``coef`` ``"pearson"``, the default, or
+        ``"spearman"``); None for the default.
 
     Returns
     -------
@@ -482,23 +489,46 @@ def parse_smoothing(raw: dict | None) -> Smoothing | None:
     Raises
     ------
     ValueError
-        When `raw` has another form, ``p`` is not from 0 to 1 or ``frac``
-        not above 0 and at most 1.
+        When `raw` has another form, ``p`` is not from 0 to 1, ``frac``
+        not above 0 and at most 1, ``intercept`` not a finite number or
+        ``coef`` another value.
     """
     if raw is None:
         return None
     if not isinstance(raw, dict) or raw.get("method") not in SMOOTH_METHODS:
         raise ValueError(f"smooth needs a method in {SMOOTH_METHODS}: {raw}")
     method = raw["method"]
-    allowed = {"gcv": set(), "csaps": {"p"}, "lowess": {"frac"}}[method]
+    allowed = {
+        "gcv": set(),
+        "csaps": {"p"},
+        "lowess": {"frac"},
+        "ols": {"coef"},
+        "ols_fixed": {"intercept", "coef"},
+        "tls": {"coef"},
+    }[method]
     if not set(raw) - {"method"} <= allowed:
         raise ValueError(f"{method} takes only {sorted(allowed)}: {raw}")
+    if method in LINE_METHODS:
+        return _line_smoothing(raw)
     p, frac = raw.get("p"), raw.get("frac", Smoothing.frac)
     if p is not None and not (_finite_number(p) and 0 <= p <= 1):
         raise ValueError(f"p is from 0 to 1 or null: {p}")
     if not (_finite_number(frac) and 0 < frac <= 1):
         raise ValueError(f"frac is above 0 and at most 1: {frac}")
     return Smoothing(method, None if p is None else float(p), float(frac))
+
+
+def _line_smoothing(raw: dict) -> Smoothing:
+    """Return the smoothing of a straight line (`parse_smoothing`), its keys known to be its method's."""
+    coef = raw.get("coef", Smoothing.coef)
+    if coef not in COEFS:
+        raise ValueError(f"coef is one of {COEFS}: {coef!r}")
+    intercept = Smoothing.intercept
+    if raw["method"] == "ols_fixed":
+        intercept = raw.get("intercept")
+        if not _finite_number(intercept):
+            raise ValueError(f"ols_fixed needs a finite number as intercept: {raw}")
+    return Smoothing(raw["method"], intercept=float(intercept), coef=coef)
 
 
 def parse_histogram(raw: object) -> Histogram | None:
