@@ -54,6 +54,12 @@ export function hasLinePair(encoding, numeric) {
   return encoding.x.length > 0 && encoding.y.some(isNumeric);
 }
 
+// Whether the graph has a numeric x column (a temporal column is), whose
+// figure of X alone can draw the ECDF (`ddviz.server.plan.scatter_spec`).
+export function hasNumericX(encoding, numeric) {
+  return encoding.x.some((name) => numeric.get(name) !== false);
+}
+
 // Whether the graph's panels can have histograms: an x column, of any kind
 // (`ddviz.server.plan.has_hist_pair`), behind the points of a y column or
 // alone (`histOnly`). The one band and a graph of Y alone have none.

@@ -317,14 +317,16 @@ SETTINGS_SHAPE = {
             "coef": _OneOf(("pearson", "spearman")),
             "band": _OneOf(("none", "prediction", "confidence")),
         },
-        # `AXES`, `STATS` and `FRONTS` of ``static/js/histmenu.js``, whose
-        # text the icon shows; the server checks the bins
-        # (`ddviz.server.plotoptions.parse_histogram`).
+        # `AXES`, `STATS`, `FRONTS`, `KINDS` and `MULTIPLES` of
+        # ``static/js/histmenu.js``, whose text the icon shows; the server
+        # checks the bins (`ddviz.server.plotoptions.parse_histogram`).
         "histogram": {
             "axis": _OneOf(("x", "y")),
             "bins": _ANY,
-            "stat": _OneOf(("ratio", "count")),
+            "stat": _OneOf(("ratio", "ratio_panel", "count")),
             "front": _OneOf(("points", "hist")),
+            "kind": _OneOf(("hist", "ecdf")),
+            "multiple": _OneOf(("layer", "stack", "dodge", "fill")),
         },
         "shapeSize": _OPTIONAL_NUMBER,
         "lineWidth": _OPTIONAL_NUMBER,

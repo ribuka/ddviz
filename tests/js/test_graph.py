@@ -9,6 +9,8 @@ from playwright.sync_api import Page
 
 from ddviz.server import plan
 from ddviz.server.encoding import Encoding
+from ddviz.server.plotoptions import PlotOptions
+from ddviz.shared.scatter import Histogram
 
 pytestmark = pytest.mark.js
 
@@ -63,6 +65,29 @@ def test_the_judgements_match_the_server(js_page: Page) -> None:
     # X alone, of any kind, is drawn as the histograms; X and Y and Y alone are not.
     only = {str(p): r[1:3] for p, r in zip(pairs, result, strict=True) if p[0]}
     assert only == {str(p): [not p[1], True] for p in pairs if p[0]}
+
+
+def test_the_ecdf_needs_a_numeric_x_as_on_the_server(js_page: Page) -> None:
+    """The ECDF of X alone needs a numeric x column: `hasNumericX` tells the figures of X alone whose ECDF the server counts (`plan.scatter_spec`), with a numeric x column, beside a categorical one too (Issue #476)."""
+    xs = [["n"], ["c"], ["u"], ["c", "n"]]
+    found = js_page.evaluate(
+        """async ({ xs, numeric }) => {
+          const { hasNumericX } = await import("/static/js/graph.js");
+          const map = new Map(Object.entries(numeric));
+          return xs.map((x) => hasNumericX({ x, y: [] }, map));
+        }""",
+        {"xs": xs, "numeric": NUMERIC},
+    )
+    files = {c: [f"{c}.parquet"] for c in ("n", "c", "u")}
+    options = PlotOptions(histogram=Histogram("x", 10, "ecdf"))
+    expected = [
+        plan.scatter_spec(
+            Encoding(x=tuple(x)), files, 400, 300, ["#000000"], numeric=NUMERIC, options=options
+        ).hist.kind
+        == "ecdf"
+        for x in xs
+    ]
+    assert found == expected == [True, False, True, True]
 
 
 def test_drawn_roles_change_with_any_role(js_page: Page) -> None:

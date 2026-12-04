@@ -18,6 +18,7 @@ from ddviz.server.plan import (
 )
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.scatter import (
+    ECDF_BINS,
     HIST_AXIS,
     LINE_WIDTH,
     ONE_BAND,
@@ -517,6 +518,31 @@ def test_the_histograms_of_x_alone_count_x_along_the_counts_axis() -> None:
     assert spec.hist_pairs() == {("a", HIST_AXIS), ("g", HIST_AXIS)}
     assert not spec.draws_points("a", HIST_AXIS)
     assert "hist axis" not in " ".join(spec.hover)
+
+
+@pytest.mark.parametrize(
+    ("encoding", "expected"),
+    [
+        # X alone, numeric (or numeric beside categorical): 1000 bins.
+        (Encoding(x=("a",)), Histogram("x", ECDF_BINS, "ecdf")),
+        (Encoding(x=("a", "g")), Histogram("x", ECDF_BINS, "ecdf")),
+        # A categorical x alone draws the histograms in the bins set.
+        (Encoding(x=("g",)), Histogram("x", 25, "hist")),
+        # X and Y: the histograms behind the points, in the bins set.
+        (Encoding(x=("a",), y=("b",), elements=("hist",)), Histogram("y", 25, "hist")),
+    ],
+)
+def test_the_ecdf_of_x_alone_counts_a_numeric_x_in_1000_bins(
+    encoding: Encoding, expected: Histogram
+) -> None:
+    """An ECDF asked for is counted in `ECDF_BINS` by a figure of X alone with a numeric x column; a categorical x alone and X and Y draw the histograms in the bins set (Issue #476)."""
+    files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
+    numeric = {"g": False, "a": True, "b": True}
+    options = PlotOptions(histogram=Histogram("y", 25, "ecdf"))
+    spec = scatter_spec(
+        encoding, files, 400, 300, ["#000000"], numeric=numeric, options=options
+    )
+    assert spec.hist == expected
 
 
 @pytest.mark.parametrize(

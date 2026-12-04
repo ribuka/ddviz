@@ -2184,7 +2184,12 @@ def test_a_graph_of_x_alone_draws_its_histograms(client: TestClient) -> None:
     assert meta["rows"] == sum(map(sum, counts))
     top = max(map(max, counts))
     ratio = max(max(c) / sum(c) * 100 for c in counts)
-    assert meta["hist_max"] == pytest.approx({"count": top, "ratio": ratio})
+    # One panel: every color level's rows are the panel's (Issue #476).
+    ratio_panel = top / sum(map(sum, counts)) * 100
+    assert meta["hist_max"] == pytest.approx(
+        {"count": top, "ratio": ratio, "ratio_panel": ratio_panel}
+    )
+    assert meta["hist_kind"] == "hist"
     yaxis = body["figure"]["layout"]["yaxis"]
     assert yaxis["range"] == pytest.approx([0, top * 1.05])
     assert yaxis["fixedrange"] is True

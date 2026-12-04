@@ -82,8 +82,8 @@ export class ElementBar {
     this.lineText = null;
     // How the smoothing lines are fitted, shown in their icon's title.
     this.smoothText = "";
-    // How the histograms are drawn ({axis, bins, stat, front}), shown in their
-    // icon's title; null for nothing shown.
+    // How the histograms are drawn ({axis, bins, stat, front, kind,
+    // multiple}), shown in their icon's title; null for nothing shown.
     this.histogram = null;
     // Size of the markers of the graph drawn, shown in the points' icon's
     // title; null while none is drawn, when the icon has no menu.
@@ -220,8 +220,8 @@ export class ElementBar {
     this.render();
   }
 
-  // Shows how the histograms are drawn ({axis, bins, stat, front}) in their
-  // icon's title.
+  // Shows how the histograms are drawn ({axis, bins, stat, front, kind,
+  // multiple}) in their icon's title.
   setHistogram(histogram) {
     this.histogram = histogram;
     this.render();
@@ -255,7 +255,7 @@ export class ElementBar {
     if (element.name === "smooth") return { text: this.smoothText, menu: "。右クリックで方式を選ぶ" };
     if (element.name === "hist") {
       const text = this.histogram ? histogramText(this.histogram, this.histOnly) : "";
-      return { text, menu: this.histOnly ? "。右クリックでビンと高さを選ぶ" : "。右クリックで軸とビンを選ぶ" };
+      return { text, menu: this.histOnly ? "。右クリックで種類・重ね方・高さを選ぶ" : "。右クリックで軸とビンを選ぶ" };
     }
     if (element.name === "points" && this.pointsMenu()) {
       return { text: this.pointsText, menu: "。右クリックで大きさを変える" };

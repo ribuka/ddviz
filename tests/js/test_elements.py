@@ -30,7 +30,7 @@ def _bar(page: Page) -> None:
             none,
             () => { window.menus += 1; },
           );
-          window.bar.setHistogram({ axis: "y", bins: 10, stat: "ratio" });
+          window.bar.setHistogram({ axis: "y", bins: 10, stat: "ratio", front: "points", kind: "hist", multiple: "layer" });
           window.bar.allow(both);
           window.bar.toggle({ name: "smooth", drawn: true });
           window.sent = [];
@@ -87,7 +87,7 @@ def test_the_histograms_icon_stays_pressed_and_the_others_cannot_be_pressed(js_p
         "smooth": True,
         "hist": False,
     }
-    assert icons["hist"]["title"] == "ヒストグラム（10 ビン、ratio）（ほかに描く要素がないので外せない）。右クリックでビンと高さを選ぶ"
+    assert icons["hist"]["title"] == "ヒストグラム（10 ビン、ratio）（ほかに描く要素がないので外せない）。右クリックで種類・重ね方・高さを選ぶ"
     assert icons["points"]["title"] == "点（Y に列を置くと描ける）"
     assert icons["smooth"]["title"] == "平滑線（X と Y に数値の列を置くと描ける）"
     js_page.locator('[data-element="hist"]').click()

@@ -10,7 +10,14 @@ import polars as pl
 import pytest
 
 from ddviz.compute.aggregate import Aggregation, aggregate
-from ddviz.shared.scatter import HIST_AXIS, Filter, Histogram, ScatterSpec, View
+from ddviz.shared.scatter import (
+    ECDF_BINS,
+    HIST_AXIS,
+    Filter,
+    Histogram,
+    ScatterSpec,
+    View,
+)
 
 N = 4000
 LEVELS = ["a", "b", "c"]
@@ -216,6 +223,19 @@ def test_the_histograms_of_x_alone_count_its_rows_as_numpy(
     bounds = list(agg.x_auto[0])
     assert by_cell(agg) == expected(drawn(frame, y=None), "x", bounds, 10)
     assert agg.bins.height == 0
+
+
+def test_the_ecdf_of_x_alone_counts_1000_bins_as_numpy(
+    spec: ScatterSpec, frame: pl.DataFrame
+) -> None:
+    """The ECDF of x alone counts each Group X level and color level in `ECDF_BINS` bins over the automatic range, as numpy's histogram (Issue #476)."""
+    agg = aggregate(hist_only(spec, hist=Histogram("x", ECDF_BINS, "ecdf")))
+    (pair,) = agg.hists
+    bounds = list(agg.x_auto[0])
+    assert pair.edges == pytest.approx(np.linspace(*bounds, ECDF_BINS + 1).tolist())
+    found = expected(drawn(frame, y=None), "x", bounds, ECDF_BINS)
+    assert by_cell(agg) == found
+    assert sum(map(sum, found.values())) == drawn(frame, y=None).height
 
 
 def test_the_histograms_of_a_categorical_x_alone_count_its_levels(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -18,12 +19,14 @@ from ddviz.server.figure import (
     FigureMeta,
     build_figure,
     count_range,
+    hist_max,
 )
 from ddviz.shared.manifest import IMAGES, PlotManifest
 from ddviz.shared.scatter import (
     HIST_AXIS,
     ONE_BAND,
     Histogram,
+    Hists,
     RefStat,
     ScatterSpec,
     View,
@@ -239,6 +242,22 @@ def test_the_counts_axes_of_every_panel_take_the_largest_bar_found_once(
     for panel in meta["panels"]:
         axis = layout[f"yaxis{panel['yaxis'][1:]}"]
         assert (axis["range"], axis["fixedrange"]) == (top, True)
+
+
+def test_the_largest_bars_of_each_height() -> None:
+    """The largest bar in counts, in percentages of its panel and level, and in percentages of every level of its panel (Issue #476)."""
+    # Cell (0, 0): levels 0 and 1, 10 + 30 rows; cell (0, 1): level 0 alone.
+    pair = Hists(
+        x="x",
+        y=HIST_AXIS,
+        axis="x",
+        edges=[0.0, 1.0, 2.0],
+        levels=None,
+        counts=[[0, 0, 0, [6, 4]], [0, 0, 1, [3, 27]], [0, 1, 0, [1, 1]]],
+    )
+    other = replace(pair, x="y", counts=[[0, 0, 0, [0, 0]]])
+    found = hist_max(SimpleNamespace(hists=[pair, other]))
+    assert found == pytest.approx({"count": 27, "ratio": 90, "ratio_panel": 67.5})
 
 
 def test_every_panel_is_framed_on_a_gray_figure(

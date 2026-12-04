@@ -64,6 +64,12 @@ HIST_BINS_MIN = 2
 HIST_BINS_MAX = 1000
 # Axes the histograms count (`Histogram.axis`).
 HIST_AXES = ("x", "y")
+# Kinds of a figure of X alone (`Histogram.kind`): the histograms, or the
+# empirical cumulative distributions (ECDF) of their x columns.
+HIST_KINDS = ("hist", "ecdf")
+# Bins an ECDF counts over a numeric x column's automatic range, whatever
+# number of bins the histograms take: finer than a panel's pixels.
+ECDF_BINS = 1000
 # Methods of the smoothing lines that fit a straight line to the rows
 # (`ddviz.compute.regress`): least squares, least squares through a fixed
 # intercept, orthogonal regression.
@@ -218,12 +224,17 @@ class Histogram:
         counted.
     bins : int
         Bins of equal width over the column's automatic range, for a
-        numeric column (`HIST_BINS_MIN` to `HIST_BINS_MAX`); a categorical
-        one counts each of its levels instead.
+        numeric column (`HIST_BINS_MIN` to `HIST_BINS_MAX`, `ECDF_BINS` for
+        an ECDF); a categorical one counts each of its levels instead.
+    kind : str
+        ``"hist"`` or ``"ecdf"`` (`HIST_KINDS`): what the page draws of the
+        counts. ``"ecdf"`` only in a figure of X alone with a numeric x
+        column (`ddviz.server.plan.scatter_spec`).
     """
 
     axis: str = "x"
     bins: int = HIST_BINS
+    kind: str = "hist"
 
 
 @dataclass(frozen=True)
