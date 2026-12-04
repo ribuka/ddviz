@@ -6,6 +6,7 @@
 import { BracketLayer } from "./brackets.js";
 import { attachIndent } from "./codeindent.js";
 import { FlagHelp } from "./flaghelp.js";
+import { sendFlag } from "./flagsend.js";
 import { errorText } from "./notice.js";
 import { keyTaken } from "./undo.js";
 
@@ -247,21 +248,15 @@ export class FlagExpressionDialog {
     this.update();
     this.error.textContent = "";
     try {
-      const response = await fetch("/api/flags/expression", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      await sendFlag({
+        dialog: this.dialog,
+        path: "/api/flags/expression",
         body: JSON.stringify({ expr: this.field.value, name: this.name.value }),
+        error: this.error,
+        isCurrent: () => mine === this.generation,
+        made: async (response) => (await response.json()).name,
+        created: (made) => this.created(made),
       });
-      if (mine !== this.generation) return;
-      if (!response.ok) {
-        this.error.textContent = errorText(await response.text(), response.status);
-        return;
-      }
-      const made = (await response.json()).name;
-      this.dialog.close();
-      await this.created(made);
-    } catch (error) {
-      if (mine === this.generation) this.error.textContent = error.message;
     } finally {
       this.sending = false;
       this.answered();
