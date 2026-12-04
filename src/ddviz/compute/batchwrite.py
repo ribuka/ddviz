@@ -94,7 +94,10 @@ def _means(task: PlotDataTask, rows: int) -> dict[str, float]:
     """Return the mean bytes of the values of variable size of each column with such values, counted on rows of the input taken evenly, `SAMPLE_ROWS` at most."""
     every = max(1, -(-rows // SAMPLE_ROWS))
     index = pl.int_range(0, rows, every, dtype=pl.get_index_type(), eager=True)
-    found = ColumnReader(task.source, task.parts, task.columns).read(index, measure=True)
+    # A column of the column cache at a time (`_scans`).
+    readers = [ColumnReader(task.source, task.parts, [c]) for c in task.columns if c in task.parts]
+    readers.append(ColumnReader(task.source, {}, [c for c in task.columns if c not in task.parts]))
+    found = [f for r in readers for f in r.read(index, measure=True)]
     return {
         c: float(frame[c].fill_null(0).mean() or 0)
         for frame in found
@@ -194,11 +197,9 @@ def _readers(
     joined = _joined(task)
     others = [c for c in task.columns if c not in task.parts and c not in joined]
     for batch in _batches(plan, cached):
-        yield lambda batch=batch: _gathered(
-            scan_columns({c: task.parts[c] for c in batch}, numbers=False), order
-        )
+        yield lambda batch=batch: _gathered(_scans(task.parts, batch), order)
     for batch in _batches(plan, others):
-        yield lambda batch=batch: _gathered(scan_source(task.source, batch), order)
+        yield lambda batch=batch: _gathered([scan_source(task.source, batch)], order)
     if not joined:
         return
     found = pl.DataFrame([order.alias(INDEX), _map(task, order)])
@@ -209,17 +210,22 @@ def _readers(
         ).drop(INDEX)
 
 
-def _gathered(frame: pl.LazyFrame, rows: pl.Series) -> pl.DataFrame:
-    """Return the rows `rows` of `frame`, every row read at once, in their order.
+def _scans(parts: dict[str, list[str]], columns: list[str]) -> list[pl.LazyFrame]:
+    """Return a scan of the parts of each column of the column cache, read alone (`_gathered`).
 
-    The columns are taken one after another, each read column let go once
-    taken: the values read and those taken are held at once for one column
-    only.
+    Scans read together (side by side in one query, or with
+    `polars.collect_all`) left every later read in the process holding more
+    memory: the commit grew by about 70MB a batch of 256MiB after the 7
+    columns of the column cache were read together, to 4.8GB over 80
+    batches, against 1.8GB without (polars 2.1.0, Windows).
     """
-    columns = frame.collect().get_columns()
-    for i in range(len(columns)):
-        columns[i] = columns[i].gather(rows)
-    return pl.DataFrame(columns)
+    return [scan_columns({c: parts[c]}, numbers=False) for c in columns]
+
+
+def _gathered(frames: list[pl.LazyFrame], rows: pl.Series) -> pl.DataFrame:
+    """Return the rows `rows` of every row of each frame, read one after another, side by side in their order (`_scans`)."""
+    taken = [frame.collect().select(pl.all().gather(rows)) for frame in frames]
+    return pl.concat(taken, how="horizontal")
 
 
 def _right_reader(joined: JoinedFiles) -> ReadRight:
@@ -233,14 +239,11 @@ def _right_reader(joined: JoinedFiles) -> ReadRight:
 
     def read_right(held: list[str], rows: pl.Series) -> pl.DataFrame:
         """Return the joined table's rows `rows` of the columns `held`, the row index first."""
-        cached = {c: joined.parts[c] for c in held if c in joined.parts}
+        frames = _scans(joined.parts, [c for c in held if c in joined.parts])
         others = [c for c in held if c not in joined.parts]
-        frames = []
-        if cached:
-            frames.append(scan_columns(cached, numbers=False))
         if others:
             frames.append(scan_source(joined.source, others))
-        found = _gathered(pl.concat(frames, how="horizontal"), rows)
+        found = _gathered(frames, rows)
         return pl.concat([rows.alias(INDEX).to_frame(), found], how="horizontal")
 
     return read_right
@@ -357,16 +360,16 @@ def _tables(
 ) -> Iterator[pl.DataFrame]:
     """Yield the table of each chunk of the file: the row index, then the columns, from the same rows of every batch."""
     name = index_name(task.columns)
-    # Scans made once and read with one query a chunk: a scan of each batch
-    # read alone took about 7 times as long.
+    # Scans made once, each read alone (`_scans`): a scan made again for
+    # each chunk took about 25% longer.
     scans = [pl.scan_parquet(f) for f in files]
     start = 0
     for rows in chunks:
-        values = pl.concat([s.slice(start, rows) for s in scans], how="horizontal").collect()
-        index = order.slice(start, rows).alias(name).to_frame()
+        parts = [order.slice(start, rows).alias(name).to_frame()]
+        parts += [s.slice(start, rows).collect() for s in scans]
         # Columns picked by name keep their chunks.
-        table = pl.concat([index, values], how="horizontal")[[name, *task.columns]]
-        del values
+        table = pl.concat(parts, how="horizontal")[[name, *task.columns]]
+        del parts
         yield table
         del table
         start += rows
