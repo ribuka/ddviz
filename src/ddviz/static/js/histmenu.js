@@ -24,10 +24,13 @@ export const BINS_ERROR = `${HIST_BINS_MIN} 以上 ${HIST_BINS_MAX} 以下の整
 const popup = new Popup();
 
 // Returns the text of a histogram's settings ({axis, bins, stat}), as the
-// icon's title shows them: "X、10 ビン、ratio".
-export function histogramText(histogram) {
+// icon's title shows them: "X、10 ビン、ratio"; without the axis in a figure
+// of X alone (`histOnly`), which counts X whatever is set: "10 ビン、ratio".
+export function histogramText(histogram, histOnly = false) {
+  const rest = `${histogram.bins} ビン、${histogram.stat}`;
+  if (histOnly) return rest;
   const axis = AXES.find(([key]) => key === histogram.axis)[1];
-  return `${axis}、${histogram.bins} ビン、${histogram.stat}`;
+  return `${axis}、${rest}`;
 }
 
 // Returns the number of bins of a text, or null when it is not an integer
@@ -42,8 +45,8 @@ export function parseHistBins(text) {
 
 // Opens the menu at a right click. `histogram` is the current one
 // ({axis, bins, stat}); `onPick` gets the histogram picked, only when it
-// changes.
-export function openHistMenu(event, histogram, onPick) {
+// changes. A figure of X alone (`histOnly`) has no axis to pick: it counts X.
+export function openHistMenu(event, histogram, onPick, histOnly = false) {
   const menu = document.createElement("div");
   menu.className = "scale-menu";
   const pick = (changes) => {
@@ -52,9 +55,11 @@ export function openHistMenu(event, histogram, onPick) {
     if (Object.keys(changes).some((key) => next[key] !== histogram[key])) onPick(next);
   };
   const heading = (text) => menu.append(menuHeading(text));
-  heading("ヒストグラムの軸");
-  for (const [axis, text] of AXES) {
-    menu.append(menuItem(text, () => pick({ axis }), { checked: histogram.axis === axis }));
+  if (!histOnly) {
+    heading("ヒストグラムの軸");
+    for (const [axis, text] of AXES) {
+      menu.append(menuItem(text, () => pick({ axis }), { checked: histogram.axis === axis }));
+    }
   }
   heading("ビンの数");
   menu.append(

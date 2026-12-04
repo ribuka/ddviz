@@ -23,11 +23,13 @@ export function sameSize(a, b) {
 
 // Returns what the coordinates of the axis column `index` of `role` of
 // `meta` mean: its scale, temporal kind, and the levels of a categorical
-// axis (the order of its bands), or the one band of a figure without x.
+// axis (the order of its bands), or the one band of a figure without x, or
+// the counts' axis of a figure of X alone.
 export function axisCoordinates(meta, role, index) {
   const column = meta[`${role}_columns`][index];
   return JSON.stringify([
     role === "x" && meta.one_band,
+    role === "y" && Boolean(meta.hist_only),
     meta[`${role}_log`][index],
     meta.temporal?.[column] ?? null,
     meta.axis_levels?.[column] ?? null,
@@ -66,12 +68,16 @@ export function sameRanges(a, b) {
 
 // Returns the ranges on screen (plotly's graph div `gd`) of each x and y
 // column of a result, as numbers (a date axis holds dates), ascending on a
-// reversed axis too: the panels of one column share them (`matches`).
+// reversed axis too: the panels of one column share them (`matches`). The
+// counts' axis of a figure of X alone, which no zoom moves and the page
+// sets for the height of the bars (hist.js), is no range of the data: it
+// is the result's own (`y_ranges`), so that the result covers it.
 export function shownRanges(gd, meta) {
   const full = gd._fullLayout;
+  const shown = (id) => ascending(linearRange(full[axisKey(id)]));
   return {
-    x: meta.x_axes.map((id) => ascending(linearRange(full[axisKey(id)]))),
-    y: meta.y_axes.map((id) => ascending(linearRange(full[axisKey(id)]))),
+    x: meta.x_axes.map(shown),
+    y: meta.hist_only ? meta.y_ranges.map((range) => [...range]) : meta.y_axes.map(shown),
   };
 }
 

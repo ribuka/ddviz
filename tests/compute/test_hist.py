@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from ddviz.compute.aggregate import Aggregation, aggregate
-from ddviz.shared.scatter import Filter, Histogram, ScatterSpec, View
+from ddviz.shared.scatter import HIST_AXIS, Filter, Histogram, ScatterSpec, View
 
 N = 4000
 LEVELS = ["a", "b", "c"]
@@ -67,14 +67,27 @@ def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
     )
 
 
-def drawn(frame: pl.DataFrame, x: str = "x") -> pl.DataFrame:
-    """Return the rows a panel of x and y draws: both on their axes, with a color and a Group X level."""
+def drawn(frame: pl.DataFrame, x: str = "x", y: str | None = "y") -> pl.DataFrame:
+    """Return the rows a panel of x and y draws: both on their axes (x alone without y), with a color and a Group X level."""
     on_x = pl.col(x).is_not_null() if x == "kind" else pl.col(x).is_finite()
+    on_y = pl.lit(True) if y is None else pl.col(y).is_finite()
     return frame.filter(
         on_x,
-        pl.col("y").is_finite(),
+        on_y,
         pl.col("color").is_not_null(),
         pl.col("g").is_not_null(),
+    )
+
+
+def hist_only(spec: ScatterSpec, **changes: object) -> ScatterSpec:
+    """Return `spec` with the histograms of its x alone, along the counts' axis (`HIST_AXIS`), as `ddviz.server.plan.scatter_spec` makes it."""
+    return replace(
+        spec,
+        y=[HIST_AXIS],
+        files={**spec.files, HIST_AXIS: []},
+        points=False,
+        hover=["x"],
+        **changes,
     )
 
 
@@ -191,3 +204,27 @@ def test_no_histograms_without_them(spec: ScatterSpec) -> None:
     stages: list[str] = []
     assert aggregate(replace(spec, hist=None), stages.append).hists == []
     assert "hist" not in stages
+
+
+def test_the_histograms_of_x_alone_count_its_rows_as_numpy(
+    spec: ScatterSpec, frame: pl.DataFrame
+) -> None:
+    """X alone counts the rows of each Group X level and color level on x, whatever their y, and draws no point."""
+    agg = aggregate(hist_only(spec))
+    (pair,) = agg.hists
+    assert (pair.x, pair.y, pair.axis) == ("x", HIST_AXIS, "x")
+    bounds = list(agg.x_auto[0])
+    assert by_cell(agg) == expected(drawn(frame, y=None), "x", bounds, 10)
+    assert agg.bins.height == 0
+
+
+def test_the_histograms_of_a_categorical_x_alone_count_its_levels(
+    spec: ScatterSpec, frame: pl.DataFrame
+) -> None:
+    """A categorical x alone counts the rows of each of its levels."""
+    agg = aggregate(hist_only(spec, x=["kind"], categorical=["kind"]))
+    levels = agg.axis_levels["kind"]
+    rows = drawn(frame, "kind", y=None)
+    for (g, c), counts in by_cell(agg).items():
+        part = rows.filter(pl.col("g") == g, pl.col("color") == c)
+        assert counts == [part.filter(pl.col("kind") == k).height for k in levels]

@@ -31,22 +31,37 @@ def test_the_text_of_the_settings(js_page: Page) -> None:
     texts = js_page.evaluate(
         """async () => {
           const { histogramText } = await import("/static/js/histmenu.js");
-          return [histogramText({ axis: "x", bins: 10, stat: "ratio" }), histogramText({ axis: "y", bins: 25, stat: "count" })];
+          return [
+            histogramText({ axis: "x", bins: 10, stat: "ratio" }),
+            histogramText({ axis: "y", bins: 25, stat: "count" }),
+            histogramText({ axis: "y", bins: 25, stat: "count" }, true),
+          ];
         }"""
     )
-    assert texts == ["X、10 ビン、ratio", "Y、25 ビン、count"]
+    # A figure of X alone counts X whatever is set: no axis (Issue #460).
+    assert texts == ["X、10 ビン、ratio", "Y、25 ビン、count", "25 ビン、count"]
 
 
-def _open(page: Page, histogram: dict) -> None:
-    """Open the menu with `histogram`; `window.picked` gets each histogram passed to `onPick`."""
+def _open(page: Page, histogram: dict, hist_only: bool = False) -> None:
+    """Open the menu with `histogram` (of a figure of X alone with `hist_only`); `window.picked` gets each histogram passed to `onPick`."""
     page.evaluate(
-        """async (histogram) => {
+        """async ([histogram, histOnly]) => {
           const { openHistMenu } = await import("/static/js/histmenu.js");
           window.picked = [];
-          openHistMenu({ clientX: 10, clientY: 10 }, histogram, (h) => window.picked.push(h));
+          openHistMenu({ clientX: 10, clientY: 10 }, histogram, (h) => window.picked.push(h), histOnly);
         }""",
-        histogram,
+        [histogram, hist_only],
     )
+
+
+def test_a_figure_of_x_alone_has_no_axis_to_pick(js_page: Page) -> None:
+    """The menu of a figure of X alone has the bins and the height, without the axis (Issue #460)."""
+    _open(js_page, {**DEFAULT, "axis": "y"}, hist_only=True)
+    menu = js_page.locator(".scale-menu")
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["ビンの数", "高さ"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["ratio"])
+    menu.get_by_text("count", exact=True).click()
+    assert js_page.evaluate("window.picked") == [{"axis": "y", "bins": 10, "stat": "count"}]
 
 
 def test_the_items_check_the_settings_and_pick_another(js_page: Page) -> None:

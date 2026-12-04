@@ -33,15 +33,14 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
     """A failed plot marks the status as an error and opens a toast, and takes its drop back; the next plot clears the mark."""
     page = app_page
     page.route("**/api/plot", fail)
-    place(page, "x", "x")
-    drop(page, "y", "y")
+    # X alone draws its histograms (Issue #460): its plot is the first.
+    drop(page, "x", "x")
 
     status = page.locator("#status")
     expect(status).to_have_text("エラー: 集約に失敗した")
     expect(status).to_have_class("notice-error")
     # The first plot failed: back to the graph before the drop, without a figure.
-    expect(page.locator('.zone[data-role="y"] .chip')).to_have_count(0)
-    expect(page.locator('.zone[data-role="x"] .chip-name')).to_have_text("x")
+    expect(page.locator('.zone[data-role="x"] .chip')).to_have_count(0)
     expect(page.locator("#empty")).to_be_visible()
     icon = status.evaluate("e => getComputedStyle(e, '::before').content")
     assert "!" in icon
@@ -60,7 +59,7 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
     expect(toast).to_have_count(0)
 
     page.unroute("**/api/plot")
-    place(page, "y", "y")
+    place(page, "x", "x")
     expect(status).not_to_have_class("notice-error")
     expect(page.locator("#toasts .toast")).to_have_count(0)
 
@@ -68,8 +67,7 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
 def show_error(page: Page) -> None:
     """Fail a plot so that an error toast opens."""
     page.route("**/api/plot", fail)
-    place(page, "x", "x")
-    drop(page, "y", "y")
+    drop(page, "x", "x")
     expect(page.locator("#toasts .toast")).to_have_count(1)
 
 

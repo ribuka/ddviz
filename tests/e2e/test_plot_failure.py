@@ -227,16 +227,16 @@ def test_first_network_image_failures_and_a_removal(app_page: Page) -> None:  # 
     errors = watch_errors(page)
     status = page.locator("#status")
     expect(page.locator("#columns .column").filter(has_text="month")).to_be_visible()
-    drop(page, "period", "x")
 
-    # The first plot fails: back to the half-built graph and no figure.
+    # The first plot (X alone draws its histograms, Issue #460) fails: back
+    # to the empty graph and no figure.
     page.route("**/api/plot", lambda route: route.abort())
-    drop(page, "y", "y")
+    drop(page, "period", "x")
     expect(status).to_contain_text("描画の要求に失敗した")
-    expect(zone(page, "y").locator(".chip")).to_have_count(0)
-    expect(zone(page, "x").locator(".chip-name")).to_have_text(["period"])
+    expect(zone(page, "x").locator(".chip")).to_have_count(0)
     expect(page.locator("#empty")).to_be_visible()
     page.unroute("**/api/plot")
+    draw(page, "period", "x")
     draw(page, "y", "y")
     expect(status).not_to_have_class("notice-error")
 
@@ -297,10 +297,14 @@ def test_first_network_image_failures_and_a_removal(app_page: Page) -> None:  # 
     expect(status).to_contain_text("図の画像を読み込めなかった")
     page.unroute("**/api/images/*")
 
-    # Removing Y leaves nothing to draw: the figure goes, with no error.
+    # Removing Y leaves X alone, and removing X nothing to draw: the figure
+    # goes, with no error.
     zone(page, "y").locator(".chip-remove").click()
-    expect(page.locator("#empty")).to_be_visible()
     expect(zone(page, "y").locator(".chip")).to_have_count(0)
+    page.wait_for_function(SETTLED)
+    zone(page, "x").locator(".chip-remove").click()
+    expect(page.locator("#empty")).to_be_visible()
+    expect(zone(page, "x").locator(".chip")).to_have_count(0)
     expect(status).not_to_have_class("notice-error")
     # The page logs only the failures this test made: the lost requests and the images.
     assert [e.splitlines()[0] for e in errors] == [

@@ -9,7 +9,7 @@ pytestmark = pytest.mark.js
 
 
 def test_rows_text_tells_the_filter_and_what_is_drawn(js_page: Page) -> None:
-    """The rows take separators, the place given, and notes for the filter, outliers only and no points."""
+    """The rows take separators, the place given, and notes for the filter, outliers only and no points; a figure of X alone, whose bars count the rows, has no note (Issue #460)."""
     result = js_page.evaluate(
         """async () => {
           const { rowsText } = await import("/static/js/resulttext.js");
@@ -22,6 +22,7 @@ def test_rows_text_tells_the_filter_and_what_is_drawn(js_page: Page) -> None:
             rowsText(meta([points], [{ column: "a" }]), "表示範囲に "),
             rowsText(meta([outliers])),
             rowsText(meta([lines])),
+            rowsText({ ...meta([lines]), hist_only: true }),
           ];
         }"""
     )
@@ -30,6 +31,7 @@ def test_rows_text_tells_the_filter_and_what_is_drawn(js_page: Page) -> None:
         "表示範囲に 1,234 行（フィルタ後）",
         "1,234 行（外れ値）",
         "1,234 行（点は描いていない）",
+        "1,234 行",
     ]
 
 

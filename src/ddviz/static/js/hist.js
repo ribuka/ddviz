@@ -5,7 +5,9 @@
 // `edges`, positions on its axis; a categorical one's are its levels' bands.
 // Each level's bars lie over the earlier levels' unstacked, half transparent,
 // from the panel's bottom edge up (from its left edge right for "y"), whatever
-// the direction of the axes.
+// the direction of the axes. A figure of X alone (`meta.hist_only`,
+// `ddviz.server.plan.hist_only`) draws only the histograms, along the y axis
+// of their counts (`countRange`): each bar reaches its value on that axis.
 import { axisKey } from "./axiskey.js";
 import { BAND } from "./boxes.js";
 
@@ -15,7 +17,36 @@ export const HIST_OPACITY = 0.3;
 // for "y").
 export const HIST_LENGTH = 1 / 3;
 // Color of the bars of a gradient's own level, which has no color.
-const GRADIENT_BAR = "#444";
+export const GRADIENT_BAR = "#444";
+// The counts' axis of a figure of X alone runs from 0 to its largest bar
+// times this (`ddviz.server.figure.HIST_HEADROOM`).
+export const HIST_HEADROOM = 1.05;
+
+// Returns the range of the counts' axis of a figure of X alone for the
+// height `stat`: from 0 to `HIST_HEADROOM` times the largest bar of every
+// panel (`meta.hist_max`), or to 1 without bars, as the server's
+// (`ddviz.server.figure.count_range`).
+export function countRange(meta, stat) {
+  const top = meta.hist_max[stat];
+  return [0, top > 0 ? top * HIST_HEADROOM : 1];
+}
+
+// Returns the name of the counts' axis for the height `stat`.
+export function countAxisName(stat) {
+  return stat === "count" ? "Count" : "Ratio (%)";
+}
+
+// Returns the color levels of `meta` from the first drawn (bottom) to the
+// last, as the legend orders the lines (`Legend.lineOrder`): the symbol
+// levels do not split the histograms.
+export function histOrder(meta, legend) {
+  const shapes = meta.color.shapes;
+  return legend
+    .lineOrder(meta.grid.n_series)
+    .filter((s) => s % shapes === 0)
+    .reverse()
+    .map((s) => s / shapes);
+}
 
 // Returns the bars' values of a panel's histogram for the height `stat`:
 // `[level, values]` of each level, the rows of each bin ("count") or their
@@ -77,6 +108,8 @@ export function drawHists(ctx, full, meta, colors, alpha, order, stat) {
     const ya = full[axisKey(panel.yaxis)];
     if (!hist || !xa || !ya) continue;
     const room = (hist.axis === "x" ? ya._length : xa._length) * HIST_LENGTH;
+    // A figure of X alone: a bar reaches its value on the counts' axis.
+    const length = meta.hist_only ? (value) => ya._length - ya.l2p(value) : (value) => (value / top) * room;
     ctx.save();
     ctx.beginPath();
     ctx.rect(xa._offset, ya._offset, xa._length, ya._length);
@@ -87,8 +120,48 @@ export function drawHists(ctx, full, meta, colors, alpha, order, stat) {
       if (!(opacity > 0)) continue;
       ctx.globalAlpha = opacity;
       ctx.fillStyle = colors[level] ?? GRADIENT_BAR;
-      drawBars(ctx, hist, xa, ya, values, (value) => (value / top) * room);
+      drawBars(ctx, hist, xa, ya, values, length);
     }
     ctx.restore();
   }
+}
+
+// Returns the bin of `hist` (a panel's, along x) at the position `x` on its
+// axis, or -1 outside every bin: a numeric column's bins hold their left
+// edge, the last its right edge too; a categorical one's are its levels'
+// bands.
+function binAt(hist, x) {
+  if (!hist.edges) {
+    const level = Math.round(x);
+    return level >= 0 && level < hist.levels && Math.abs(x - level) <= BAND ? level : -1;
+  }
+  const { edges } = hist;
+  const n = edges.length - 1;
+  const [lo, hi] = edges[0] <= edges[n] ? [edges[0], edges[n]] : [edges[n], edges[0]];
+  if (!(x >= lo && x <= hi)) return -1;
+  for (let i = 0; i < n; i++) if (x < edges[i + 1]) return i;
+  return n - 1;
+}
+
+// Returns the bar of a figure of X alone under the position (`x`, `y`) of
+// panel `p` (`y` on the counts' axis of the height `stat`), or null: of the
+// bars of the bin at `x` that hold `y` (from 0 to their value), the frontmost
+// one (the last drawn of `order`, bottom first). A level of opacity 0
+// (`opacity(level)`) has none. Returns `{level, bin, count, ratio}`, the
+// bin's rows and their percentage of the level's rows in the panel.
+export function histAt(meta, p, x, y, stat, order, opacity) {
+  const hist = meta.panels[p]?.hist;
+  if (!meta.hist_only || !hist) return null;
+  const bin = binAt(hist, x);
+  if (bin < 0 || !(y >= 0)) return null;
+  const values = new Map(histValues(hist, stat));
+  const counts = new Map(hist.counts);
+  for (const level of [...order].reverse()) {
+    const value = values.get(level)?.[bin];
+    if (!(value > 0) || y > value || !(opacity(level) > 0)) continue;
+    const rows = counts.get(level);
+    const total = rows.reduce((sum, n) => sum + n, 0);
+    return { level, bin, count: rows[bin], ratio: (rows[bin] / total) * 100 };
+  }
+  return null;
 }

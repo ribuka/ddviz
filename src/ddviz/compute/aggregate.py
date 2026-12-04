@@ -42,7 +42,7 @@ from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import AxisGrid, GridLayout
 from ddviz.shared.scatter import (
     LINE_METHODS,
-    ONE_BAND,
+    PSEUDO_COLUMNS,
     Boxes,
     Hists,
     RefStats,
@@ -286,8 +286,8 @@ class _RowCount:
     def __call__(self) -> int:
         """Return the rows of the plot, counting them on the first call."""
         if self._rows is None:
-            # Any column read from files: the one band has none.
-            column = next(c for c in [*self._spec.x, *self._spec.y] if c != ONE_BAND)
+            # Any column read from files: the pseudo columns have none.
+            column = next(c for c in [*self._spec.x, *self._spec.y] if c not in PSEUDO_COLUMNS)
             self._rows = plot_scan(self._spec, [column]).select(pl.len()).collect().item()
         return self._rows
 

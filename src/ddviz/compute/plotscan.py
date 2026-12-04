@@ -7,7 +7,7 @@ import polars as pl
 from ddviz.compute.axisposition import on_axis
 from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.compute.scan import scan_columns
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import HIST_AXIS, ScatterSpec
 
 
 def plot_scan(
@@ -62,6 +62,10 @@ def range_query(
         The query of one row with ``min`` and ``max``, null without such a
         value.
     """
+    if column == HIST_AXIS:
+        # The counts' axis of the histograms of X alone is 0 on every row:
+        # its range reads no files, as the scan reads none for it.
+        return pl.LazyFrame({"min": [0.0], "max": [0.0]})
     value = pl.col(column).cast(pl.Float64)
     # Not ``value.filter(...)``: a filter inside an expression holds the rows
     # it keeps until the minimum is taken, and the ranges of x and y on 1.11

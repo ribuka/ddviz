@@ -6,7 +6,7 @@
 // (`ddviz.shared.drawfile`).
 
 import { ELEMENTS } from "./elements.js";
-import { hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair } from "./graph.js";
+import { hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
 import { STASHABLE } from "./builder.js";
 
 // Returns the column of an angle's key `<role>:<column>` (`AxisControls`).
@@ -39,7 +39,8 @@ export function referencedColumns(settings) { // noqa: C901
 // Returns the elements of the settings as the icons let them be after the
 // zones changed (`ElementBar.allow`, as a chip removed by hand does): those
 // the axis columns no longer allow are turned off and blocked, those they
-// allow again unblocked, and the points turned on when nothing is left.
+// allow again unblocked, and the points turned on when nothing is left. A
+// figure of X alone keeps those chosen and draws the histograms alone.
 function allowElements(zones, elements) {
   const numeric = new Map(zones.numeric);
   const allowed = {
@@ -48,16 +49,17 @@ function allowElements(zones, elements) {
     smooth: hasSmoothPair(zones.encoding, numeric),
     hist: hasHistPair(zones.encoding),
   };
+  const only = histOnly(zones.encoding);
   const chosen = new Set(elements.chosen);
   const blocked = new Set(elements.blocked);
   let changed = false;
   for (const [name, ok] of Object.entries(allowed)) {
     if (ok) blocked.delete(name);
     else blocked.add(name);
-    if (!ok && chosen.delete(name)) changed = true;
+    if (!ok && !only && chosen.delete(name)) changed = true;
   }
   if (changed && !ELEMENTS.some((e) => !blocked.has(e.name) && chosen.has(e.name))) chosen.add("points");
-  zones.encoding.elements = ELEMENTS.map((e) => e.name).filter((name) => chosen.has(name));
+  zones.encoding.elements = only ? ["hist"] : ELEMENTS.map((e) => e.name).filter((name) => chosen.has(name));
   return { chosen: [...chosen].sort(), blocked: [...blocked].sort() };
 }
 

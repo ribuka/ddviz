@@ -9,14 +9,22 @@
 // numeric X column (a date or a datetime too) and a numeric Y column
 // (`ddviz.server.plan.has_smooth_pair`), and the lines joining the points
 // any X column and a numeric Y column (`ddviz.server.plan.has_line_pair`),
-// and the histograms an X column and a Y column of any kind
+// and the histograms an X column of any kind
 // (`ddviz.server.plan.has_hist_pair`): without them, their icon cannot be
-// pressed either. A right click on the smoothing lines' icon opens their menu
+// pressed either. A figure of X alone (`histOnly`,
+// `ddviz.server.plan.hist_only`) draws only the histograms: no icon can be
+// pressed, the histograms' shows pressed, and the elements chosen are kept
+// for the graph a Y column makes again. A right click on the smoothing lines' icon opens their menu
 // (smoothmenu.js), one on the histograms' icon theirs (histmenu.js), one on the points'
 // icon the menu of the size of the markers (shapemenu.js) while a scatter
 // plot is drawn, and one on the lines' icon the menu of their width and of
 // how they treat the rows of one X (shapemenu.js) while lines are drawn;
 // otherwise, nothing opens.
+import { histogramText } from "./histmenu.js";
+
+// What the points' icon tells in a figure of X alone, where it cannot be
+// pressed.
+const POINTS_NEEDS = "Y に列を置くと描ける";
 
 export const ELEMENTS = [
   {
@@ -50,7 +58,7 @@ export const ELEMENTS = [
     name: "hist",
     label: "ヒストグラム",
     drawn: true,
-    needs: "X と Y に列を置くと描ける",
+    needs: "X に列を置くと描ける",
     svg: '<rect x="2" y="12" width="4" height="8"/><rect x="7" y="5" width="4" height="15"/><rect x="12" y="9" width="4" height="11"/><rect x="17" y="15" width="4" height="5"/>',
   },
 ];
@@ -65,14 +73,18 @@ export class ElementBar {
     this.chosen = new Set(["points"]);
     // Elements the graph cannot have now, though they can be drawn.
     this.blocked = new Set(["line", "box", "smooth", "hist"]);
+    // Whether the graph is a figure of X alone, which draws only the
+    // histograms, whatever is chosen.
+    this.histOnly = false;
     // Width of the lines of the graph drawn, shown in the lines' icon's
     // title; null while no graph with lines is drawn, when the icon has no
     // menu.
     this.lineText = null;
     // How the smoothing lines are fitted, shown in their icon's title.
     this.smoothText = "";
-    // How the histograms are drawn, shown in their icon's title.
-    this.histText = "";
+    // How the histograms are drawn ({axis, bins, stat}), shown in their
+    // icon's title; null for nothing shown.
+    this.histogram = null;
     // Size of the markers of the graph drawn, shown in the points' icon's
     // title; null while none is drawn, when the icon has no menu.
     this.pointsText = null;
@@ -89,7 +101,7 @@ export class ElementBar {
         const onMenu = element.name === "smooth" ? onSmoothMenu : onHistMenu;
         button.addEventListener("contextmenu", (event) => {
           event.preventDefault();
-          if (this.usable(element)) onMenu(event);
+          if (this.enabled(element)) onMenu(event);
         });
       }
       if (element.name === "points") {
@@ -110,33 +122,54 @@ export class ElementBar {
     this.render();
   }
 
-  // Whether `element` can be pressed now.
+  // Whether `element` can be pressed now: none in a figure of X alone.
   usable(element) {
-    return element.drawn && !this.blocked.has(element.name);
+    return element.drawn && !this.blocked.has(element.name) && !this.histOnly;
+  }
+
+  // Whether `element`'s icon takes clicks (is not disabled): while it can
+  // be pressed, and the histograms' in a figure of X alone, which stays
+  // pressed but opens its menu at a right click (the smoothing lines' and
+  // the histograms' icons open theirs only then).
+  enabled(element) {
+    return this.usable(element) || (this.histOnly && element.name === "hist");
+  }
+
+  // Returns the elements the graph draws, in the order of `ELEMENTS`: those
+  // chosen, or the histograms alone in a figure of X alone.
+  elements() {
+    if (this.histOnly) return ["hist"];
+    return ELEMENTS.map((e) => e.name).filter((name) => this.chosen.has(name));
   }
 
   // Lets each element of `allowed` (name to whether the graph can have it)
-  // be chosen or not. Elements chosen are turned off when they no longer can
-  // be, the points turned on when nothing else is left; returns whether the
-  // chosen elements changed (`onChange` got them).
-  allow(allowed) {
-    let changed = false;
+  // be chosen or not; `histOnly` tells whether the graph is a figure of X
+  // alone. Elements chosen are turned off when they no longer can be, the
+  // points turned on when nothing else is left; a figure of X alone keeps
+  // them, for the graph a Y column makes again. Returns whether the
+  // elements drawn changed (`onChange` got them).
+  allow(allowed, histOnly = false) {
+    const before = this.elements().join();
+    this.histOnly = histOnly;
+    let dropped = false;
     for (const [name, ok] of Object.entries(allowed)) {
       if (ok) this.blocked.delete(name);
       else this.blocked.add(name);
-      if (!ok && this.chosen.delete(name)) changed = true;
+      if (!ok && !histOnly && this.chosen.delete(name)) dropped = true;
     }
-    if (changed && !ELEMENTS.some((e) => this.usable(e) && this.chosen.has(e.name))) {
+    if (dropped && !ELEMENTS.some((e) => this.usable(e) && this.chosen.has(e.name))) {
       this.chosen.add("points");
     }
     this.render();
+    const changed = this.elements().join() !== before;
     if (changed) this.emit();
     return changed;
   }
 
-  // Returns the chosen and the blocked elements, to go back to with `restore`.
+  // Returns the chosen and the blocked elements and whether the graph is a
+  // figure of X alone, to go back to with `restore`.
   state() {
-    return { chosen: [...this.chosen], blocked: [...this.blocked] };
+    return { chosen: [...this.chosen], blocked: [...this.blocked], histOnly: this.histOnly };
   }
 
   // Returns `state()` with its elements sorted, as JSON values for the
@@ -145,10 +178,13 @@ export class ElementBar {
     return { chosen: [...this.chosen].sort(), blocked: [...this.blocked].sort() };
   }
 
-  // Goes back to a `state`, without telling `onChange`.
-  restore({ chosen, blocked }) {
+  // Goes back to a `state`, without telling `onChange`; a state without
+  // `histOnly` (the drawing settings') is of a graph that is not a figure of
+  // X alone.
+  restore({ chosen, blocked, histOnly = false }) {
     this.chosen = new Set(chosen);
     this.blocked = new Set(blocked);
+    this.histOnly = histOnly;
     this.render();
   }
 
@@ -184,14 +220,15 @@ export class ElementBar {
     this.render();
   }
 
-  // Shows how the histograms are drawn in their icon's title.
-  setHistText(text) {
-    this.histText = text;
+  // Shows how the histograms are drawn ({axis, bins, stat}) in their icon's
+  // title.
+  setHistogram(histogram) {
+    this.histogram = histogram;
     this.render();
   }
 
   emit() {
-    this.onChange(ELEMENTS.map((e) => e.name).filter((name) => this.chosen.has(name)));
+    this.onChange(this.elements());
   }
 
   toggle(element) {
@@ -216,7 +253,10 @@ export class ElementBar {
   // (`menu`, or "" while it has none).
   menuTitle(element) {
     if (element.name === "smooth") return { text: this.smoothText, menu: "。右クリックで方式を選ぶ" };
-    if (element.name === "hist") return { text: this.histText, menu: "。右クリックで軸とビンを選ぶ" };
+    if (element.name === "hist") {
+      const text = this.histogram ? histogramText(this.histogram, this.histOnly) : "";
+      return { text, menu: this.histOnly ? "。右クリックでビンと高さを選ぶ" : "。右クリックで軸とビンを選ぶ" };
+    }
     if (element.name === "points" && this.pointsMenu()) {
       return { text: this.pointsText, menu: "。右クリックで大きさを変える" };
     }
@@ -227,19 +267,25 @@ export class ElementBar {
   render() {
     ELEMENTS.forEach((element, i) => {
       const button = this.buttons[i];
-      const on = this.chosen.has(element.name);
+      const on = this.elements().includes(element.name);
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", String(on));
-      button.disabled = !this.usable(element);
-      const { text, menu } = this.menuTitle(element);
-      const label = text ? `${element.label}（${text}）` : element.label;
-      button.title = !element.drawn
-        ? `${label}（まだ描けない）`
-        : this.blocked.has(element.name)
-          ? `${label}（${element.needs}）`
-          : on && !this.othersDrawn(element)
-          ? `${label}（ほかに描く要素がないので外せない）${menu}`
-          : `${label}：押して${on ? "外す" : "重ねる"}${menu}`;
+      button.disabled = !this.enabled(element);
+      button.title = this.title(element, on);
     });
+  }
+
+  // Returns the title of `element`'s icon, shown pressed or not (`on`).
+  title(element, on) {
+    const { text, menu } = this.menuTitle(element);
+    const label = text ? `${element.label}（${text}）` : element.label;
+    if (!element.drawn) return `${label}（まだ描けない）`;
+    if (this.histOnly) {
+      if (element.name === "hist") return `${label}（ほかに描く要素がないので外せない）${menu}`;
+      return `${label}（${element.needs ?? POINTS_NEEDS}）`;
+    }
+    if (this.blocked.has(element.name)) return `${label}（${element.needs}）`;
+    if (on && !this.othersDrawn(element)) return `${label}（ほかに描く要素がないので外せない）${menu}`;
+    return `${label}：押して${on ? "外す" : "重ねる"}${menu}`;
   }
 }

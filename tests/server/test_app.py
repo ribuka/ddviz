@@ -286,9 +286,8 @@ def test_plot_draws_and_serves_images(client: TestClient) -> None:
         ({"x": ["nope"], "y": ["y"]}, "unknown columns"),
         ({"x": ["x"], "y": ["y"], "elements": []}, "elements"),
         ({"x": ["x"], "y": ["y"], "elements": "points"}, "elements"),
-        ({"x": ["x"]}, "x and y"),
-        ({"y": ["color"]}, "x and y"),
-        ({"y": ["y", "color"]}, "x and y"),
+        ({"y": ["color"]}, "x needs a column"),
+        ({"y": ["y", "color"]}, "x needs a column"),
         ({"x": "x", "y": ["y"]}, "list"),
         ({"x": ["x"], "y": ["y"], "wrap": "facet", "col": "color"}, "wrap"),
         ({"x": ["x", "y"], "y": ["y"], "wrap": "facet"}, "n-th axes"),
@@ -2128,3 +2127,41 @@ def test_the_symbol_levels_follow_the_filter(client: TestClient) -> None:
         "p",
         "q",
     ]
+
+
+def test_a_graph_of_x_alone_draws_its_histograms(client: TestClient) -> None:
+    """X alone draws only the histograms of its column, whatever the elements, along the counts' axis the figure sets; a view keeps the bars."""
+    encoding = {"x": ["x"], "color": "color", "elements": ["points"]}
+    response = client.post(
+        "/api/plot", json={"encoding": encoding, **SIZE, **HIDE_NULLS}
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    meta = body["meta"]
+    assert meta["hist_only"] is True
+    assert meta["one_band"] is False
+    assert meta["undrawn"] == []
+    assert (meta["y_numeric"], meta["y_loggable"]) == ([False], [False])
+    hist = meta["panels"][0]["hist"]
+    assert hist["axis"] == "x"
+    counts = [c for _, c in hist["counts"]]
+    assert meta["rows"] == sum(map(sum, counts))
+    top = max(map(max, counts))
+    ratio = max(max(c) / sum(c) * 100 for c in counts)
+    assert meta["hist_max"] == pytest.approx({"count": top, "ratio": ratio})
+    yaxis = body["figure"]["layout"]["yaxis"]
+    assert yaxis["range"] == pytest.approx([0, top * 1.05])
+    assert yaxis["fixedrange"] is True
+
+    view = {**SIZE, "x_ranges": [[-1, 1]], "y_ranges": [meta["y_ranges"][0]]}
+    zoomed = client.post("/api/view", json=view)
+    assert zoomed.status_code == 200, zoomed.text
+    assert zoomed.json()["meta"]["panels"][0]["hist"] == hist
+
+    data = _save(client, meta["task"])
+    table = pl.read_parquet(io.BytesIO(data.content))
+    assert table.columns == ["index", "x", "color"]
+    assert table.height == meta["rows"]
+
+    plain = client.post("/api/plot", json={"encoding": ENCODING, **SIZE}).json()["meta"]
+    assert (plain["hist_only"], plain["hist_max"]) == (False, None)

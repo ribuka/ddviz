@@ -126,13 +126,13 @@ def test_undo_and_redo_a_column_replaced(app_page: Page) -> None:
     assert press(page, "Control+y")["encoding"]["y"] == ["z"]
     assert press(page, "Control+z")["encoding"]["y"] == ["y"]
     assert press(page, "Control+Shift+z")["encoding"]["y"] == ["z"]
-    # Back to x alone, then to the first step, the empty graph: neither
-    # draws a figure, so neither plots.
+    # Back to x alone, which draws its histograms (Issue #460), then to the
+    # first step, the empty graph, which draws no figure, so does not plot.
     assert press(page, "Control+z")["encoding"]["y"] == ["y"]
-    sent = plots(page)
-    page.keyboard.press("Control+z")
+    assert press(page, "Control+z")["encoding"]["y"] == []
     assert chip_names(page, "x") == ["x"]
     assert chip_names(page, "y") == []
+    sent = plots(page)
     page.keyboard.press("Control+z")
     wait_idle(page)
     assert sent == []
@@ -445,12 +445,9 @@ def test_a_plot_superseded_while_drawn_is_no_step(app_page: Page) -> None:
     assert chip_names(page, "y") == ["y"]
     lo, hi = page.evaluate(f"{FULL}.yaxis.range")
     assert -10 < lo < hi < 10
-    # The step before is x alone: z was never committed.
-    sent = plots(page)
-    page.evaluate("document.activeElement?.blur()")
-    page.keyboard.press("Control+z")
-    wait_idle(page)
-    assert sent == []
+    # The step before is x alone, which draws its histograms (Issue #460): z
+    # was never committed.
+    assert press(page, "Control+z")["encoding"]["y"] == []
     assert chip_names(page, "y") == []
     assert chip_names(page, "x") == ["x"]
     assert errors == []

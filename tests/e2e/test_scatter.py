@@ -337,9 +337,12 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     wait_top_row(page, auto)
     page.wait_for_function(SETTLED)
 
-    # Without Y there is no figure: no number shown, the setting kept and
-    # used by the next plot.
+    # Without X and Y there is no figure (X alone draws its histograms,
+    # Issue #460): no number shown, the setting kept and used by the next
+    # plot.
     page.locator('.zone[data-role="y"] .chip-remove').click()
+    wait_idle(page)
+    page.locator('.zone[data-role="x"] .chip-remove').click()
     expect(page.locator("#empty")).to_be_visible()
     count = len(plots)
     wrap.locator(".chip-name").click(button="right")
@@ -350,6 +353,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     page.wait_for_timeout(300)
     assert len(plots) == count
     expect(page.locator("#empty")).to_be_visible()
+    place(page, "x", "x")
     place(page, "y", "y")
     wait_top_row(page, 2)
     # Another column elsewhere keeps the number.
@@ -1471,24 +1475,6 @@ def test_axis_drops_split_the_zone_into_a_region_per_axis(app_page: Page) -> Non
             has=page.get_by_text(column, exact=True)
         ).drag_to(zone, target_position={"x": x, "y": y})
 
-    # X runs left to right; Y is empty, so nothing is drawn. One axis: the whole zone is its region.
-    place(page, "x", "x")
-    zone = x_zone.bounding_box()
-    middle = zone["height"] / 2
-    drop("y", x_zone, zone["width"] * 0.4, middle)
-    expect(x_names).to_have_text(["y"])
-    drop("x", x_zone, zone["width"] * 0.9, middle)
-    expect(x_names).to_have_text(["y", "x"])
-    # Two axes: the end of the first half goes in between them.
-    drop("facet", x_zone, zone["width"] * 0.45, middle)
-    expect(x_names).to_have_text(["y", "facet", "x"])
-    # Three axes: the middle of the third replaces the third.
-    drop("color", x_zone, zone["width"] * 5 / 6, middle)
-    expect(x_names).to_have_text(["y", "facet", "color"])
-    for _ in range(3):
-        x_zone.locator(".chip-remove").first.click()
-    expect(x_names).to_have_count(0)
-
     # Y runs top to bottom; categorical columns without X draw nothing.
     place(page, "color", "y")
     zone = y_zone.bounding_box()
@@ -1501,6 +1487,29 @@ def test_axis_drops_split_the_zone_into_a_region_per_axis(app_page: Page) -> Non
     # The middle of the first third replaces the first.
     drop("x", y_zone, center, zone["height"] / 6)
     expect(y_names).to_have_text(["x", "label", "color"])
+    for _ in range(3):
+        y_zone.locator(".chip-remove").first.click()
+    expect(y_names).to_have_count(0)
+
+    # X runs left to right. X alone draws its histograms (Issue #460): its
+    # plots are held, so that no axes are drawn. One axis: the whole zone is
+    # its region.
+    held: list[Route] = []
+    page.route("**/api/plot", lambda route: held.append(route))
+    zone = x_zone.bounding_box()
+    middle = zone["height"] / 2
+    drop("x", x_zone, zone["width"] / 2, middle)
+    expect(x_names).to_have_text(["x"])
+    drop("y", x_zone, zone["width"] * 0.4, middle)
+    expect(x_names).to_have_text(["y"])
+    drop("x", x_zone, zone["width"] * 0.9, middle)
+    expect(x_names).to_have_text(["y", "x"])
+    # Two axes: the end of the first half goes in between them.
+    drop("facet", x_zone, zone["width"] * 0.45, middle)
+    expect(x_names).to_have_text(["y", "facet", "x"])
+    # Three axes: the middle of the third replaces the third.
+    drop("color", x_zone, zone["width"] * 5 / 6, middle)
+    expect(x_names).to_have_text(["y", "facet", "color"])
 
 
 def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:

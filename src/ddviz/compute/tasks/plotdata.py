@@ -30,13 +30,15 @@ from ddviz.compute.savefile import VALUE_BYTES, index_name, write_rows
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
 from ddviz.shared.manifest import write_manifest
-from ddviz.shared.scatter import ONE_BAND, ScatterSpec
+from ddviz.shared.scatter import ONE_BAND, PSEUDO_COLUMNS, ScatterSpec
 from ddviz.shared.tasks import PlotDataTask
 
 
 def _on_axis(spec: ScatterSpec, column: str, log: list[str]) -> pl.Expr:
     """Return whether a row has a place along an axis of a column, as the aggregation draws it."""
-    if column == ONE_BAND:
+    # The pseudo columns place every row: the one band, and the counts' axis
+    # of the histograms of X alone.
+    if column in PSEUDO_COLUMNS:
         return pl.lit(True)
     if column in spec.categorical:
         return pl.col(column).is_not_null()
@@ -85,7 +87,7 @@ def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
         read = [
             c
             for c in dict.fromkeys([*spec.x, *spec.y, *roles, *filter_columns(spec.filters)])
-            if c is not None and c != ONE_BAND
+            if c is not None and c not in PSEUDO_COLUMNS
         ]
         return drawn_rows(spec), read
     return filter_conditions(spec.filters), filter_columns(spec.filters)
@@ -103,7 +105,7 @@ def _indices(
         ).select(INDEX).sink_parquet(rows)
         return pl.scan_parquet(rows)
     # Every row: counted from the footers of any column of the plot.
-    column = next(c for c in spec.files if c != ONE_BAND)
+    column = next(c for c in spec.files if c not in PSEUDO_COLUMNS)
     n = scan_columns({column: spec.files[column]}).select(pl.len()).collect()
     return pl.LazyFrame().select(
         pl.int_range(n.item(), dtype=pl.get_index_type()).alias(INDEX)

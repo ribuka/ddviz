@@ -187,6 +187,14 @@ export class AxisControls {
   // (`yMarginAt`). Other UI over the margin (the mode bar, the table) keeps
   // its own.
   hit(event) {
+    const hit = this.#anyHit(event);
+    // The counts' axis of a figure of X alone has no dialog nor menu.
+    return hit && !(hit.axis === "y" && this.current()?.hist_only) ? hit : null;
+  }
+
+  // Returns the axis column under a pointer event, as `hit` does, the counts'
+  // axis of a figure of X alone too.
+  #anyHit(event) {
     const { clientX, clientY, target } = event;
     const gd = this.gd;
     const current = this.current();

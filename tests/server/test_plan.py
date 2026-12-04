@@ -11,12 +11,14 @@ from ddviz.server.plan import (
     drawn_columns,
     has_box_pair,
     has_hist_pair,
+    hist_only,
     parse_filters,
     scatter_spec,
     undrawn,
 )
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.scatter import (
+    HIST_AXIS,
     LINE_WIDTH,
     ONE_BAND,
     POINT_SIZE,
@@ -206,12 +208,6 @@ def test_a_column_on_several_roles_is_read_once() -> None:
     assert drawn_columns(encoding) == ["a", "b", "g"]
 
 
-def test_scatter_needs_x_and_y() -> None:
-    """A graph without a y column has no scatter plot."""
-    with pytest.raises(ValueError, match="x and y"):
-        scatter_spec(Encoding(x=("a",)), {"a": "a.parquet"}, 400, 300, [])
-
-
 def test_scatter_takes_the_arguments_after_colors_by_keyword_only() -> None:
     """Passing filters by position is refused, so same-typed arguments are not swapped."""
     encoding = Encoding(x=("a",), y=("b",))
@@ -385,8 +381,8 @@ def test_smoothing_lines_need_a_numeric_x_and_a_numeric_y() -> None:
     assert spec.draws_points("g", "b")
 
 
-def test_histograms_need_an_x_and_a_y_column() -> None:
-    """Histograms are counted with an x and a y column of any kind and the element; X alone, Y alone (the one band) or no element count none."""
+def test_histograms_need_an_x_column() -> None:
+    """Histograms are counted with an x column of any kind and the element, behind the points of a y column; Y alone (the one band) or no element count none."""
     files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
     numeric = {"g": False, "a": True, "b": True}
     both = Encoding(x=("g", "a"), y=("b",), elements=("hist",))
@@ -414,12 +410,9 @@ def test_histograms_need_an_x_and_a_y_column() -> None:
     spec = scatter_spec(categorical_y, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist_pairs() == {("a", "g")}
 
-    for alone in (
-        Encoding(x=("a",), elements=("points", "hist")),
-        Encoding(y=("a", "b"), elements=("points", "hist")),
-    ):
-        assert not has_hist_pair(alone)
-        assert undrawn(alone, numeric) == ["hist"]
+    alone = Encoding(y=("a", "b"), elements=("points", "hist"))
+    assert not has_hist_pair(alone)
+    assert undrawn(alone, numeric) == ["hist"]
     band = Encoding(y=("a", "b"), elements=("points", "hist"))
     spec = scatter_spec(band, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist is None
@@ -475,14 +468,66 @@ def test_numeric_y_columns_alone_lie_in_one_band() -> None:
 
 
 @pytest.mark.parametrize(
+    ("encoding", "only"),
+    [
+        (Encoding(x=("a",)), True),
+        (Encoding(x=("g",)), True),
+        (Encoding(x=("a", "g"), color="g"), True),
+        (Encoding(x=("a",), y=("b",)), False),
+        (Encoding(y=("a",)), False),
+        (Encoding(), False),
+    ],
+)
+def test_x_alone_is_drawn_as_histograms(encoding: Encoding, only: bool) -> None:
+    """X alone, numeric or categorical, is drawn, as the histograms of its columns; X and Y, Y alone and nothing are as before."""
+    numeric = {"g": False, "a": True, "b": True}
+    assert hist_only(encoding) is only
+    assert drawable(encoding, numeric) is (only or encoding != Encoding())
+    assert has_hist_pair(encoding) is bool(encoding.x)
+
+
+def test_the_histograms_of_x_alone_count_x_along_the_counts_axis() -> None:
+    """X alone draws only the histograms of its columns along `HIST_AXIS`, whatever the elements and the axis set; their bins stay."""
+    files = {c: [f"{c}.parquet"] for c in ("g", "a")}
+    numeric = {"g": False, "a": True}
+    encoding = Encoding(
+        x=("a", "g"), color="g", elements=("points", "line", "box", "smooth")
+    )
+    assert undrawn(Encoding(x=("a",), elements=("hist",)), numeric) == []
+    spec = scatter_spec(
+        encoding,
+        files,
+        400,
+        300,
+        ["#000000"],
+        numeric=numeric,
+        options=PlotOptions(histogram=Histogram("y", 25)),
+    )
+    assert spec.hist_only()
+    assert (spec.x, spec.y) == (["a", "g"], [HIST_AXIS])
+    assert spec.files[HIST_AXIS] == []
+    assert spec.categorical == ["g"]
+    assert spec.hist == Histogram("x", 25)
+    assert (spec.points, spec.box, spec.smooth, spec.line_width) == (
+        False,
+        False,
+        None,
+        None,
+    )
+    assert spec.hist_pairs() == {("a", HIST_AXIS), ("g", HIST_AXIS)}
+    assert not spec.draws_points("a", HIST_AXIS)
+    assert "hist axis" not in " ".join(spec.hover)
+
+
+@pytest.mark.parametrize(
     "encoding",
-    [Encoding(), Encoding(x=("a",)), Encoding(y=("g",)), Encoding(y=("a", "g"))],
+    [Encoding(), Encoding(y=("g",)), Encoding(y=("a", "g"))],
 )
 def test_a_graph_without_x_needs_numeric_y_columns(encoding: Encoding) -> None:
-    """Without an x column, a categorical y column or none has no scatter plot."""
+    """Without an x column, a categorical y column or none has no figure."""
     numeric = {"g": False, "a": True}
     assert not drawable(encoding, numeric)
-    with pytest.raises(ValueError, match="x and y"):
+    with pytest.raises(ValueError, match="x needs a column"):
         scatter_spec(encoding, {"a": ["a"], "g": ["g"]}, 400, 300, [], numeric=numeric)
 
 

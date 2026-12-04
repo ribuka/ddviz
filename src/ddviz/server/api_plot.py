@@ -279,7 +279,7 @@ def plot_router(  # noqa: C901, PLR0915
             raise HTTPException(400, f"unknown columns: {missing}")
         if not drawable(encoding, numeric):
             raise HTTPException(
-                400, "x and y need a column, or y numeric columns alone"
+                400, "x needs a column, or y numeric columns alone"
             )
         # Checked before the conversion: the scale kept of a color neither a
         # gradient nor cut is none, and the axes that keep their levels are

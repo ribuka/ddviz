@@ -156,8 +156,7 @@ def test_a_long_error_keeps_the_status_bar_on_one_line(app_page: Page) -> None:
     expect(page.locator("#columns .column").first).to_be_visible()
     height = bar.bounding_box()["height"]
     page.route("**/api/plot", fail)
-    place(page, "x", "x")
-    drop(page, "y", "y")
+    drop(page, "x", "x")
     status = page.locator("#status")
     expect(status).to_have_class("notice-error")
     expect(status).to_have_attribute("title", f"エラー: 読めない: {path}")

@@ -27,8 +27,9 @@ import {
 } from "./flagdialog.js";
 import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
-import { drawable, drawnRoles, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair } from "./graph.js";
-import { histogramText, openHistMenu } from "./histmenu.js";
+import { drawable, drawnRoles, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
+import { countAxisName, countRange } from "./hist.js";
+import { openHistMenu } from "./histmenu.js";
 import { SettingsHistory } from "./history.js";
 import { attachHover } from "./hover.js";
 import { JOIN_ONCE, JoinDialog, comparingText, joinedText } from "./joindialog.js";
@@ -373,10 +374,16 @@ function noDrag() {
   });
 }
 
-const hideHover = attachHover(gd, () => current, legend, (ms) => {
-  timings.hover.push(ms);
-  if (timings.hover.length % 20 === 0) setInfo();
-});
+const hideHover = attachHover(
+  gd,
+  () => current,
+  legend,
+  (ms) => {
+    timings.hover.push(ms);
+    if (timings.hover.length % 20 === 0) setInfo();
+  },
+  () => options.histogram.stat,
+);
 
 // The mode bar holds zoom, pan, box select and reset, and a button that saves
 // the plot's data (`datamenu.js`); pan is the starting drag mode (`dragmode` in
@@ -685,7 +692,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   // A plot drawn again after a failure has the view and the box drawn before.
   const view = keep && sameAxes(keep, meta) ? keep : carried;
   if (view?.box) boxSelection.restore(view.box);
-  const shaped = (ranged) => withBandTicks(axes.orientedLayout(decorate(ranged, meta, axes.settingsOf, axes.angleOf), meta), meta);
+  const shaped = (ranged) => withBandTicks(oriented(decorate(ranged, meta, axes.settingsOf, axes.angleOf), meta), meta);
   const layout = shaped(figure.layout);
   drawnKey = figureKey(figure.data, layout);
   Plotly.purge(gd);
@@ -995,11 +1002,26 @@ async function relayoutOwn(update) {
 // plotly's box of the selection: its events do not drop the selection.
 let ownReact = false;
 
+// Returns `layout` of the result `meta` with its axes in the direction of
+// their columns (`AxisControls.orientedLayout`), and the counts' axes of a
+// figure of X alone over the range of the bars' height drawn (hist.js): the
+// server's are of the counts.
+function oriented(layout, meta) {
+  if (!meta.hist_only) return axes.orientedLayout(layout, meta);
+  const range = countRange(meta, options.histogram.stat);
+  const counted = { ...layout };
+  for (const panel of meta.panels) {
+    const key = axisKey(panel.yaxis);
+    counted[key] = { ...counted[key], range };
+  }
+  return axes.orientedLayout(counted, meta);
+}
+
 // Draws `data` with `layout`, and the images of `meta` over it, with the
 // ticks and reference lines of the axis settings.
 async function draw(data, plain, meta, bitmaps) {
   const started = performance.now();
-  const layout = withBandTicks(axes.orientedLayout(decorate(plain, meta, axes.settingsOf, axes.angleOf), meta), meta);
+  const layout = withBandTicks(oriented(decorate(plain, meta, axes.settingsOf, axes.angleOf), meta), meta);
   const key = figureKey(data, layout);
   if (key === drawnKey) {
     const update = rangeUpdate(gd, layout);
@@ -1475,7 +1497,7 @@ freezeButton.addEventListener("click", () => setFrozen(!axisRanges.frozen));
 // Moves the drawn figure's axes to `ranges` (`{x, y}`, ascending) as this
 // page's own relayout, which aggregates nothing.
 async function moveAxes(ranges) {
-  const layout = withBandTicks(axes.orientedLayout(withRanges(gd.layout, current, ranges), current), current);
+  const layout = withBandTicks(oriented(withRanges(gd.layout, current, ranges), current), current);
   const update = rangeUpdate(gd, layout);
   if (update) await relayoutOwn(update);
 }
@@ -1748,16 +1770,19 @@ function setSmoothing(picked) {
 // Draws the histograms another way: another axis or number of bins counts
 // them again (a graph with them is plotted again); another height only draws
 // the bars again, committed at once: its step takes the height alone, not an
-// axis or a number of bins still being plotted.
+// axis or a number of bins still being plotted. A figure of X alone moves its
+// counts' axes to the new height's range and names it in the Y zone.
 function setHistogram(picked) {
   const recount = picked.axis !== options.histogram.axis || picked.bins !== options.histogram.bins;
   options.histogram = picked;
-  elementBar.setHistText(histogramText(picked));
+  elementBar.setHistogram(picked);
+  builder.render();
   if (recount) {
     replot("hist");
     return;
   }
   layers.draw();
+  if (current?.hist_only && gd._fullLayout) moveAxes(shownRanges(gd, current));
   recordImmediate("options", (settings) => ({
     ...settings,
     histogram: { ...settings.histogram, stat: picked.stat },
@@ -1836,7 +1861,7 @@ const builder = new Builder(
     const smooth = hasSmoothPair(encoding, builder.numeric);
     const line = hasLinePair(encoding, builder.numeric);
     const box = hasBoxPair(encoding, builder.numeric);
-    if (elementBar?.allow({ line, box, smooth, hist: hasHistPair(encoding) })) return;
+    if (elementBar?.allow({ line, box, smooth, hist: hasHistPair(encoding) }, histOnly(encoding))) return;
     // The settings of a column go with the column of its chip, not the one
     // drawn: a stash (`Builder.toggleStash`) keeps them.
     const placed = placedRoles(builder.encoding);
@@ -1897,6 +1922,10 @@ const builder = new Builder(
     },
   },
 );
+// An empty Y zone of a figure of X alone names the counts' axis, in the
+// height of its bars.
+builder.emptyYName = () => (histOnly(builder.drawn()) ? countAxisName(options.histogram.stat) : null);
+builder.render();
 // ---- undo and redo of the drawing settings (docs/spec.md, "undo/redo") ----
 
 // Returns the drawing settings of the zones' snapshot `snapshot`
@@ -1987,9 +2016,9 @@ function recordImmediate(part, edit) {
 function applyOthers(settings) {
   options.applySettings(settings.options);
   elementBar.setSmoothText(smoothingText(options.smoothing));
-  elementBar.setHistText(histogramText(options.histogram));
+  elementBar.setHistogram(options.histogram);
   axes.applySettings(settings.axes);
-  elementBar.restore(settings.elements);
+  elementBar.restore({ ...settings.elements, histOnly: histOnly(settings.zones.encoding) });
   filterPane.applySettings(settings.filters);
   filters = filterPane.conditions();
 }
@@ -2608,10 +2637,10 @@ elementBar = new ElementBar(
       },
     });
   },
-  (event) => openHistMenu(event, options.histogram, setHistogram),
+  (event) => openHistMenu(event, options.histogram, setHistogram, elementBar.histOnly),
 );
 elementBar.setSmoothText(smoothingText(options.smoothing));
-elementBar.setHistText(histogramText(options.histogram));
+elementBar.setHistogram(options.histogram);
 // The file of the drawing settings the window's chooser opened with the
 // input (docs/spec.md, "描画設定のファイル"), or null.
 let initialDraw = null;

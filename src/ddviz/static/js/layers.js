@@ -6,7 +6,7 @@ import { axisKey } from "./axiskey.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
-import { drawHists } from "./hist.js";
+import { drawHists, histOrder } from "./hist.js";
 import { drawSmooths } from "./smooth.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
@@ -171,12 +171,7 @@ export function paintLayers(ctx, full, base, state) {
 // fades and orders them: the symbol levels do not split them.
 function paintHists(ctx, full, { meta, legend, histStat }) {
   if (!meta.panels.some((panel) => panel.hist)) return;
-  const shapes = meta.color.shapes;
-  const order = legend
-    .lineOrder(meta.grid.n_series)
-    .filter((s) => s % shapes === 0)
-    .reverse()
-    .map((s) => s / shapes);
+  const order = histOrder(meta, legend);
   drawHists(ctx, full, meta, levelColors(meta), (c) => legend.colorOpacity(c), order, histStat());
 }
 

@@ -63,8 +63,10 @@ export class BoxSelection {
   }
 
   // Takes plotly's box of `event`; plotly sends no range for a click beside
-  // the box, which drops it.
+  // the box, which drops it. A figure of X alone (`meta.hist_only`) selects
+  // no rows: its box asks for nothing.
   pick(event) {
+    if (this.current()?.hist_only) return;
     if (!event?.range) {
       this.clear();
       return;
