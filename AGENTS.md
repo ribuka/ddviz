@@ -7,7 +7,7 @@
   - For investigation, questions, or review requests, do NOT edit `docs/spec.md`. Report findings in your reply (or an Issue comment) instead.
 - This repository is in development (0.x); backward compatibility is NOT required.
   - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
-- Coding rules for every language (keeping the code easy to change): [.agents/docs/coding.md](.agents/docs/coding.md)
+- Coding rules for every language (keeping the code easy to change): [.agents/docs/common/coding.md](.agents/docs/common/coding.md)
 
 ## Working tree
 
@@ -19,32 +19,36 @@
 
 - Always use `uv run -m`.
 - NEVER use `python -m`.
-- Coding rules: [.agents/docs/python.md](.agents/docs/python.md)
+- Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
 - Choose the package for new code from "パッケージ構成" in `docs/spec.md` (the packages, what each may import, and the modules inside `server` and `compute`). `tests/test_layers.py` checks the import boundaries.
   - When adding a module to `server` or `compute`, add it to its module table in `docs/spec.md`.
-- Running tests: [.agents/docs/pytest.md](.agents/docs/pytest.md)
-- Checking the UI in a browser and E2E tests: [.agents/docs/browser.md](.agents/docs/browser.md)
+
+## JavaScript
+
+- Coding rules: [.agents/docs/js.md](.agents/docs/js.md)
+
+## Tests
+
+- Running pytest (a targeted run, the Codex sandbox): [.agents/docs/common/pytest.md](.agents/docs/common/pytest.md)
+- Adding, changing, or running E2E tests: [.agents/docs/e2e.md](.agents/docs/e2e.md)
+- Checking a change to the screen by hand in a browser: [.agents/docs/browser.md](.agents/docs/browser.md)
 
 ### Verification commands
 
 - Run lint: `uv run -m ruff check .`
 - Run tests: `uv run -m pytest -n 2 --tb=short -q`
-- Run E2E tests (needs Chrome): `uv run -m pytest -m e2e --tb=short -q`
-  - Locally, run only the E2E files related to the change; CI runs the whole suite ([.agents/docs/browser.md](.agents/docs/browser.md), "E2E tests").
-- CI runs all three on every pull request to main.
-
-## JavaScript
-
-- Coding rules: [.agents/docs/js.md](.agents/docs/js.md)
 - Run JS unit tests (needs Chrome): `uv run -m pytest -m js --tb=short -q`
+- Run E2E tests (needs Chrome): `uv run -m pytest -m e2e --tb=short -q`
+  - Which E2E files to run locally, and why: [.agents/docs/e2e.md](.agents/docs/e2e.md)
+- CI runs all of them on every pull request to main.
 
 ## Docs
 
-- Writing READMEs and docs (read before editing any README.md, a file under docs/, AGENTS.md, or a file under .agents/docs/): [.agents/docs/docs.md](.agents/docs/docs.md)
+- Writing READMEs and docs (read before editing any README.md, a file under docs/, AGENTS.md, or a file under .agents/docs/): [.agents/docs/common/docs.md](.agents/docs/common/docs.md)
 
 ## Github
 
-- Commit: [.agents/docs/commit.md](.agents/docs/commit.md)
+- Commit: [.agents/docs/common/commit.md](.agents/docs/common/commit.md)
 
 ## Temporary files
 
