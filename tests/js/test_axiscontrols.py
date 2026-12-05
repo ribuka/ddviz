@@ -110,7 +110,7 @@ def test_oriented_layout_reverses_the_column_s_axis(js_page: Page) -> None:
 
 
 def test_a_range_left_as_the_dialog_holds_it_is_no_range_picked(js_page: Page) -> None:
-    """The range of the fields left as the dialog opened, or as applied last, is applied as none, even once a plot moved the axis; a range typed is applied (Issue #492)."""
+    """The range of the fields left as the dialog opened, or as applied last, is applied as none, even once a plot moved the axis; a range typed is applied (Issue #492); the dialog is gone at the end."""
     result = _call(
         js_page,
         """const axis = { range: [0, 10], r2l: (v) => v };
@@ -128,7 +128,10 @@ def test_a_range_left_as_the_dialog_holds_it_is_no_range_picked(js_page: Page) -
         dialog.querySelector("input[name=min]").value = "2";
         button("Apply").click();
         button("Apply").click();
+        // Removed at once: its "close" event, which removes it, may come after
+        // the next test opens a dialog (Issue #503).
         dialog.close();
-        return picked;""",
+        dialog.remove();
+        return { picked, left: document.querySelectorAll("dialog.axis-dialog").length };""",
     )
-    assert result == [None, None, [2, 10], None]
+    assert result == {"picked": [None, None, [2, 10], None], "left": 0}
