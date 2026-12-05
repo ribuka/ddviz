@@ -182,7 +182,7 @@ def test_a_view_finds_the_scale_of_its_filter_only_when_asked(
     found = foundcolor.found_color_scale
 
     def counted(*args: object, **kwargs: object) -> object:
-        calls.append(kwargs.get("filtered"))
+        calls.append(kwargs.get("rows"))
         return found(*args, **kwargs)
 
     monkeypatch.setattr(foundcolor, "found_color_scale", counted)
@@ -198,7 +198,7 @@ def test_a_view_finds_the_scale_of_its_filter_only_when_asked(
     )
     stages = []
     agg = aggregate(filtered, stages.append)
-    assert calls == [True]
+    assert calls == ["filter"]
     assert "scale" in stages
     assert agg.cuts["color"]["breaks"] == [10.0, 15.0, 20.0]
     assert agg.all_levels["color"] == cut_labels(agg.cuts["color"])

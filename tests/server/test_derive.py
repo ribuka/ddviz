@@ -34,6 +34,7 @@ def manifest(scatter_spec: ScatterSpec) -> PlotManifest:
         y_auto=[[-3.0, 3.0]],
         x_shown_auto=[[-4.0, 4.0]],
         y_shown_auto=[[-3.0, 3.0]],
+        range_exclude=False,
         levels=levels,
         all_levels=levels,
         cuts={},
@@ -358,6 +359,47 @@ def test_a_view_fills_its_auto_columns_with_the_ranges_shown(
         shown, 400, 300, filters, {"label": ["label.parquet"]}, [None], [None], known=known
     )
     assert taken.view.x_ranges == [[-2.0, 1.0]]
+    assert taken.view.x_auto == [[-1.0, 1.0]]
+
+
+EXCLUDED = ("range_excluded", ["flag.parquet"])
+
+
+def test_the_automatic_ranges_come_from_a_result_of_the_same_rows_left_out(
+    manifest: PlotManifest,
+) -> None:
+    """A view or an overview of the same filter reuses the automatic ranges only when it leaves out the same rows (the flag and its parts, Issue #493); the levels of the filter stay."""
+    plain = resized_spec(manifest, 400, 300, [], {}, [None], [None], exclude=EXCLUDED)
+    assert plain.range_exclude == "range_excluded"
+    assert plain.files["range_excluded"] == ["flag.parquet"]
+    assert (plain.view.x_auto, plain.view.x_ranges) == (None, [None])
+    assert plain.view.find_levels == []
+    assert not unchanged(manifest, plain)
+    excluded = replace(
+        manifest,
+        spec=replace(
+            manifest.spec,
+            files={**manifest.spec.files, "range_excluded": ["flag.parquet"]},
+            range_exclude="range_excluded",
+        ),
+        range_exclude=True,
+    )
+    same = resized_spec(excluded, 400, 300, [], {}, [None], [None], exclude=EXCLUDED)
+    assert same.view.x_auto == [[-4.0, 4.0]]
+    assert same.view.x_ranges == [[-4.0, 4.0]]
+    assert unchanged(excluded, same)
+    # Painted over, the flag has other parts.
+    painted = resized_spec(
+        excluded, 400, 300, [], {}, [None], [None], exclude=("range_excluded", ["flag2.parquet"])
+    )
+    assert painted.view.x_auto is None
+    assert not unchanged(excluded, painted)
+    off = resized_spec(excluded, 400, 300, [], {}, [None], [None])
+    assert off.range_exclude is None
+    assert off.view.x_auto is None
+    assert not unchanged(excluded, off)
+    known = replace(excluded, x_auto=[[-1.0, 1.0]], x_shown_auto=[[-1.0, 1.0]])
+    taken = resized_spec(manifest, 400, 300, [], {}, [None], [None], known=known, exclude=EXCLUDED)
     assert taken.view.x_auto == [[-1.0, 1.0]]
 
 
