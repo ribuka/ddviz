@@ -19,8 +19,8 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from tests.e2e.test_join_dialog import join_dialog, pick, run_join
-from tests.e2e.test_kept_ranges import X_ZOOM, Y_ZOOM, shown, zoom
-from tests.e2e.test_scatter import place, placed_names
+from tests.e2e.test_kept_ranges import X_ZOOM, Y_ZOOM, settle, shown, zoom
+from tests.e2e.test_scatter import place, placed_names, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -298,12 +298,18 @@ def test_new_asks_first_and_keeps_the_graph_when_cancelled(menu_page: Page) -> N
     assert calls(page) == ["new"]
 
 
+EXCLUDE = "Exclude flagged rows from auto range"
+
+
 def data_item(page: Page, label: str = "Join…") -> Locator:
-    """Open `…` → `Data` and return its item `label` (`Join…` or `Flag by expression…`)."""
+    """Open `…` → `Data` and return its item `label` (`Join…`, `Flag by expression…` or `EXCLUDE`)."""
     page.locator("#titlebar .titlebar-menu").click()
     page.locator(".titlebar-popup .titlebar-item").filter(has_text="Data").click()
-    items = page.locator(".titlebar-popup").nth(1).locator(".titlebar-item")
-    expect(items).to_have_text([re.compile("^Join…"), re.compile("^Flag by expression…")])
+    submenu = page.locator(".titlebar-popup").nth(1)
+    items = submenu.locator(".titlebar-item")
+    expect(items).to_have_text([re.compile("^Join…"), re.compile("^Flag by expression…"), re.compile(f"{EXCLUDE}$")])
+    # The check item comes after a separator.
+    expect(submenu.locator("> *").nth(2)).to_have_attribute("role", "separator")
     return items.filter(has_text=label)
 
 
@@ -408,3 +414,73 @@ def test_data_flag_by_expression_opens_its_dialog(menu_page: Page) -> None:
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert calls(page) == []
+
+
+def aggregations(page: Page) -> list[str]:
+    """Collect the paths of the aggregations the page asks for from now on."""
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if re.search(r"/api/(plot|view|overview)\b", r.url) else None)
+    return sent
+
+
+def switch_exclusion(page: Page, checked: bool) -> None:
+    """Check that `Data → EXCLUDE` shows `checked`, then click it."""
+    item = data_item(page, EXCLUDE)
+    expect(item).to_be_enabled()
+    expect(item).to_have_attribute("role", "menuitemcheckbox")
+    expect(item).to_have_attribute("aria-checked", str(checked).lower())
+    expect(item.locator(".titlebar-check")).to_have_text("✓" if checked else "")
+    item.click()
+    assert popups(page) == []
+    assert page.evaluate("window.ddvizRangeExclude()") is not checked
+
+
+def test_data_switches_the_rows_left_out_of_the_automatic_ranges(menu_page: Page) -> None:
+    """`Data → Exclude flagged rows from auto range` is checked by default; without the flag it asks for nothing; with it, off spans every row and on the others again, but the lock and an axis set by hand keep their ranges (Issue #493)."""
+    # Imported here: its helpers import this module (test_undo).
+    from tests.e2e.test_range_exclusion import exclude_from_the_table
+
+    page = menu_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    whole = shown(page, "yaxis")
+    sent = aggregations(page)
+    switch_exclusion(page, True)
+    switch_exclusion(page, False)
+    page.wait_for_timeout(300)
+    assert sent == []
+    assert shown(page, "yaxis") == pytest.approx(whole)
+
+    # The points of y 1.5 and more left out.
+    x = shown(page, "xaxis")
+    inset = (x[1] - x[0]) * 0.01
+    assert exclude_from_the_table(page, ((x[0] + inset, 1.5), (x[1] - inset, whole[1] - 0.01))) > 0
+    narrowed = shown(page, "yaxis")
+    assert narrowed[1] < whole[1]
+    with page.expect_request(re.compile(r"/api/overview\b")):
+        switch_exclusion(page, True)
+    settle(page)
+    assert shown(page, "yaxis") == pytest.approx(whole)
+    switch_exclusion(page, False)
+    settle(page)
+    assert shown(page, "yaxis") == pytest.approx(narrowed)
+
+    # Under the lock the ranges stay.
+    page.locator("#axis-freeze").click()
+    switch_exclusion(page, True)
+    settle(page)
+    assert shown(page, "yaxis") == pytest.approx(narrowed)
+    switch_exclusion(page, False)
+    settle(page)
+    page.locator("#axis-freeze").click()
+    settle(page)
+    assert shown(page, "yaxis") == pytest.approx(narrowed)
+
+    # An x set by hand keeps its range; y spans every row.
+    zoom(page, {"xaxis.range": X_ZOOM})
+    switch_exclusion(page, True)
+    settle(page)
+    assert shown(page, "xaxis") == pytest.approx(X_ZOOM)
+    assert shown(page, "yaxis") == pytest.approx(whole)
+    assert errors == []

@@ -61,8 +61,12 @@ export class SelectionTable {
     // (`selectionflagdialog.js`), which turns it off with its reason.
     this.flag = root.querySelector(".table-flag");
     this.onFlag = () => {};
+    // Leaves the selected rows out of the automatic ranges; set by the app
+    // (`rangeexclude.js`), which turns it off with its reason.
+    this.exclude = root.querySelector(".table-exclude");
+    this.onExclude = () => {};
     // Called when the rows shown change (`show`): the app follows them with
-    // the flag button.
+    // the flag and exclude buttons.
     this.onRows = () => {};
     // Shown while the server refuses the pages: the plot's data is being
     // written in the table's pool (409 `exporting`), until `exportEnded`.
@@ -93,6 +97,7 @@ export class SelectionTable {
     this.down.addEventListener("click", () => this.step(-1));
     this.save.addEventListener("click", () => this.onSave(this.save));
     this.flag.addEventListener("click", () => this.onFlag());
+    this.exclude.addEventListener("click", () => this.onExclude());
     this.attachResize(root.querySelector(".table-resize"));
   }
 

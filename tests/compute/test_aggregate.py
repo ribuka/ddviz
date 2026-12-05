@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from ddviz.compute import aggregate as aggregate_module
-from ddviz.compute import foundranges
+from ddviz.compute import plotscan
 from ddviz.compute.aggregate import (
     COUNT,
     INDEX,
@@ -22,6 +22,7 @@ from ddviz.compute.aggregate import (
 from ddviz.compute.plotscan import range_query
 from ddviz.shared.axisscale import NoPositiveValuesError
 from ddviz.shared.scatter import (
+    RANGE_EXCLUDED,
     Filter,
     FilteredLevelsError,
     ScatterSpec,
@@ -730,13 +731,13 @@ def test_a_view_finds_the_automatic_ranges_of_its_filter_unless_known(
     spec = _auto_spec(tmp_path, STEPS)
     overview = aggregate(spec)
     calls = []
-    found = foundranges.found_ranges
+    found = plotscan.found_ranges
 
     def counted(*args: object, **kwargs: object) -> object:
         calls.append(args[1])
         return found(*args, **kwargs)
 
-    monkeypatch.setattr(foundranges, "found_ranges", counted)
+    monkeypatch.setattr(plotscan, "found_ranges", counted)
     filtered = replace(
         spec,
         filters=[Filter("x", range=[10.0, 20.0])],
@@ -765,3 +766,30 @@ def test_a_view_finds_the_automatic_ranges_of_its_filter_unless_known(
     assert "ranges" not in stages
     assert again.y_ranges == agg.y_ranges
     assert again.bins[COUNT].sum() == agg.bins[COUNT].sum()
+
+
+def test_the_overview_scans_the_ranges_only_with_a_filter_or_rows_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a filter and rows left out (`ScatterSpec.range_exclude` None), the overview takes the ranges of the levels' pass; with rows left out, it reads them once (Issue #493)."""
+    frame = STEPS.with_columns(
+        pl.Series(RANGE_EXCLUDED, ["included", "included", "included", "excluded"])
+    )
+    spec = _auto_spec(tmp_path, frame)
+    calls = []
+    found = plotscan.found_ranges
+
+    def counted(*args: object, **kwargs: object) -> object:
+        calls.append((args[1], args[2]))
+        return found(*args, **kwargs)
+
+    monkeypatch.setattr(plotscan, "found_ranges", counted)
+    stages = []
+    whole = aggregate(spec, stages.append)
+    assert calls == []
+    assert "ranges" not in stages
+    assert whole.y_auto == [pytest.approx((0.94, 4.06))]
+    excluded = aggregate(replace(spec, range_exclude=RANGE_EXCLUDED), stages.append)
+    assert calls == [(["x", "y"], "range")]
+    assert "ranges" in stages
+    assert excluded.y_auto == [pytest.approx((0.96, 3.04))]

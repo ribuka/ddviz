@@ -67,7 +67,7 @@ from ddviz.shared.joined import (
     joined_part_key,
     map_part_key,
 )
-from ddviz.shared.scatter import Filter, ScatterSpec
+from ddviz.shared.scatter import RANGE_EXCLUDED, Filter, ScatterSpec
 from ddviz.shared.tasks import (
     ConvertTask,
     FlagCheckTask,
@@ -290,6 +290,15 @@ class Source:
     def _flag(self, column: str) -> Flag | ExpressionFlag | SelectionFlag | None:
         """Return the flag named `column`, or None for another column."""
         return next((f for f in self.flags if f.name == column), None)
+
+    def range_excluded(self) -> str | None:
+        """Return the flag of the selected rows that leaves rows out of the automatic ranges (`ddviz.shared.scatter.RANGE_EXCLUDED`), None while there is none (`ddviz.shared.scatter.ScatterSpec.range_exclude`).
+
+        Another column of that name, a flag of another kind included,
+        leaves no row out.
+        """
+        flag = self._flag(RANGE_EXCLUDED)
+        return RANGE_EXCLUDED if isinstance(flag, SelectionFlag) else None
 
     def flag_columns(self, columns: list[str]) -> list[str]:
         """Return those of `columns` that are flag columns, in order."""

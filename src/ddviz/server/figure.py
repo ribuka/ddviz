@@ -521,6 +521,11 @@ class FigureMeta(TypedDict):
     # ranges, and where Reset axes goes back to (``static/js/axisranges.js``).
     x_shown_auto: list[list[float]]
     y_shown_auto: list[list[float]]
+    # Whether the automatic ranges, the color scale and the cuts left out
+    # the rows flagged out of them
+    # (`ddviz.shared.manifest.PlotManifest.range_exclude`): the page reuses
+    # them while the rows it leaves out are the same (``static/js/rangeexclude.js``).
+    range_exclude: bool
     # The color levels as text.
     series: list[str]
     # How the series are colored: ``kind`` is ``"levels"``, ``"bins"`` for the
@@ -886,6 +891,7 @@ def _meta(
         y_auto=[list(r) for r in manifest.y_auto],
         x_shown_auto=[list(r) for r in manifest.x_shown_auto],
         y_shown_auto=[list(r) for r in manifest.y_shown_auto],
+        range_exclude=manifest.range_exclude,
         series=[str(v) for v in manifest.levels["color"]],
         color=_color_scale(manifest),
         cuts=drawn_cuts(manifest),

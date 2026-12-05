@@ -9,7 +9,10 @@ hover columns were left out.
 
 Every plot, view and overview request carries the conditions of the local
 filter (`ddviz.server.plan.parse_filters`); the result's spec keeps them, so
-the selection and the table of a result follow its filter.
+the selection and the table of a result follow its filter. It also says
+whether the rows flagged out of the automatic ranges are left out of them
+(`range_exclude`); the spec holds that flag while there is one
+(`ddviz.shared.scatter.ScatterSpec.range_exclude`).
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from ddviz.server.broker import TaskBroker
-from ddviz.server.derive import resized_spec, unchanged
+from ddviz.server.derive import excluded_spec, resized_spec, unchanged
 from ddviz.server.encoding import Encoding
 from ddviz.server.errors import ensure_done
 from ddviz.server.figure import build_figure
@@ -65,6 +68,30 @@ class _LevelsRefused(Exception):
         return JSONResponse(
             {"detail": str(self), "error": "filtered_levels"}, status_code=400
         )
+
+
+async def _exclusion(source: Source, asked: bool) -> tuple[str, list[str]] | None:
+    """Return the flag of the rows a request leaves out of the automatic ranges, converted, with its parts.
+
+    Parameters
+    ----------
+    source : Source
+        The file plotted.
+    asked : bool
+        Whether the request leaves those rows out (``range_exclude``).
+
+    Returns
+    -------
+    tuple or None
+        The flag (`ddviz.server.source.Source.range_excluded`) and its
+        parts; None when the request leaves no row out, or there is no such
+        flag of the selected rows.
+    """
+    excluded = source.range_excluded() if asked else None
+    if excluded is None:
+        return None
+    await source.convert([excluded])
+    return excluded, source.parts(excluded)
 
 
 def plot_router(  # noqa: C901, PLR0915
@@ -207,6 +234,7 @@ def plot_router(  # noqa: C901, PLR0915
             raise HTTPException(400, str(error)) from error
         filters = await source.filters(request.filters)
         await source.convert([f.column for f in filters])
+        exclude = await _exclusion(source, request.range_exclude)
         manifest = results.overview.manifest
         # The color levels and the automatic ranges of the filter, from the
         # view drawn with it while zoomed (`resized_spec`).
@@ -227,6 +255,7 @@ def plot_router(  # noqa: C901, PLR0915
                 cuts=cuts,
                 range_levels=range_levels,
                 zoomed=x_ranges is not None,
+                exclude=exclude,
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
@@ -309,6 +338,7 @@ def plot_router(  # noqa: C901, PLR0915
         columns = drawn_columns(encoding)
         columns += [f.column for f in filters if f.column not in columns]
         await source.convert(columns)
+        exclude = await _exclusion(source, request.range_exclude)
         convert_seconds = time.perf_counter() - started
         try:
             spec = scatter_spec(
@@ -329,6 +359,7 @@ def plot_router(  # noqa: C901, PLR0915
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
+        spec = excluded_spec(spec, exclude)
         try:
             index, timing = await run_plot(spec, current.hover.max_temp_bytes)
         except _LevelsRefused as error:

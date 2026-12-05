@@ -255,6 +255,18 @@ html.desktop:not(.caption-known) body {
   color: inherit;
 }
 
+/* The ✓ of a check item (`Data → Exclude flagged rows from auto range`),
+   in the item's left padding. */
+.titlebar-check {
+  position: absolute;
+  left: 3px;
+}
+
+.titlebar-separator {
+  margin: 4px 0;
+  border-top: 1px solid #ddd;
+}
+
 .titlebar-backdrop {
   position: fixed;
   inset: 0;

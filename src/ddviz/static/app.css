@@ -1358,8 +1358,10 @@ body.filter-reordering * {
 }
 
 /* The button making a flag column of the selected rows: the mark of the
-   flag columns in the column list. */
-.table-flag {
+   flag columns in the column list; and the one leaving the selected rows
+   out of the automatic ranges, alike. */
+.table-flag,
+.table-exclude {
   font-weight: 600;
 }
 

@@ -76,6 +76,12 @@ ECDF_BINS = 1000
 LINE_METHODS = ("ols", "ols_fixed", "tls")
 # Coefficients of correlation of a straight line (`Smoothing.coef`).
 COEFS = ("pearson", "spearman")
+# The flag of the selected rows that marks the rows left out of the
+# automatic ranges (`ScatterSpec.range_exclude`; docs/spec.md,
+# "自動範囲から除外する行"), the value of those rows, and that of the others.
+RANGE_EXCLUDED = "range_excluded"
+RANGE_EXCLUDED_LABEL = "excluded"
+RANGE_INCLUDED_LABEL = "included"
 
 
 class FilteredLevelsError(ValueError):
@@ -674,6 +680,13 @@ class ScatterSpec:
         The statistics of the reference lines of the numeric x and y
         columns (not temporal), one item per column: each panel finds them
         over the rows it draws (`ddviz.compute.refstats`).
+    range_exclude : str or None
+        The flag of the selected rows (`RANGE_EXCLUDED`, among ``files``)
+        whose rows of the value `RANGE_EXCLUDED_LABEL` are left out of the
+        automatic ranges of the continuous axes, the color scale and the
+        cuts, which are then found among the rows of the local filter but
+        those (`ddviz.compute.plotscan.row_sets`); what is drawn and its
+        statistics keep every row of the filter. None to leave none out.
     """
 
     files: dict[str, list[str]]
@@ -719,6 +732,7 @@ class ScatterSpec:
     color_scale: dict | None = None
     kept_cuts: dict[str, dict] = field(default_factory=dict)
     ref_stats: list[RefStat] = field(default_factory=list)
+    range_exclude: str | None = None
 
     def levels_of_filter(self) -> list[str]:
         """Return the roles whose levels depend on the rows of the local filter.

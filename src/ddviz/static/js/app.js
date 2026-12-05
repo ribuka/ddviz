@@ -53,6 +53,16 @@ import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { openPlotMenu } from "./plotmenu.js";
 import { SELECTION_FLAG_TITLE, SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
 import { captureScene, PlotImageCopy, thumbnail } from "./plotimage.js";
+import {
+  RANGE_EXCLUDED,
+  exclusionBlocked,
+  exclusionToast,
+  hasExclusion,
+  resultRowsKey,
+  rowsKey,
+  sendExclusion,
+  showExcludeButton,
+} from "./rangeexclude.js";
 import { PlotOptions } from "./plotoptions.js";
 import {
   axisCoordinates,
@@ -284,7 +294,14 @@ const axes = new AxisControls({
   plotted: () => plottedEncoding !== null,
   replot: () => plot(plottedEncoding),
   followMargin,
-  openPlotMenu: (event) => openPlotMenu(event, gd, imageCopy, { blocked: selectionFlagReason, open: openSelectionFlag }),
+  openPlotMenu: (event) =>
+    openPlotMenu(
+      event,
+      gd,
+      imageCopy,
+      { blocked: selectionFlagReason, open: openSelectionFlag },
+      { blocked: exclusionReason, paint: paintExclusion },
+    ),
   // Drawn at once, without a plot: committed at once (`recordImmediate`).
   changed: (edit) => recordImmediate("axes", edit),
 });
@@ -364,7 +381,7 @@ let favoritesMenu = null;
 function markBusy() {
   gd.classList.toggle("busy", waiting || plotting !== 0);
   showUndo();
-  showSelectionFlag();
+  showSelectionButtons();
 }
 // Bumped by every plot, view request and return to the overview, so that a
 // late answer to an older request is dropped.
@@ -807,6 +824,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     encoding,
     ...size,
     filters,
+    range_exclude: rangeExcludeOn,
     ...options.request(encoding),
     axis_scales: axes.scales.request(encoding),
     keep_unfiltered_axis_levels: axes.levels.request(encoding, builder.numeric),
@@ -903,10 +921,10 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   } finally {
     if (drawing === mine) drawing = 0;
   }
-  // The area may have changed size, or the filter, while the plot was
-  // aggregated, or the lock gone off, which drops the color scale and the
-  // cuts kept.
-  if (filtersKey(meta.filters) !== filtersKey(filters)) applyFilters();
+  // The area may have changed size, or the filter or the rows left out of
+  // the automatic ranges, while the plot was aggregated, or the lock gone
+  // off, which drops the color scale and the cuts kept.
+  if (resultRowsKey(meta) !== pageRowsKey()) applyFilters();
   else if ((meta.color.kept || meta.cuts_kept) && !axisRanges.frozen) requestOverview();
   else if (!sameSize(stageSize(), size)) onResize();
   else boxSelection.follow();
@@ -1009,7 +1027,7 @@ function resumeShown() {
   if (!overview) return;
   if (!sameSize(stageSize(), requestedSize)) {
     onResize();
-  } else if (waiting || movedWhilePlotting || filtersKey(current.filters) !== filtersKey(filters)) {
+  } else if (waiting || movedWhilePlotting || resultRowsKey(current) !== pageRowsKey()) {
     movedWhilePlotting = false;
     hideHover();
     const shown = shownRanges(gd, overview.meta);
@@ -1123,7 +1141,8 @@ const table = new SelectionTable(document.getElementById("table"), document.getE
 table.exporting = () => saves.running;
 table.onSave = (button) => openSelectionDataMenu(button, saves);
 table.onFlag = () => openSelectionFlag();
-table.onRows = () => showSelectionFlag();
+table.onExclude = () => paintExclusion(false);
+table.onRows = () => showSelectionButtons();
 const boxSelection = new BoxSelection({
   gd,
   layers,
@@ -1132,7 +1151,7 @@ const boxSelection = new BoxSelection({
   current: () => current,
   busy: () => ({ plotting: plotting !== 0, waiting }),
   showRows,
-  changed: () => showSelectionFlag(),
+  changed: () => showSelectionButtons(),
 });
 
 // "Copy graph image" of the plot's menu (plotimage.js). The figure must be
@@ -1163,7 +1182,7 @@ async function showOverview(ranges = null) {
   const figure = structuredClone(overview.figure);
   // The overview has its own margin, which its labels are measured at below.
   const area = stageSize();
-  const otherFilter = filtersKey(meta.filters) !== filtersKey(filters);
+  const otherFilter = resultRowsKey(meta) !== pageRowsKey();
   // The overview of an old filter stands in with the legend of the result
   // shown, until the overview of the filter comes.
   setCurrent(meta, { legend: !otherFilter });
@@ -1224,6 +1243,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
     ...body,
     ...size,
     filters,
+    range_exclude: rangeExcludeOn,
     color_scale: axisRanges.colorScale(shownScale()),
     cuts: axisRanges.cuts(shownScale()),
   });
@@ -1411,7 +1431,7 @@ function viewFailed(text) {
   // The result shown may be an old overview standing in (`showOverview`):
   // it has other conditions, so the shown ranges are aggregated again.
   const shown = shownRanges(gd, current);
-  const sameFilter = filtersKey(current.filters) === filtersKey(filters);
+  const sameFilter = resultRowsKey(current) === pageRowsKey();
   if (sameFilter && sameRanges(shown.x, current.x_ranges) && sameRanges(shown.y, current.y_ranges)) return;
   hideHover();
   if (atWhole(shown)) showWhole();
@@ -1446,7 +1466,7 @@ function onRelayout(event) {
   statusLine.release();
   const shown = shownRanges(gd, overview.meta);
   if (
-    filtersKey(overview.meta.filters) === filtersKey(filters) &&
+    resultRowsKey(overview.meta) === pageRowsKey() &&
     sameRanges(shown.x, overview.meta.x_ranges) &&
     sameRanges(shown.y, overview.meta.y_ranges)
   ) {
@@ -1463,16 +1483,17 @@ function onRelayout(event) {
 
 // The lock of the continuous axes' ranges and the axes set by hand
 // (`axisranges.js`), and the meta of the result drawn last, whose automatic
-// ranges (`x_auto`, `y_auto`) are those of its filter. An old overview
-// standing in for another filter is no such result.
+// ranges (`x_auto`, `y_auto`) are those of its filter and rows left out of
+// them (`resultRowsKey`). An old overview standing in for another filter is
+// no such result.
 const axisRanges = new AxisRanges();
 let autoMeta = null;
 const freezeButton = document.getElementById("axis-freeze");
 
-// Returns the automatic ranges of the page's filter, or null while no result
-// of it has come.
+// Returns the automatic ranges of the page's filter and rows left out of
+// them (`pageRowsKey`), or null while no result of them has come.
 function knownAuto() {
-  if (!autoMeta || filtersKey(autoMeta.filters) !== filtersKey(filters)) return null;
+  if (!autoMeta || resultRowsKey(autoMeta) !== pageRowsKey()) return null;
   return autoRanges(autoMeta);
 }
 
@@ -1538,7 +1559,7 @@ function setFrozen(on) {
     return;
   }
   const kept = [overview.meta, current, shownScale()].some((meta) => meta?.color.kept || meta?.cuts_kept);
-  if (filtersKey(overview.meta.filters) === filtersKey(filters) && !kept) {
+  if (resultRowsKey(overview.meta) === pageRowsKey() && !kept) {
     showOverview();
     return;
   }
@@ -1561,7 +1582,7 @@ async function moveAxes(ranges) {
 // figure drawn stays, faded, until the overview comes. The axes never go
 // through the ranges of an old filter.
 function showWhole() {
-  if (filtersKey(overview.meta.filters) === filtersKey(filters)) return showOverview();
+  if (resultRowsKey(overview.meta) === pageRowsKey()) return showOverview();
   const auto = knownAuto();
   if (auto) return showOverview(auto);
   return requestOverview();
@@ -2396,25 +2417,33 @@ const selectionFlagDialog = new SelectionFlagDialog(document.getElementById("sel
   toasts,
 });
 
-// Returns why a flag of the selected rows cannot be made now, "" when it
-// can (`selectionFlagBlocked`): the server holds the selection's layer over
-// the result drawn once it came for it.
-function selectionFlagReason() {
+// Returns what a flag of the selected rows needs (`selectionFlagBlocked`):
+// the server holds the selection's layer over the result drawn once it
+// came for it.
+function selectionFlagState() {
   const state = boxSelection.state;
-  return selectionFlagBlocked({
+  return {
     selected: state !== null,
     gathering: state !== null && !boxSelection.holds(current),
     rows: table.rows,
     plotting: plotting !== 0,
     converting: !converting.hidden,
-  });
+  };
 }
 
-// Turns the `F` button of the table's bar off with its reason as its title.
-function showSelectionFlag() {
+// Returns why a flag of the selected rows cannot be made now, "" when it
+// can (`selectionFlagBlocked`).
+function selectionFlagReason() {
+  return selectionFlagBlocked(selectionFlagState());
+}
+
+// Turns the `F` and `Ex` buttons of the table's bar off with their reasons
+// as their titles.
+function showSelectionButtons() {
   const reason = selectionFlagReason();
   table.flag.disabled = reason !== "";
   table.flag.title = reason || SELECTION_FLAG_TITLE;
+  showExcludeButton(table.exclude, exclusionReason(false));
 }
 
 function openSelectionFlag() {
@@ -2422,23 +2451,99 @@ function openSelectionFlag() {
   selectionFlagDialog.open();
 }
 
-// After a flag of the selected rows made or painted over: as after a flag
-// made (`flagCreated`), with the toast of either. Painted over, its values
-// changed: the step shown is plotted again when its settings refer to it
-// (the same settings, so no new step of undo), and its filter card loads
-// its summary again.
-async function selectionFlagMade({ name, merged }) {
+// After a flag of the selected rows made or painted over from the dialog:
+// `flagPainted` with the toast of either.
+function selectionFlagMade({ name, merged }) {
+  return flagPainted(name, merged, merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`);
+}
+
+// After a flag of the selected rows made or painted over (`merged`), from
+// the dialog or by Exclude and Include: as after a flag made
+// (`flagCreated`), with the toast `message`. Painted over, its values
+// changed: its filter card loads its summary again. The step shown is
+// plotted again (the same settings, so no new step of undo) when its
+// settings refer to the flag painted over, or when the flag is that of the
+// rows left out of the automatic ranges and they are left out, whichever
+// way it was made or painted (docs/spec.md, "自動範囲から除外する行").
+async function flagPainted(name, merged, message) {
   deletedFlags.forget(name);
-  toasts.show(merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`, "success");
+  toasts.show(message, "success");
   try {
     await columnList.refresh();
   } catch (error) {
     statusLine.error(error.message);
   }
-  if (!merged) return;
-  filterPane.reloadSummary(name);
-  if (settingsHistory.index >= 0 && referencedColumns(shownSettings()).includes(name)) replot();
+  if (merged) filterPane.reloadSummary(name);
+  if (settingsHistory.index < 0) return;
+  const excluded = name === RANGE_EXCLUDED && rangeExcludeOn;
+  if (excluded || (merged && referencedColumns(shownSettings()).includes(name))) replot();
 }
+
+// ---- the rows left out of the automatic ranges (docs/spec.md, "自動範囲から除外する行") ----
+
+// Whether the rows flagged out of the automatic ranges are left out of them
+// (`Data → Exclude flagged rows from auto range`): on by default, held by
+// this page alone. A browser page (`--port`) has no title bar: always on.
+let rangeExcludeOn = true;
+// Whether a paint of Exclude or Include awaits its answer.
+let paintingExclusion = false;
+
+// Returns whether the page leaves rows out of the automatic ranges: it is
+// on and the column list's last answer has the flag of the selected rows.
+function excluding() {
+  return rangeExcludeOn && hasExclusion(columnList.flags());
+}
+
+// Returns the key of the rows the page's automatic ranges are found among
+// (`rowsKey`): its filter and the exclusion in effect.
+function pageRowsKey() {
+  return rowsKey(filters, excluding());
+}
+
+// Returns why Exclude (`include` false) or Include cannot be pressed now,
+// "" when it can (`exclusionBlocked`): as a flag of the selected rows.
+function exclusionReason(include) {
+  return exclusionBlocked(include, selectionFlagState(), () => columnList.flags());
+}
+
+// Paints the selected rows out of the automatic ranges (`include` false)
+// or back into them, with no dialog, under the overlay of a conversion. A
+// refusal is told in the status bar.
+async function paintExclusion(include) {
+  if (paintingExclusion || exclusionReason(include)) return;
+  paintingExclusion = true;
+  let refused;
+  try {
+    refused = await sendExclusion(include);
+  } catch (error) {
+    refused = error.message;
+  } finally {
+    paintingExclusion = false;
+    converting.hidden = true;
+  }
+  if (refused) {
+    statusLine.error(refused);
+    return;
+  }
+  await flagPainted(RANGE_EXCLUDED, true, exclusionToast(include));
+}
+
+// Aggregates the drawn figure again when the exclusion in effect changed
+// from `before` (`excluding`), as a new filter does (`applyFilters`).
+function followExclusion(before) {
+  if (excluding() === before) return;
+  statusLine.release();
+  applyFilters();
+}
+
+// `Data → Exclude flagged rows from auto range` of the window's menu
+// (titlebar.js): whether it is on, and the switch.
+window.ddvizRangeExclude = () => rangeExcludeOn;
+window.ddvizToggleRangeExclude = () => {
+  const before = excluding();
+  rangeExcludeOn = !rangeExcludeOn;
+  followExclusion(before);
+};
 
 // After a flag column made: its name is no longer one removed, the column
 // list is searched again as it is, and a toast tells it.
@@ -2465,11 +2570,14 @@ function withoutDeleted(settings) {
 // column list is searched again, the filter pane forgets its card, and the
 // settings without it are applied as a favorite is, a step after the one
 // shown; their plot failing applies the empty graph (`emptyAfterFailure`).
-// The removal is no step of undo and redo. A refusal is told in the status
-// bar and changes nothing.
+// Without such settings, the figure is aggregated again when the removal
+// changed the exclusion in effect (`followExclusion`). The removal is no
+// step of undo and redo. A refusal is told in the status bar and changes
+// nothing.
 async function deleteFlag(name) {
   const settings = shownSettings();
   const places = flagPlaces(settings, name);
+  const before = excluding();
   if (places.length && !(await confirmDelete(flagDeleteDialog, name, places, toasts))) return;
   const response = await fetch("/api/flags/delete", {
     method: "POST",
@@ -2487,7 +2595,10 @@ async function deleteFlag(name) {
   } catch (error) {
     statusLine.error(error.message);
   }
-  if (!places.length) return;
+  if (!places.length) {
+    followExclusion(before);
+    return;
+  }
   applySettings(withoutColumns(settings, [name]).settings);
   if (applying !== null) applying.empty = true;
 }
@@ -2763,8 +2874,8 @@ favoritesMenu.placeAfter(undoControls.redo);
 showUndo();
 // The overlay of a conversion turns the buttons and keys off while shown.
 new MutationObserver(showUndo).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
-new MutationObserver(showSelectionFlag).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
-showSelectionFlag();
+new MutationObserver(showSelectionButtons).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
+showSelectionButtons();
 // The chips of X and Y follow the drawn axes, and their zones' sizes.
 builder.setAxes(drawnAxes);
 const axisZones = builderRoot.querySelectorAll(':scope > .zone[data-role="x"], :scope > .zone[data-role="y"]');

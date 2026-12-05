@@ -48,6 +48,9 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         list(server_flags.SELECTION_LABELS),
     ),
     "selectionflagdialog.js:SELECTION_NAME": ("selectionflagdialog.js", "m.SELECTION_NAME", server_flags.SELECTION_NAME),
+    "rangeexclude.js:RANGE_EXCLUDED": ("rangeexclude.js", "m.RANGE_EXCLUDED", scatter.RANGE_EXCLUDED),
+    "rangeexclude.js:RANGE_EXCLUDED_LABEL": ("rangeexclude.js", "m.RANGE_EXCLUDED_LABEL", scatter.RANGE_EXCLUDED_LABEL),
+    "rangeexclude.js:RANGE_INCLUDED_LABEL": ("rangeexclude.js", "m.RANGE_INCLUDED_LABEL", scatter.RANGE_INCLUDED_LABEL),
     "joindialog.js:UNMATCHED_EXAMPLES": ("joindialog.js", "m.UNMATCHED_EXAMPLES", joinsummary.UNMATCHED_EXAMPLES),
     "plotimage.js:HIDDEN": (
         "plotimage.js",

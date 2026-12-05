@@ -9,7 +9,11 @@ filter, unless the page keeps one under the lock of the axes
 numeric symbol, row or col column (`ddviz.shared.scatter.ScatterSpec.kept_cuts`).
 The levels of the categorical roles (`ddviz.shared.scatter.ScatterSpec.levels_of_filter`)
 and axes are those of the rows of the filter: a result of another filter
-leaves them for the worker to find again.
+leaves them for the worker to find again. The automatic ranges, the color
+scale and the cuts are those of the rows of the filter but those flagged
+out of them (`ddviz.shared.scatter.ScatterSpec.range_exclude`): a result
+of another filter, or that left out other rows (another flag, its parts
+painted over since, or none), leaves them for the worker to find again.
 """
 
 from __future__ import annotations
@@ -91,9 +95,28 @@ def drawn_cuts(manifest: PlotManifest) -> dict[str, dict]:
     }
 
 
-def _own_cuts(manifest: PlotManifest | None, filters: list[Filter]) -> dict[str, dict]:
-    """Return the cuts a result draws of the roles whose cuts are those of the rows of `filters`; none for a result of another filter, or the cuts kept by the page."""
-    if manifest is None or manifest.spec.filters != filters:
+def range_rows(spec: ScatterSpec) -> tuple:
+    """Return what the automatic ranges, the color scale and the cuts of a spec are found among: its local filter, and the flag of the rows it leaves out with that flag's parts.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The spec of a result or of a new task.
+
+    Returns
+    -------
+    tuple
+        The filter, the flag (`ddviz.shared.scatter.ScatterSpec.range_exclude`)
+        and its parts, None for both without one; a flag painted over has
+        other parts.
+    """
+    excluded = spec.range_exclude
+    return (spec.filters, excluded, None if excluded is None else spec.files[excluded])
+
+
+def _own_cuts(manifest: PlotManifest | None, rows: tuple) -> dict[str, dict]:
+    """Return the cuts a result draws of the roles whose cuts are those of `rows` (`range_rows`); none for a result of other rows, or the cuts kept by the page."""
+    if manifest is None or range_rows(manifest.spec) != rows:
         return {}
     kept = manifest.spec.kept_cuts
     return {r: c for r, c in drawn_cuts(manifest).items() if r not in kept}
@@ -108,11 +131,11 @@ def _drawn_axis_levels(
     return dict(manifest.axis_levels)
 
 
-def _own_scale(manifest: PlotManifest | None, filters: list[Filter]) -> dict | None:
-    """Return the color scale a result draws when it is that of the rows of `filters`; None for one of another filter, or kept by the page."""
+def _own_scale(manifest: PlotManifest | None, rows: tuple) -> dict | None:
+    """Return the color scale a result draws when it is that of `rows` (`range_rows`); None for one of other rows, or kept by the page."""
     if (
         manifest is None
-        or manifest.spec.filters != filters
+        or range_rows(manifest.spec) != rows
         or manifest.spec.color_scale is not None
     ):
         return None
@@ -124,6 +147,7 @@ def _view(
     x_ranges: list,
     y_ranges: list,
     same_filter: bool,
+    same_rows: bool,
     filter_levels: dict[str, list] | None = None,
     auto: PlotManifest | None = None,
     scale: dict | None = None,
@@ -138,9 +162,10 @@ def _view(
     A range None is the column's automatic range shown, holding the lines
     of the standard deviations
     (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): that of `auto`, a
-    result of the view's filter whose panels the view draws, or else one
-    the worker finds with the statistics of its panels. The view carries
-    the automatic ranges of the data of `auto`, so that the worker does not
+    result of the view's filter and rows left out of the automatic ranges
+    (`range_rows`) whose panels the view draws, or else one the worker
+    finds with the statistics of its panels. The view carries the
+    automatic ranges of the data of `auto`, so that the worker does not
     find them again.
 
     For another filter, the facet levels, the boxes, the smoothing lines,
@@ -167,7 +192,9 @@ def _view(
     (`ddviz.shared.scatter.View.find_cuts`). The facet levels, the boxes,
     the smoothing lines, the histograms and the statistics of the reference lines of the
     same filter are those of other panels when the cuts or the axis levels
-    differ from the result's: the worker finds them again. A zoom keeps the
+    differ from the result's, and the smoothing lines and the histograms
+    are binned over other automatic ranges when the rows left out of them
+    differ (not `same_rows`): the worker finds them all again. A zoom keeps the
     statistics and the histograms of the overview, so that the lines and
     the bars stay where they are.
     The levels without rows of the roles that keep the levels of every row
@@ -195,7 +222,7 @@ def _view(
             and axis_levels == result.axis_levels
         )
 
-    same_panels = same_filter and panels_of(manifest)
+    same_panels = same_filter and same_rows and panels_of(manifest)
     # The automatic ranges shown hold the lines of the panels' statistics:
     # other panels have other lines, which the worker finds the range of.
     shown = None if auto is None or not panels_of(auto) else auto
@@ -275,6 +302,29 @@ def filtered_spec(
     return replace(spec, files={**spec.files, **filter_files}, filters=list(filters))
 
 
+def excluded_spec(spec: ScatterSpec, exclude: tuple[str, list[str]] | None) -> ScatterSpec:
+    """Return a spec of the same plot leaving out of the automatic ranges the rows of the flag `exclude`, or none.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The spec of the plot.
+    exclude : tuple or None
+        The flag of the selected rows (`ddviz.server.source.Source.range_excluded`)
+        and its parts in the column cache; None to leave no row out.
+
+    Returns
+    -------
+    ScatterSpec
+        The spec with `ddviz.shared.scatter.ScatterSpec.range_exclude` and the
+        flag's files.
+    """
+    if exclude is None:
+        return replace(spec, range_exclude=None)
+    name, parts = exclude
+    return replace(spec, files={**spec.files, name: parts}, range_exclude=name)
+
+
 def resized_spec(
     manifest: PlotManifest,
     width: int,
@@ -290,6 +340,7 @@ def resized_spec(
     cuts: dict[str, dict] | None = None,
     range_levels: dict[str, list[str]] | None = None,
     zoomed: bool = False,
+    exclude: tuple[str, list[str]] | None = None,
 ) -> ScatterSpec:
     """Return the spec of the overview for other ranges, size or filter, reusing its levels.
 
@@ -306,9 +357,10 @@ def resized_spec(
     the overview's for any filter. The automatic ranges
     (`ddviz.compute.aggregate.Aggregation.x_auto`, and those shown,
     `x_shown_auto`) come from the overview
-    or `known`, whichever is of the filter; else the worker finds them,
-    once per filter. So does the color scale of a numeric color column
-    (`drawn_scale`): that of the rows of the filter which the overview or
+    or `known`, whichever is of the filter and the rows left out of them
+    (`exclude`, `range_rows`); else the worker finds them, once per filter
+    and rows left out. So does the color scale of a numeric color column
+    (`drawn_scale`): that of those rows which the overview or
     `known` draws, else found by the worker; or `color_scale`, kept by the
     page, which the spec holds (`ddviz.shared.scatter.ScatterSpec.color_scale`)
     unless it is that of the filter. The cuts of the numeric symbol, row
@@ -357,6 +409,9 @@ def resized_spec(
     zoomed : bool, optional
         Whether the spec is of a view of the ranges the page gives, not of
         the overview.
+    exclude : tuple or None, optional
+        The flag whose rows the automatic ranges leave out, and its parts
+        (`excluded_spec`); None to leave none out.
 
     Returns
     -------
@@ -373,14 +428,18 @@ def resized_spec(
     spec = manifest.spec
     if len(x_ranges) != len(spec.x) or len(y_ranges) != len(spec.y):
         raise ValueError("one range per x and y column")
+    new = excluded_spec(filtered_spec(spec, filters, filter_files), exclude)
+    rows = range_rows(new)
     same = spec.filters == filters
+    same_rows = range_rows(spec) == rows
     filter_levels = None
-    auto = manifest if same else None
+    auto = manifest if same_rows else None
     known_empty = None
     if known is not None and known.spec.filters == filters:
         filter_levels = {r: known.all_levels[r] for r in spec.levels_of_filter()}
-        auto = known
         known_empty = known.empty_levels
+        if range_rows(known.spec) == rows:
+            auto = known
     other_view = zoomed and not same
     # The one band is no column: it is the same for every filter. So are the
     # levels of every row of an axis column that keeps them: the view does
@@ -391,13 +450,13 @@ def resized_spec(
         **_drawn_axis_levels(known, filters),
         **_drawn_axis_levels(manifest, filters),
     }
-    own = _own_scale(manifest, filters) or _own_scale(known, filters)
+    own = _own_scale(manifest, rows) or _own_scale(known, rows)
     scale = own if color_scale is None else color_scale
     numeric = drawn_scale(manifest) is not None
-    own_cuts = {**_own_cuts(known, filters), **_own_cuts(manifest, filters)}
+    own_cuts = {**_own_cuts(known, rows), **_own_cuts(manifest, rows)}
     cuts = cuts or {}
     return replace(
-        filtered_spec(spec, filters, filter_files),
+        new,
         # A scale kept that is the filter's own is none kept.
         color_scale=color_scale if numeric and color_scale != own else None,
         kept_cuts={r: c for r, c in cuts.items() if c != own_cuts.get(r)},
@@ -410,6 +469,7 @@ def resized_spec(
             x_ranges,
             y_ranges,
             same,
+            same_rows,
             filter_levels,
             auto,
             scale,
@@ -423,7 +483,7 @@ def resized_spec(
 
 
 def unchanged(manifest: PlotManifest | None, spec: ScatterSpec) -> bool:
-    """Whether a result already has the panels, ranges and filter of `spec`.
+    """Whether a result already has the panels, ranges, filter and rows left out of the automatic ranges (`range_rows`) of `spec`.
 
     A new size often keeps the layout: a grid that scrolls in both
     directions keeps its panels at their smallest size. A wrapped grid may
@@ -448,7 +508,7 @@ def unchanged(manifest: PlotManifest | None, spec: ScatterSpec) -> bool:
         layout == manifest.layout
         and manifest.x_ranges == spec.view.x_ranges
         and manifest.y_ranges == spec.view.y_ranges
-        and manifest.spec.filters == spec.filters
+        and range_rows(manifest.spec) == range_rows(spec)
         and (
             manifest.spec.color_scale is None
             if spec.color_scale is None
@@ -537,6 +597,7 @@ def selection_spec(manifest: PlotManifest, selection: Selection) -> ScatterSpec:
             manifest,
             manifest.x_ranges,
             manifest.y_ranges,
+            True,
             True,
             auto=manifest,
             scale=drawn_scale(manifest),

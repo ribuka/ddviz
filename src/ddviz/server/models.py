@@ -47,7 +47,11 @@ class PlotRequest(BaseModel):
     are so the cuts of the numeric symbol, row and col columns, by role
     (`ddviz.server.plotoptions.parse_cuts`). ``ref_stats`` are the
     statistics of the reference lines of each column, kept as sent
-    (`ddviz.server.plotoptions.parse_ref_stats`).
+    (`ddviz.server.plotoptions.parse_ref_stats`). ``range_exclude`` leaves
+    the rows the flag `ddviz.shared.scatter.RANGE_EXCLUDED` marks out of
+    the automatic ranges, the color scale and the cuts, while there is such
+    a flag of the selected rows
+    (`ddviz.shared.scatter.ScatterSpec.range_exclude`).
     """
 
     encoding: dict
@@ -73,6 +77,7 @@ class PlotRequest(BaseModel):
     color_scale: object = None
     cuts: object = None
     ref_stats: object = {}
+    range_exclude: StrictBool = True
 
 
 class PlotDataRequest(BaseModel):
@@ -106,7 +111,7 @@ class ExportCancel(BaseModel):
 
 
 class SizeRequest(BaseModel):
-    """Body of ``POST /api/overview``: the size of the plot area in pixels, the left and bottom margins asked for, the local filter, the color scale and the cuts kept (`PlotRequest`)."""
+    """Body of ``POST /api/overview``: the size of the plot area in pixels, the left and bottom margins asked for, the local filter, the color scale and the cuts kept, and whether the rows flagged out of the automatic ranges are left out (`PlotRequest`)."""
 
     width: int
     height: int
@@ -115,6 +120,7 @@ class SizeRequest(BaseModel):
     filters: list[dict] = []
     color_scale: object = None
     cuts: object = None
+    range_exclude: StrictBool = True
 
 
 class SelectionRequest(BaseModel):

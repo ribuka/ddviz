@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ddviz.compute import foundcolor, foundlevels, foundranges
 from ddviz.compute.missing import numeric_roles
+from ddviz.compute.plotscan import row_sets
 from ddviz.shared.scatter import (
     ONE_BAND,
     Boxes,
@@ -172,7 +173,8 @@ def find(  # noqa: PLR0915
         known_smooths = []
         known_hists = []
         known_ref_stats = []
-        if spec.filters:
+        # Every row's ranges are those of the levels' pass, with no pass more.
+        if row_sets(spec) != ["every"]:
             progress("ranges")
         x_auto, y_auto = foundranges.auto_ranges(spec, log, axis_levels, overview.ranges)
         x_ranges, y_ranges = x_auto, y_auto

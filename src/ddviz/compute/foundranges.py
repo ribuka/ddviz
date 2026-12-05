@@ -8,8 +8,7 @@ import polars as pl
 
 from ddviz.compute.axisposition import on_axis
 from ddviz.compute.bands import band_range
-from ddviz.compute.plotscan import found_ranges, plot_scan
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.plotscan import fallback_ranges, range_kept, row_sets, rows_scan
 from ddviz.shared.axisscale import (
     RANGE_PADDING,
     NoPositiveValuesError,
@@ -49,11 +48,14 @@ class LogAxes:
     Attributes
     ----------
     ranges : dict
-        The positive finite minimum and maximum of each column on a log axis,
-        None for a column without a positive value.
+        The positive finite minimum and maximum of each column on a log axis
+        among the rows of the automatic ranges (the first of
+        `ddviz.compute.plotscan.row_sets`), None for a column without a
+        positive value there.
     nonpositive : list of tuple of str
         The role (``"x"`` or ``"y"``) and column of each log axis with a
-        finite value not positive.
+        finite value not positive among the rows of the filter, those left
+        out of the automatic ranges included: they are the rows drawn.
     """
 
     ranges: dict[str, tuple[float, float] | None]
@@ -63,7 +65,10 @@ class LogAxes:
 def log_axes(spec: ScatterSpec) -> LogAxes:
     """Return the positive finite range of each column on a log axis, and those with a value not positive.
 
-    Over the rows of the local filter, in one pass per column.
+    Over the rows of the local filter, in one pass per column: the
+    positive range among those of them the automatic ranges keep
+    (`ddviz.compute.plotscan.range_kept`), the values not positive among
+    all of them.
 
     Parameters
     ----------
@@ -80,14 +85,14 @@ def log_axes(spec: ScatterSpec) -> LogAxes:
     columns = list(dict.fromkeys([*spec.log_x, *spec.log_y]))
     if not columns:
         return LogAxes({}, [])
+    kept_columns, kept = range_kept(spec)
     queries = []
     for c in columns:
         value = pl.col(c).cast(pl.Float64)
         # Nulls in place of the others, as `ddviz.compute.plotscan.range_query` does.
-        positive = pl.when(on_axis(value, True)).then(value)
+        positive = pl.when(on_axis(value, True), *kept).then(value)
         queries.append(
-            plot_scan(spec, [c, *filter_columns(spec.filters)])
-            .filter(*filter_conditions(spec.filters))
+            rows_scan(spec, [c, *kept_columns], "filter")
             .select(
                 positive.min().alias("min"),
                 positive.max().alias("max"),
@@ -114,15 +119,16 @@ def log_auto(spec: ScatterSpec, logs: LogAxes) -> dict[str, tuple[float, float]]
     """Return the automatic range of each column on a log axis, as positions.
 
     The padded exponents of its positive values among the rows of the
-    filter (`log_axes`), or among every row when the filter leaves it
-    none.
+    automatic ranges (`log_axes`), or among the next rows of
+    `ddviz.compute.plotscan.row_sets` that hold one: those of the filter,
+    then every row.
 
     Parameters
     ----------
     spec : ScatterSpec
         The plot.
     logs : LogAxes
-        The positive ranges among the rows of the filter (`log_axes`).
+        The positive ranges among the rows of the automatic ranges (`log_axes`).
 
     Returns
     -------
@@ -137,8 +143,7 @@ def log_auto(spec: ScatterSpec, logs: LogAxes) -> dict[str, tuple[float, float]]
     columns = list(dict.fromkeys([*spec.log_x, *spec.log_y]))
     found = {c: logs.ranges[c] for c in columns}
     left = [c for c in columns if found[c] is None]
-    if left and spec.filters:
-        found.update(found_ranges(spec, left, filtered=False, log=True))
+    found.update(fallback_ranges(spec, left, row_sets(spec)[1:], log=True))
     empty = [
         (role, c)
         for role, logged in (("x", spec.log_x), ("y", spec.log_y))
@@ -155,11 +160,14 @@ def linear_auto(
 ) -> dict[str, tuple[float, float]]:
     """Return the automatic range of each numeric column on a linear axis.
 
-    The padded range of its finite values among the rows of the filter,
-    each column alone, in a pass of its own that reads it and the filter's
-    columns; a column the filter leaves without a value takes that of every
-    row (`every_row`, from the overview, or found again), and a column
-    without any value the unit range (`padded`).
+    The padded range of its finite values among the rows of the automatic
+    ranges (`ddviz.compute.plotscan.row_sets`: those of the filter but the
+    rows left out), each column alone, in a pass of its own that reads it
+    and the columns of the conditions; a column they leave without a value
+    takes that of the rows of the filter, then that of every row
+    (`every_row`, from the overview, or found again), and a column without
+    any value the unit range (`padded`). Without a filter and rows left
+    out, that of every row is `every_row` itself, with no pass.
 
     Parameters
     ----------
@@ -184,16 +192,7 @@ def linear_auto(
         )
         if c not in spec.categorical
     ]
-    if not spec.filters and every_row is not None:
-        found = {c: every_row[c] for c in columns}
-    else:
-        found = found_ranges(spec, columns, filtered=True)
-    left = [c for c in columns if found[c] is None]
-    if left and spec.filters:
-        if every_row is None:
-            found.update(found_ranges(spec, left, filtered=False))
-        else:
-            found.update({c: every_row[c] for c in left})
+    found = fallback_ranges(spec, columns, row_sets(spec), every_row)
     return {c: padded(*(found[c] or (None, None))) for c in columns}
 
 
