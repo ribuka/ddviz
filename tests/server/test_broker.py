@@ -201,6 +201,18 @@ def _messages(queue: asyncio.Queue) -> list[dict]:
     return [queue.get_nowait() for _ in range(queue.qsize())]
 
 
+async def _messages_until_waited(queue: asyncio.Queue, seconds: int) -> list[dict]:
+    """Return the messages in `queue` up to the first that says it has waited `seconds`.
+
+    Waits for the count itself, not for a fixed time: how many ticks fit in
+    a sleep depends on the machine's timer and load.
+    """
+    messages: list[dict] = []
+    while not messages or messages[-1].get("seconds", 0) < seconds:
+        messages.append(await queue.get())
+    return messages
+
+
 def test_a_heavy_task_waits_for_the_slot_and_says_so(tmp_path: Path) -> None:
     """While the slot is taken a plot task is not submitted and says each second how long it has waited; once free, it runs and gives the slot back."""
 
@@ -309,9 +321,8 @@ def test_wait_waits_until_enough_memory_is_free(tmp_path: Path) -> None:
         broker, pools, _ = _admitted(tmp_path, free, low_memory_action="wait")
         queue = broker.listen()
         running = asyncio.ensure_future(broker.run(TASK))
-        await asyncio.sleep(TICK * 60)
+        waiting = await asyncio.wait_for(_messages_until_waited(queue, 31), 5)
         assert pools["tasks"].submitted == []
-        waiting = _messages(queue)
         assert waiting[0] == {
             "task": 0, "type": "progress", "stage": "waiting_memory", "seconds": 1
         }
