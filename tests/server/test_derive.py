@@ -545,6 +545,26 @@ def test_the_cuts_come_from_a_result_of_the_filter(faceted: PlotManifest) -> Non
     assert unknown.view.find_cuts == ["col"]
 
 
+def test_other_panels_leave_the_range_shown_to_the_worker(faceted: PlotManifest) -> None:
+    """A column without a range takes the range shown of a result of the filter only for its panels: other cuts of the same filter have other lines, whose range the worker finds (Issue #492)."""
+    shown = replace(faceted, x_shown_auto=[[-5.0, 4.0]], y_shown_auto=[[-3.0, 6.0]])
+    own = resized_spec(shown, 400, 300, [], {}, [None], [None])
+    assert (own.view.x_ranges, own.view.y_ranges) == ([[-5.0, 4.0]], [[-3.0, 6.0]])
+    moved = resized_spec(shown, 400, 300, [], {}, [None], [None], cuts={"col": FILTERED})
+    assert moved.view.ref_stats == []
+    assert (moved.view.x_ranges, moved.view.y_ranges) == ([None], [None])
+    # The automatic ranges of the data stay known.
+    assert moved.view.x_auto == [[-4.0, 4.0]]
+    files = {"g": ["g.parquet"]}
+    known = replace(_filtered(shown), x_shown_auto=[[-2.0, 1.0]])
+    taken = resized_spec(shown, 400, 300, G_0_9, files, [None], [[0, 1]], known=known)
+    assert taken.view.x_ranges == [[-2.0, 1.0]]
+    other = resized_spec(
+        shown, 400, 300, G_0_9, files, [None], [[0, 1]], known=known, cuts={"col": ALL_ROWS}
+    )
+    assert other.view.x_ranges == [None]
+
+
 def test_the_cuts_kept_by_the_page_are_drawn(faceted: PlotManifest) -> None:
     """Cuts kept are drawn as they are and held by the spec; those of the filter's own are none kept; other cuts of the same filter find their panels and boxes again."""
     frozen = resized_spec(
