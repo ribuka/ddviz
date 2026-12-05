@@ -63,7 +63,7 @@ import {
   shownRanges,
   withRanges,
 } from "./ranges.js";
-import { drawsWithoutPlot } from "./refstats.js";
+import { drawsWithoutPlot, sigmaChanged } from "./refstats.js";
 import { markerSizeText, rowsText } from "./resulttext.js";
 import { Saves } from "./saves.js";
 import { openScaleMenu } from "./scalemenu.js";
@@ -1660,12 +1660,19 @@ new ResizeObserver(onResize).observe(stage);
 // (`ddviz.compute.aggregate.Aggregation.x_auto`). With no axis kept, that is
 // the overview of the filter; else a view, and the overview keeps its old
 // filter until it is shown again. The levels stay those of every row
-// (`ddviz.compute.aggregate.aggregate`).
+// (`ddviz.compute.aggregate.aggregate`). Another n of the lines of the
+// standard deviations than the result's plots the graph again instead
+// (`sigmaChanged`): a view and the overview widen the ranges with the n of
+// the result's spec. The axes kept stay (`AxisRanges.carried`).
 function applyFilters() {
   clearTimeout(resizeTimer);
   // A plot in flight checks the filter when its result comes.
   if (!overview || plotting === generation) return;
   hideHover();
+  if (plottedEncoding && current && sigmaChanged(current, axes.settingsOf)) {
+    plot(plottedEncoding);
+    return;
+  }
   const ranges = axisRanges.filterRanges(current, shownRanges(gd, current));
   if ([...ranges.x, ...ranges.y].every((range) => range === null)) requestOverview();
   else requestView(ranges);

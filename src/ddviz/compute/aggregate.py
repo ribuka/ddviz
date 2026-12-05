@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import polars as pl
 
@@ -20,7 +20,7 @@ from ddviz.compute.boxes import (
     outlier_position,
 )
 from ddviz.compute.found import Found, empty_levels, find
-from ddviz.compute.foundranges import LogAxes, log_axes
+from ddviz.compute.foundranges import LogAxes, log_axes, shown_auto
 from ddviz.compute.hist import bin_index, count_query, edges, histograms
 from ddviz.compute.lines import VALUE as LINE_VALUE
 from ddviz.compute.lines import LinePixels, line_frame, line_pixels
@@ -90,7 +90,18 @@ class Aggregation:
         axis, the positive ones) of its column alone among the rows that
         pass the local filter, padded (`ddviz.compute.foundranges.padded`, `padded_log_range`); a
         column without one there spans those of every row, and a
-        categorical axis its bands. The overview's ranges are these.
+        categorical axis its bands. The histograms' bins and the smoothing
+        lines span these.
+    x_shown_auto, y_shown_auto : list of tuple of float
+        Automatic range shown of each x and each y column: the automatic
+        range widened to hold the lines and the bands of the mean plus or
+        minus n standard deviations of every panel of its axis
+        (`ddviz.compute.foundranges.shown_auto`; n is
+        `ddviz.shared.scatter.RefStat.sigma`), the automatic range itself
+        for a column without them (a categorical, log or temporal axis
+        among them) and when only the selection was aggregated. The
+        overview's ranges are these, and so are a view's ranges left to the
+        automatic ones.
     levels : dict
         Levels of the ``"color"``, ``"symbol"``, ``"row"`` and ``"col"``
         roles as text, in index order, as drawn: the series of every row
@@ -170,6 +181,8 @@ class Aggregation:
     y_ranges: list[tuple[float, float]]
     x_auto: list[tuple[float, float]]
     y_auto: list[tuple[float, float]]
+    x_shown_auto: list[tuple[float, float]]
+    y_shown_auto: list[tuple[float, float]]
     levels: dict[str, list]
     all_levels: dict[str, list]
     bins: pl.DataFrame | None
@@ -352,10 +365,11 @@ def aggregate(
     What the plot draws follows the rows of the local filter: the overview
     finds the levels of the categorical roles and axes among them
     (`ddviz.compute.foundlevels.found_levels`; a color or symbol column that keeps its levels has
-    those of every row, `ddviz.compute.foundlevels.overview`), and spans the automatic ranges of its
-    filter (`Aggregation.x_auto`); a view takes the levels from the spec,
+    those of every row, `ddviz.compute.foundlevels.overview`), and spans the automatic ranges shown of its
+    filter (`Aggregation.x_shown_auto`), found after the statistics of the
+    reference lines; a view takes the levels from the spec,
     but for those of another filter it finds again, and its ranges but for
-    those it leaves to the automatic ones. With a filter, the facet levels
+    those it leaves to the automatic ones shown. With a filter, the facet levels
     left without rows are then dropped, with their panels
     (`ddviz.compute.foundlevels.facet_levels`), unless the view already knows the facet levels of
     its filter.
@@ -406,8 +420,12 @@ def aggregate(
     hists = _all_hists(drawn, progress)
     lines = line_values = None
     ref_stats = []
+    x_shown, y_shown = found.x_auto, found.y_auto
     if not selection_only:
         ref_stats = _all_ref_stats(drawn, progress)
+        x_shown, y_shown = _shown_auto(spec, found, ref_stats)
+        # The points span the automatic ranges shown (`_shown_ranges`).
+        drawn = replace(drawn, found=_shown_ranges(spec, found, x_shown, y_shown))
         lines, line_values = _lines(drawn, progress)
     n_rows = _RowCount(spec)
 
@@ -465,10 +483,12 @@ def aggregate(
         grid=drawn.grid,
         layout=drawn.layout,
         axes=drawn.axes,
-        x_ranges=found.x_ranges,
-        y_ranges=found.y_ranges,
+        x_ranges=drawn.found.x_ranges,
+        y_ranges=drawn.found.y_ranges,
         x_auto=found.x_auto,
         y_auto=found.y_auto,
+        x_shown_auto=x_shown,
+        y_shown_auto=y_shown,
         levels=found.levels,
         all_levels=found.all_levels,
         bins=bins,
@@ -488,6 +508,51 @@ def aggregate(
         empty_levels=None
         if selection_only
         else empty_levels(spec, roles, found.all_levels, progress),
+    )
+
+
+def _shown_auto(
+    spec: ScatterSpec, found: Found, ref_stats: list[RefStats]
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """Return the automatic ranges shown of the x and the y columns (`Aggregation.x_shown_auto`).
+
+    Of the lines of the standard deviations of the numeric columns on a
+    linear axis; the spec asks for none of a categorical or temporal column
+    (`ddviz.server.plan.scatter_spec`).
+    """
+
+    def sigma(logs: list[str]) -> dict[str, float]:
+        return {
+            r.column: r.sigma
+            for r in spec.ref_stats
+            if r.column not in logs and r.column not in spec.categorical
+        }
+
+    return (
+        shown_auto(spec.x, "x", found.x_auto, ref_stats, sigma(spec.log_x)),
+        shown_auto(spec.y, "y", found.y_auto, ref_stats, sigma(spec.log_y)),
+    )
+
+
+def _shown_ranges(
+    spec: ScatterSpec,
+    found: Found,
+    x_shown: list[tuple[float, float]],
+    y_shown: list[tuple[float, float]],
+) -> Found:
+    """Return what was found with the ranges the points span: the automatic ranges shown for the overview, and for a view's columns without a range given; the ranges given stay."""
+    if spec.view is None:
+        return replace(found, x_ranges=x_shown, y_ranges=y_shown)
+
+    def ranges(
+        given: list, drawn: list[tuple[float, float]], shown: list[tuple[float, float]]
+    ) -> list[tuple[float, float]]:
+        return [s if g is None else d for g, d, s in zip(given, drawn, shown, strict=True)]
+
+    return replace(
+        found,
+        x_ranges=ranges(spec.view.x_ranges, found.x_ranges, x_shown),
+        y_ranges=ranges(spec.view.y_ranges, found.y_ranges, y_shown),
     )
 
 

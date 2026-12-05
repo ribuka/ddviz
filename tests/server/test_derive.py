@@ -32,6 +32,8 @@ def manifest(scatter_spec: ScatterSpec) -> PlotManifest:
         y_ranges=[[-3.0, 3.0]],
         x_auto=[[-4.0, 4.0]],
         y_auto=[[-3.0, 3.0]],
+        x_shown_auto=[[-4.0, 4.0]],
+        y_shown_auto=[[-3.0, 3.0]],
         levels=levels,
         all_levels=levels,
         cuts={},
@@ -318,6 +320,8 @@ def test_the_automatic_ranges_come_from_a_result_of_the_filter(
         spec=replace(manifest.spec, filters=filters),
         x_auto=[[-1.0, 1.0]],
         y_auto=[[0.0, 2.0]],
+        x_shown_auto=[[-1.0, 1.0]],
+        y_shown_auto=[[0.0, 2.0]],
     )
     taken = resized_spec(
         manifest, 400, 300, filters, files, [None], [None], known=known
@@ -327,6 +331,34 @@ def test_the_automatic_ranges_come_from_a_result_of_the_filter(
     # The overview of the filter at another size is unchanged when it has them.
     assert not unchanged(manifest, other)
     assert unchanged(manifest, same) is (same.view.y_ranges == manifest.y_ranges)
+
+
+def test_a_view_fills_its_auto_columns_with_the_ranges_shown(
+    manifest: PlotManifest,
+) -> None:
+    """A column without a range takes the automatic range shown of a result of the filter, holding its lines; the view carries the automatic ranges of the data, and another filter leaves the column to the worker."""
+    shown = replace(manifest, x_shown_auto=[[-5.0, 4.0]], y_shown_auto=[[-3.0, 6.0]])
+    same = resized_spec(shown, 400, 300, [], {}, [None], [[0, 1]])
+    assert same.view.x_ranges == [[-5.0, 4.0]]
+    # A range given stays as it is.
+    assert same.view.y_ranges == [[0, 1]]
+    assert (same.view.x_auto, same.view.y_auto) == ([[-4.0, 4.0]], [[-3.0, 3.0]])
+    filters = [Filter(column="label", levels=["r1"])]
+    other = resized_spec(
+        shown, 400, 300, filters, {"label": ["label.parquet"]}, [None], [None]
+    )
+    assert (other.view.x_ranges, other.view.y_ranges) == ([None], [None])
+    known = replace(
+        shown,
+        spec=replace(manifest.spec, filters=filters),
+        x_auto=[[-1.0, 1.0]],
+        x_shown_auto=[[-2.0, 1.0]],
+    )
+    taken = resized_spec(
+        shown, 400, 300, filters, {"label": ["label.parquet"]}, [None], [None], known=known
+    )
+    assert taken.view.x_ranges == [[-2.0, 1.0]]
+    assert taken.view.x_auto == [[-1.0, 1.0]]
 
 
 def test_a_selection_keeps_the_automatic_ranges_of_its_result(
@@ -511,6 +543,26 @@ def test_the_cuts_come_from_a_result_of_the_filter(faceted: PlotManifest) -> Non
         faceted, 400, 300, G_0_9, files, [[0, 1]], [[0, 1]], known=held
     )
     assert unknown.view.find_cuts == ["col"]
+
+
+def test_other_panels_leave_the_range_shown_to_the_worker(faceted: PlotManifest) -> None:
+    """A column without a range takes the range shown of a result of the filter only for its panels: other cuts of the same filter have other lines, whose range the worker finds (Issue #492)."""
+    shown = replace(faceted, x_shown_auto=[[-5.0, 4.0]], y_shown_auto=[[-3.0, 6.0]])
+    own = resized_spec(shown, 400, 300, [], {}, [None], [None])
+    assert (own.view.x_ranges, own.view.y_ranges) == ([[-5.0, 4.0]], [[-3.0, 6.0]])
+    moved = resized_spec(shown, 400, 300, [], {}, [None], [None], cuts={"col": FILTERED})
+    assert moved.view.ref_stats == []
+    assert (moved.view.x_ranges, moved.view.y_ranges) == ([None], [None])
+    # The automatic ranges of the data stay known.
+    assert moved.view.x_auto == [[-4.0, 4.0]]
+    files = {"g": ["g.parquet"]}
+    known = replace(_filtered(shown), x_shown_auto=[[-2.0, 1.0]])
+    taken = resized_spec(shown, 400, 300, G_0_9, files, [None], [[0, 1]], known=known)
+    assert taken.view.x_ranges == [[-2.0, 1.0]]
+    other = resized_spec(
+        shown, 400, 300, G_0_9, files, [None], [[0, 1]], known=known, cuts={"col": ALL_ROWS}
+    )
+    assert other.view.x_ranges == [None]
 
 
 def test_the_cuts_kept_by_the_page_are_drawn(faceted: PlotManifest) -> None:

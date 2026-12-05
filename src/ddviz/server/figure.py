@@ -509,12 +509,18 @@ class FigureMeta(TypedDict):
     # on a log axis).
     x_ranges: list[list[float]]
     y_ranges: list[list[float]]
-    # The automatic range of each x and y column over the rows of the
-    # result's filter, in the same coordinates
-    # (`ddviz.compute.aggregate.Aggregation.x_auto`): the overview's ranges,
-    # and where Reset axes goes back to (``static/js/axisranges.js``).
+    # The automatic range of the data of each x and y column over the rows
+    # of the result's filter, in the same coordinates
+    # (`ddviz.compute.aggregate.Aggregation.x_auto`): whether the lines of
+    # the standard deviations of a new n leave it (``static/js/refstats.js``).
     x_auto: list[list[float]]
     y_auto: list[list[float]]
+    # The automatic range shown of each x and y column, holding the lines
+    # of the standard deviations
+    # (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): the overview's
+    # ranges, and where Reset axes goes back to (``static/js/axisranges.js``).
+    x_shown_auto: list[list[float]]
+    y_shown_auto: list[list[float]]
     # The color levels as text.
     series: list[str]
     # How the series are colored: ``kind`` is ``"levels"``, ``"bins"`` for the
@@ -603,8 +609,9 @@ class FigureMeta(TypedDict):
     temporal: dict[str, str]
     # The statistics of the reference lines the result was aggregated with,
     # by column (`ddviz.shared.scatter.ScatterSpec.ref_stats`): ``{"moments",
-    # "quantiles"}``. The page aggregates the graph again when its lines
-    # need more (``static/js/refstats.js``).
+    # "quantiles", "sigma"}``. The page aggregates the graph again when its
+    # lines need more, or when another n of the standard deviations changes
+    # the automatic range shown (``static/js/refstats.js``).
     ref_stats_asked: dict[str, dict]
 
 
@@ -877,6 +884,8 @@ def _meta(
         y_ranges=[list(r) for r in manifest.y_ranges],
         x_auto=[list(r) for r in manifest.x_auto],
         y_auto=[list(r) for r in manifest.y_auto],
+        x_shown_auto=[list(r) for r in manifest.x_shown_auto],
+        y_shown_auto=[list(r) for r in manifest.y_shown_auto],
         series=[str(v) for v in manifest.levels["color"]],
         color=_color_scale(manifest),
         cuts=drawn_cuts(manifest),
@@ -914,7 +923,11 @@ def _meta(
         hist_kind=spec.hist.kind if spec.hist is not None else None,
         temporal=spec.temporal,
         ref_stats_asked={
-            r.column: {"moments": r.moments, "quantiles": list(r.quantiles)}
+            r.column: {
+                "moments": r.moments,
+                "quantiles": list(r.quantiles),
+                "sigma": r.sigma,
+            }
             for r in spec.ref_stats
         },
     )

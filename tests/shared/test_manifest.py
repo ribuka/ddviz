@@ -38,6 +38,8 @@ def test_plot_manifest_reads_back_what_it_wrote(
         y_ranges=[[0.0, 2.0]],
         x_auto=[[0.0, 1.0]],
         y_auto=[[0.0, 3.0]],
+        x_shown_auto=[[-0.5, 1.0]],
+        y_shown_auto=[[0.0, 3.5]],
         levels=levels,
         all_levels=levels,
         cuts={"col": {"breaks": [0.0, 0.5, 1.0]}},

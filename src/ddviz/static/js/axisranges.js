@@ -1,8 +1,9 @@
 // Which axis ranges the page keeps when the filter or the graph changes
 // (Issue #228): the lock of the continuous axes' ranges, and the axes set by
 // hand (a zoom, a pan or the range of the axis dialog). An axis not kept
-// takes the automatic range of the filter (the result's `x_auto`, `y_auto`:
-// `ddviz.compute.aggregate.Aggregation.x_auto`).
+// takes the automatic range shown of the filter (the result's
+// `x_shown_auto`, `y_shown_auto`, which hold the lines of the standard
+// deviations: `ddviz.compute.aggregate.Aggregation.x_shown_auto`).
 import { axisKey } from "./axiskey.js";
 import { axisCoordinates, sameRange } from "./ranges.js";
 
@@ -51,9 +52,11 @@ export function axisId(meta, role, index) {
   return JSON.stringify([role, meta[`${role}_columns`][index], axisCoordinates(meta, role, index)]);
 }
 
-// Returns the automatic ranges of a result (`{x, y}`, one per axis column).
+// Returns the automatic ranges shown of a result (`{x, y}`, one per axis
+// column): where Reset axes goes back to, holding the lines of the standard
+// deviations.
 export function autoRanges(meta) {
-  return { x: meta.x_auto, y: meta.y_auto };
+  return { x: meta.x_shown_auto, y: meta.y_shown_auto };
 }
 
 // Returns the role and index of the axis column of each plotly axis key of

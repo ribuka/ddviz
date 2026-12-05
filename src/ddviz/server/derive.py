@@ -135,10 +135,13 @@ def _view(
 ) -> View:
     """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms and statistics of the reference lines.
 
-    A range None is the column's automatic range: that of `auto`, a result
-    of the view's filter, or else one the worker finds. The view carries
-    the automatic ranges of `auto`, so that the worker does not find them
-    again.
+    A range None is the column's automatic range shown, holding the lines
+    of the standard deviations
+    (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): that of `auto`, a
+    result of the view's filter whose panels the view draws, or else one
+    the worker finds with the statistics of its panels. The view carries
+    the automatic ranges of the data of `auto`, so that the worker does not
+    find them again.
 
     For another filter, the facet levels, the boxes, the smoothing lines,
     the histograms and the statistics of the reference lines are left for the worker to
@@ -183,12 +186,19 @@ def _view(
     cuts = {**cuts, **role_cuts}
     axis_levels = manifest.axis_levels if axis_levels is None else axis_levels
     find_axis_levels = [c for c in manifest.axis_levels if c not in axis_levels]
-    same_panels = (
-        same_filter
-        and not find_cuts
-        and all(cuts[r] == manifest.cuts[r] for r in role_cuts)
-        and axis_levels == manifest.axis_levels
-    )
+
+    def panels_of(result: PlotManifest) -> bool:
+        # Whether the view draws the panels of `result`, a result of its filter.
+        return (
+            not find_cuts
+            and all(cuts[r] == result.cuts.get(r) for r in role_cuts)
+            and axis_levels == result.axis_levels
+        )
+
+    same_panels = same_filter and panels_of(manifest)
+    # The automatic ranges shown hold the lines of the panels' statistics:
+    # other panels have other lines, which the worker finds the range of.
+    shown = None if auto is None or not panels_of(auto) else auto
     find_levels = []
     if not same_filter:
         if filter_levels is None:
@@ -211,8 +221,12 @@ def _view(
     x_auto = None if auto is None else [list(r) for r in auto.x_auto]
     y_auto = None if auto is None else [list(r) for r in auto.y_auto]
     return View(
-        x_ranges=ranges(x_ranges, manifest.spec.x, x_auto),
-        y_ranges=ranges(y_ranges, manifest.spec.y, y_auto),
+        x_ranges=ranges(
+            x_ranges, manifest.spec.x, None if shown is None else shown.x_shown_auto
+        ),
+        y_ranges=ranges(
+            y_ranges, manifest.spec.y, None if shown is None else shown.y_shown_auto
+        ),
         x_auto=x_auto,
         y_auto=y_auto,
         levels=levels,
@@ -290,7 +304,8 @@ def resized_spec(
     those of every row
     (`ddviz.shared.scatter.ScatterSpec.keep_unfiltered_axis_levels`) keeps
     the overview's for any filter. The automatic ranges
-    (`ddviz.compute.aggregate.Aggregation.x_auto`) come from the overview
+    (`ddviz.compute.aggregate.Aggregation.x_auto`, and those shown,
+    `x_shown_auto`) come from the overview
     or `known`, whichever is of the filter; else the worker finds them,
     once per filter. So does the color scale of a numeric color column
     (`drawn_scale`): that of the rows of the filter which the overview or

@@ -575,10 +575,13 @@ def parse_ref_stats(raw: object) -> list[RefStat]:
     Parameters
     ----------
     raw : object
-        ``{column: {"moments": bool, "quantiles": [p, ...]}}``: whether the
-        mean and the standard deviation of the column are found, and the
-        percentiles (finite numbers from 0 to 100); either key may be left
-        out (no moments, no quantiles).
+        ``{column: {"moments": bool, "quantiles": [p, ...], "sigma": n}}``:
+        whether the mean and the standard deviation of the column are
+        found, the percentiles (finite numbers from 0 to 100), and the
+        largest n of its lines and bands of the mean plus or minus n
+        standard deviations (a finite number not below 0, more than 0 only
+        with the moments); any key may be left out (no moments, no
+        quantiles, n 0).
 
     Returns
     -------
@@ -590,18 +593,25 @@ def parse_ref_stats(raw: object) -> list[RefStat]:
     ------
     ValueError
         When `raw` is not an object of objects of these keys, ``moments``
-        is not a bool, or ``quantiles`` not a list of such numbers.
+        is not a bool, ``quantiles`` not a list of such numbers, or
+        ``sigma`` not such a number.
     """
     if not isinstance(raw, dict) or not all(isinstance(c, str) for c in raw):
         raise ValueError(f"ref_stats is an object of columns: {raw!r}")
     asked = []
     for column, stats in raw.items():
-        if not isinstance(stats, dict) or not set(stats) <= {"moments", "quantiles"}:
+        if not isinstance(stats, dict) or not set(stats) <= {
+            "moments",
+            "quantiles",
+            "sigma",
+        }:
             raise ValueError(
-                f"ref_stats of {column!r} is an object of moments and quantiles: {stats!r}"
+                f"ref_stats of {column!r} is an object of moments, quantiles "
+                f"and sigma: {stats!r}"
             )
         moments = stats.get("moments", False)
         quantiles = stats.get("quantiles", [])
+        sigma = stats.get("sigma", 0)
         if type(moments) is not bool:
             raise ValueError(f"moments of {column!r} is true or false: {moments!r}")
         if not isinstance(quantiles, list) or not all(
@@ -610,8 +620,18 @@ def parse_ref_stats(raw: object) -> list[RefStat]:
             raise ValueError(
                 f"quantiles of {column!r} are numbers from 0 to 100: {quantiles!r}"
             )
+        if not _finite_number(sigma) or sigma < 0:
+            raise ValueError(
+                f"sigma of {column!r} is a finite number not below 0: {sigma!r}"
+            )
+        if sigma > 0 and not moments:
+            raise ValueError(f"sigma of {column!r} needs moments: {stats!r}")
         if moments or quantiles:
-            asked.append(RefStat(column, moments, sorted({float(p) for p in quantiles})))
+            asked.append(
+                RefStat(
+                    column, moments, sorted({float(p) for p in quantiles}), float(sigma)
+                )
+            )
     return asked
 
 

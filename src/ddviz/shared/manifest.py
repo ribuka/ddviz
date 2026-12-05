@@ -100,8 +100,14 @@ class PlotManifest:
     x_auto, y_auto : list of list of float
         Automatic range of each x and each y column over the rows of the
         spec's local filter, in the same coordinates
-        (`ddviz.compute.aggregate.Aggregation.x_auto`): where Reset axes
-        goes back to, and what a later view of that filter reuses.
+        (`ddviz.compute.aggregate.Aggregation.x_auto`): what a later view
+        of that filter reuses.
+    x_shown_auto, y_shown_auto : list of list of float
+        Automatic range shown of each x and each y column, holding the
+        lines of the standard deviations
+        (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): where Reset
+        axes goes back to, and the range a later view of that filter spans
+        a column without a range given over.
     levels : dict
         Levels of the color, symbol, row and col roles as drawn
         (`ddviz.compute.aggregate.Aggregation.levels`).
@@ -166,6 +172,8 @@ class PlotManifest:
     y_ranges: list[list[float]]
     x_auto: list[list[float]]
     y_auto: list[list[float]]
+    x_shown_auto: list[list[float]]
+    y_shown_auto: list[list[float]]
     levels: dict[str, list]
     all_levels: dict[str, list]
     cuts: dict[str, dict]
@@ -215,6 +223,8 @@ class PlotManifest:
             y_ranges=[list(r) for r in data["y_ranges"]],
             x_auto=[list(r) for r in data["x_auto"]],
             y_auto=[list(r) for r in data["y_auto"]],
+            x_shown_auto=[list(r) for r in data["x_shown_auto"]],
+            y_shown_auto=[list(r) for r in data["y_shown_auto"]],
             levels=data["levels"],
             all_levels=data["all_levels"],
             cuts=data["cuts"],
