@@ -75,3 +75,28 @@ def test_a_value_outside_the_levels_has_none(js_page: Page) -> None:
         None,
         None,
     ]
+
+
+def test_attaching_to_a_new_figure_hides_the_tooltip(js_page: Page) -> None:
+    """A tooltip shown over the figure drawn before is hidden when attached to the new one (after `Plotly.newPlot`), and on its later draws."""
+    result = js_page.evaluate(
+        """async () => {
+          const { TickTip } = await import("/static/js/ticktip.js");
+          const stage = document.createElement("div");
+          const gd = document.createElement("div");
+          const handlers = {};
+          gd.on = (event, handler) => { handlers[event] = handler; };
+          document.body.append(stage, gd);
+          const tickTip = new TickTip(stage, gd, { scroller: document.createElement("div") }, () => null);
+          tickTip.tip.hidden = false;
+          tickTip.attach();
+          const attached = tickTip.tip.hidden;
+          tickTip.tip.hidden = false;
+          handlers.plotly_afterplot();
+          const afterplot = tickTip.tip.hidden;
+          tickTip.tip.hidden = false;
+          handlers.plotly_relayout();
+          return { attached, afterplot, relayout: tickTip.tip.hidden };
+        }"""
+    )
+    assert result == {"attached": True, "afterplot": True, "relayout": True}

@@ -82,9 +82,11 @@ export class TickTip {
     sticky.scroller.addEventListener("scroll", () => this.hide(), { passive: true });
   }
 
-  // Hides the tooltip on every draw of the figure. Call after each
-  // `Plotly.newPlot`, which drops plotly's handlers.
+  // Hides the tooltip now and on every later draw of the figure. Call after
+  // each `Plotly.newPlot`, which drops plotly's handlers: the draw it made
+  // came before them, and the tooltip, outside `gd`, outlives it.
   attach() {
+    this.hide();
     for (const event of ["plotly_afterplot", "plotly_relayout"]) this.gd.on(event, () => this.hide());
   }
 
