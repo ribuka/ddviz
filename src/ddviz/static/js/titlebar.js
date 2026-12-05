@@ -256,19 +256,23 @@
     true,
   );
 
+  // The commands the page carries out (app.js), whose dialog takes the focus.
+  const PAGE_COMMANDS = {
+    join: () => window.ddvizOpenJoin(),
+    "flag-expression": () => window.ddvizOpenFlagExpression(),
+  };
+
   async function run(command) {
     closeAll(false);
+    if (Object.hasOwn(PAGE_COMMANDS, command)) {
+      PAGE_COMMANDS[command]();
+      return;
+    }
     if (command === "new") {
       const choice = await ask(NEW_CONFIRM, [NEW_DISCARD, NEW_CANCEL], NEW_CANCEL, NEW_DISCARD);
       if (choice === NEW_DISCARD) await call("new");
     } else if (command === "save-draw-file") {
       await saveDrawFile();
-    } else if (command === "join") {
-      window.ddvizOpenJoin();
-      return;
-    } else if (command === "flag-expression") {
-      window.ddvizOpenFlagExpression();
-      return;
     } else if (command === "quit") {
       await call("quit");
     } else if (command === "version") {
