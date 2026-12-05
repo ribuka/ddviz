@@ -21,7 +21,11 @@
 // `window.ddvizChooseJoin`. `Data → Flag by expression…` (Ctrl+Shift+J,
 // which the page takes) is enabled on "graph" while the page can open its
 // dialog (`window.ddvizCanFlagExpression`), which it opens
-// (`window.ddvizOpenFlagExpression`). The commands go to the window through
+// (`window.ddvizOpenFlagExpression`). `Data → Exclude flagged rows from
+// auto range`, after a separator, is a check item enabled on "graph": it
+// shows whether the page leaves the flagged rows out of the automatic ranges
+// (`window.ddvizRangeExclude` of app.js) and switches it
+// (`window.ddvizToggleRangeExclude`). The commands go to the window through
 // pywebview's JS API, called from `call` alone. `Preferences…` opens the
 // dialog of preferences.js, which the page loads before this script; on the
 // graph's page the dialog then calls `window.ddvizApplySettings` (app.js).
@@ -61,6 +65,8 @@
       items: [
         { command: "join", label: "Join…", shortcut: "Ctrl+J" },
         { command: "flag-expression", label: "Flag by expression…", shortcut: "Ctrl+Shift+J" },
+        { separator: true },
+        { command: "range-exclude", label: "Exclude flagged rows from auto range", checked: () => Boolean(window.ddvizRangeExclude?.()) },
       ],
     },
     { label: "Help", items: [{ command: "version", label: "Version" }] },
@@ -94,6 +100,7 @@
     if (command === "save-draw-file") return screen === "graph" && Boolean(window.ddvizCanSaveDrawFile?.());
     if (command === "join") return screen === "graph" && Boolean(window.ddvizCanJoin?.());
     if (command === "flag-expression") return screen === "graph" && Boolean(window.ddvizCanFlagExpression?.());
+    if (command === "range-exclude") return screen === "graph" && Boolean(window.ddvizToggleRangeExclude);
     if (command === "preferences") return screen === "graph" || screen === "chooser";
     return true;
   }
@@ -119,13 +126,23 @@
   let submenu = null;
   let parent = null;
 
-  function menuItem(label, disabled) {
+  // Returns an item; with `checked` (true or false), a check item
+  // (`role="menuitemcheckbox"`) with ✓ before its label while checked.
+  function menuItem(label, disabled, checked = null) {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "titlebar-item";
-    item.setAttribute("role", "menuitem");
+    item.setAttribute("role", checked === null ? "menuitem" : "menuitemcheckbox");
     item.textContent = label;
     item.disabled = disabled;
+    if (checked !== null) {
+      item.setAttribute("aria-checked", String(checked));
+      const check = document.createElement("span");
+      check.className = "titlebar-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = checked ? "✓" : "";
+      item.prepend(check);
+    }
     return item;
   }
 
@@ -168,7 +185,14 @@
     parent = item;
     item.setAttribute("aria-expanded", "true");
     for (const entry of entries) {
-      const sub = menuItem(entry.label, !enabled(entry.command));
+      if (entry.separator) {
+        const line = document.createElement("div");
+        line.className = "titlebar-separator";
+        line.setAttribute("role", "separator");
+        submenu.append(line);
+        continue;
+      }
+      const sub = menuItem(entry.label, !enabled(entry.command), entry.checked?.() ?? null);
       if (entry.shortcut) {
         const keys = document.createElement("span");
         keys.className = "titlebar-shortcut";
@@ -273,6 +297,8 @@
       if (choice === NEW_DISCARD) await call("new");
     } else if (command === "save-draw-file") {
       await saveDrawFile();
+    } else if (command === "range-exclude") {
+      window.ddvizToggleRangeExclude();
     } else if (command === "quit") {
       await call("quit");
     } else if (command === "version") {

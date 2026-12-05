@@ -3,9 +3,9 @@
 // (`/api/selection`).
 import { axisKey } from "./axiskey.js";
 import { isLogAxis, toValues } from "./axisscale.js";
-import { filtersKey } from "./filters.js";
 import { closeImages, loadImages } from "./layers.js";
 import { errorText } from "./notice.js";
+import { resultRowsKey } from "./rangeexclude.js";
 import { boxOf, panelKey, samePanels } from "./selectionbox.js";
 
 // The selection of rows with a box on a panel of the drawn result, its
@@ -182,8 +182,9 @@ export class BoxSelection {
     // A figure of X alone draws the selected rows' bars (`layer.hists`).
     layers.setSelection({ meta, bitmaps, hists: layer.hists });
     statusLine.show(`選んだ行：${layer.rows.toLocaleString()} 行（${layer.task_seconds.toFixed(1)} 秒）`);
-    // A new filter changes the selected rows: the table starts again.
-    const key = filtersKey(meta.filters);
+    // A new filter changes the selected rows: the table starts again; so
+    // does other rows left out of the automatic ranges (`resultRowsKey`).
+    const key = resultRowsKey(meta);
     if (state.fresh || state.filters !== key) {
       state.fresh = false;
       state.filters = key;

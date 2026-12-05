@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ddviz.compute.cuts import cut_labels, find_cuts
-from ddviz.compute.plotscan import found_ranges, plot_scan
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.plotscan import RowSet, found_ranges, row_sets, rows_scan
 from ddviz.shared.missing import MISSING
 from ddviz.shared.scatter import Binning, ScatterSpec
 
@@ -27,20 +26,20 @@ def numeric_color(spec: ScatterSpec) -> bool:
     return spec.gradient or "color" in spec.binned
 
 
-def found_color_scale(spec: ScatterSpec, filtered: bool) -> dict | None:
-    """Return the color scale of the finite values of a numeric color column, among the rows of the local filter (`filtered`) or every row.
+def found_color_scale(spec: ScatterSpec, rows: RowSet) -> dict | None:
+    """Return the color scale of the finite values of a numeric color column, among the rows of `rows`.
 
     ``{"range": (lo, hi)}`` for a gradient, the cuts (`find_cuts`) of a
-    column cut into intervals; None without a finite value. The rows of
-    the filter are read in passes of their own, of the color column and the
-    filter's columns alone, as the automatic ranges are (`ddviz.compute.plotscan.range_query`).
+    column cut into intervals; None without a finite value. The rows are
+    read in passes of their own, of the color column and the columns of
+    their conditions alone, as the automatic ranges are (`ddviz.compute.plotscan.range_query`).
 
     Parameters
     ----------
     spec : ScatterSpec
         The plot, with a numeric color column.
-    filtered : bool
-        Whether to take only the rows of the local filter.
+    rows : str
+        The rows to take (`ddviz.compute.plotscan.RowSet`).
 
     Returns
     -------
@@ -48,18 +47,18 @@ def found_color_scale(spec: ScatterSpec, filtered: bool) -> dict | None:
         The color scale, None without a finite value.
     """
     if spec.gradient:
-        found = found_ranges(spec, [spec.color], filtered=filtered)[spec.color]
+        found = found_ranges(spec, [spec.color], rows)[spec.color]
         return None if found is None else {"range": found}
-    return found_cuts(spec, spec.color, spec.binned["color"], filtered)
+    return found_cuts(spec, spec.color, spec.binned["color"], rows)
 
 
 def found_cuts(
-    spec: ScatterSpec, column: str, binning: Binning, filtered: bool
+    spec: ScatterSpec, column: str, binning: Binning, rows: RowSet
 ) -> dict | None:
-    """Return the cuts (`find_cuts`) of the finite values of a numeric column, among the rows of the local filter (`filtered`) or every row; None without a finite value.
+    """Return the cuts (`find_cuts`) of the finite values of a numeric column, among the rows of `rows`; None without a finite value.
 
-    The rows of the filter are read in a pass of their own, of the column
-    and the filter's columns alone.
+    The rows are read in a pass of their own, of the column and the
+    columns of their conditions alone.
 
     Parameters
     ----------
@@ -69,33 +68,59 @@ def found_cuts(
         The numeric column.
     binning : Binning
         How the column is cut into intervals.
-    filtered : bool
-        Whether to take only the rows of the local filter.
+    rows : str
+        The rows to take (`ddviz.compute.plotscan.RowSet`).
 
     Returns
     -------
     dict or None
         The cuts, None without a finite value.
     """
-    if filtered and spec.filters:
-        scan = plot_scan(spec, [column, *filter_columns(spec.filters)]).filter(
-            *filter_conditions(spec.filters)
-        )
-    else:
-        scan = plot_scan(spec, [column])
-    cuts = find_cuts(scan, column, binning)
+    cuts = find_cuts(rows_scan(spec, [column], rows), column, binning)
     return cuts if cuts["breaks"] else None
+
+
+def first_found(
+    spec: ScatterSpec, find: Callable[[RowSet], dict | None]
+) -> dict | None:
+    """Return what `find` gives among the first rows of `ddviz.compute.plotscan.row_sets` with a finite value, or None without one.
+
+    The overview stops before every row: it found those among the levels.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The plot, with its view, if any.
+    find : callable
+        Returns the scale or the cuts among the rows it is given, None
+        without a finite value.
+
+    Returns
+    -------
+    dict or None
+        What `find` gave, None when no rows read gave a finite value.
+    """
+    for rows in row_sets(spec):
+        if rows == "every" and spec.view is None:
+            return None
+        found = find(rows)
+        if found is not None:
+            return found
+    return None
 
 
 def color_scale(spec: ScatterSpec, progress: Callable[[str], None]) -> dict | None:
     """Return the color scale a numeric color column draws with, or None to keep the one known.
 
     The scale kept by the page (`ScatterSpec.color_scale`) comes first.
-    Else the overview of a filter, and a view that finds it again
+    Else the overview of a filter or rows left out of the automatic ranges
+    (`ScatterSpec.range_exclude`), and a view that finds it again
     (`ddviz.shared.scatter.View.find_color_scale`), take that of the rows of
-    the filter; one that the filter leaves without a finite value takes
-    that of every row: the overview's own, or found again by a view. The
-    overview without a filter keeps that of every row, with no pass more.
+    the filter but those left out; one that they leave without a finite
+    value takes that of the rows of the filter, then that of every row: the
+    overview's own, or found again by a view (`first_found`). The overview
+    without a filter and rows left out keeps that of every row, with no
+    pass more.
 
     Parameters
     ----------
@@ -115,16 +140,14 @@ def color_scale(spec: ScatterSpec, progress: Callable[[str], None]) -> dict | No
     if spec.color_scale is not None:
         return spec.color_scale
     view = spec.view
-    if (view is None and not spec.filters) or (
+    if (view is None and row_sets(spec) == ["every"]) or (
         view is not None and not view.find_color_scale
     ):
         return None
     progress("scale")
-    found = found_color_scale(spec, filtered=True)
-    if found is None and spec.filters:
-        if view is None:
-            return None
-        found = found_color_scale(spec, filtered=False)
+    found = first_found(spec, lambda rows: found_color_scale(spec, rows=rows))
+    if found is None and view is None:
+        return None
     if found is None:
         # As the overview has it for a column without a finite value.
         return (
@@ -139,12 +162,14 @@ def role_cuts(
     """Return the cuts the roles of ``binned`` but the color (symbol, row, col) draw with; a role left out keeps those known.
 
     As the color scale (`color_scale`): the cuts kept by the page
-    (`ScatterSpec.kept_cuts`) come first. Else the overview of a filter,
-    and a view that finds them again (`ddviz.shared.scatter.View.find_cuts`),
-    take those of the rows of the filter; a role that the filter leaves
-    without a finite value takes those of every row: the overview's own,
-    or found again by a view. The overview without a filter keeps those of
-    every row, with no pass more. A column on two roles is read once.
+    (`ScatterSpec.kept_cuts`) come first. Else the overview of a filter or
+    rows left out of the automatic ranges, and a view that finds them again
+    (`ddviz.shared.scatter.View.find_cuts`), take those of the rows of the
+    filter but those left out; a role that they leave without a finite
+    value takes those of the rows of the filter, then those of every row:
+    the overview's own, or found again by a view (`first_found`). The
+    overview without a filter and rows left out keeps those of every row,
+    with no pass more. A column on two roles is read once.
 
     Parameters
     ----------
@@ -161,6 +186,7 @@ def role_cuts(
         The cuts of each role found again.
     """
     view = spec.view
+    every = row_sets(spec) == ["every"]
     found: dict[str, dict] = {}
     by_column: dict[tuple[str, Binning], dict | None] = {}
     for role, binning in spec.binned.items():
@@ -169,17 +195,17 @@ def role_cuts(
         if role in spec.kept_cuts:
             found[role] = spec.kept_cuts[role]
             continue
-        if (view is None and not spec.filters) or (
+        if (view is None and every) or (
             view is not None and role not in view.find_cuts
         ):
             continue
         key = (roles[role], binning)
         if key not in by_column:
             progress("cuts")
-            cuts = found_cuts(spec, roles[role], binning, filtered=True)
-            if cuts is None and spec.filters and view is not None:
-                cuts = found_cuts(spec, roles[role], binning, filtered=False)
-            by_column[key] = cuts
+            column = roles[role]
+            by_column[key] = first_found(
+                spec, lambda rows, c=column, b=binning: found_cuts(spec, c, b, rows)
+            )
         cuts = by_column[key]
         if cuts is not None:
             found[role] = cuts

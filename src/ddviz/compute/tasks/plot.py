@@ -232,6 +232,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         y_auto=[list(r) for r in agg.y_auto],
         x_shown_auto=[list(r) for r in agg.x_shown_auto],
         y_shown_auto=[list(r) for r in agg.y_shown_auto],
+        range_exclude=spec.range_exclude is not None,
         levels=agg.levels,
         all_levels=agg.all_levels,
         cuts=agg.cuts,

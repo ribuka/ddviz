@@ -108,6 +108,11 @@ class PlotManifest:
         (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): where Reset
         axes goes back to, and the range a later view of that filter spans
         a column without a range given over.
+    range_exclude : bool
+        Whether the automatic ranges, the color scale and the cuts of the
+        result left out the rows its flag marks
+        (`ddviz.shared.scatter.ScatterSpec.range_exclude`): the page reuses
+        them only while the rows it leaves out are the same.
     levels : dict
         Levels of the color, symbol, row and col roles as drawn
         (`ddviz.compute.aggregate.Aggregation.levels`).
@@ -174,6 +179,7 @@ class PlotManifest:
     y_auto: list[list[float]]
     x_shown_auto: list[list[float]]
     y_shown_auto: list[list[float]]
+    range_exclude: bool
     levels: dict[str, list]
     all_levels: dict[str, list]
     cuts: dict[str, dict]
@@ -225,6 +231,7 @@ class PlotManifest:
             y_auto=[list(r) for r in data["y_auto"]],
             x_shown_auto=[list(r) for r in data["x_shown_auto"]],
             y_shown_auto=[list(r) for r in data["y_shown_auto"]],
+            range_exclude=data["range_exclude"],
             levels=data["levels"],
             all_levels=data["all_levels"],
             cuts=data["cuts"],
