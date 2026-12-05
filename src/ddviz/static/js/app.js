@@ -306,12 +306,7 @@ const marginHandles = new MarginHandles({
       ? leftLimits(neededMargin(gd, current, sticky, angledOn, true), width)
       : bottomLimits(neededBottom(gd, current, sticky, angledOn, true), height);
   },
-  changed: async () => {
-    // The labels take the room of the new setting before they are measured.
-    await followBandTicks();
-    measureMargin(false);
-    onResize();
-  },
+  changed: () => followMargin(false),
 });
 // Decoded images on the canvas; freed when replaced, unless the overview's.
 let shownImages = null;
@@ -636,11 +631,14 @@ function measureMargin(grow) {
 // Measures the left margin (`measureMargin`), and aggregates the shown
 // figure again for a new one, as for a new size of the area (`onResize`).
 // The same margin, or one that its width does not let grow, asks nothing.
-// The labels of the categorical axes are made first: an angle set cuts
-// them to a margin set by hand (`bandticks.js`).
+// The labels of the categorical axes are made first: an angle set, or a
+// size of a margin set by hand, cuts them (`bandticks.js`). A margin set by
+// hand measures only its least, which may stay while the figure drawn has
+// another margin (the overview kept, drawn again after the size was set
+// during a zoom): the margins asked for, not those drawn, decide then.
 async function followMargin(grow) {
   await followBandTicks();
-  if (measureMargin(grow)) onResize();
+  if (measureMargin(grow) || !sameSize(stageSize(), requestedSize)) onResize();
 }
 
 const CONVERT_RETRY_MS = 300;

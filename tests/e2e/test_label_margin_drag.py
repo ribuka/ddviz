@@ -182,6 +182,28 @@ def test_the_left_edge_widens_the_y_labels_and_stays(app_page: Page) -> None:
     assert not errors
 
 
+def test_a_margin_set_during_a_zoom_stays_back_at_the_overview(app_page: Page) -> None:
+    """The left margin dragged to 250 during a zoom stays 250 when Reset axes goes back to the overview drawn at 50."""
+    page = app_page
+    errors = watch_errors(page)
+    page.set_viewport_size({"width": 1200, "height": 900})
+    place(page, "n", "x")
+    place(page, "name", "y")
+    settle(page)
+    page.evaluate("Plotly.relayout('plot', {'xaxis.range': [100, 300]})")
+    settle(page)
+    assert margins(page)["l"] == 50
+    drag_edge(page, "left", 200, 0)
+    page.wait_for_function(f"() => Math.abs({FULL}.margin.l - 250) <= 1")
+    settle(page)
+    page.evaluate("Plotly.relayout('plot', {'xaxis.autorange': true, 'yaxis.autorange': true})")
+    settle(page)
+    assert abs(margins(page)["l"] - 250) <= 1
+    shown = labels(page, "y")
+    assert max(label["right"] - label["left"] for label in shown["labels"]) > 44 + 1
+    assert not errors
+
+
 def test_the_left_edge_stops_at_numeric_labels_and_a_double_click_resets_it(
     app_page: Page,
 ) -> None:
