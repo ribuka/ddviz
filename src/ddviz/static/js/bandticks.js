@@ -100,17 +100,24 @@ export function bandTicks(levels, range, length, across, room) {
   return { tickvals, ticktext };
 }
 
+// Returns the levels of the axis column `index` of `role` ("x" or "y") of
+// `meta` when it is categorical, else null. The one band has its series'
+// ticks, not a column's (`ddviz.server.figure`).
+export function axisLevels(meta, role, index) {
+  if (role === "x" && meta.one_band) return null;
+  return meta.axis_levels[meta[`${role}_columns`][index]] ?? null;
+}
+
 // Yields `[key, levels, across]` for each categorical axis of `meta`'s
 // panels: its layout key, the levels of its column, and whether it is a y
-// axis. The one band has its series' ticks (`ddviz.server.figure`).
+// axis.
 function* bandAxes(meta) {
   for (const panel of meta.panels) {
     for (const [role, id, index] of [
       ["x", panel.xaxis, panel.x],
       ["y", panel.yaxis, panel.y],
     ]) {
-      if (role === "x" && meta.one_band) continue;
-      const levels = meta.axis_levels[meta[`${role}_columns`][index]];
+      const levels = axisLevels(meta, role, index);
       if (levels) yield [axisKey(id), levels, role === "y"];
     }
   }

@@ -83,7 +83,7 @@
   --z-left-resize: 5;      /* .left-resize */
   /* Over the plot area: */
   --z-pending: 10;         /* #pending */
-  --z-hover: 10;           /* #hover-label, #hover-ring */
+  --z-hover: 10;           /* #hover-label, #hover-ring, #tick-tip */
   --z-table: 20;           /* #table, the drawer over the plot */
   --z-drop: 50;            /* #drop-tip, #drop-line */
   --z-card-move: 60;       /* .filter-card-preview, .filter-card-line: over the
@@ -1635,6 +1635,26 @@ html.desktop #toasts {
   overflow-wrap: anywhere;
   z-index: var(--z-hover);
   font-variant-numeric: tabular-nums;
+}
+
+/* The whole text of a cut tick label of a categorical axis (`ticktip.js`):
+   wrapped as #hover-label, in the neutral colors of the tick labels. */
+#tick-tip {
+  position: absolute;
+  pointer-events: none;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text-sub);
+  font-size: 12px;
+  line-height: 1.4;
+  width: max-content;
+  max-width: 360px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  z-index: var(--z-hover);
+  box-shadow: var(--shadow-float);
 }
 
 #hover-ring {
