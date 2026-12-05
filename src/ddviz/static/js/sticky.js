@@ -9,6 +9,7 @@
 // mode bar, at the figure's top right, follows the scroll the same way and
 // stays at the top right of the area, above the top strip.
 import { axisKey } from "./axiskey.js";
+import { axisLevels } from "./bandticks.js";
 import { inArea } from "./panelarea.js";
 
 // Gap in pixels between a y tick label and the plot area's edge, and
@@ -138,11 +139,13 @@ export class StickyLabels {
   // Returns the room in pixels the y tick labels of the left strip take
   // from the plot area's edge, of every panel row, whole (turned) and not
   // cut by the strip, with the gap that sets them off the edge. The labels
-  // of a categorical axis not at an angle set leave it out (`leftmargin.js`).
-  labelsWidth() {
+  // of a categorical axis not at an angle set leave it out, and with
+  // `byHand` (the margin's width set by hand) those of every categorical
+  // axis (`leftmargin.js`).
+  labelsWidth(byHand = false) {
     const edge = this.strips.left.getBoundingClientRect().right;
     let room = 0;
-    for (const span of this.strips.left.querySelectorAll(".tick.y[data-measured]")) {
+    for (const span of this.strips.left.querySelectorAll(measuredTicks("y", byHand))) {
       room = Math.max(room, edge - span.getBoundingClientRect().left);
     }
     return room;
@@ -150,11 +153,12 @@ export class StickyLabels {
 
   // Returns the room in pixels the x tick labels at an angle set of the
   // bottom strip take below the plot area's edge, whole and not cut by the
-  // strip; 0 without such labels (`leftmargin.js`).
-  labelsHeight() {
+  // strip; 0 without such labels (`leftmargin.js`). `byHand` (the margin's
+  // height set by hand) leaves out those of a categorical axis.
+  labelsHeight(byHand = false) {
     const edge = this.strips.bottom.getBoundingClientRect().top;
     let room = 0;
-    for (const span of this.strips.bottom.querySelectorAll(".tick.x[data-measured]")) {
+    for (const span of this.strips.bottom.querySelectorAll(measuredTicks("x", byHand))) {
       room = Math.max(room, span.getBoundingClientRect().bottom - edge);
     }
     return room;
@@ -196,16 +200,13 @@ export class StickyLabels {
       if (p % ncol === 0) {
         const ya = full[axisKey(panel.yaxis)];
         const angle = this.angleOf(meta, "y", panel.y);
-        const measured = !meta.y_categorical[panel.y] || angle !== null;
+        const categorical = meta.y_categorical[panel.y];
+        const measured = !categorical || angle !== null;
         for (const tick of ya?._vals ?? []) {
           // Minor ticks (the axis dialog's) have no labels.
           if (tick.minor) continue;
           const y = ya._offset + ya.l2p(tick.x) - sy - t;
-          const span = label("tick y", tick.text, yTickStyle(y, angle), true);
-          span.dataset.panel = p;
-          span.dataset.value = tick.x;
-          if (measured) span.dataset.measured = "";
-          yTicks.push(span);
+          yTicks.push(tickLabel("y", tick, yTickStyle(y, angle), p, { measured, categorical }));
         }
       }
       // The bottom panel of each panel column: a wrapped grid may leave
@@ -213,14 +214,12 @@ export class StickyLabels {
       if (p + ncol >= count) {
         const xa = full[axisKey(panel.xaxis)];
         const angle = this.angleOf(meta, "x", panel.x);
+        const categorical = axisLevels(meta, "x", panel.x) !== null;
         for (const tick of xa?._vals ?? []) {
           if (tick.minor) continue;
           const x = xa._offset + xa.l2p(tick.x) - sx;
-          const span = label("tick x", tick.text, xTickStyle(x, angle), true);
-          span.dataset.panel = p;
-          span.dataset.value = tick.x;
-          if (angle !== null) span.dataset.measured = "";
-          xTicks.push(span);
+          const marks = { measured: angle !== null, categorical };
+          xTicks.push(tickLabel("x", tick, xTickStyle(x, angle), p, marks));
         }
       }
     });
@@ -241,6 +240,13 @@ export class StickyLabels {
     top.replaceChildren(...cols);
     right.replaceChildren(...rows);
   }
+}
+
+// Returns the selector of the tick labels of `role` that count for the
+// margin's size (`data-measured`), less those of a categorical axis when
+// the margin's size is set by hand (`byHand`).
+function measuredTicks(role, byHand) {
+  return `.tick.${role}[data-measured]${byHand ? ":not([data-categorical])" : ""}`;
 }
 
 // Returns the style of a y tick label at height `y` of the left strip, at
@@ -275,6 +281,19 @@ function xTickStyle(x, angle) {
     transformOrigin: start ? "0 50%" : "100% 50%",
     transform: `${start ? "translateY(-50%)" : "translate(-100%, -50%)"} rotate(${angle}deg)`,
   };
+}
+
+// Returns the element of the label of `tick` (plotly's) of a `role` axis of
+// the panel `p`, with `style`. `marks.measured` marks a label that counts
+// for the margin's size (`data-measured`), `marks.categorical` one of a
+// categorical axis (`data-categorical`): `labelsWidth`, `labelsHeight`.
+function tickLabel(role, tick, style, p, marks) {
+  const span = label(`tick ${role}`, tick.text, style, true);
+  span.dataset.panel = p;
+  span.dataset.value = tick.x;
+  if (marks.measured) span.dataset.measured = "";
+  if (marks.categorical) span.dataset.categorical = "";
+  return span;
 }
 
 // Returns a facet label's element. One cut to fit its panels

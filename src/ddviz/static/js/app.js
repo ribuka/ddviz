@@ -43,10 +43,11 @@ import { SettingsHistory } from "./history.js";
 import { attachHover } from "./hover.js";
 import { JOIN_ONCE, JoinDialog, comparingText, joinedText } from "./joindialog.js";
 import { ImageLayers, closeImages, loadImages } from "./layers.js";
-import { fitBottom, fitMargin, MARGIN_BOTTOM, MARGIN_LEFT, neededBottom, neededMargin } from "./leftmargin.js";
+import { MARGIN_BOTTOM, MARGIN_LEFT, neededBottom, neededMargin } from "./leftmargin.js";
 import { LeftPane } from "./leftpane.js";
 import { emptyLevels, Legend } from "./legend.js";
 import { levelText } from "./names.js";
+import { bottomLimits, bottomMarginOf, leftLimits, leftMarginOf, MarginHandles } from "./marginhandles.js";
 import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { openPlotMenu } from "./plotmenu.js";
@@ -291,6 +292,22 @@ axes.attach();
 const empty = document.getElementById("empty");
 // Over a plot whose whole result has no rows, which draws empty panels.
 const noRows = document.getElementById("no-rows");
+// The edges of the left and bottom margins, which drag to set their size by
+// hand (`marginhandles.js`): a new size aggregates the figure again as a
+// new size of the area does.
+const marginHandles = new MarginHandles({
+  stage,
+  scroller: sticky.scroller,
+  gd,
+  covers: [empty, noRows],
+  limits: (side) => {
+    const { width, height } = stageSize();
+    return side === "left"
+      ? leftLimits(neededMargin(gd, current, sticky, angledOn, true), width)
+      : bottomLimits(neededBottom(gd, current, sticky, angledOn, true), height);
+  },
+  changed: () => followMargin(false),
+});
 // Decoded images on the canvas; freed when replaced, unless the overview's.
 let shownImages = null;
 // Size of the plot area that the latest request was made for, and that the
@@ -562,17 +579,30 @@ async function fetchImages(meta) {
 
 // Returns the size of the plot area, which the figure is aggregated for, and
 // the left and bottom margins it is asked for (`leftMargin` within its
-// width, `bottomMargin` within its height); a grid of many panels may be
-// larger and scroll in it.
+// width, `bottomMargin` within its height, or the sizes set by hand at
+// least those: `marginhandles.js`); a grid of many panels may be larger and
+// scroll in it.
 function stageSize() {
   const width = Math.floor(stage.clientWidth);
   const height = Math.floor(stage.clientHeight);
+  const { byHand } = marginHandles;
   return {
     width,
     height,
-    margin_left: fitMargin(leftMargin, width),
-    margin_bottom: fitBottom(bottomMargin, height),
+    margin_left: leftMarginOf(byHand.left, leftMargin, width),
+    margin_bottom: bottomMarginOf(byHand.bottom, bottomMargin, height),
   };
+}
+
+// Whether the labels of an axis column are at an angle set.
+function angledOn(meta, role, index) {
+  return axes.angleOn(meta, role, index) !== null;
+}
+
+// The margins whose size is set by hand, for `withBandTicks`.
+function byHand() {
+  const { left, bottom } = marginHandles.byHand;
+  return { left: left !== null, bottom: bottom !== null };
 }
 
 // Measures the left margin the y tick labels of the figure drawn need, and
@@ -582,11 +612,13 @@ function stageSize() {
 // grow or shrink. Within an operation, the result drawn for the margins
 // asked for may need more (its panels and their ticks changed): `grow`
 // keeps only a larger margin, and a smaller one waits for the next
-// operation. Returns whether either changed.
+// operation. A margin whose size is set by hand measures the least it may
+// be: the labels other than a categorical axis's. Returns whether either
+// changed.
 function measureMargin(grow) {
-  const angled = (meta, role, index) => axes.angleOn(meta, role, index) !== null;
-  const left = neededMargin(gd, current, sticky, angled);
-  const bottom = neededBottom(gd, current, sticky, angled);
+  const hand = byHand();
+  const left = neededMargin(gd, current, sticky, angledOn, hand.left);
+  const bottom = neededBottom(gd, current, sticky, angledOn, hand.bottom);
   if (left === null || bottom === null) return false;
   const nextLeft = grow ? Math.max(left, leftMargin) : left;
   const nextBottom = grow ? Math.max(bottom, bottomMargin) : bottom;
@@ -599,8 +631,14 @@ function measureMargin(grow) {
 // Measures the left margin (`measureMargin`), and aggregates the shown
 // figure again for a new one, as for a new size of the area (`onResize`).
 // The same margin, or one that its width does not let grow, asks nothing.
-function followMargin(grow) {
-  if (measureMargin(grow)) onResize();
+// The labels of the categorical axes are made first: an angle set, or a
+// size of a margin set by hand, cuts them (`bandticks.js`). A margin set by
+// hand measures only its least, which may stay while the figure drawn has
+// another margin (the overview kept, drawn again after the size was set
+// during a zoom): the margins asked for, not those drawn, decide then.
+async function followMargin(grow) {
+  await followBandTicks();
+  if (measureMargin(grow) || !sameSize(stageSize(), requestedSize)) onResize();
 }
 
 const CONVERT_RETRY_MS = 300;
@@ -704,7 +742,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   // A plot drawn again after a failure has the view and the box drawn before.
   const view = keep && sameAxes(keep, meta) ? keep : carried;
   if (view?.box) boxSelection.restore(view.box);
-  const shaped = (ranged) => withBandTicks(oriented(decorate(ranged, meta, axes.settingsOf, axes.angleOf), meta), meta);
+  const shaped = (ranged) => withBandTicks(oriented(decorate(ranged, meta, axes.settingsOf, axes.angleOf), meta), meta, byHand());
   const layout = shaped(figure.layout);
   drawnKey = figureKey(figure.data, layout);
   Plotly.purge(gd);
@@ -724,6 +762,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   options.pickedShapes(candidate.encoding.symbol);
   layers.attach();
   sticky.attach();
+  marginHandles.attach();
   tickTip.attach();
   listenToFigure();
   showImages(meta, bitmaps);
@@ -1034,7 +1073,7 @@ function oriented(layout, meta) {
 // ticks and reference lines of the axis settings.
 async function draw(data, plain, meta, bitmaps) {
   const started = performance.now();
-  const layout = withBandTicks(oriented(decorate(plain, meta, axes.settingsOf, axes.angleOf), meta), meta);
+  const layout = withBandTicks(oriented(decorate(plain, meta, axes.settingsOf, axes.angleOf), meta), meta, byHand());
   const key = figureKey(data, layout);
   if (key === drawnKey) {
     const update = rangeUpdate(gd, layout);
@@ -1510,7 +1549,7 @@ freezeButton.addEventListener("click", () => setFrozen(!axisRanges.frozen));
 // Moves the drawn figure's axes to `ranges` (`{x, y}`, ascending) as this
 // page's own relayout, which aggregates nothing.
 async function moveAxes(ranges) {
-  const layout = withBandTicks(oriented(withRanges(gd.layout, current, ranges), current), current);
+  const layout = withBandTicks(oriented(withRanges(gd.layout, current, ranges), current), current, byHand());
   const update = rangeUpdate(gd, layout);
   if (update) await relayoutOwn(update);
 }
@@ -1598,7 +1637,7 @@ function onDoubleClick() {
 // Gives the categorical axes drawn the ticks of their shown ranges (`bandticks.js`).
 async function followBandTicks() {
   if (!current || !gd._fullLayout || ownRelayout) return;
-  const update = bandTickUpdate(gd, current);
+  const update = bandTickUpdate(gd, current, byHand());
   if (!update) return;
   await relayoutOwn(update);
 }

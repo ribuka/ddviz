@@ -2283,8 +2283,9 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     expect(zone.locator(".chip-name")).to_have_text("y")
     assert asked == []
 
-    # The left edge of the plot area goes back to the overview.
-    assert dialog_at(page, row["left"] + 2, middle) is None
+    # The left edge of the plot area, right of the edge of the margin that
+    # drags (`marginhandles.js`), goes back to the overview.
+    assert dialog_at(page, row["left"] + 4, middle) is None
     page.wait_for_function(f"() => {full}.yaxis.range[0] < -0.5")
     page.wait_for_timeout(300)
     page.wait_for_function(SETTLED)
@@ -2502,11 +2503,13 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
         margins = y_margins(page)
         box = strip.bounding_box()
         top, bottom = box["y"], min(box["y"] + box["height"], table_top(page) - 2)
+        # The strip's right end is taken left of the edge of the margin
+        # that drags (`marginhandles.js`), 3 pixels each side of it.
         xs = [
             margins["zone"] + 1,
             (margins["zone"] + margins["stage"]) / 2,
             box["x"] + 1,
-            box["x"] + box["width"] - 1,
+            box["x"] + box["width"] - 4,
         ]
         # The levels of Group Y outside, the y columns inside.
         for i, row in enumerate(margins["rows"]):

@@ -55,7 +55,9 @@ def margin_points(margins: dict, row: dict) -> list[tuple[float, float]]:
     """Return points of a panel row's left margin: its left edge, middle and axis side at the row's middle height, and its top and bottom at the middle.
 
     The browser rounds the pointer to whole pixels: the edges are taken
-    inside the row.
+    inside the row. The axis side is taken left of the edge of the margin
+    that drags (`marginhandles.js`), 3 pixels each side of the plot area's
+    edge, which takes the presses over the axis's.
     """
     zone, left = margins["zone"], row["left"]
     middle = (zone + left) / 2
@@ -63,7 +65,7 @@ def margin_points(margins: dict, row: dict) -> list[tuple[float, float]]:
     return [
         (zone + 1, height),
         (middle, height),
-        (left - 1, height),
+        (left - 4, height),
         (middle, math.ceil(row["top"])),
         (middle, math.floor(row["bottom"])),
     ]
@@ -283,7 +285,8 @@ def test_the_left_margin_of_y_opens_its_menu(app_page: Page) -> None:
         (margins["zone"] - 3, middle),
     ]:
         assert menu_at(page, x, y) is None, (x, y)
-    page.mouse.click(row["left"] + 1, middle, button="right")
+    # Right of the edge of the margin that drags (`marginhandles.js`).
+    page.mouse.click(row["left"] + 4, middle, button="right")
     expect(page.locator(".plot-menu")).to_have_count(1)
     expect(page.locator(".axis-menu")).to_have_count(0)
     page.keyboard.press("Escape")

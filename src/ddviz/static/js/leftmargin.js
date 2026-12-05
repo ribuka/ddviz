@@ -8,7 +8,10 @@
 // The left margin leaves out the labels of a categorical axis, which cuts
 // them to the room of `MARGIN_LEFT` (`bandticks.js`), unless they are at an
 // angle set. The bottom margin counts only the labels at an angle set:
-// plotly's own fit `MARGIN_BOTTOM`.
+// plotly's own fit `MARGIN_BOTTOM`. A margin whose size is set by hand
+// (`marginhandles.js`) leaves out the labels of every categorical axis,
+// which it cuts to its room (`bandticks.js`): measured, it is the least
+// that margin may be.
 
 // As `ddviz.shared.layout`.
 export const MARGIN_LEFT = 50;
@@ -40,17 +43,19 @@ export function fitBottom(wanted, height) {
 // turned as drawn); one that scrolls has them in the left strip of
 // `sticky` (`StickyLabels.labelsWidth`), which is the margin's width.
 // `angled(meta, role, index)` tells whether an axis column's labels are at
-// an angle set: a categorical one then counts.
-export function neededMargin(gd, meta, sticky, angled = () => false) {
+// an angle set: a categorical one then counts, unless `byHand` (the
+// margin's width is set by hand) leaves every categorical one out.
+export function neededMargin(gd, meta, sticky, angled = () => false, byHand = false) {
   const full = gd._fullLayout;
   if (!full || !meta) return null;
   let room = 0;
   if (meta.scroll) {
-    room = sticky.labelsWidth();
+    room = sticky.labelsWidth(byHand);
   } else {
     const left = gd.getBoundingClientRect().left;
     meta.panels.forEach((panel, i) => {
-      if (i % meta.ncol !== 0 || (meta.y_categorical[panel.y] && !angled(meta, "y", panel.y))) return;
+      const leftOut = meta.y_categorical[panel.y] && (byHand || !angled(meta, "y", panel.y));
+      if (i % meta.ncol !== 0 || leftOut) return;
       const texts = gd.querySelectorAll(`.${panel.yaxis}tick text`);
       for (const text of texts) {
         const box = text.getBoundingClientRect();
@@ -66,18 +71,20 @@ export function neededMargin(gd, meta, sticky, angled = () => false) {
 // pixels, at least `MARGIN_BOTTOM`; null without a figure. Only the bottom
 // panel of each panel column shows them: plotly's labels when the grid
 // fits, the bottom strip of `sticky` (`StickyLabels.labelsHeight`) when it
-// scrolls.
-export function neededBottom(gd, meta, sticky, angled = () => false) {
+// scrolls. `byHand` (the margin's height is set by hand) leaves out the
+// labels of a categorical axis.
+export function neededBottom(gd, meta, sticky, angled = () => false, byHand = false) {
   const full = gd._fullLayout;
   if (!full || !meta) return null;
   let room = 0;
   if (meta.scroll) {
-    room = sticky.labelsHeight();
+    room = sticky.labelsHeight(byHand);
   } else {
     const bottom = gd.getBoundingClientRect().top + full.height - full.margin.b;
     const count = meta.panels.length;
     meta.panels.forEach((panel, i) => {
-      if (i + meta.ncol < count || !angled(meta, "x", panel.x)) return;
+      const leftOut = !angled(meta, "x", panel.x) || (byHand && categoricalX(meta, panel.x));
+      if (i + meta.ncol < count || leftOut) return;
       for (const text of gd.querySelectorAll(`.${panel.xaxis}tick text`)) {
         const box = text.getBoundingClientRect();
         if (box.height > 0) room = Math.max(room, box.bottom - bottom);
@@ -85,4 +92,11 @@ export function neededBottom(gd, meta, sticky, angled = () => false) {
     });
   }
   return Math.max(MARGIN_BOTTOM, Math.ceil(room + EDGE_PAD));
+}
+
+// Whether the x axis column `index` of `meta` has the bands of a
+// categorical column (as `bandticks.js`'s `axisLevels`, which imports this
+// module): the one band of an empty X has its series' ticks.
+function categoricalX(meta, index) {
+  return !meta.one_band && Boolean(meta.axis_levels?.[meta.x_columns[index]]);
 }
