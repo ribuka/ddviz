@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 import numpy as np
 import polars as pl
@@ -1190,6 +1191,42 @@ def test_a_limit_of_1_turns_the_number_off(app_page: Page) -> None:
     _number_is_off(app_page, "区間に分けるには plot.max_levels を 2 以上にしてください")
 
 
+# How long the number of intervals may stay off once the settings answer: Playwright's default for `expect`.
+NUMBER_ON_TIMEOUT = 5.0
+
+
+def _open_until_number_on(page: Page, opener: Locator) -> Locator:
+    """Open the color scale's menu by a right click on `opener` until its number of intervals is on.
+
+    The page takes the settings only after it reads the answer's JSON, and
+    an open menu keeps the limit it was opened with, so a menu opened in
+    between has the number off: close it and open it again.
+
+    Parameters
+    ----------
+    page : Page
+        The page with the menu.
+    opener : Locator
+        What opens the menu by a right click.
+
+    Returns
+    -------
+    Locator
+        The open menu, with the number of intervals on.
+    """
+    menu = page.locator(".scale-menu")
+    deadline = time.monotonic() + NUMBER_ON_TIMEOUT
+    while True:
+        opener.click(button="right")
+        expect(menu).to_be_visible()
+        if menu.get_by_label("区間数").is_enabled():
+            return menu
+        if time.monotonic() > deadline:
+            pytest.fail(f"The number of intervals stays off {NUMBER_ON_TIMEOUT} s after the settings answer")
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
+
+
 def test_the_number_waits_for_the_settings(bare_page: Page, app_url: str) -> None:
     """Until ``GET /api/settings`` answers the number of intervals is off; once it does it can be applied."""
     held: list[Route] = []
@@ -1201,7 +1238,10 @@ def test_the_number_waits_for_the_settings(bare_page: Page, app_url: str) -> Non
     with bare_page.expect_response("**/api/settings"):
         held[0].continue_()
     bar = bare_page.locator("#legend .colorbar")
-    apply_color_bins(bare_page, bar, "3")
+    menu = _open_until_number_on(bare_page, bar)
+    menu.get_by_label("区間数").fill("3")
+    menu.get_by_role("button", name="Apply").click()
+    expect(menu).to_have_count(0)
     bare_page.wait_for_function(SETTLED)
     expect(bare_page.locator("#legend .legend-item")).to_have_count(3 + 1)
 
