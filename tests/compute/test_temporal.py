@@ -168,7 +168,7 @@ def test_a_datetime_axis_is_binned_over_milliseconds(path: Path) -> None:
 
 
 def test_a_datetime_facet_is_cut_into_intervals_named_by_dates(path: Path) -> None:
-    """A datetime on Group X is cut into intervals whose names are datetimes."""
+    """A datetime on Facet column is cut into intervals whose names are datetimes."""
     spec = _spec(path, x=["took"], y=["y"], col="at")
     assert "col" in spec.binned
     agg = aggregate(spec)
@@ -177,7 +177,7 @@ def test_a_datetime_facet_is_cut_into_intervals_named_by_dates(path: Path) -> No
 
 
 def test_a_date_with_few_values_has_a_level_per_date(path: Path) -> None:
-    """A date with few values on Group Y has a level per date."""
+    """A date with few values on Facet row has a level per date."""
     agg = aggregate(_spec(path, x=["took"], y=["y"], row="day"))
     assert agg.levels["row"] == ["2026-10-01", "2026-10-02", "2026-10-03"]
 

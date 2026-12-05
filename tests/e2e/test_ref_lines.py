@@ -30,7 +30,7 @@ SHAPES = """() => (document.getElementById('plot').layout.shapes ?? [])
 
 @pytest.fixture
 def scatter_frame() -> pl.DataFrame:
-    """Return x, a y whose two Group X levels differ in mean and spread, and a column to filter by."""
+    """Return x, a y whose two Facet column levels differ in mean and spread, and a column to filter by."""
     rng = np.random.default_rng(313)
     g = np.where(np.arange(ROWS) % 2 == 0, "g0", "g1")
     y = np.where(g == "g0", rng.normal(10, 2, ROWS), rng.normal(-5, 5, ROWS))
@@ -48,7 +48,7 @@ def scatter_path(tmp_path: Path, scatter_frame: pl.DataFrame) -> Path:
 
 
 def expected(frame: pl.DataFrame, n: float, p: float | None = None) -> list:
-    """Return the lines of μ ± nσ (and of the percentile p) of each Group X level's y, as `SHAPES` lists them."""
+    """Return the lines of μ ± nσ (and of the percentile p) of each Facet column level's y, as `SHAPES` lists them."""
     out = []
     for axis, level in (("y", "g0"), ("y2", "g1")):
         values = frame.filter(pl.col("g") == level)["y"].to_numpy()
@@ -246,7 +246,7 @@ def x_range(page: Page) -> list[float]:
 
 
 def shown_auto(frame: pl.DataFrame, auto: list[float], n: float) -> list[float]:
-    """Return the automatic range `auto` of x widened to hold μ ± nσ of x of each Group X level, by the formula of Issue #492."""
+    """Return the automatic range `auto` of x widened to hold μ ± nσ of x of each Facet column level, by the formula of Issue #492."""
     ends = []
     for level in ("g0", "g1"):
         values = frame.filter(pl.col("g") == level)["x"].to_numpy()

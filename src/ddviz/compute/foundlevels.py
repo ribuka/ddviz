@@ -423,8 +423,8 @@ def role_name(spec: ScatterSpec, role: str) -> str:
         The name of the role.
     """
     if role == "col":
-        return "Wrap" if spec.wrap else "Group X"
-    return {"color": "Color", "symbol": "Symbol", "row": "Group Y"}[role]
+        return "Wrap" if spec.wrap else "Facet column"
+    return {"color": "Color", "symbol": "Symbol", "row": "Facet row"}[role]
 
 
 def found_levels(  # noqa: C901, PLR0912

@@ -196,7 +196,7 @@ def test_a_failed_drop_on_any_role_comes_back_whole(app_page: Page) -> None:
         lambda: drop(page, "z", "color"),
         lambda: move(page, "color", "symbol"),
         lambda: move(page, "x", "y"),  # X and Y swap
-        lambda: drop(page, "month", "wrap"),  # Wrap removes Group X
+        lambda: drop(page, "month", "wrap"),  # Wrap removes Facet column
         lambda: move(page, "col", "row"),
         lambda: move(page, "col", "#columns"),  # removed, still drawable
     ]
@@ -513,7 +513,7 @@ def test_a_newer_failure_goes_back_to_the_last_committed_graph(app_page: Page) -
     drop(page, "facet", "col")
     expect(status).to_have_text("エラー: 新しい失敗")
     assert placed_names(page) == before
-    # The drawn graph again: no color and no Group X.
+    # The drawn graph again: no color and no Facet column.
     with page.expect_response(
         lambda r: r.url.endswith("/api/plot")
         and r.request.post_data_json["encoding"]["color"] is None
@@ -757,12 +757,12 @@ PANELS = r"""() => Object.keys(document.getElementById("plot")._fullLayout)
 
 
 def test_a_filter_that_adds_panels_draws_them(app_page: Page) -> None:
-    """A filter that brings back a Group X level, with two Y columns, draws its panels: the axes of the new result that the drawn figure lacks do not stop it."""
+    """A filter that brings back a Facet column level, with two Y columns, draws its panels: the axes of the new result that the drawn figure lacks do not stop it."""
     page = app_page
     errors = watch_errors(page)
     start(page)
     pick(page, "z", "Add to Yaxis (Append)")
-    pick(page, "facet", "Add to GroupX")
+    pick(page, "facet", "Add to Facet column")
     assert page.evaluate(PANELS) == 4
     drop_on_filters(page, page.locator("#columns .column").filter(has_text="facet"), 1)
     with page.expect_response("**/api/overview"):

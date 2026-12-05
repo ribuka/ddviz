@@ -1,6 +1,6 @@
 """Levels of a numeric column cut into intervals, for the color, symbol, row and col roles.
 
-A numeric column on Group X or Group Y, or on Color when it is not drawn as
+A numeric column on Facet column or Facet row, or on Color when it is not drawn as
 a gradient, has too many values to be levels of their own. It is cut into
 intervals (`ddviz.shared.scatter.Binning`), and each interval is a level.
 

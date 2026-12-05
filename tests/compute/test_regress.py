@@ -33,7 +33,7 @@ EPOCH_MS = 1.7e12
 
 
 def frame_of(x0: float, x_span: float) -> pl.DataFrame:
-    """Return random rows with two Group X levels and two colors, each pair of its own trend, x from `x0` over `x_span` with ties, and rows no panel draws."""
+    """Return random rows with two Facet column levels and two colors, each pair of its own trend, x from `x0` over `x_span` with ties, and rows no panel draws."""
     rng = np.random.default_rng(462)
     g = rng.choice(GROUPS, N)
     c = rng.choice(COLORS, N)
@@ -42,7 +42,7 @@ def frame_of(x0: float, x_span: float) -> pl.DataFrame:
     slope = np.where(g == "a", 2.0, -0.5) + np.where(c == "r", 0.0, 1.5)
     y = np.round(1 + slope * u + rng.normal(0, 0.4, N), 1)
     frame = pl.DataFrame({"x": x0 + u * x_span, "y": y, "g": g, "color": c})
-    # Rows no line takes: a missing x or y, a missing Group X or color.
+    # Rows no line takes: a missing x or y, a missing Facet column or color.
     nulls = pl.DataFrame(
         {
             "x": [None, x0, float("nan"), x0, x0],
@@ -55,7 +55,7 @@ def frame_of(x0: float, x_span: float) -> pl.DataFrame:
 
 
 def spec_of(tmp_path: Path, frame: pl.DataFrame, smoothing: Smoothing, **more: object) -> ScatterSpec:
-    """Return x against y with Group X g and Color color, smoothing lines of `smoothing` and no points."""
+    """Return x against y with Facet column g and Color color, smoothing lines of `smoothing` and no points."""
     path = tmp_path / "rows.parquet"
     frame.write_parquet(path, row_group_size=700)
     return ScatterSpec(
@@ -75,7 +75,7 @@ def spec_of(tmp_path: Path, frame: pl.DataFrame, smoothing: Smoothing, **more: o
 
 
 def fits_of(spec: ScatterSpec) -> dict[tuple[str, str], dict]:
-    """Return the fit of each Group X level and color of the only pair."""
+    """Return the fit of each Facet column level and color of the only pair."""
     agg = aggregate(spec)
     (pair,) = agg.smooths
     assert len(pair.lines) == len(pair.fits) == 4
@@ -83,7 +83,7 @@ def fits_of(spec: ScatterSpec) -> dict[tuple[str, str], dict]:
 
 
 def rows_of(frame: pl.DataFrame, g: str, c: str) -> tuple[np.ndarray, np.ndarray]:
-    """Return the x and y of the rows of Group X level `g` and color `c` that a line takes."""
+    """Return the x and y of the rows of Facet column level `g` and color `c` that a line takes."""
     rows = frame.filter(
         pl.col("x").is_finite(), pl.col("y").is_finite(), pl.col("g") == g, pl.col("color") == c
     )

@@ -10,7 +10,7 @@ from ddviz.shared.layout import MARGIN_BOTTOM, MARGIN_LEFT
 
 
 class ShowNullRows(BaseModel):
-    """Whether the Color, the Symbol, the Group Y (``row``), the Group X (``col``) and the Wrap draw their rows with a null or NaN value (`ddviz.shared.missing`); each is true when left out."""
+    """Whether the Color, the Symbol, the Facet row (``row``), the Facet column (``col``) and the Wrap draw their rows with a null or NaN value (`ddviz.shared.missing`); each is true when left out."""
 
     model_config = ConfigDict(extra="forbid")
 

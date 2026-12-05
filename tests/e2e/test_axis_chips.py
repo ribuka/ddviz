@@ -157,7 +157,7 @@ def test_chips_stand_at_the_middle_of_their_axes(app_page: Page) -> None:
 
 
 def test_chips_follow_the_first_facet_and_the_filter(app_page: Page) -> None:
-    """With Group X and Group Y of two levels, each column keeps one chip at the leftmost (top) facet's axis; a filter that drops that facet moves the chips to the next."""
+    """With Facet column and Facet row of two levels, each column keeps one chip at the leftmost (top) facet's axis; a filter that drops that facet moves the chips to the next."""
     page = app_page
     errors = watch_errors(page)
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -271,7 +271,7 @@ def test_drops_on_aligned_axes_follow_the_axes(app_page: Page) -> None:  # noqa:
     assert chips[1][1] <= box["x"]
     page.evaluate("() => document.dispatchEvent(new DragEvent('dragend'))")
 
-    # The drops do what the marks said (without Group X, so that more axes still fit).
+    # The drops do what the marks said (without Facet column, so that more axes still fit).
     task = drawn_task(page)
     page.locator('.zone[data-role="col"] .chip-remove').click()
     new_plot(page, task)

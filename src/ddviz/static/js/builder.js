@@ -1,6 +1,6 @@
-// Drop zones of the graph builder, laid out around the figure: Group X
-// above the figure, Y left of it, Group Y right of it, X below it, Wrap in
-// the corner right of Group X and above Group Y, and Symbol above Color
+// Drop zones of the graph builder, laid out around the figure: Facet column
+// above the figure, Y left of it, Facet row right of it, X below it, Wrap in
+// the corner right of Facet column and above Facet row, and Symbol above Color
 // beside it. They are outside the scrolled figure and name its axes. The
 // zones edit the graph (`ddviz.server.encoding.Encoding`):
 // - A column dropped on a zone takes that role, replacing the column there.
@@ -22,7 +22,7 @@
 // - Every role takes numeric and categorical columns alike: a categorical
 //   column on X or Y is drawn in a band per level.
 // - Wrap and the facets replace each other: a column placed on Wrap removes
-//   those of Group X and Group Y, and one placed on either removes Wrap's.
+//   those of Facet column and Facet row, and one placed on either removes Wrap's.
 //   Wrap is refused while X or Y has an n-th axis, and an n-th axis while
 //   Wrap has a column.
 // While dragging, a tip says what a drop would do, a line marks where a
@@ -42,7 +42,7 @@
 
 // Roles that hold a list of columns (the n-th axes after the first).
 const AXES = ["x", "y"];
-const LABELS = { x: "X", y: "Y", col: "Group X", row: "Group Y", wrap: "Wrap", color: "Color", symbol: "Symbol" };
+const LABELS = { x: "X", y: "Y", col: "Facet column", row: "Facet row", wrap: "Wrap", color: "Color", symbol: "Symbol" };
 // Roles that wrap replaces.
 const FACETS = ["row", "col"];
 // Roles that can be stashed.

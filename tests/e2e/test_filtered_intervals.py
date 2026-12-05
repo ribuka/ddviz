@@ -1,4 +1,4 @@
-"""E2E: the intervals of a numeric Group X and Symbol follow the local filter, and the lock keeps them (Issue #265)."""
+"""E2E: the intervals of a numeric Facet column and Symbol follow the local filter, and the lock keeps them (Issue #265)."""
 
 from __future__ import annotations
 
@@ -50,8 +50,8 @@ def names(page: Page) -> list[str]:
     return page.locator("#legend .legend-name").all_inner_texts()
 
 
-def test_group_x_follows_the_filter_unless_locked(app_page: Page) -> None:
-    """Filtered, the panels of a numeric Group X are the intervals of the rows kept; locked, they stay through a new filter, those left without rows gone; unlocked, they are the latest filter's."""
+def test_facet_column_follows_the_filter_unless_locked(app_page: Page) -> None:
+    """Filtered, the panels of a numeric Facet column are the intervals of the rows kept; locked, they stay through a new filter, those left without rows gone; unlocked, they are the latest filter's."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")

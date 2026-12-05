@@ -44,7 +44,7 @@ export class PlotOptions {
   // (`ddviz.server.plotoptions.parse_line_aggregation`), picked in the same
   // menu; kept for every graph, with the lines on or off.
   lineAggregation = "raw";
-  // Whether the Color, Symbol, Group Y (row), Group X (col) and Wrap zones
+  // Whether the Color, Symbol, Facet row (row), Facet column (col) and Wrap zones
   // draw the rows of a null or NaN value (`ddviz.server.models.ShowNullRows`),
   // set in the zones' menu (zonemenu.js, which changes this object) or in the
   // Wrap zone's form (wrapmenu.js); kept whatever column the zone holds, true

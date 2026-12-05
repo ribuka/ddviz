@@ -33,7 +33,7 @@ BUILDER = """async () => {
   builder.commit();
   out.clean = builder.uncommitted();
   const drawn = graph();
-  // One drop: a swap of x and y, then Wrap, which removes Group X.
+  // One drop: a swap of x and y, then Wrap, which removes Facet column.
   builder.place("y", { name: "a", numeric: true, from: "x", index: 0 }, { index: 0, insert: false });
   builder.place("wrap", { name: "w", numeric: false }, { index: 0, insert: false });
   related.key = "candidate";
@@ -118,7 +118,7 @@ STASH = """async () => {
   builder.toggleStash("symbol");
   put("row", "s", "symbol");
   out.moved = [changes.at(-1).row, changes.at(-1).symbol, builder.isStashed("row"), builder.isStashed("symbol")];
-  // Wrap removes the stashed Group Y and takes its stash off.
+  // Wrap removes the stashed Facet row and takes its stash off.
   builder.toggleStash("row");
   put("wrap", "w");
   out.wrapped = [changes.at(-1).row, changes.at(-1).wrap, builder.isStashed("row")];

@@ -833,8 +833,8 @@ body.filter-reordering * {
   padding: 6px;
 }
 
-/* Group X and, in the corner above Group Y, Wrap. A placed Wrap column
-   widens its zone over Group X, which then has no column. */
+/* Facet column and, in the corner above Facet row, Wrap. A placed Wrap column
+   widens its zone over Facet column, which then has no column. */
 #top {
   grid-area: 1 / 2 / 2 / 4;
   display: flex;
@@ -843,7 +843,7 @@ body.filter-reordering * {
 }
 #top > [data-role="col"] { flex: 1; min-width: 0; }
 
-/* Icons of the graph's elements, left of Group X (`static/js/elements.js`). */
+/* Icons of the graph's elements, left of Facet column (`static/js/elements.js`). */
 #elements {
   flex: 0 0 auto;
   display: flex;
@@ -926,7 +926,7 @@ body.filter-reordering * {
 /* The lock of the continuous axes' ranges (`static/js/axisranges.js`), in
    the corner left of X and below Y: open while the axes follow the filter,
    closed on the accent while they keep their ranges. Its twin in the
-   corner right of X and below Group Y opens the folded table of the
+   corner right of X and below Facet row opens the folded table of the
    selected rows (`static/js/table.js`), outside the plot (Issue #474). */
 #axis-freeze,
 #table-open {
@@ -996,7 +996,7 @@ body.filter-reordering * {
   flex-direction: row-reverse;
 }
 
-/* Group Y reads top to bottom, as plotly's row labels beside it: not
+/* Facet row reads top to bottom, as plotly's row labels beside it: not
    rotated, its chips already run top to bottom. */
 .zone.vertical[data-role="row"] {
   transform: none;
@@ -1026,7 +1026,7 @@ body.filter-reordering * {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  /* Along the text: the width of X's chip, the height of Y's and Group Y's
+  /* Along the text: the width of X's chip, the height of Y's and Facet row's
      (vertical writing), so that a long name ends in "…" there too. */
   max-inline-size: 100%;
   min-inline-size: 0;

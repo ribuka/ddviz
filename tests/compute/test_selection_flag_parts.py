@@ -23,7 +23,7 @@ BASE = "unselected"
 
 
 def _frame() -> pl.DataFrame:
-    """Return the rows of the 3 files: x with nulls, Color and Group X of 2 levels, a categorical axis whose points stack, a column to filter."""
+    """Return the rows of the 3 files: x with nulls, Color and Facet column of 2 levels, a categorical axis whose points stack, a column to filter."""
     rng = np.random.default_rng(4)
     n = sum(ROWS)
     x = rng.lognormal(0, 1, n)
@@ -75,7 +75,7 @@ def _drawn(spec: ScatterSpec, selection: Selection) -> ScatterSpec:
 
 
 def _specs(files: dict[str, list[str]]) -> dict[str, ScatterSpec]:
-    """Return a spec with a selection per kind of axis: numeric, log and categorical with stacks, colored, by Group X and filtered."""
+    """Return a spec with a selection per kind of axis: numeric, log and categorical with stacks, colored, by Facet column and filtered."""
     base = ScatterSpec(
         files={c: files[c] for c in ("x", "y", "c", "g", "f")},
         x=["x"],

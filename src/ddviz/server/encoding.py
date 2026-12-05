@@ -33,8 +33,8 @@ class Encoding:
         Column whose levels draw the points in marker shapes, with or without
         a color column.
     row, col : str or None
-        Columns whose levels make the facet rows and columns (Group Y and
-        Group X).
+        Columns whose levels make the facet rows and columns (Facet row and
+        Facet column).
     wrap : str or None
         Column whose levels make panels side by side that wrap into rows
         (``facet_col_wrap`` of plotly express); the plan refuses it beside

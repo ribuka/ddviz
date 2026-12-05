@@ -200,7 +200,7 @@ def test_every_condition_of_the_filter_counts(tmp_path: Path) -> None:
 def test_the_same_column_on_another_role_has_the_levels_of_the_filter(
     tmp_path: Path, role: str
 ) -> None:
-    """``g`` on color and on symbol (or Group X) has the 10 levels of the filter on both, though it has 150 over every row."""
+    """``g`` on color and on symbol (or Facet column) has the 10 levels of the filter on both, though it has 150 over every row."""
     spec = _spec(tmp_path, _frame(), filters=[_first(10)], **{role: "g"})
     agg = aggregate(spec)
     assert agg.levels["color"] == agg.levels[role] == [f"v{i + 1}" for i in range(10)]

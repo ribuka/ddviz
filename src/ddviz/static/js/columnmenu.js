@@ -23,8 +23,8 @@ const ITEMS = [
   ["y", "append", "Add to Yaxis (Append)"],
   ["symbol", "set", "Add to Symbol"],
   ["color", "set", "Add to Color"],
-  ["col", "set", "Add to GroupX"],
-  ["row", "set", "Add to GroupY"],
+  ["col", "set", "Add to Facet column"],
+  ["row", "set", "Add to Facet row"],
   ["wrap", "set", "Add to Wrap"],
 ];
 const PLACED = "既に配置済み";

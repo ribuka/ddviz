@@ -10,7 +10,7 @@ max_gb = 10
 max_unused_days = 30
 
 [plot]
-# Color・Overlay・Group X・Group Y・Wrap に置くカテゴリの列の水準の上限。
+# Color・Overlay・Facet column・Facet row・Wrap に置くカテゴリの列の水準の上限。
 # 超える列は、集約の前に断る。水準ごとに系列の画像やパネルを作るため、
 # 水準の数に比例して重くなる。
 max_levels = 100

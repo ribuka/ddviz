@@ -1,4 +1,4 @@
-"""E2E: Stash in the right-click menu of the Color, Symbol, Group X, Group Y and Wrap zones (Issue #275)."""
+"""E2E: Stash in the right-click menu of the Color, Symbol, Facet column, Facet row and Wrap zones (Issue #275)."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def test_a_stashed_color_is_drawn_without_and_comes_back_with_its_intervals(
 
 
 def test_stash_on_the_facets_and_symbol(app_page: Page) -> None:
-    """Group X, Group Y and Symbol stash their column and take it back; a column placed on a stashed zone is drawn."""
+    """Facet column, Facet row and Symbol stash their column and take it back; a column placed on a stashed zone is drawn."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")
@@ -147,7 +147,7 @@ def test_stash_on_the_facets_and_symbol(app_page: Page) -> None:
     expect_panels(page, 2)
     expect(labels).to_have_text(["g = p", "g = q"])
 
-    # Group Y.
+    # Facet row.
     page.locator('.zone[data-role="col"] .chip-remove').click()
     place(page, "k", "row")
     expect_panels(page, 3)

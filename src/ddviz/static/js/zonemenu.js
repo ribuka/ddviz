@@ -1,4 +1,4 @@
-// The menu of the Color, Symbol, Group X and Group Y zones: a right click on
+// The menu of the Color, Symbol, Facet column and Facet row zones: a right click on
 // the zone (its label, its chip or the room around them) while it holds a
 // column opens it; on an empty zone nothing opens, the browser's menu
 // neither. The Wrap zone has these settings in its form (wrapmenu.js).
