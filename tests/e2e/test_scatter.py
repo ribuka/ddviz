@@ -2130,7 +2130,7 @@ def test_a_chip_dragged_to_the_filters_adds_a_card_and_stays_placed(
         expect(page.locator(".filter-card")).to_have_count(0)
         wait_idle(page)
 
-    # Wrap takes no second axis, and Facet column and Y replace it.
+    # Wrap takes no second axis, and Facet column and Facet row replace it.
     place(page, "x", "x")
     place(page, "y", "y")
     place(page, "facet", "wrap")
