@@ -2451,22 +2451,32 @@ function openSelectionFlag() {
   selectionFlagDialog.open();
 }
 
-// After a flag of the selected rows made or painted over: as after a flag
-// made (`flagCreated`), with the toast of either. Painted over, its values
-// changed: the step shown is plotted again when its settings refer to it
-// (the same settings, so no new step of undo), and its filter card loads
-// its summary again.
-async function selectionFlagMade({ name, merged }) {
+// After a flag of the selected rows made or painted over from the dialog:
+// `flagPainted` with the toast of either.
+function selectionFlagMade({ name, merged }) {
+  return flagPainted(name, merged, merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`);
+}
+
+// After a flag of the selected rows made or painted over (`merged`), from
+// the dialog or by Exclude and Include: as after a flag made
+// (`flagCreated`), with the toast `message`. Painted over, its values
+// changed: its filter card loads its summary again. The step shown is
+// plotted again (the same settings, so no new step of undo) when its
+// settings refer to the flag painted over, or when the flag is that of the
+// rows left out of the automatic ranges and they are left out, whichever
+// way it was made or painted (docs/spec.md, "自動範囲から除外する行").
+async function flagPainted(name, merged, message) {
   deletedFlags.forget(name);
-  toasts.show(merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`, "success");
+  toasts.show(message, "success");
   try {
     await columnList.refresh();
   } catch (error) {
     statusLine.error(error.message);
   }
-  if (!merged) return;
-  filterPane.reloadSummary(name);
-  if (settingsHistory.index >= 0 && referencedColumns(shownSettings()).includes(name)) replot();
+  if (merged) filterPane.reloadSummary(name);
+  if (settingsHistory.index < 0) return;
+  const excluded = name === RANGE_EXCLUDED && rangeExcludeOn;
+  if (excluded || (merged && referencedColumns(shownSettings()).includes(name))) replot();
 }
 
 // ---- the rows left out of the automatic ranges (docs/spec.md, "自動範囲から除外する行") ----
@@ -2515,24 +2525,7 @@ async function paintExclusion(include) {
     statusLine.error(refused);
     return;
   }
-  await exclusionPainted(include);
-}
-
-// After Exclude or Include: as after a flag of the selected rows painted
-// (`selectionFlagMade`), with a toast of its own. The step shown is plotted
-// again (the same settings, so no new step of undo) while the exclusion is
-// on, or when its settings refer to the flag.
-async function exclusionPainted(include) {
-  deletedFlags.forget(RANGE_EXCLUDED);
-  toasts.show(exclusionToast(include), "success");
-  try {
-    await columnList.refresh();
-  } catch (error) {
-    statusLine.error(error.message);
-  }
-  filterPane.reloadSummary(RANGE_EXCLUDED);
-  if (settingsHistory.index < 0) return;
-  if (rangeExcludeOn || referencedColumns(shownSettings()).includes(RANGE_EXCLUDED)) replot();
+  await flagPainted(RANGE_EXCLUDED, true, exclusionToast(include));
 }
 
 // Aggregates the drawn figure again when the exclusion in effect changed
