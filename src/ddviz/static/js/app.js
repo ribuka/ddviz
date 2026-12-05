@@ -79,6 +79,7 @@ import {
 } from "./shapemenu.js";
 import { openSmoothMenu, smoothingText, smoothRequest } from "./smoothmenu.js";
 import { StickyLabels } from "./sticky.js";
+import { TickTip } from "./ticktip.js";
 import { SelectionTable } from "./table.js";
 import { forPlotly } from "./temporal.js";
 import { attachUndoKeys, keyTaken, undoButtons } from "./undo.js";
@@ -266,6 +267,8 @@ fetch("/api/settings")
 const sticky = new StickyLabels(document.getElementById("scroller"), gd, (meta, role, index) =>
   axes.angleOn(meta, role, index),
 );
+// The whole text of a cut tick label of a categorical axis under the pointer.
+const tickTip = new TickTip(stage, gd, sticky, () => current);
 const builderRoot = document.getElementById("builder");
 // The settings of the axis columns, and the axes' menu and dialog (`axiscontrols.js`).
 const axes = new AxisControls({
@@ -721,6 +724,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   options.pickedShapes(candidate.encoding.symbol);
   layers.attach();
   sticky.attach();
+  tickTip.attach();
   listenToFigure();
   showImages(meta, bitmaps);
   if (view?.box) layers.setSelection({ box: view.box });

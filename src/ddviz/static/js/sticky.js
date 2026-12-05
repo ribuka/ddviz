@@ -9,6 +9,7 @@
 // mode bar, at the figure's top right, follows the scroll the same way and
 // stays at the top right of the area, above the top strip.
 import { axisKey } from "./axiskey.js";
+import { inArea } from "./panelarea.js";
 
 // Gap in pixels between a y tick label and the plot area's edge, and
 // between the plot area's bottom edge and an x tick label.
@@ -109,6 +110,26 @@ export class StickyLabels {
     return null;
   }
 
+  // Returns the tick label of the left or bottom strip whose box (turned,
+  // for a label at an angle) holds a point (client coordinates) in sight in
+  // its strip, as `{axis: "x" | "y", panel, value}` (the panel's meta and
+  // the tick's value), or null (`ticktip.js`).
+  tickAt(clientX, clientY) {
+    if (!this.shown || !this.meta) return null;
+    for (const [axis, strip] of [
+      ["y", this.strips.left],
+      ["x", this.strips.bottom],
+    ]) {
+      if (!inArea(strip.getBoundingClientRect(), clientX, clientY)) continue;
+      for (const span of strip.querySelectorAll(".tick")) {
+        if (inArea(span.getBoundingClientRect(), clientX, clientY)) {
+          return { axis, panel: this.meta.panels[Number(span.dataset.panel)], value: Number(span.dataset.value) };
+        }
+      }
+    }
+    return null;
+  }
+
   // Whether the strips are shown: the grid scrolls.
   get shown() {
     return !this.root.hidden;
@@ -182,6 +203,7 @@ export class StickyLabels {
           const y = ya._offset + ya.l2p(tick.x) - sy - t;
           const span = label("tick y", tick.text, yTickStyle(y, angle), true);
           span.dataset.panel = p;
+          span.dataset.value = tick.x;
           if (measured) span.dataset.measured = "";
           yTicks.push(span);
         }
@@ -196,6 +218,7 @@ export class StickyLabels {
           const x = xa._offset + xa.l2p(tick.x) - sx;
           const span = label("tick x", tick.text, xTickStyle(x, angle), true);
           span.dataset.panel = p;
+          span.dataset.value = tick.x;
           if (angle !== null) span.dataset.measured = "";
           xTicks.push(span);
         }
