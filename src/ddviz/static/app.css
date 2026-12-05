@@ -82,6 +82,8 @@
   --z-filter-resize: 4;    /* .filter-resize */
   --z-left-resize: 5;      /* .left-resize */
   /* Over the plot area: */
+  --z-margin-handle: 5;    /* .margin-handle, .margin-guide: over the figure
+                              and the strips of a grid that scrolls */
   --z-pending: 10;         /* #pending */
   --z-hover: 10;           /* #hover-label, #hover-ring, #tick-tip */
   --z-table: 20;           /* #table, the drawer over the plot */
@@ -2209,6 +2211,39 @@ html.desktop #toasts {
 .sticky-strip .facet.row {
   writing-mode: vertical-rl;
   transform: translateY(-50%);
+}
+
+/* ---- edges of the margins that drag (marginhandles.js) ---- */
+/* Clear until the pointer is over one; the guide line shows where a drag
+   puts the margin's edge. */
+.margin-handle {
+  position: absolute;
+  z-index: var(--z-margin-handle);
+}
+
+.margin-handle.left {
+  cursor: col-resize;
+}
+
+.margin-handle.bottom {
+  cursor: row-resize;
+}
+
+.margin-handle:hover {
+  background: var(--accent-share);
+  opacity: 0.6;
+}
+
+.margin-handle[hidden],
+.margin-guide[hidden] {
+  display: none;
+}
+
+.margin-guide {
+  position: absolute;
+  z-index: var(--z-margin-handle);
+  background: var(--accent);
+  pointer-events: none;
 }
 
 /* ---- menu of the mode bar's download button (datamenu.js) ---- */
