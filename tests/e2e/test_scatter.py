@@ -188,7 +188,7 @@ def wait_top_row(page: Page, n: int) -> None:
 
 
 def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa: PLR0915
-    """A column on Wrap removes Group X's and draws a panel per level, labeled by the level; a right click on Wrap opens the form of the panels to a row: a draft until applied, checked, and replotted only for a new number."""
+    """A column on Wrap removes Facet column's and draws a panel per level, labeled by the level; a right click on Wrap opens the form of the panels to a row: a draft until applied, checked, and replotted only for a new number."""
     page = app_page
     plots: list[str] = []
     page.on(
@@ -1600,10 +1600,10 @@ def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
     expect(page.locator(".zone-add")).to_have_count(0)
 
 
-def test_group_y_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
+def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     app_page: Page,
 ) -> None:
-    """Group Y is not rotated, as plotly's row labels, while Y is; the column list speaks English and fills the chosen kind's tab."""
+    """Facet row is not rotated, as plotly's row labels, while Y is; the column list speaks English and fills the chosen kind's tab."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     expect(page.locator(".column-search")).to_have_attribute("placeholder", "Search ...")
@@ -2130,7 +2130,7 @@ def test_a_chip_dragged_to_the_filters_adds_a_card_and_stays_placed(
         expect(page.locator(".filter-card")).to_have_count(0)
         wait_idle(page)
 
-    # Wrap takes no second axis, and Group X and Y replace it.
+    # Wrap takes no second axis, and Facet column and Y replace it.
     place(page, "x", "x")
     place(page, "y", "y")
     place(page, "facet", "wrap")
@@ -2415,7 +2415,7 @@ def test_the_folded_table_leaves_the_plot_free(app_page: Page) -> None:
     page.on("request", lambda r: any(p in r.url for p in AGGREGATING) and aggregating.append(r.url))
 
     # Folded: the table is hidden and the opener lies in the corner right of
-    # X and below Group Y, the size of the lock in the left corner.
+    # X and below Facet row, the size of the lock in the left corner.
     expect(table).to_be_hidden()
     expect(opener).to_be_visible()
     expect(opener).to_have_text("▲")
@@ -2511,7 +2511,7 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
             box["x"] + 1,
             box["x"] + box["width"] - 4,
         ]
-        # The levels of Group Y outside, the y columns inside.
+        # The levels of Facet row outside, the y columns inside.
         for i, row in enumerate(margins["rows"]):
             seen = [max(row["top"], top), min(row["bottom"], bottom)]
             if seen[1] - seen[0] < 8:

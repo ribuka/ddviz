@@ -77,7 +77,7 @@ def test_without_a_deviation_or_n_the_range_stays() -> None:
 
 @pytest.fixture
 def frame() -> pl.DataFrame:
-    """Return x uniform over 0 to 10 and y normal, with two Group X levels whose x differ."""
+    """Return x uniform over 0 to 10 and y normal, with two Facet column levels whose x differ."""
     rng = np.random.default_rng(3)
     g = rng.choice(LEVELS, N)
     x = rng.uniform(0, 10, N)
@@ -94,7 +94,7 @@ def frame() -> pl.DataFrame:
 
 @pytest.fixture
 def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
-    """Return x against y with Group X g, the lines of x up to 3 standard deviations (a line of n = 2 and a band of n = 3)."""
+    """Return x against y with Facet column g, the lines of x up to 3 standard deviations (a line of n = 2 and a band of n = 3)."""
     path = tmp_path / "rows.parquet"
     frame.write_parquet(path, row_group_size=700)
     return ScatterSpec(
@@ -112,7 +112,7 @@ def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
 
 
 def expected_shown(rows: pl.DataFrame) -> tuple[tuple[float, float], tuple[float, float]]:
-    """Return the automatic range of x over `rows` and that shown with the lines of `K` deviations of each Group X level, by the formula of Issue #492."""
+    """Return the automatic range of x over `rows` and that shown with the lines of `K` deviations of each Facet column level, by the formula of Issue #492."""
     auto = padded(rows["x"].min(), rows["x"].max())
     ends = []
     for level in LEVELS:

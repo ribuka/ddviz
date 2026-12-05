@@ -192,7 +192,7 @@ def test_a_selection_without_points_takes_the_rows_of_the_bands_it_covers(
 def test_box_plots_follow_a_filter_that_drops_facet_levels(
     box_spec: ScatterSpec, scatter_frame: pl.DataFrame
 ) -> None:
-    """A filter that leaves a Group X level without rows drops its panel; the other's outliers are found."""
+    """A filter that leaves a Facet column level without rows drops its panel; the other's outliers are found."""
     spec = replace(
         box_spec,
         x=["color"],

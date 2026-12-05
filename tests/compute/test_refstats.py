@@ -23,7 +23,7 @@ PERCENTILES = [0, 0.135, 5, 50, 95, 99.865, 100]
 
 @pytest.fixture
 def frame() -> pl.DataFrame:
-    """Return random rows with three Group X levels, a column whose values gather on one, a long-tailed one, and rows no panel draws."""
+    """Return random rows with three Facet column levels, a column whose values gather on one, a long-tailed one, and rows no panel draws."""
     rng = np.random.default_rng(7)
     lumpy = np.where(rng.random(N) < 0.9, 3.0, rng.normal(3, 1, N))
     frame = pl.DataFrame(
@@ -37,7 +37,7 @@ def frame() -> pl.DataFrame:
             "keep": rng.random(N),
         }
     )
-    # Rows no panel draws: a missing x or y, a missing color or Group X.
+    # Rows no panel draws: a missing x or y, a missing color or Facet column.
     nulls = pl.DataFrame(
         {
             "x": [None, 1.0, float("nan"), 2.0, 3.0],
@@ -55,7 +55,7 @@ def frame() -> pl.DataFrame:
 
 @pytest.fixture
 def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
-    """Return x against y with Group X g and Color color, asking for the moments of y."""
+    """Return x against y with Facet column g and Color color, asking for the moments of y."""
     path = tmp_path / "rows.parquet"
     frame.write_parquet(path, row_group_size=700)
     return ScatterSpec(
@@ -73,7 +73,7 @@ def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
 
 
 def drawn(frame: pl.DataFrame, x: str = "x", y: str = "y") -> pl.DataFrame:
-    """Return the rows a panel of x and y draws: both finite, with a color and a Group X level."""
+    """Return the rows a panel of x and y draws: both finite, with a color and a Facet column level."""
     return frame.filter(
         pl.col(x).is_finite(),
         pl.col(y).is_finite(),
@@ -83,7 +83,7 @@ def drawn(frame: pl.DataFrame, x: str = "x", y: str = "y") -> pl.DataFrame:
 
 
 def by_level(agg: Aggregation, x: str, y: str, role: str) -> dict[str, list]:
-    """Return the statistics of a pair and role by the Group X level of their panel."""
+    """Return the statistics of a pair and role by the Facet column level of their panel."""
     (pair,) = [s for s in agg.ref_stats if (s.x, s.y, s.role) == (x, y, role)]
     assert all(row == 0 for row, *_ in pair.stats)
     return {agg.levels["col"][col]: rest for _, col, *rest in pair.stats}
@@ -137,7 +137,7 @@ def test_quantiles_are_numpys(
 def test_rows_no_panel_draws_are_left_out(
     spec: ScatterSpec, frame: pl.DataFrame
 ) -> None:
-    """The local filter, a missing x, y, color or Group X, and a value not positive on a log axis leave a row out."""
+    """The local filter, a missing x, y, color or Facet column, and a value not positive on a log axis leave a row out."""
     asked = replace(
         spec,
         filters=[Filter("keep", range=[0.0, 0.5])],

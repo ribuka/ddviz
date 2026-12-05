@@ -27,7 +27,7 @@ KINDS = ["p", "q", "r", "t"]
 
 @pytest.fixture
 def frame() -> pl.DataFrame:
-    """Return random rows with three Group X levels, two colors, a categorical column, a symbol, and rows no panel draws."""
+    """Return random rows with three Facet column levels, two colors, a categorical column, a symbol, and rows no panel draws."""
     rng = np.random.default_rng(11)
     frame = pl.DataFrame(
         {
@@ -40,7 +40,7 @@ def frame() -> pl.DataFrame:
             "keep": rng.random(N),
         }
     )
-    # Rows no panel draws: a missing x or y, a missing Group X or color.
+    # Rows no panel draws: a missing x or y, a missing Facet column or color.
     nulls = pl.DataFrame(
         {
             "x": [None, 1.0, float("nan"), 2.0, 3.0, 4.0],
@@ -57,7 +57,7 @@ def frame() -> pl.DataFrame:
 
 @pytest.fixture
 def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
-    """Return x against y with Group X g and Color color, with the histograms of x in 10 bins."""
+    """Return x against y with Facet column g and Color color, with the histograms of x in 10 bins."""
     path = tmp_path / "rows.parquet"
     frame.write_parquet(path, row_group_size=700)
     return ScatterSpec(
@@ -75,7 +75,7 @@ def spec(tmp_path: Path, frame: pl.DataFrame) -> ScatterSpec:
 
 
 def drawn(frame: pl.DataFrame, x: str = "x", y: str | None = "y") -> pl.DataFrame:
-    """Return the rows a panel of x and y draws: both on their axes (x alone without y), with a color and a Group X level."""
+    """Return the rows a panel of x and y draws: both on their axes (x alone without y), with a color and a Facet column level."""
     on_x = pl.col(x).is_not_null() if x == "kind" else pl.col(x).is_finite()
     on_y = pl.lit(True) if y is None else pl.col(y).is_finite()
     return frame.filter(
@@ -99,7 +99,7 @@ def hist_only(spec: ScatterSpec, **changes: object) -> ScatterSpec:
 
 
 def by_cell(agg: Aggregation) -> dict[tuple[str, str], list[int]]:
-    """Return the histogram of each Group X level and color level of the only pair."""
+    """Return the histogram of each Facet column level and color level of the only pair."""
     (pair,) = agg.hists
     assert all(row == 0 for row, *_ in pair.counts)
     return {
@@ -109,7 +109,7 @@ def by_cell(agg: Aggregation) -> dict[tuple[str, str], list[int]]:
 
 
 def expected(rows: pl.DataFrame, values: str, bounds: list[float], n: int) -> dict:
-    """Return numpy's histogram of `values` of each Group X level and color over `bounds`."""
+    """Return numpy's histogram of `values` of each Facet column level and color over `bounds`."""
     found = {}
     for g in LEVELS:
         for c in COLORS:
@@ -216,7 +216,7 @@ def test_no_histograms_without_them(spec: ScatterSpec) -> None:
 def test_the_histograms_of_x_alone_count_its_rows_as_numpy(
     spec: ScatterSpec, frame: pl.DataFrame
 ) -> None:
-    """X alone counts the rows of each Group X level and color level on x, whatever their y, and draws no point."""
+    """X alone counts the rows of each Facet column level and color level on x, whatever their y, and draws no point."""
     agg = aggregate(hist_only(spec))
     (pair,) = agg.hists
     assert (pair.x, pair.y, pair.axis) == ("x", HIST_AXIS, "x")
@@ -228,7 +228,7 @@ def test_the_histograms_of_x_alone_count_its_rows_as_numpy(
 def test_the_ecdf_of_x_alone_counts_1000_bins_as_numpy(
     spec: ScatterSpec, frame: pl.DataFrame
 ) -> None:
-    """The ECDF of x alone counts each Group X level and color level in `ECDF_BINS` bins over the automatic range, as numpy's histogram (Issue #476)."""
+    """The ECDF of x alone counts each Facet column level and color level in `ECDF_BINS` bins over the automatic range, as numpy's histogram (Issue #476)."""
     agg = aggregate(hist_only(spec, hist=Histogram("x", ECDF_BINS, "ecdf")))
     (pair,) = agg.hists
     bounds = list(agg.x_auto[0])

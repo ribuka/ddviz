@@ -315,7 +315,7 @@ def test_the_left_margin_of_y_opens_its_menu(app_page: Page) -> None:
 
 
 def test_each_panel_row_of_the_margin_opens_its_own_column(app_page: Page) -> None:
-    """With two y columns by Group Y, each row of the margin opens its row's column; with Wrap, the leftmost panel's; not between the rows nor on a panel's right edge."""
+    """With two y columns by Facet row, each row of the margin opens its row's column; with Wrap, the leftmost panel's; not between the rows nor on a panel's right edge."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")
@@ -323,7 +323,7 @@ def test_each_panel_row_of_the_margin_opens_its_own_column(app_page: Page) -> No
     add_second_y(page, "x")
     place(page, "facet", "row")
     margins = y_margins(page)
-    # The levels of Group Y outside, the y columns inside.
+    # The levels of Facet row outside, the y columns inside.
     assert len(margins["rows"]) == 4
     for row, column in zip(margins["rows"], ["y", "x", "y", "x"], strict=True):
         for x, y in margin_points(margins, row):

@@ -23,8 +23,8 @@ ITEMS = [
     "Add to Yaxis (Append)",
     "Add to Symbol",
     "Add to Color",
-    "Add to GroupX",
-    "Add to GroupY",
+    "Add to Facet column",
+    "Add to Facet row",
     "Add to Wrap",
 ]
 # Below a separator, the items of the flag columns (Issue #387).
@@ -283,8 +283,8 @@ def test_single_roles_replace_and_wrap_excludes_facets_and_axes(app_page: Page) 
     pick(page, "site", "Add to Symbol", plots=True)
     pick(page, "kind", "Add to Color", plots=True)
     expect_refused(page, "kind", "Add to Color", "既に配置済み")
-    pick(page, "site", "Add to GroupX", plots=True)
-    pick(page, "grp", "Add to GroupY", plots=True)
+    pick(page, "site", "Add to Facet column", plots=True)
+    pick(page, "grp", "Add to Facet row", plots=True)
     names = placed_names(page)
     assert (names["symbol"], names["color"], names["col"], names["row"]) == (["site"], ["kind"], ["site"], ["grp"])
 
@@ -303,7 +303,7 @@ def test_single_roles_replace_and_wrap_excludes_facets_and_axes(app_page: Page) 
     assert placed_names(page)["x"] == ["p3"]
 
     # A facet removes Wrap; then an n-th axis refuses Wrap.
-    pick(page, "site", "Add to GroupY", plots=True)
+    pick(page, "site", "Add to Facet row", plots=True)
     names = placed_names(page)
     assert (names["row"], names["wrap"]) == (["site"], [])
     pick(page, "p4", "Add to Yaxis (Append)", plots=True)
@@ -320,7 +320,7 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
     expect(page.locator("#columns .column").filter(has_text="grp")).to_be_visible()
     pick(page, "p1", "Add to Xaxis (Append)")
     pick(page, "p2", "Add to Yaxis (Append)", plots=True)
-    pick(page, "site", "Add to GroupX", plots=True)
+    pick(page, "site", "Add to Facet column", plots=True)
     expect(page.locator('.zone[data-role="col"] .chip-name')).to_have_text(["site"])
     page.wait_for_function(SETTLED)
     status = page.locator("#status")
@@ -331,8 +331,8 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
         ("p3", "Add to Xaxis (Append)"),
         ("p3", "Add to Yaxis (Overwrite)"),
         ("kind", "Add to Color"),
-        ("grp", "Add to Wrap"),  # Wrap removes Group X
-        ("grp", "Add to GroupX"),
+        ("grp", "Add to Wrap"),  # Wrap removes Facet column
+        ("grp", "Add to Facet column"),
     ]
     for i, (column, text) in enumerate(picks, 1):
         pick(page, column, text)

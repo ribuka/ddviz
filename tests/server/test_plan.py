@@ -301,7 +301,7 @@ def test_parse_filters_refuses_what_does_not_fit(raw: list) -> None:
 
 
 def test_wrap_takes_the_col_role_of_the_scatter() -> None:
-    """A wrap column is drawn as col, wrapped; a numeric one is cut like Group X."""
+    """A wrap column is drawn as col, wrapped; a numeric one is cut like Facet column."""
     encoding = Encoding(x=("a",), y=("b",), wrap="w")
     files = {c: [f"{c}.parquet"] for c in encoding.columns()}
     spec = scatter_spec(
@@ -334,7 +334,7 @@ def test_wrap_takes_the_col_role_of_the_scatter() -> None:
 def test_wrap_is_refused_beside_facets_and_nth_axes(
     encoding: Encoding, match: str
 ) -> None:
-    """Wrap replaces Group X and Group Y and takes no n-th axes."""
+    """Wrap replaces Facet column and Facet row and takes no n-th axes."""
     files = {c: [f"{c}.parquet"] for c in encoding.columns()}
     with pytest.raises(ValueError, match=match):
         scatter_spec(encoding, files, 400, 300, ["#000000"])
@@ -678,7 +678,7 @@ def test_keep_unfiltered_color_levels_goes_to_the_spec() -> None:
 
 
 def test_show_null_rows_of_the_facets_is_on_by_default_and_wrap_takes_its_own() -> None:
-    """Group Y and Group X draw their null rows unless turned off; the wrap's col takes the wrap setting, not the col one."""
+    """Facet row and Facet column draw their null rows unless turned off; the wrap's col takes the wrap setting, not the col one."""
     grid = Encoding(x=("a",), y=("b",), row="r", col="c")
     files = {c: [f"{c}.parquet"] for c in [*grid.columns(), "w"]}
     assert scatter_spec(grid, files, 400, 300, []).null_roles == ["row", "col"]

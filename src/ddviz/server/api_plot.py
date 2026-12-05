@@ -113,7 +113,7 @@ def plot_router(  # noqa: C901, PLR0915
     settings : callable
         Returns the settings in effect (`ddviz.server.settings_store`). A
         plot reads them once when it starts: ``plot.max_levels`` (the most
-        levels of a categorical Color, Symbol, Group X, Group Y or Wrap
+        levels of a categorical Color, Symbol, Facet column, Facet row or Wrap
         column, and the most intervals of a numeric color column),
         ``plot.max_axis_levels`` (the most levels of a categorical x or y)
         and ``hover.max_temp_bytes`` (the most bytes the hover files of the

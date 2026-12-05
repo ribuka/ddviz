@@ -26,7 +26,7 @@ from ddviz.shared.scatter import (
     Smoothing,
 )
 
-# A numeric column on Group X or Group Y is cut into this many intervals of
+# A numeric column on Facet column or Facet row is cut into this many intervals of
 # about the same number of rows, unless it has at most this many values,
 # each then a level of its own.
 FACET_BINS = 5

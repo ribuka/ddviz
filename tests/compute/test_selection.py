@@ -27,7 +27,7 @@ Y_RANGE = (0.2, 0.3)
 
 @pytest.fixture
 def frame() -> pl.DataFrame:
-    """Return random rows with two Group X levels, two colors, a categorical column, a filter column and missing values."""
+    """Return random rows with two Facet column levels, two colors, a categorical column, a filter column and missing values."""
     rng = np.random.default_rng(461)
     x = rng.lognormal(2, 0.6, N)
     # Values a log axis does not draw, and missing ones.
@@ -55,7 +55,7 @@ def frame() -> pl.DataFrame:
 
 
 def _manifest(tmp_path: Path, frame: pl.DataFrame, **fields: object) -> PlotManifest:
-    """Draw the histograms of x alone with Group X g, Color color and a local filter; return the result's manifest."""
+    """Draw the histograms of x alone with Facet column g, Color color and a local filter; return the result's manifest."""
     path = tmp_path / "rows.parquet"
     frame.write_parquet(path, row_group_size=700)
     spec = ScatterSpec(
@@ -93,14 +93,14 @@ def _selected(spec: ScatterSpec) -> set[int]:
 
 
 def _drawn(frame: pl.DataFrame, level: str) -> pl.DataFrame:
-    """Return the rows of Group X `level` through the filter, with a color, by their row index."""
+    """Return the rows of Facet column `level` through the filter, with a color, by their row index."""
     return frame.with_row_index(INDEX).filter(
         pl.col("g") == level, pl.col("color").is_not_null(), pl.col("keep") <= 0.7
     )
 
 
 def _panel(manifest: PlotManifest, level: str) -> int:
-    """Return the panel of Group X `level`."""
+    """Return the panel of Facet column `level`."""
     return manifest.levels["col"].index(level)
 
 

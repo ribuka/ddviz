@@ -1,4 +1,4 @@
-"""E2E: Show null rows on the Color, Symbol, Group X, Group Y and Wrap zones, and the missing level in the legend and the panels."""
+"""E2E: Show null rows on the Color, Symbol, Facet column, Facet row and Wrap zones, and the missing level in the legend and the panels."""
 
 from __future__ import annotations
 
@@ -156,7 +156,7 @@ def expect_panels(page: Page, n: int) -> None:
 
 
 def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> None:  # noqa: PLR0915
-    """Group X and Group Y's menu and the Wrap form's checkbox draw the null rows as a last "(null)" panel and take it away, each zone keeping its setting across moves."""
+    """Facet column and Facet row's menu and the Wrap form's checkbox draw the null rows as a last "(null)" panel and take it away, each zone keeping its setting across moves."""
     page = app_page
     expect(page.locator("#columns .column").filter(has_text="k")).to_be_visible()
     place(page, "x", "x")
@@ -172,7 +172,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
         ["k = (null)（文字列）", "k = a", "k = b", "k = (null)"]
     )
 
-    # Group X's menu has Show null rows alone, checked; off, the panel goes.
+    # Facet column's menu has Show null rows alone, checked; off, the panel goes.
     open_zone_menu(page, "col")
     item = page.locator('.zone-menu [data-item="null-rows"]')
     expect(item).to_have_text("Show null rows")
@@ -184,7 +184,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
     # Without the missing panel, the "(null)" text is not marked.
     expect(labels).to_have_text(["k = (null)", "k = a", "k = b"])
 
-    # Moved to Group Y, k draws its panel by Group Y's setting.
+    # Moved to Facet row, k draws its panel by Facet row's setting.
     page.locator('.zone[data-role="col"] .chip').drag_to(
         page.locator('.zone[data-role="row"]')
     )
@@ -195,7 +195,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
     expect(item).to_have_class("scale-menu-item checked")
     item.click()
     expect_panels(page, 3)
-    # Back on Group X, Group X's setting is still off.
+    # Back on Facet column, Facet column's setting is still off.
     page.locator('.zone[data-role="row"] .chip').drag_to(
         page.locator('.zone[data-role="col"]')
     )
@@ -236,7 +236,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
     expect_panels(page, 3)
     page.keyboard.press("Escape")
     expect(form).to_have_count(0)
-    # Reopened, the form shows the setting; Group X keeps its own.
+    # Reopened, the form shows the setting; Facet column keeps its own.
     wrap.locator(".chip-name").click(button="right")
     expect(box).not_to_be_checked()
     page.keyboard.press("Escape")
@@ -249,7 +249,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
 
 @pytest.mark.parametrize("settings", [Settings(plot=PlotSettings(max_levels=3))])
 def test_a_show_null_rows_whose_plot_fails_turns_back(app_page: Page) -> None:
-    """Turned on past ``plot.max_levels`` (k's 3 levels and its nulls), the plot is refused and Color's, Group X's and Wrap's Show null rows turn back off, the drawn figure kept."""
+    """Turned on past ``plot.max_levels`` (k's 3 levels and its nulls), the plot is refused and Color's, Facet column's and Wrap's Show null rows turn back off, the drawn figure kept."""
     page = app_page
     expect(page.locator("#columns .column").filter(has_text="k")).to_be_visible()
     place(page, "x", "x")
