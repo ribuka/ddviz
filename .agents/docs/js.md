@@ -18,4 +18,4 @@ Follow [common/coding.md](common/coding.md) first; this file adds what is specif
 
 ## Tests
 
-- Test JS logic with unit tests in `tests/js/test_<module>.py` (marker `js`), not in E2E. Keep E2E for flows through the whole page ("E2E テスト" in `docs/spec.md`).
+- Where and how to test JS logic: [testing-ddviz.md](testing-ddviz.md) ("Which layer").

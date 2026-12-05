@@ -29,6 +29,7 @@
 
 ## Tests
 
+- Adding or changing tests (read both, in this order): [.agents/docs/common/testing.md](.agents/docs/common/testing.md), then [.agents/docs/testing-ddviz.md](.agents/docs/testing-ddviz.md)
 - Running pytest (a targeted run, the Codex sandbox): [.agents/docs/common/pytest.md](.agents/docs/common/pytest.md)
 - Adding, changing, or running E2E tests: [.agents/docs/e2e.md](.agents/docs/e2e.md)
 - Checking a change to the screen by hand in a browser: [.agents/docs/browser.md](.agents/docs/browser.md)

@@ -7,11 +7,7 @@ How to run, write, and debug the browser tests in `tests/e2e`, and the traps the
   - Without Chrome: `uv run -m playwright install chrome`.
 - Locally, run only the E2E files related to the change (`uv run -m pytest -m e2e tests/e2e/<file>.py --tb=short -q`; without `-m e2e` the default `addopts` deselects them), not the whole suite. Skip local E2E when the change does not touch a path the E2E tests go through.
   - Why: the whole suite takes over 20 minutes in one local process (about 1,300 seconds for 299 tests on Windows 11, 2026-12-01), while CI runs it on every pull request in 6 parallel jobs (about 5 minutes) and must pass before merging.
-- Keep E2E to the end-to-end flow (load, draw, hover); test the logic in `tests/server` and `tests/compute`.
-- Test the JS logic (axis dialog validation, tick and format attributes, time strings, legend and toast logic) in `tests/js` (marker `js`), not in E2E.
-  - `uv run -m pytest -m js --tb=short -q` calls the static modules in a blank browser page without the app (`tests/js/conftest.py`: `js_page`, and `clock_page` for `page.clock`). The default `uv run -m pytest` deselects them.
-  - An E2E test checks validation with one value only: the error shows beside the field and the plot does not change.
-  - CI runs them in the `JS` job, beside the E2E jobs.
+- Which tests belong in E2E and which in the Python or JS unit tests: [testing-ddviz.md](testing-ddviz.md) ("Which layer").
 - To debug a failure, add `--tracing retain-on-failure --headed` and open the trace with `uv run -m playwright show-trace test-results/<test>/trace.zip`.
 - CI runs the E2E job on ubuntu-latest and uploads `test-results/` as an artifact when it fails.
 
