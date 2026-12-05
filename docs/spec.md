@@ -548,7 +548,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 - ruff の C901（循環的複雑度 10）、PLR0912（分岐 12）、PLR0915（文 50）を有効にする（`pyproject.toml`）。値は ruff の既定。
 - 引数の数（PLR0913、既定 5）と return の数（PLR0911、既定 6）は有効にしない。引数 5 はやりすぎ（ユーザーも同意）で、描画の関数（`ctx, full, meta, colors, alpha, order` など）が自然に超え、違反 40 か所の多くが 6〜7 個だった。上限に合わせて引数を場当たりの dict にまとめると、かえって読みにくくなる。return の数は負債との結びつきが薄い（違反 3 か所）。
-- 有効にした時点の違反（src 17 か所、tests 27 か所）には `# noqa: <コード>` を付けた（`ruff check --add-noqa`）。負債の印として残し、上限を上げたり新しい `noqa` を足したりせず、関数を分ける。分けて上限を下回ったら `noqa` を外す（`.agents/docs/python.md`）。外し忘れは ruff の RUF100 が失敗にする（有効にした時点の違反は 0）。有効にしていないルールのコード（`BLE001` など）の `noqa` も、その場所で違反にならなくなれば RUF100 が失敗にする（2026-11-21、ruff 0.16.7 で確かめた。`except ValueError:  # noqa: BLE001` は失敗し、`except Exception:` に付けたものは通る）。
+- 有効にした時点の違反（src 17 か所、tests 27 か所）には `# noqa: <コード>` を付けた（`ruff check --add-noqa`）。負債の印として残し、上限を上げたり新しい `noqa` を足したりせず、関数を分ける。分けて上限を下回ったら `noqa` を外す（`.agents/docs/common/python.md`）。外し忘れは ruff の RUF100 が失敗にする（有効にした時点の違反は 0）。有効にしていないルールのコード（`BLE001` など）の `noqa` も、その場所で違反にならなくなれば RUF100 が失敗にする（2026-11-21、ruff 0.16.7 で確かめた。`except ValueError:  # noqa: BLE001` は失敗し、`except Exception:` に付けたものは通る）。
 - 理由：違反の最大値に合わせた上限（循環的複雑度 39、分岐 20、文 156）では、新しい複雑な関数を止められない。既定の値で止め、既存の違反は `noqa` で見えるようにして、定期のリファクタの手がかりにする。
 - JS（`static/js`）にも同じ上限を当てる（`tests/test_js_complexity.py`。既定の `uv run -m pytest` で動く）。上限の値は `pyproject.toml` の ruff の設定から読み、コードも ruff のものを使う。tree-sitter（`tree-sitter`、`tree-sitter-javascript`。dev の依存）で関数ごとに測り、入れ子の関数は別に測って外の関数には数えない（入れ子も外に数えると、有効にした時点の違反は 20 から 40 関数になる。閉包は外の関数と別に読めるので、1 つずつ測る）。循環的複雑度は mccabe と同じく `&&`・`||` を数えない。分岐は ruff が `elif` を 1 つと数えるのに合わせ、`else if` を 1 つと数える（`else` の後が `if` でないときだけ `else` を数える。PR #352 のレビュー）。違反した関数は、始まる行の末尾に `// noqa: <コード>` を付ける。要らなくなった印もテストが失敗にする。有効にした時点の違反は 20 関数（うち `app.js` 4）。
   - 理由：node と npm を使わない体制（「JS の単体テスト」）のまま、Python と同じ上限と印の扱いにする。tree-sitter-javascript 0.25.0 は文字列の中の NUL を解析できないので、同じ長さの空白に置き換えてから解析する（`names.js` の `MISSING`）。
@@ -638,12 +638,18 @@ E2E テスト（2026-10-30 決定）：
 
 #### README と文書の書き方（2026-12-03 決定）
 
-- README、`docs/`、agent 向けの文書（`AGENTS.md`、`.agents/docs/`）の書き方は `.agents/docs/docs.md` に書く。`AGENTS.md` には、いつ読むかを添えたリンクだけを置く（「Docs」の節）。
+- README、`docs/`、agent 向けの文書（`AGENTS.md`、`.agents/docs/`）の書き方は `.agents/docs/common/docs.md` に書く。`AGENTS.md` には、いつ読むかを添えたリンクだけを置く（「Docs」の節）。
   - root の README には、何か・どう試すか（コピペで動くコマンド）・詳細はどこか（`docs/` へのリンク）だけを書く。使い方はコメント付きのコードブロックで示し、本文は箇条書きにする。
   - 理由：root の README に仕様書並みの細部を書くと、伝えたいことが埋もれる（ユーザー判断）。openai/codex（README は Quickstart と `docs/` へのリンクだけ）、biomejs/biome（AGENTS.md は全タスク共通のルールだけで、詳細は skill に分ける）、adobe/ai-repo-harness-guide（重複させずにリンクする）、astral-sh/uv（AGENTS.md が 1 行ずつの箇条書き）の書き方を参考にした。
 - ddviz の README は Quickstart と `docs/` へのリンクだけにする（2026-12-03）。exe の入手と起動の細部は `docs/install.md`、ソースからの起動（`--port`）と exe の作成・配布は `docs/build.md` に分ける。README から `docs/spec.md` へはリンクしない（ソースのアーカイブから外していて、リンクが切れるため。「リリースの exe」）。
-- `.agents/docs/docs.md` には ddviz 固有の内容を書かない。理由：ほかのリポジトリにもそのままコピーして使う（ユーザー判断）。`~/.claude/CLAUDE.md` に書く案は、Claude Code 以外の agent から読めないので採らない。
-- `docs/spec.md` は決定の記録で、理由や確かめたことを 1 項目に詳しく書く。`.agents/docs/docs.md` の「1 項目 1 行」より、この文書の書き方（`AGENTS.md`）を優先する（`.agents/docs/docs.md` の冒頭の「リポジトリ固有の決まりが優先」）。
+- `.agents/docs/common/docs.md` には ddviz 固有の内容を書かない。理由：ほかのリポジトリにもそのままコピーして使う（ユーザー判断）。`~/.claude/CLAUDE.md` に書く案は、Claude Code 以外の agent から読めないので採らない。
+- 汎用の agent 向けの文書は `.agents/docs/common/` にまとめ、ddviz 固有の文書（`.agents/docs/` の直下の `browser.md`、`e2e.md`、`js.md` など）と分ける（2026-12-05 決定。Issue #504）。`common/` の中のファイルは `common/` の外を参照せず、固有の文書から `common/` を参照する。決まりは `.agents/docs/common/README.md` に書く。
+  - 理由：ファイルごとに「汎用」と宣言するより境目がはっきりし、フォルダごとほかのリポジトリにコピーできる（ユーザー判断）。`coding.md`、`commit.md`、`python.md` は中身が汎用なので `common/` に入れた。`pytest.md` は、汎用の部分を `common/pytest.md` に移し、このリポジトリで計測した `-n 2` は `AGENTS.md` の検証コマンドにだけ残した。
+  - ほかのリポジトリへはフォルダごとコピーし、コピー先の各ファイルの 1 行目に出どころ（`<!-- source: <原本のリポジトリ>/.agents/docs/common/<file> @ <commit> -->`）を書く。原本には書かない。更新は原本との差分を取り、コピー先の通常のコミットにする。シンボリックリンクでは配らない。
+  - シンボリックリンクにしない理由：原本の変更が各リポジトリの履歴と PR に残らない。リポジトリの外を指すリンクは、CI、ほかの clone、クラウドのエージェントで切れる。Windows では `core.symlinks` がないとテキストファイルになる。原本との違いが広がるおそれは、差分を取って更新することで受け入れる。
+- テストの書き方の指針は、汎用の `.agents/docs/common/testing.md` と ddviz 固有の `.agents/docs/testing-ddviz.md` に分ける（2026-12-05 決定。Issue #504）。どの層でテストするか（Python のロジックは各パッケージのテスト、JS のロジックは `tests/js`、E2E は画面の通しの流れだけ）は `testing-ddviz.md` の 1 か所にだけ書き、`js.md` と `e2e.md` からはリンクする。
+  - 理由：テストの動かし方とどの層でテストするかは書かれていたが、テストケースの選び方、期待値の出し方、時間に依存しない書き方、後片付け、バグを直す前に落ちるテストを書くこと、名前の付け方はどこにもなかった。固有の指針を既存の `python.md`・`js.md`・`browser.md` に振り分けると、指針がまた散らばるので、新しいファイルにまとめる。
+- `docs/spec.md` は決定の記録で、理由や確かめたことを 1 項目に詳しく書く。`.agents/docs/common/docs.md` の「1 項目 1 行」より、この文書の書き方（`AGENTS.md`）を優先する（`.agents/docs/common/docs.md` の冒頭の「リポジトリ固有の決まりが優先」）。
 
 #### 版（2026-10-30 決定）
 
@@ -654,7 +660,7 @@ E2E テスト（2026-10-30 決定）：
 - CI の Test のジョブは `uv run -m pytest -n 2 --durations=20` を動かす（2026-11-30。PR #395）。pytest-xdist の 2 並列で、どのテストが遅いかを見るため、遅い順に 20 件の所要時間を出す。
   - 理由：Test のジョブの pytest は、11/19 の 129〜138 秒（1399 件）から 11/29 の 303〜330 秒（1775 件）に延び、直近 5 回の CI のうち 4 回で最後に終わるジョブになっていた（main への push 36 回のログから）。件数の増え（27%）より時間の増え（約 2.5 倍）が大きいのは、実際の worker の子にタスクを投げるサーバーのテストが増えたため。手元（Windows 11、12 論理コア、2026-11-30）の 1 回の 380 秒のうち、`tests/server/test_join.py`（74 件、11/20 に追加）が 151 秒、`tests/server/test_app.py`（92 件）が 119 秒、`test_source_columns.py` と `test_flags.py` が合わせて 40 秒で、残りの約 1600 件は約 65 秒。setup と teardown は合わせて約 8 秒。前の 2 ファイルは 1098 回のタスクを投げ、1 回に 0.23〜0.27 秒かかり、時間はタスクの回数にほぼ比例する（遅い 1 件は 40 回以上投げて約 10 秒）。手元で 2 並列にすると、全件は 380 秒から 266 秒になった。E2E と違って速くなるのは、子の起動を待つ間に CPU が空くためと見ている（E2E は同じ 2 vCPU の runner で `-n 2` にしても速くならなかった。「E2E テスト」）。
   - 計測（2026-11-29、PR #395 の run 46282751492、head e13456f）：Test のジョブは 257 秒（pytest は 1775 件・247 秒）で、直近 3 回の main（303〜330 秒）より約 25% 短い。CI の全体は 314 秒で、最後に終わったのは `E2E (6/6)`（310 秒）。並べない前でも同じ件数の pytest の時間は回によって 60 秒ほどばらつくので、1 回の比べ方にとどまる。
-- 手元で全件を走らせる手順も `-n 2` を付ける（2026-11-30。Issue #397）。`AGENTS.md` の「Run tests」は `uv run -m pytest -n 2 --tb=short -q`、`.agents/docs/pytest.md` の全件は `uv run -m pytest -n 2`。1 ファイルや `-k` で絞って走らせるときは `-n` を付けない（xdist の子の起動の分だけ遅くなり、`-s` や `--pdb` も使えないため）。`pyproject.toml` の `addopts` には `-n` を入れない。入れると E2E と JS のテストにもかかり（CI の 2 vCPU の runner では並べても速くならず、時間に敏感なテストが落ちた。「E2E テスト」）、絞った実行も遅くなり、`--pdb` が使えなくなる。E2E と JS のテストの手順は変えない。
+- 手元で全件を走らせる手順も `-n 2` を付ける（2026-11-30。Issue #397）。`AGENTS.md` の「Run tests」は `uv run -m pytest -n 2 --tb=short -q`。`-n 2` はこのリポジトリで計測して決めた値なので、`AGENTS.md` の検証コマンドにだけ書き、汎用の `.agents/docs/common/pytest.md` には書かない（2026-12-05。Issue #504）。1 ファイルや `-k` で絞って走らせるときは `-n` を付けない（`.agents/docs/common/pytest.md` の「Command」。xdist の子の起動の分だけ遅くなり、`-s` や `--pdb` も使えないため）。`pyproject.toml` の `addopts` には `-n` を入れない。入れると E2E と JS のテストにもかかり（CI の 2 vCPU の runner では並べても速くならず、時間に敏感なテストが落ちた。「E2E テスト」）、絞った実行も遅くなり、`--pdb` が使えなくなる。E2E と JS のテストの手順は変えない。
   - 理由：手元（Windows 11、12 論理コア）で全件（`uv run -m pytest -n <n> -q -p no:cacheprovider`）を並べると、2 並列を超えて増やしてもほとんど速くならなかった。並列を少なくすると、他のエージェントが同じ PC で走らせるときの負荷も小さい。各 1 回の計測で、PC の混み具合で 20 秒ほど前後しうる。
 
     | 並列 | 時間 | コミット（テストは 3 つとも同じ） |
@@ -665,8 +671,8 @@ E2E テスト（2026-10-30 決定）：
     | `-n auto`（12） | 270 秒 | main 7d3fa51 |
 
   - 計測（2026-11-30、main fcce91e（PR #400 のマージ後）、Windows 11、12 論理コア）：`uv run -m pytest -n 2 --tb=short -q` を 3 回続けて走らせ、3 回とも 1789 件が通り、失敗は 0 件。pytest の時間は 240.16 秒・238.65 秒・242.06 秒。PR #400（Issue #398）でサーバーの結合のテストのタスクが減ったため、上の表の 266 秒より短い。計測の間に重いプロセスは他に動いていなかった（別のリポジトリの Python のプロセスが 1 つ待機していただけで、CPU の使用率は計測の前に 5%）。
-- ファイルを指定して pytest を走らせるときは、同じディレクトリのファイルを続けて書く（またはディレクトリを指定する。2026-12-01。Issue #416）。`.agents/docs/pytest.md` の「Command」に、理由と悪い例・良い例を書く。
-  - 理由：あるディレクトリのファイルの間に別のディレクトリのファイルを挟むと、pytest は後のファイルにそのディレクトリの `conftest.py` の fixture を渡さず、`fixture '<name>' not found` になる。ddviz のコードではなく pytest 自体の挙動で、テストの誤りと取り違えて調べる時間を無駄にしやすい（PR #411 の作業で踏んだ）。fixture を上のディレクトリの `conftest.py` に移しては直さない（`.agents/docs/coding.md` の「share setup only as widely as the tests that use it」に反する）。
+- ファイルを指定して pytest を走らせるときは、同じディレクトリのファイルを続けて書く（またはディレクトリを指定する。2026-12-01。Issue #416）。`.agents/docs/common/pytest.md` の「Command」に、理由と悪い例・良い例を書く。
+  - 理由：あるディレクトリのファイルの間に別のディレクトリのファイルを挟むと、pytest は後のファイルにそのディレクトリの `conftest.py` の fixture を渡さず、`fixture '<name>' not found` になる。ddviz のコードではなく pytest 自体の挙動で、テストの誤りと取り違えて調べる時間を無駄にしやすい（PR #411 の作業で踏んだ）。fixture を上のディレクトリの `conftest.py` に移しては直さない（`.agents/docs/common/coding.md` の「share setup only as widely as the tests that use it」に反する）。
   - 確かめたこと（2026-12-01、pytest 9.1.1、Windows 11）：`uv run -m pytest tests/server/test_broker.py tests/test_layers.py tests/server/test_settings_live.py` では、`test_settings_live.py` の 10 件が `fixture 'serve' not found`（`serve` は `tests/server/conftest.py` の fixture）でエラーになり、151 件が通った。`tests/server/test_broker.py tests/server/test_settings_live.py tests/test_layers.py` の順では 161 件がすべて通った。`tests/a/conftest.py`（fixture `serve`）・`tests/a/test_1.py`・`tests/test_x.py`・`tests/a/test_2.py`（`serve` を使う）だけの最小の構成でも、`pytest tests/a/test_1.py tests/test_x.py tests/a/test_2.py` で `test_2` が同じエラーになり、`tests/a/test_1.py tests/a/test_2.py tests/test_x.py` の順では 3 件とも通った。
 
 #### リリースの exe（2026-11-02 決定。Issue #71。計測は「CI での exe のビルド」）

@@ -2,7 +2,6 @@
 
 Rules for writing READMEs, `docs/`, and agent docs (`AGENTS.md`, `.agents/docs/`).
 
-- This file holds nothing specific to one repository. Copy it to other repositories as-is.
 - A repository's own rules for a specific document (for example, a decision log) take precedence over this file.
 
 ## Root README
@@ -77,7 +76,7 @@ Template:
 - State in each link when to read the file. Agents open a linked file only when they judge that the task needs it:
 
 ```markdown
-- Writing READMEs and docs (read before editing any README.md or a file under docs/): [.agents/docs/docs.md](.agents/docs/docs.md)
+- Writing READMEs and docs (read before editing any README.md or a file under docs/): [.agents/docs/common/docs.md](.agents/docs/common/docs.md)
 ```
 
 - Link files with plain Markdown links, not `@` imports. Claude Code loads an `@` import into every session.
