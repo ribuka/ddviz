@@ -10,7 +10,7 @@ pytestmark = pytest.mark.js
 # `meta(x, y, extra)` makes the meta of a result with one panel per pair of
 # axis columns: x and y list the columns, `extra` overrides fields (`x_log`,
 # `axis_levels`, `one_band`, the ranges). The whole range of every column
-# is [0, 10] and its automatic range [0, 10].
+# is [0, 10] and its automatic range [0, 10], shown as well.
 PRELUDE = """
 const m = await import("/static/js/axisranges.js");
 const meta = (x, y, extra = {}) => {
@@ -30,6 +30,8 @@ const meta = (x, y, extra = {}) => {
     y_ranges: y.map(() => [0, 10]),
     x_auto: x.map(() => [0, 10]),
     y_auto: y.map(() => [0, 10]),
+    x_shown_auto: x.map(() => [0, 10]),
+    y_shown_auto: y.map(() => [0, 10]),
     one_band: false,
     temporal: {},
     axis_levels: {},
@@ -207,6 +209,15 @@ def test_a_failed_change_goes_back_to_the_snapshot(js_page: Page) -> None:
         return [r.frozen, r.byHand(a, "y", 0), m.autoRanges(a)];""",
     )
     assert result == [True, True, {"x": [[0, 10]], "y": [[0, 10]]}]
+
+
+def test_the_automatic_ranges_are_those_shown(js_page: Page) -> None:
+    """The automatic ranges are those shown, which hold the lines of the standard deviations, not those of the data (Issue #492)."""
+    result = _call(
+        js_page,
+        """return m.autoRanges(meta(["x"], ["y"], { x_shown_auto: [[-1, 11]], y_shown_auto: [[0, 12]] }));""",
+    )
+    assert result == {"x": [[-1, 11]], "y": [[0, 12]]}
 
 
 def test_turning_the_lock_off_keeps_a_categorical_axis_set_by_hand(

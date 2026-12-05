@@ -283,11 +283,16 @@ class RefStat:
     quantiles : list of float
         The percentiles found, from 0 to 100, ascending and without
         repeats (the lines of a quantile).
+    sigma : float
+        The largest n of the lines and the bands of the mean plus or minus
+        n standard deviations, 0 without any: the automatic range shown of
+        the column holds them (`ddviz.compute.foundranges.shown_auto`).
     """
 
     column: str
     moments: bool = False
     quantiles: list[float] = field(default_factory=list)
+    sigma: float = 0.0
 
 
 @dataclass(frozen=True)

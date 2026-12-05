@@ -75,7 +75,7 @@ def add(dialog: Locator, kind: str, text: str) -> None:
 
 
 def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataFrame) -> None:
-    """μ ± 2σ plots once and lies at each panel's own values; another n moves it without a plot; a percentile plots once; undo and redo of them plot none; a zoom keeps the lines; a filter moves them to its rows."""
+    """μ ± 2σ plots once and lies at each panel's own values; another n within the range of the data (Issue #492) moves it without a plot; a percentile plots once; undo and redo of them plot none; a zoom keeps the lines; a filter moves them to its rows."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")
@@ -91,14 +91,15 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
     assert len(plots) == 1
     assert drawn(page) == expected(scatter_frame, 2)
 
-    # Another n is drawn from the statistics the result has.
+    # Another n is drawn from the statistics the result has: μ ± 2.5σ of
+    # both panels lies within the range of the data (μ − 3σ of g1 does not).
     dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").click()
-    add(dialog, "sigma", "3")
+    add(dialog, "sigma", "2.5")
     dialog.get_by_role("button", name="Apply").click()
-    page.wait_for_function(f"() => ({SHAPES})().some((s) => s[2] === '+3σ')")
+    page.wait_for_function(f"() => ({SHAPES})().some((s) => s[2] === '+2.5σ')")
     settle(page)
     assert len(plots) == 1
-    assert drawn(page) == expected(scatter_frame, 3)
+    assert drawn(page) == expected(scatter_frame, 2.5)
 
     # A new percentile plots once more.
     add(dialog, "quantile", "95")
@@ -106,11 +107,11 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
     expect(dialog).to_have_count(0)
     settle(page)
     assert len(plots) == 2
-    assert drawn(page) == expected(scatter_frame, 3, 95)
+    assert drawn(page) == expected(scatter_frame, 2.5, 95)
 
     # Undo and redo of the dialog's settings draw from the statistics the
     # result has, without a plot.
-    for button, n, p in [(UNDO, 3, None), (UNDO, 2, None), (REDO, 3, None), (REDO, 3, 95)]:
+    for button, n, p in [(UNDO, 2.5, None), (UNDO, 2, None), (REDO, 2.5, None), (REDO, 2.5, 95)]:
         want = expected(scatter_frame, n, p)
         page.get_by_role("button", name=button).click()
         page.wait_for_function(
@@ -124,13 +125,13 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
     # A zoom keeps the lines at their values.
     zoom(page, {"yaxis.range": [0, 12]})
     assert len(plots) == 2
-    assert drawn(page) == expected(scatter_frame, 3, 95)
+    assert drawn(page) == expected(scatter_frame, 2.5, 95)
 
     # A filter moves them to the values of its rows.
     add_filter(page, "k")
     set_range(page, "k", "0", "0.5")
     narrowed = scatter_frame.filter(pl.col("k") <= 0.5)
-    assert drawn(page) == expected(narrowed, 3, 95)
+    assert drawn(page) == expected(narrowed, 2.5, 95)
     assert len(plots) == 2
     assert errors == []
 
@@ -233,3 +234,99 @@ def test_a_band_paints_its_range_under_the_points(app_page: Page) -> None:
 def _near(color: str, want: tuple[int, int, int]) -> bool:
     """Whether a color written as "r,g,b" is within 2 of `want` on each channel."""
     return all(abs(int(c) - w) <= 2 for c, w in zip(color.split(","), want, strict=True))
+
+
+# The lines of the statistics drawn on the x axes, as `SHAPES` lists them.
+X_SHAPES = SHAPES.replace("s.yref, s.y0", "s.xref, s.x0")
+
+
+def x_range(page: Page) -> list[float]:
+    """Return the range the x axes show (the panels share it)."""
+    return page.evaluate("document.getElementById('plot')._fullLayout.xaxis.range")
+
+
+def shown_auto(frame: pl.DataFrame, auto: list[float], n: float) -> list[float]:
+    """Return the automatic range `auto` of x widened to hold μ ± nσ of x of each Group X level, by the formula of Issue #492."""
+    ends = []
+    for level in ("g0", "g1"):
+        values = frame.filter(pl.col("g") == level)["x"].to_numpy()
+        mean, std = values.mean(), values.std(ddof=1)
+        ends.append((mean - n * std, mean + n * std))
+    low, high = min(e[0] for e in ends), max(e[1] for e in ends)
+    a, b = auto
+    lo, hi = min(a, low), max(b, high)
+    pad = (hi - lo) * 0.02
+    return [lo - pad if low < a else a, hi + pad if high > b else b]
+
+
+def apply_sigma(dialog: Locator, n: str) -> None:
+    """Put the one line of μ ± nσ in place of the dialog's lines, and apply it."""
+    for remove in dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").all():
+        remove.click()
+    add(dialog, "sigma", n)
+    dialog.get_by_role("button", name="Apply").click()
+
+
+def test_the_automatic_range_holds_the_lines_of_the_deviations(
+    app_page: Page, scatter_frame: pl.DataFrame
+) -> None:
+    """μ ± 2σ of a uniform x plots once and the x axis spans the lines of both panels, Reset axes too; n = 1 plots back to the range of the data; n = 1.5 within it draws without a plot; a filter with another n than the result's plots (Issue #492)."""
+    page = app_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "g", "col")
+    settle(page)
+    plots: list[str] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.url))
+
+    dialog = open_dialog(page, "x")
+    with page.expect_response(PLOT) as response:
+        apply_sigma(dialog, "2")
+    settle(page)
+    meta = response.value.json()["meta"]
+    assert len(plots) == 1
+    widened = shown_auto(scatter_frame, meta["x_auto"][0], 2)
+    # The lines of a uniform column at n = 2 leave the range of the data.
+    assert widened[0] < meta["x_auto"][0][0]
+    assert widened[1] > meta["x_auto"][0][1]
+    assert meta["x_shown_auto"][0] == pytest.approx(widened)
+    # The range of the fields, left as the dialog opened, does not undo it.
+    assert x_range(page) == pytest.approx(widened)
+    dialog.get_by_role("button", name="OK").click()
+    expect(dialog).to_have_count(0)
+    settle(page)
+    assert x_range(page) == pytest.approx(widened)
+
+    # Reset axes, a double click on the plot area, goes back to it.
+    zoom(page, {"xaxis.range": [2, 3]})
+    box = page.locator("#plot .nsewdrag").first.bounding_box()
+    page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    settle(page)
+    assert x_range(page) == pytest.approx(widened)
+    assert len(plots) == 1
+
+    # n = 1 lies within the range of the data: the range goes back to it.
+    dialog = open_dialog(page, "x")
+    with page.expect_response(PLOT) as response:
+        apply_sigma(dialog, "1")
+    settle(page)
+    meta = response.value.json()["meta"]
+    assert len(plots) == 2
+    assert meta["x_shown_auto"] == meta["x_auto"]
+    assert x_range(page) == pytest.approx(meta["x_auto"][0])
+
+    # n = 1.5 is within it too: drawn from the statistics, without a plot.
+    apply_sigma(dialog, "1.5")
+    page.wait_for_function(f"() => ({X_SHAPES})().some((s) => s[2] === '+1.5σ')")
+    settle(page)
+    assert len(plots) == 2
+    assert x_range(page) == pytest.approx(meta["x_auto"][0])
+    dialog.get_by_role("button", name="OK").click()
+    expect(dialog).to_have_count(0)
+
+    # A filter with n = 1.5 against the result's 1 plots the graph again.
+    add_filter(page, "k")
+    set_range(page, "k", "0", "0.5")
+    assert len(plots) == 3
+    assert errors == []

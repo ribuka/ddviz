@@ -699,7 +699,7 @@ def test_reference_statistics_plot_zoom_and_filter(
     asked = {"y": {"moments": True, "quantiles": [50]}, "label": {"moments": True}}
     body = {"encoding": ENCODING, **SIZE, **HIDE_NULLS, "ref_stats": asked}
     meta = client.post("/api/plot", json=body).json()["meta"]
-    assert meta["ref_stats_asked"] == {"y": {"moments": True, "quantiles": [50.0]}}
+    assert meta["ref_stats_asked"] == {"y": {"moments": True, "quantiles": [50.0], "sigma": 0.0}}
     rows = scatter_frame.filter(
         pl.col("x").is_finite(), pl.col("y").is_finite(), pl.col("color").is_not_null()
     )

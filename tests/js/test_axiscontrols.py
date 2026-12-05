@@ -107,3 +107,28 @@ def test_oriented_layout_reverses_the_column_s_axis(js_page: Page) -> None:
         return { before: [before.xaxis.range, before.yaxis.range], after: [after.xaxis.range, after.yaxis.range] };""",
     )
     assert result == {"before": [[0, 1], [2, 3]], "after": [[1, 0], [2, 3]]}
+
+
+def test_a_range_left_as_the_dialog_holds_it_is_no_range_picked(js_page: Page) -> None:
+    """The range of the fields left as the dialog opened, or as applied last, is applied as none, even once a plot moved the axis; a range typed is applied (Issue #492)."""
+    result = _call(
+        js_page,
+        """const axis = { range: [0, 10], r2l: (v) => v };
+        a.gd._fullLayout.xaxis = axis;
+        drawn = { ...meta, x_axes: ["x"], y_axes: ["y"], x_numeric: [true], y_numeric: [true], x_log: [false], y_log: [false] };
+        const picked = [];
+        a.apply = async (_axis, _column, _settings, range) => picked.push(range);
+        a.open({ axis: "x", index: 0 });
+        const dialog = document.querySelector("dialog.axis-dialog");
+        const button = (name) => [...dialog.querySelectorAll("button")].find((b) => b.textContent === name);
+        button("Apply").click();
+        // A plot of the lines moved the axis under the dialog.
+        axis.range = [-1, 11];
+        button("Apply").click();
+        dialog.querySelector("input[name=min]").value = "2";
+        button("Apply").click();
+        button("Apply").click();
+        dialog.close();
+        return picked;""",
+    )
+    assert result == [None, None, [2, 10], None]

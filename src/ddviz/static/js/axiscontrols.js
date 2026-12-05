@@ -16,7 +16,7 @@ import { AxisLevels } from "./axislevels.js";
 import { openAxisMenu } from "./axismenu.js";
 import { AxisScales } from "./axisscale.js";
 import { sameOrder, sameRange } from "./ranges.js";
-import { coversStats, neededStats, numericColumns } from "./refstats.js";
+import { neededStats, needsPlot } from "./refstats.js";
 import { linearRange, plotlyRange } from "./temporal.js";
 
 // Returns the drawing settings of the axes (`AxisControls.settings`) of the
@@ -239,20 +239,29 @@ export class AxisControls {
     });
   }
 
-  // Opens the dialog of the axis column `index` of `axis` ("x" or "y") of the drawn result.
+  // Opens the dialog of the axis column `index` of `axis` ("x" or "y") of the
+  // drawn result. A range left as the dialog holds it (the range shown when
+  // it opened, or the one applied last) is no range picked: a plot of its
+  // lines may have moved the axis since, to the automatic range shown that
+  // holds them (Issue #492), which the range of the fields would undo.
   open({ axis, index }) {
     const current = this.current();
     const column = current[`${axis}_columns`][index];
     const full = this.gd._fullLayout[axisKey(current[`${axis}_axes`][index])];
+    let held = ascending(linearRange(full));
     openAxisDialog({
       title: `${axis.toUpperCase()} 軸: ${column}`,
       kind: dialogKind(current, axis, index),
-      range: ascending(linearRange(full)),
+      range: held,
       settings: this.settingsOf(column) ?? emptySettings(),
       // plotly's interval of the ticks drawn, for the unit of a temporal one.
       drawn: full.dtick,
       angle: this.angleOf(axis, column),
-      onApply: (settings, picked, angle) => this.apply(axis, column, settings, picked, angle),
+      onApply: (settings, picked, angle) => {
+        const moved = picked && !sameRange(picked, held) ? picked : null;
+        if (moved) held = moved;
+        return this.apply(axis, column, settings, moved, angle);
+      },
     });
   }
 
@@ -287,7 +296,7 @@ export class AxisControls {
     const gd = this.gd;
     if (!this.current() || !gd._fullLayout) return;
     let meta = this.current();
-    if (this.plotted() && !coversStats(meta.ref_stats_asked, neededStats(this.settingsOf, numericColumns(meta)))) {
+    if (this.plotted() && needsPlot(meta, this.settingsOf)) {
       const drawn = await this.replot();
       if (!drawn || drawn === "refused" || drawn !== this.current()) return;
       meta = drawn;

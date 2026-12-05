@@ -1,4 +1,4 @@
-"""Ranges of the axes: the positive values of the log axes, the automatic ranges and the ranges shown."""
+"""Ranges of the axes: the positive values of the log axes, the automatic ranges, those shown with the lines of the standard deviations, and the ranges shown."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from ddviz.shared.axisscale import (
     no_positive_message,
     padded_log_range,
 )
-from ddviz.shared.scatter import ScatterSpec, View
+from ddviz.shared.scatter import RefStats, ScatterSpec, View
 
 
 def padded(lo: float | None, hi: float | None) -> tuple[float, float]:
@@ -299,3 +299,81 @@ def view_ranges(
         a if r is None or stale(c) else (r[0], r[1])
         for c, r, a in zip(columns, given, auto, strict=True)
     ]
+
+
+def widened(
+    auto: tuple[float, float], low: float, high: float
+) -> tuple[float, float]:
+    """Return an automatic range widened to hold the span from `low` to `high`.
+
+    A side the span passes takes the farthest end of the two with a margin
+    of `RANGE_PADDING` of the width of both together; a side it does not
+    pass stays where `auto` is.
+
+    Parameters
+    ----------
+    auto : tuple of float
+        The automatic range of the data (`auto_ranges`).
+    low, high : float
+        The lowest and highest place to hold.
+
+    Returns
+    -------
+    tuple of float
+        The range, `auto` itself when the span lies within it.
+    """
+    a, b = auto
+    lo, hi = min(a, low), max(b, high)
+    pad = (hi - lo) * RANGE_PADDING
+    return (lo - pad if low < a else a, hi + pad if high > b else b)
+
+
+def shown_auto(
+    columns: list[str],
+    role: str,
+    auto: list[tuple[float, float]],
+    ref_stats: list[RefStats],
+    sigma: dict[str, float],
+) -> list[tuple[float, float]]:
+    """Return the automatic range shown of each x or each y column: the automatic range of the data holding the lines of the mean plus or minus n standard deviations.
+
+    A column with an n (`sigma`) spans the mean minus and plus n standard
+    deviations of each panel of its axis with a deviation (`widened`); a
+    column without, or without such a panel, its automatic range.
+
+    Parameters
+    ----------
+    columns : list of str
+        The x or the y columns.
+    role : str
+        ``"x"`` or ``"y"``: the role of `columns`.
+    auto : list of tuple of float
+        The automatic range of the data of each column (`auto_ranges`).
+    ref_stats : list of RefStats
+        The statistics of the reference lines of each pair and role
+        (`ddviz.compute.aggregate.Aggregation.ref_stats`).
+    sigma : dict of str to float
+        The largest n of the lines and the bands of each column of `role`
+        that holds them (`ddviz.shared.scatter.RefStat.sigma`): a numeric
+        column on a linear axis.
+
+    Returns
+    -------
+    list of tuple of float
+        The automatic range shown of each column.
+    """
+    shown = []
+    for column, a in zip(columns, auto, strict=True):
+        k = sigma.get(column, 0.0)
+        ends = [
+            (mean - k * std, mean + k * std)
+            for r in ref_stats
+            if r.role == role and getattr(r, role) == column
+            for _, _, _, mean, std, _ in r.stats
+            if mean is not None and std is not None
+        ]
+        if k <= 0 or not ends:
+            shown.append(a)
+            continue
+        shown.append(widened(a, min(e[0] for e in ends), max(e[1] for e in ends)))
+    return shown

@@ -135,10 +135,12 @@ def _view(
 ) -> View:
     """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms and statistics of the reference lines.
 
-    A range None is the column's automatic range: that of `auto`, a result
-    of the view's filter, or else one the worker finds. The view carries
-    the automatic ranges of `auto`, so that the worker does not find them
-    again.
+    A range None is the column's automatic range shown, holding the lines
+    of the standard deviations
+    (`ddviz.compute.aggregate.Aggregation.x_shown_auto`): that of `auto`, a
+    result of the view's filter, or else one the worker finds with the
+    statistics of that filter. The view carries the automatic ranges of the
+    data of `auto`, so that the worker does not find them again.
 
     For another filter, the facet levels, the boxes, the smoothing lines,
     the histograms and the statistics of the reference lines are left for the worker to
@@ -211,8 +213,12 @@ def _view(
     x_auto = None if auto is None else [list(r) for r in auto.x_auto]
     y_auto = None if auto is None else [list(r) for r in auto.y_auto]
     return View(
-        x_ranges=ranges(x_ranges, manifest.spec.x, x_auto),
-        y_ranges=ranges(y_ranges, manifest.spec.y, y_auto),
+        x_ranges=ranges(
+            x_ranges, manifest.spec.x, None if auto is None else auto.x_shown_auto
+        ),
+        y_ranges=ranges(
+            y_ranges, manifest.spec.y, None if auto is None else auto.y_shown_auto
+        ),
         x_auto=x_auto,
         y_auto=y_auto,
         levels=levels,
@@ -290,7 +296,8 @@ def resized_spec(
     those of every row
     (`ddviz.shared.scatter.ScatterSpec.keep_unfiltered_axis_levels`) keeps
     the overview's for any filter. The automatic ranges
-    (`ddviz.compute.aggregate.Aggregation.x_auto`) come from the overview
+    (`ddviz.compute.aggregate.Aggregation.x_auto`, and those shown,
+    `x_shown_auto`) come from the overview
     or `known`, whichever is of the filter; else the worker finds them,
     once per filter. So does the color scale of a numeric color column
     (`drawn_scale`): that of the rows of the filter which the overview or

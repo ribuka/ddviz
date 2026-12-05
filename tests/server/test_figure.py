@@ -433,7 +433,7 @@ def test_the_statistics_of_the_reference_lines_lie_in_their_panels(
         ref_stats=[RefStat("y", moments=True, quantiles=[5.0, 95.0])],
     )
     meta = _figure(spec, tmp_path / "task")["meta"]
-    assert meta["ref_stats_asked"] == {"y": {"moments": True, "quantiles": [5.0, 95.0]}}
+    assert meta["ref_stats_asked"] == {"y": {"moments": True, "quantiles": [5.0, 95.0], "sigma": 0.0}}
     assert len(meta["panels"]) == 2
     for panel in meta["panels"]:
         stats = panel["ref_stats"]

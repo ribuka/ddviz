@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 import pytest
@@ -225,6 +226,39 @@ def test_parse_ref_stats() -> None:
         RefStat("x", False, [0.0, 0.135, 100.0]),
         RefStat("w", True, []),
     ]
+
+
+def test_parse_ref_stats_reads_sigma() -> None:
+    """The largest n of the lines of the standard deviations is read as a float; left out, it is 0."""
+    raw = {"y": {"moments": True, "sigma": 3}, "x": {"moments": True}}
+    assert parse_ref_stats(raw) == [
+        RefStat("y", True, [], 3.0),
+        RefStat("x", True, [], 0.0),
+    ]
+    assert parse_ref_stats({"y": {"quantiles": [5], "sigma": 0}}) == [
+        RefStat("y", False, [5.0], 0.0)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("sigma", "message"),
+    [
+        (-1, "sigma of 'y' is a finite number not below 0: -1"),
+        ("2", "sigma of 'y' is a finite number not below 0: '2'"),
+        (float("nan"), "sigma of 'y' is a finite number not below 0: nan"),
+        (True, "sigma of 'y' is a finite number not below 0: True"),
+    ],
+)
+def test_parse_ref_stats_refuses_a_wrong_sigma(sigma: object, message: str) -> None:
+    """A sigma that is not a finite number not below 0 is refused, with its message."""
+    with pytest.raises(ValueError, match=re.escape(message)):
+        parse_ref_stats({"y": {"moments": True, "sigma": sigma}})
+
+
+def test_parse_ref_stats_refuses_sigma_without_moments() -> None:
+    """A sigma above 0 needs the moments."""
+    with pytest.raises(ValueError, match=re.escape("sigma of 'y' needs moments: ")):
+        parse_ref_stats({"y": {"moments": False, "sigma": 1}})
 
 
 @pytest.mark.parametrize(
