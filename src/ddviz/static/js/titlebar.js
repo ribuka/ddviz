@@ -29,6 +29,8 @@
 // pywebview's JS API, called from `call` alone. `Preferences…` opens the
 // dialog of preferences.js, which the page loads before this script; on the
 // graph's page the dialog then calls `window.ddvizApplySettings` (app.js).
+// The graph's page also opens it from the activity bar's gear
+// (activitybar.js) through `window.ddvizOpenPreferences`.
 (() => {
   const root = document.documentElement;
   if (!root.classList.contains("desktop")) return;
@@ -328,6 +330,7 @@
 
   // Opens the Preferences dialog with the values in effect; it saves
   // through the window and, on the graph's page, redraws through app.js.
+  // Resolves once it is closed.
   async function preferences() {
     let state;
     try {
@@ -342,6 +345,8 @@
       apply: window.ddvizApplySettings,
     });
   }
+
+  window.ddvizOpenPreferences = preferences;
 
   // Shows `text` with `labels` as buttons and the focus on `initial`; the
   // button labelled `danger`, if given, is drawn red as an action that cannot

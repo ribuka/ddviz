@@ -1669,7 +1669,7 @@ def assert_kinds_fit(page: Page) -> None:
 
 
 def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -> None:
-    """Dragged to its narrowest, the left pane still holds All, Numeric and Categorical in one row; folded, it keeps its strip's width."""
+    """Dragged to its narrowest, the left pane still holds All, Numeric and Categorical in one row; folded by the activity bar, it is gone."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     assert_kinds_fit(page)
@@ -1686,9 +1686,9 @@ def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -
     tabs.nth(2).click()
     expect(tabs.nth(2)).to_have_class(re.compile(r"\bon\b"))
 
-    page.locator(".left-close").click()
+    page.locator(".activity-columns").click()
     expect(page.locator("#left")).to_have_class(re.compile(r"\bcollapsed\b"))
-    expect(page.locator("#left")).to_have_css("width", "26px")
+    expect(page.locator("#left")).to_be_hidden()
 
 
 def test_the_column_list_keeps_its_items_while_the_shares_are_counted(
@@ -2677,12 +2677,13 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     down.click()
     assert abs(pane_height(filters) - dragged) <= 1
 
-    # Folding the left pane and opening it keeps the pane's state.
+    # Folding the left pane keeps the pane's state; the columns button opens
+    # both again, the pane at the dragged height.
     down.click()
-    page.locator(".left-close").click()
-    page.locator("#left-strip").click()
+    page.locator(".activity-columns").click()
     expect(filters).to_have_class(re.compile(r"\bcollapsed\b"))
-    up.click()
+    page.locator(".activity-columns").click()
+    expect(filters).not_to_have_class(re.compile(r"\bcollapsed\b"))
     assert abs(pane_height(filters) - dragged) <= 1
     up.click()
     expect(filters).to_have_class(re.compile(r"\bmaximized\b"))

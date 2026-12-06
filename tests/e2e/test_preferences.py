@@ -119,6 +119,29 @@ def test_preferences_open_from_the_menu_with_the_mouse(menu_page: Page) -> None:
     assert calls(page) == [["settings"]]
 
 
+def test_the_activity_bars_gear_opens_preferences(menu_page: Page) -> None:
+    """The gear at the bottom of the activity bar opens the same dialog as Edit → Preferences…; Escape closes it and gives the focus back to the gear (Issue #522)."""
+    page = menu_page
+    gear = page.locator(".activity-preferences")
+    bar = page.locator("#activity").bounding_box()
+    box = gear.bounding_box()
+    assert box["y"] + box["height"] > bar["y"] + bar["height"] - 20
+    gear.click()
+    dialog = page.locator(".prefs-dialog")
+    expect(dialog.locator(".prefs-title")).to_have_text("設定")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("document.activeElement.classList.contains('activity-preferences')")
+    assert calls(page) == [["settings"]]
+
+
+@pytest.mark.parametrize("desktop", [False])
+def test_a_browser_has_no_gear(app_page: Page) -> None:
+    """In a browser, which cannot save the preferences, the activity bar has no gear."""
+    expect(app_page.locator("#columns .column").first).to_be_visible()
+    expect(app_page.locator(".activity-preferences")).to_be_hidden()
+
+
 def test_preferences_open_and_apply_with_the_keyboard(menu_page: Page) -> None:
     """Tab, Enter and the arrows open Preferences…; Enter in an input applies and the focus goes back to `…`."""
     page = menu_page

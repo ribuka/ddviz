@@ -304,7 +304,10 @@ export function filterSettings(snapshot) {
 
 export class FilterPane {
   // `root` is the pane (`#filters`); `onChange` gets the conditions after each
-  // committed change; `onSummary` gets the summary text whenever it changes.
+  // committed change; `onSummary(count, text, cards)` gets the summary
+  // whenever it or the cards change: `count` cards that set a condition,
+  // `text` in words, `cards` cards in all. `root` gets the event
+  // `statechange` after each change of the pane's state (`setState`).
   // `onCards(edit)` is called after a card is added, removed or moved: a
   // change of the cards themselves, which the drawing settings keep;
   // `edit(entries)` returns the cards of the drawing settings `entries`
@@ -382,6 +385,7 @@ export class FilterPane {
     this.down.disabled = state === "collapsed";
     this.up.title = TITLES.up[state] ?? "";
     this.down.title = TITLES.down[state] ?? "";
+    this.root.dispatchEvent(new Event("statechange"));
   }
 
   // Drags the pane's top edge: up makes it taller, down lower, leaving the
@@ -808,7 +812,7 @@ export class FilterPane {
     const count = this.cards.filter((c) => this.isActive(c)).length;
     this.head.textContent = count ? `（${count}）${text}` : "";
     this.head.title = text;
-    this.onSummary(count, text);
+    this.onSummary(count, text, this.cards.length);
   }
 
   render() {
