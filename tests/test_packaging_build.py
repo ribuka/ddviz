@@ -19,14 +19,16 @@ _FILE_SHARE_READ = 0x1
 _OPEN_EXISTING = 3
 
 
-def _load_build() -> ModuleType:
-    """Load ``packaging/build.py``, which is not in a package.
+@pytest.fixture
+def build(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load ``packaging/build.py``, which is not in a package, with its folder on the path for its imports.
 
     Returns
     -------
     ModuleType
         The module.
     """
+    monkeypatch.syspath_prepend(str(BUILD.parent))
     spec = importlib.util.spec_from_file_location("ddviz_build", BUILD)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -60,33 +62,32 @@ def _held_like_a_running_exe(path: Path) -> Iterator[None]:
         kernel32.CloseHandle(ctypes.c_void_p(handle))
 
 
-def test_a_missing_folder_has_no_busy_files(tmp_path: Path) -> None:
+def test_a_missing_folder_has_no_busy_files(build: ModuleType, tmp_path: Path) -> None:
     r"""A first build, with no ``dist\ddviz`` yet, goes on."""
-    assert _load_build().busy_files(tmp_path / "ddviz") == []
+    assert build.busy_files(tmp_path / "ddviz") == []
 
 
-def test_files_nobody_holds_are_not_busy(tmp_path: Path) -> None:
+def test_files_nobody_holds_are_not_busy(build: ModuleType, tmp_path: Path) -> None:
     """Files closed after an earlier build are not busy."""
     (tmp_path / "_internal").mkdir()
     (tmp_path / "ddviz.exe").write_bytes(b"exe")
     (tmp_path / "_internal" / "a.dll").write_bytes(b"dll")
-    assert _load_build().busy_files(tmp_path) == []
+    assert build.busy_files(tmp_path) == []
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="share modes are Windows only")
-def test_a_file_held_without_write_sharing_is_busy(tmp_path: Path) -> None:
+def test_a_file_held_without_write_sharing_is_busy(build: ModuleType, tmp_path: Path) -> None:
     """A DLL that a running exe holds is busy, and the others are not."""
     (tmp_path / "_internal").mkdir()
     held = tmp_path / "_internal" / "a.dll"
     held.write_bytes(b"dll")
     (tmp_path / "ddviz.exe").write_bytes(b"exe")
     with _held_like_a_running_exe(held):
-        assert _load_build().busy_files(tmp_path) == [held]
+        assert build.busy_files(tmp_path) == [held]
 
 
-def test_the_config_copy_leaves_out_the_local_settings(tmp_path: Path) -> None:
+def test_the_config_copy_leaves_out_the_local_settings(build: ModuleType, tmp_path: Path) -> None:
     """The distribution's config has the shared settings.toml without the local file, which stays in the source."""
-    build = _load_build()
     source = tmp_path / "config"
     source.mkdir()
     (source / "settings.toml").write_text("[cache]\nmax_gb = 1\n", encoding="utf-8")
@@ -100,13 +101,13 @@ def test_the_config_copy_leaves_out_the_local_settings(tmp_path: Path) -> None:
     )
 
 
-def test_the_splash_image_is_a_plain_rectangle(tmp_path: Path) -> None:
+def test_the_splash_image_is_a_plain_rectangle(build: ModuleType, tmp_path: Path) -> None:
     """The splash's PNG is 360 x 100 px, every pixel #f3f3f3."""
     import struct
     import zlib
 
     path = tmp_path / "build" / "splash.png"
-    _load_build().write_splash_png(path)
+    build.write_splash_png(path)
     data = path.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     chunks = {}

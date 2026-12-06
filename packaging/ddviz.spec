@@ -1,5 +1,6 @@
 # PyInstaller spec of ddviz: a onedir build, run by packaging/build.py.
-# config/ and the notices are copied next to the exe by build.py.
+# config/, the notices and the licenses are copied next to the exe by build.py.
+import json
 from pathlib import Path
 
 from PyInstaller.utils.hooks import copy_metadata
@@ -24,6 +25,13 @@ a = Analysis(
     # (ddviz.compute.tasks.columns).
     hiddenimports=["ddviz.workers.worker", "ddviz.compute.tasks.run", "polars_helpers"],
 )
+# The source paths of every bundled file, for build.py to find the
+# distributions they come from and copy their licenses
+# (packaging/bundled_licenses.py, BUNDLED_FILES: this fixed path).
+bundled = root / "build" / "bundled-files.json"
+bundled.parent.mkdir(parents=True, exist_ok=True)
+sources = {src for toc in (a.scripts, a.pure, a.binaries, a.datas) for _, src, _ in toc if src}
+bundled.write_text(json.dumps(sorted(sources)), encoding="utf-8")
 pyz = PYZ(a.pure)
 # Shown by the bootloader before Python loads, until the window shows
 # (ddviz.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100

@@ -1,5 +1,9 @@
 ddviz - third-party software notice
 
+The licenses of Python and of the third-party Python packages that this
+package includes are in the folder "licenses", in a folder for each
+(<name>-<version>).
+
 This package includes the Microsoft Edge WebView2 SDK 1.0.3856.49
 (Microsoft.Web.WebView2.Core.dll, Microsoft.Web.WebView2.WinForms.dll and
 WebView2Loader.dll) from Microsoft Corporation, licensed under the terms in

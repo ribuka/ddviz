@@ -1,5 +1,6 @@
 packaging/*.txt text eol=crlf
 packaging/netfx/*.dll binary
+packaging/extra-licenses/** -text
 
 /.github/ export-ignore
 /.agents/ export-ignore
