@@ -3,8 +3,11 @@
 ddviz runs offline, and nothing it shows needs another host. Before the
 window starts, `OfflineGuard` gives WebView2's browser process `ARGUMENTS`
 (``WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS``, which WebView2 adds to pywebview's
-own): no component updates (``edge.microsoft.com/componentupdater``) and no
-proxy, so no lookup of WPAD. Once WebView2 is ready, it:
+own): no component updates (``edge.microsoft.com/componentupdater``), no
+proxy, so no lookup of WPAD, no fetch of the runtime's experiments
+(``config.edge.skype.com``, at the first start of a user data folder), and no
+OneAuth, which fetches the Windows account's profile from Microsoft 365
+(`DISABLED_FEATURES`). Once WebView2 is ready, it:
 
 - cancels a top-level navigation (``NavigationStarting``) to anything but
   the UI server of the open input (``http://127.0.0.1:<port>``, which changes
@@ -40,22 +43,42 @@ LOGGED_LENGTH = 200
 #: The environment variable of WebView2's additional browser arguments.
 ARGUMENTS_VARIABLE = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
 #: What ddviz adds to them: the window's only server is on 127.0.0.1, which
-#: needs no proxy, and the window needs none of the runtime's components.
-ARGUMENTS = ("--disable-component-update", "--no-proxy-server")
+#: needs no proxy, and the window needs none of the runtime's components and
+#: experiments (the variations seed, which the runtime fetches from
+#: ``config.edge.skype.com`` at the first start of a user data folder; Issue #514).
+ARGUMENTS = ("--disable-component-update", "--no-proxy-server", "--disable-variations-seed-fetch")
+#: The switch of the features to turn off. The browser keeps only the last
+#: one of the switch in the variable, so ddviz's features join the user's.
+FEATURES_SWITCH = "--disable-features="
+#: The runtime's features that ddviz turns off: with either on, OneAuth in
+#: the browser process fetches the photo and the profile of the Windows
+#: account from ``substrate.office.com`` at every start but the first
+#: (Issue #514). Only both off stop it.
+DISABLED_FEATURES = ("msForceOneAuthWAM", "msOneAuthWAM")
 
 
 def add_arguments(environ: MutableMapping[str, str]) -> None:
-    """Add `ARGUMENTS` to WebView2's additional browser arguments in `environ`, after those already set.
+    """Add `ARGUMENTS` and `DISABLED_FEATURES` to WebView2's additional browser arguments in `environ`, after those already set.
 
     Parameters
     ----------
     environ : MutableMapping
         The environment the window's process creates WebView2 in
         (``os.environ``); one set by the user (for example a debugging port)
-        keeps its arguments.
+        keeps its arguments, and its features to turn off come first in the
+        one `FEATURES_SWITCH`.
     """
     present = environ.get(ARGUMENTS_VARIABLE, "").split()
-    environ[ARGUMENTS_VARIABLE] = " ".join([*present, *(a for a in ARGUMENTS if a not in present)])
+    others = [a for a in present if not a.startswith(FEATURES_SWITCH)]
+    features = [
+        f for a in present if a.startswith(FEATURES_SWITCH)
+        for f in a.removeprefix(FEATURES_SWITCH).split(",") if f
+    ]
+    environ[ARGUMENTS_VARIABLE] = " ".join([
+        *others,
+        *(a for a in ARGUMENTS if a not in others),
+        FEATURES_SWITCH + ",".join([*features, *(f for f in DISABLED_FEATURES if f not in features)]),
+    ])
 
 
 def allowed(uri: str, port: int | None) -> bool:
