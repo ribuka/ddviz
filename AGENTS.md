@@ -5,6 +5,7 @@
 - `docs/spec.md` holds design decisions (with their reasons) and verified facts. Read the relevant sections before changing code.
   - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update `docs/spec.md` in the same change.
   - For investigation, questions, or review requests, do NOT edit `docs/spec.md`. Report findings in your reply (or an Issue comment) instead.
+- `docs/viewer-spec.md` holds the decisions and verified facts of the Parquet Viewer (`ddviewer`), a separate app in this repository. Read the relevant sections before changing the Viewer, and write its decisions there, not in `docs/spec.md`. The rules for `docs/spec.md` above apply to it too.
 - This repository is in development (0.x); backward compatibility is NOT required.
   - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
 - Coding rules for every language (keeping the code easy to change): [.agents/docs/common/coding.md](.agents/docs/common/coding.md)

@@ -636,6 +636,104 @@ E2E テスト（2026-10-30 決定）：
 - ページを再読み込みした後は、列の一覧の行が出る（`expect(page.locator("#columns .column").first).to_be_visible()`）のを待ってから列の検索欄を操作する（`test_search_history.py` の `reload_bound`。2026-12-02。Issue #434 の PR の CI で `test_search_history.py::test_placing_a_found_column_keeps_its_keyword` が 3 回続けて落ちた）。`app.js` は先頭で `await fetch("/api/initial-draw")` してから検索欄に履歴などのハンドラを付けるので、`page.reload()` が返る（load イベント）時点では付いていないことがある。そこで `focus()` すると、focus のハンドラが無いので履歴の `GET /api/search-history` が出ず、一覧が出ない。CI の失敗のトレースでは、`reload` の完了の 5ms 後に `focus`、その後に最初の `/api/columns` が出ていた。`/api/initial-draw` を 700ms 遅らせると、待たないテストは履歴が 0 件、列を待つテストは 1 件になり、手元で再現した。
 - E2E の時間（2026-11-12、手元の Windows 11、全 161 件）：固定の待ちを上のように変える前は 1025 秒（テストの本体 847 秒のうち `wait_for_timeout` が 444 秒。`wait_idle` の 400ms が 528 回で 211 秒、`settle` が 110 秒、ダブルクリックの前が約 75 秒）。変えた後は 673〜678 秒（2 回とも全件成功）。CI（ubuntu-latest）では変える前が 1178〜1336 秒だった。
 
+##### 共有部分と Viewer のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1）
+
+Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジトリから出す（計画は #532）。ここには、両方のアプリのコードに関わる構成と名前だけを書く。まだ実装していない：パッケージの移動は #532 の 5-1（移動だけの PR を 1 本）、Viewer の実装は 5-2〜5-4。
+
+- Viewer の仕様の置き場所（2026-12-06 決定。Issue #533）：Viewer に固有の決定（起動の引数、トークン、ログ、子プロセス、最初の版の範囲、配布、関連付け）は [Viewer の仕様](viewer-spec.md) に書く。この文書には Viewer の章を作らない。
+  - 理由：この文書はすでに 4,400 行あり、別のアプリの決定を混ぜると ddviz の作業で読む範囲が増える。共有部分の決定は両方のアプリのコードに関わるので、この文書に置く。
+
+3 つのパッケージ（2026-12-06 ユーザー判断。#532 の 5-1 で作る）：
+
+| パッケージ | 役割 |
+| --- | --- |
+| `ddcommon` | 共有部分。ddviz と Viewer の両方が使うアプリの土台（窓、トークンの認証、ポート、ログ、子プロセスの起動・Job Object・kill、入力の Parquet の列挙） |
+| `ddviz` | 今のアプリ |
+| `ddviewer` | Viewer。新しいアプリ（#532 の 5-2） |
+
+- パッケージの間の import の向き（2026-12-06 ユーザー判断。#532 の 5-1）：
+  - `ddcommon` は `ddviz`・`ddviewer` を import しない。
+  - `ddviz` と `ddviewer` は `ddcommon` だけを import してよく、互いに import しない。
+- 動くプロセスで分ける（2026-12-06 ユーザー判断。#532 の 5-1・5-2）：Viewer も UI のプロセスは polars を import しない。`ddcommon` と `ddviewer` の中も、上の表と同じく「動くプロセス」で分け、polars を使うモジュールは子だけで動くサブパッケージに置く。
+- サブパッケージの名前は、3 つのパッケージとも上の表と同じ（`desktop`・`server`・`workers`・`shared`・`compute`）にする（2026-12-06 決定。#532 の 5-1）。使うものだけを作る（`ddcommon` の候補には polars を使うモジュールが無いので、5-1 では `compute` を作らない）。
+  - 理由：同じ名前なら、上の表の「動くプロセス」と import の向きを、そのまま 3 つのパッケージに当てはめられる。
+- 各パッケージの中の向きは上の表と同じ。パッケージをまたぐときも同じ規則にする（2026-12-06 決定。#532 の 5-1）：`ddviz.<p>` と `ddviewer.<p>` が import してよい `ddcommon` のサブパッケージは、`<p>` 自身と、上の表で `<p>` が import してよいものだけ。
+  - 例：`ddviz.server` は `ddcommon.server`・`ddcommon.shared`・`ddcommon.workers` を、`ddviz.compute` は `ddcommon.shared` を import してよい。`ddviz.desktop` は `ddcommon.desktop` だけ。
+  - 子の入口（`ddviz.workers.worker`・`ddviewer.workers.worker`）が、子が起動した後に自分のパッケージの `compute` を import する例外も今と同じ。
+- 検査（#532 の 5-1）：`tests/test_layers.py` を 3 つのパッケージに広げる。
+  - パッケージの間の向き（`ddcommon` は `ddviz`・`ddviewer` を import しない。`ddviz` と `ddviewer` は互いに import しない）。
+  - 上の規則のサブパッケージの向き（パッケージをまたぐときも含める）。
+  - 3 つのパッケージの UI 側の全モジュール（`compute` の外）と `ddviz.__main__`・`ddviewer.__main__` を新しいインタプリタで import して、polars が読まれないこと。
+
+`ddcommon` に移す範囲（2026-12-06 決定。移動は #532 の 5-1）：
+
+- Viewer の最初の版（#532 の 5-2）が使うモジュールだけを移す。
+  - 理由：使わないものまで移すと 5-1 の移動が大きくなり、「両方が使う土台」という境界の意味がぼやける。後で Viewer が使うようになったモジュールは、そのときの変更で移す。
+- アプリごとに違う値（アプリの名前、ファイル名、コマンド）は、移した部品が引数で受け取る。ddviz が渡す値は今のまま。
+- 移す候補（今の `src/ddviz` を読んで決めた）：
+
+| 今のモジュール | 移す先 | Viewer での用途 | アプリが渡す値 |
+| --- | --- | --- | --- |
+| `server/auth.py`（`TokenAuth`） | `ddcommon.server` | localhost のトークンと Cookie での認証 | Cookie の名前（ddviz は今の `ddviz-token`、Viewer は `ddviewer-token-<ポート>`。理由は [Viewer の仕様](viewer-spec.md)） |
+| `desktop/ports.py`（`browsable_socket`） | `ddcommon.desktop` | UI のサーバーのソケット（Chromium の拒むポートを避ける。Issue #434） | なし |
+| `desktop/runlog.py`（`RunLog`、`app_data_dir`） | `ddcommon.desktop` | ログ（未処理の例外、uvicorn のログ、`faulthandler`）と `%LOCALAPPDATA%\<アプリの名前>` | アプリの名前、ログのファイル名、残す件数、「実行中」の目印を使うか |
+| `desktop/dll_access.py` | `ddcommon.desktop` | exe の起動時に、同梱の DLL からインターネット由来の印を外す（同じ zip で配るので、同じ問題が起きる。Issue #207） | メッセージの中のアプリの名前 |
+| `desktop/messages.py`、`desktop/splash.py` | `ddcommon.desktop` | 窓を開く前のメッセージボックス、exe のスプラッシュを閉じる | メッセージボックスのタイトル |
+| `desktop/webview2.py`、`desktop/offline.py` | `ddcommon.desktop` | WebView2 の UI スレッドでの操作、窓が外へ通信しないこと（オフラインで動く。Issue #377） | なし |
+| `desktop/webview2_access.py` | `ddcommon.desktop` | WebView2 の固定版の場所と、Windows 10 系での固定版のフォルダの権限の確認 | メッセージの中のアプリの名前 |
+| `workers/runner.py`（`WorkerPool`） | `ddcommon.workers` | 子の待機プロセス、タスクの受け渡し、古い子の kill | 子のコマンド（開発環境で `-m` に渡すモジュール。`ddviz.workers.worker` か `ddviewer.workers.worker`） |
+| `workers/jobs.py`（`WorkerJob`） | `ddcommon.workers` | Job Object（UI が落ちたら子も終わる。子の合計のメモリの上限） | なし |
+| `workers/system_memory.py` | `ddcommon.workers` | 子の合計のメモリの上限（物理メモリの総量） | なし |
+| `shared/inputs.py` | `ddcommon.shared` | 開くパスの Parquet ファイルの列挙と並び順 | なし |
+| `shared/natural.py` | `ddcommon.shared` | `inputs` の並び順（自然順） | なし |
+
+- 移さないもの（今の ddviz に残す）：
+
+| 今のモジュール | 移さない理由 |
+| --- | --- |
+| `desktop/window.py` | ddviz の窓（選択の画面、`New`、描画設定のファイル）。Viewer は上の部品を使って自分の窓を書く |
+| `desktop/single_instance.py` | 同時利用の制限。Viewer は使わない（1 回の起動が 1 つのプロセスで、いくつも開く） |
+| `workers/slots.py` | 重い処理の枠。Viewer は使わない |
+| `workers/worker.py` | 子の入口は自分のパッケージの `compute` を import するので、アプリごとに置く |
+| `workers/workingset.py`、`desktop/webview2_processes.py` | フッタのメモリ表示。最初の版の範囲に無い |
+| `desktop/titlebar.py` | ページがタイトルバーの段に描く仕組みとアプリメニュー。最初の版の範囲に無い（関連付けのメニュー（#532 の 5-4）で使うなら、そのときに移す） |
+| `desktop/downloads.py`、`desktop/fileshell.py` | データの保存。最初の版の範囲に無い |
+| `desktop/runtime_check.py` | exe の .NET の DLL の検査（CI の `packaging/smoke.py`）。Viewer の exe のビルドと CI は #532 の 5-3 で決め、使うならそのときに移す |
+| `shared/cache.py` | ddviz の列のキャッシュ。Viewer のキャッシュは大規模な表の部品が持つ（置き場所は [Viewer の仕様](viewer-spec.md)） |
+| `server`・`shared`・`compute` のほかのモジュール | ddviz の画面と計算 |
+
+配布物（Python のパッケージ）は 1 つのまま（2026-12-06 決定。#532 の 5-1 で変える）：
+
+- `pyproject.toml` は 1 つで、`[project] name = "ddviz"` のまま。`[tool.hatch.build.targets.wheel] packages` に `src/ddcommon`・`src/ddviz`・`src/ddviewer` の 3 つを並べる。
+- 版は `VERSION` の 1 か所のまま（「版」）。Viewer も同じ版。
+- 理由：同じ zip で同じ版を出すので、uv の workspace に分けると lock と版の管理が増えるだけ。Viewer だけを入れることはできないが、PyPI に出さないので受け入れる。
+
+名前（2026-12-06 決定。名前は推奨案で決めてよく、PyPI と npm で使われていない名前にするのは 2026-12-06 ユーザー判断）：
+
+- 共有パッケージは `ddcommon`、Viewer のパッケージは `ddviewer`、Viewer の exe は `ddviewer.exe`。
+  - 理由：ddviz の `dd` をそろえ、役割が名前で分かる。
+- 調べ方：名前ごとに次の 2 つを取得し、どちらも HTTP 404 なら「使われていない」とする。
+
+```bash
+# PyPI
+curl -s -o /dev/null -w '%{http_code}' https://pypi.org/pypi/<名前>/json
+# npm
+curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
+```
+
+- 結果（2026-12-06。Issue #533 の PR を作る日）：
+
+| 名前 | PyPI の URL | PyPI | npm の URL | npm | 扱い |
+| --- | --- | --- | --- | --- | --- |
+| `ddcommon` | `https://pypi.org/pypi/ddcommon/json` | 404 | `https://registry.npmjs.org/ddcommon` | 404 | 使う |
+| `ddviewer` | `https://pypi.org/pypi/ddviewer/json` | 404 | `https://registry.npmjs.org/ddviewer` | 404 | 使う |
+| `ddbase` | `https://pypi.org/pypi/ddbase/json` | 404 | `https://registry.npmjs.org/ddbase` | 404 | 予備（共有パッケージ） |
+| `ddpeek` | `https://pypi.org/pypi/ddpeek/json` | 404 | `https://registry.npmjs.org/ddpeek` | 404 | 予備（Viewer） |
+| `ddkit` | `https://pypi.org/pypi/ddkit/json` | 404 | `https://registry.npmjs.org/ddkit` | 200 | 使わない（npm で使われている） |
+| `ddview` | `https://pypi.org/pypi/ddview/json` | 404 | `https://registry.npmjs.org/ddview` | 200 | 使わない（npm で使われている） |
+
+- 予備の名前（2026-12-06 決定）：PR を作る日に `ddcommon` か `ddviewer` のどちらかの URL が 404 でなければ、共有パッケージを `ddbase`、Viewer（パッケージと exe）を `ddpeek` に替える決まりだった。その日はどれも 404 だったので、予備は使っていない。
+
 #### README と文書の書き方（2026-12-03 決定）
 
 - README、`docs/`、agent 向けの文書（`AGENTS.md`、`.agents/docs/`）の書き方は `.agents/docs/common/docs.md` に書く。`AGENTS.md` には、いつ読むかを添えたリンクだけを置く（「Docs」の節）。
