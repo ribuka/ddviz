@@ -3,8 +3,9 @@ r"""Check that the built exe can run a worker task: ``dist\ddviz\ddviz.exe``.
 Run from the repository root with ``uv run packaging/smoke.py`` after
 ``packaging/build.py``, or ``uv run packaging/smoke.py <exe>`` for an exe
 elsewhere (an unzipped release). It checks that the notices are next to the
-exe, that no WebView2 Runtime is, and that the .NET Standard support files of
-``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``. It then
+exe, that no WebView2 Runtime is, that the .NET Standard support files of
+``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``, and that
+``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -185,6 +186,24 @@ def check_layout(folder: Path, netfx: Path = NETFX) -> None:
             raise RuntimeError(f"missing or changed: {copy}")
 
 
+def check_licenses(folder: Path) -> None:
+    r"""Fail unless ``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``.
+
+    ``build.py`` copies them there (`bundled_licenses`): pyarrow's notice,
+    which Apache-2.0 requires with its license, and Python's license, which
+    no distribution's metadata holds.
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The folder of the exe.
+    """
+    for pattern in ("pyarrow-*/NOTICE.txt", "python-*/LICENSE.txt"):
+        found = [p for p in (folder / "licenses").glob(pattern) if p.stat().st_size > 0]
+        if not found:
+            raise RuntimeError(f"missing or empty: {folder / 'licenses' / pattern}")
+
+
 def main(argv: list[str]) -> int:
     """Run the check.
 
@@ -200,6 +219,7 @@ def main(argv: list[str]) -> int:
     """
     exe = Path(argv[0]).resolve() if argv else EXE
     check_layout(exe.parent)
+    check_licenses(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:
         data = Path(tmp) / "data.parquet"
         pq.write_table(pa.table({"x": [1.0, None, 3.0], "g": ["a", "b", None]}), data)

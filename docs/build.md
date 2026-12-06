@@ -35,6 +35,7 @@ uv run --group build packaging/build.py
 | `dist\ddviz\ddviz.exe` | 起動する exe |
 | `dist\ddviz\config\` | 設定 |
 | `dist\ddviz\LICENSE-*.txt`・`THIRD-PARTY-NOTICES-*.txt`・`NOTICE.txt` | WebView2 の SDK と .NET Standard の互換用の DLL のライセンスと通知 |
+| `dist\ddviz\licenses\` | 同梱した他者の Python のパッケージ（`<名前>-<版>\`）と Python 本体（`python-<版>\`）のライセンス。ビルドが自動で集め、ライセンスの文書が見つからないパッケージがあればビルドを止める |
 
 - .NET Framework 4.6.2（Windows Server 2016 の標準）でも窓を開けるよう、.NET Standard の互換用の DLL（`packaging\netfx\`）を pythonnet の `Python.Runtime.dll` の横に入れます。
 - WebView2 のランタイムは同梱しません。

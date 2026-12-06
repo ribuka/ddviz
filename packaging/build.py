@@ -5,19 +5,25 @@ It builds the exe with PyInstaller (onedir) and copies ``config`` (without
 the local settings, ``settings.local.toml``, which the Preferences of the
 app write) and the notices of the WebView2 SDK and of the .NET Standard
 support files (``packaging/netfx``, which ddviz.spec puts next to pythonnet's
-``Python.Runtime.dll``) next to the exe. The WebView2 Runtime is not
+``Python.Runtime.dll``) next to the exe, and the licenses of the bundled
+third-party packages and of Python to ``licenses`` (`bundled_licenses`). It
+fails when a bundled package has no license document. The WebView2 Runtime is not
 bundled: the exe uses the one installed on the PC, or a fixed-version runtime
 that an administrator places in ``webview2`` next to the exe.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
+import platform
 import shutil
 import struct
 import subprocess
 import sys
 import zlib
 from pathlib import Path
+
+import bundled_licenses
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGING = ROOT / "packaging"
@@ -149,6 +155,18 @@ def main() -> int:
     copy_config(ROOT / "config", DIST / "config")
     for name in NOTICES:
         shutil.copy2(PACKAGING / name, DIST / name)
+    try:
+        bundled_licenses.copy_licenses(
+            bundled_licenses.read_bundled_files(),
+            importlib.metadata.distributions(),
+            DIST / "licenses",
+        )
+    except bundled_licenses.MissingLicensesError as error:
+        print(f"error: {error}", file=sys.stderr, flush=True)
+        return 1
+    bundled_licenses.copy_python_license(
+        Path(sys.base_prefix), platform.python_version(), DIST / "licenses"
+    )
     print(f"built {DIST}", flush=True)
     return 0
 
