@@ -75,13 +75,18 @@ export class PlotOptions {
   // symbol column does, as the colors picked for the color levels: a graph
   // of another symbol column drops them.
   #levelShapes = { column: undefined, shapes: Object.create(null) };
+  // Shapes picked for the levels of a symbol column put back on the Symbol
+  // zone from its history (`waitShapes`), `{column, shapes}`, which become
+  // `#levelShapes` once a result of that column is drawn (`pickedShapes`);
+  // null for none.
+  #waitingShapes = null;
 
   // Returns the fields of the request body of `POST /api/plot` for the
   // graph `encoding` that these settings set; the caller adds the graph,
   // its size, the filter and the axes.
   request(encoding) {
     // Another symbol column drops the shapes picked once its result is drawn.
-    const shapes = encoding.symbol === this.#levelShapes.column ? this.pickedShapes(encoding.symbol) : null;
+    const shapes = this.shapesOf(encoding.symbol);
     return {
       color_bins: this.colorBins,
       wrap_cols: this.wrapCols,
@@ -99,13 +104,31 @@ export class PlotOptions {
   }
 
   // Returns the shapes picked for the levels of a symbol column, or null for
-  // none; the shapes of another column are dropped.
+  // none; the shapes of another column are dropped, for those waiting for
+  // this column's result when there are (`waitShapes`).
   pickedShapes(column) {
     if (column !== this.#levelShapes.column) {
-      this.#levelShapes.column = column;
-      this.#levelShapes.shapes = Object.create(null);
+      const taken = this.#waitingShapes?.column === column;
+      this.#levelShapes = taken ? this.#waitingShapes : { column, shapes: Object.create(null) };
+      if (taken) this.#waitingShapes = null;
     }
     return Object.keys(this.#levelShapes.shapes).length ? this.#levelShapes.shapes : null;
+  }
+
+  // Returns the shapes picked for the levels of the symbol column `column`,
+  // those waiting for its result too (`waitShapes`), or null for none:
+  // those a request for a graph of that column takes.
+  shapesOf(column) {
+    const entry = [this.#levelShapes, this.#waitingShapes].find((shapes) => shapes && shapes.column === column);
+    return entry && Object.keys(entry.shapes).length ? entry.shapes : null;
+  }
+
+  // Sets the shapes picked for the levels of `column`, the Symbol zone's new
+  // column, to wait for a result of it: `shapes` (by level name, from
+  // `shapesOf`) for a column put back from the zone's history, or none
+  // (null) for another column, an edit rolled back or settings applied.
+  waitShapes(column, shapes) {
+    this.#waitingShapes = shapes ? { column, shapes: Object.assign(Object.create(null), shapes) } : null;
   }
 
   // Sets the size of the markers of every series, dropping the sizes of
@@ -155,8 +178,7 @@ export class PlotOptions {
   // Symbol zone's column, stashed or not) is their column, as a request
   // takes them; the number to a row with none set is the result's.
   settings(symbol) {
-    const shapes = this.#levelShapes;
-    const picked = symbol !== null && shapes.column === symbol && Object.keys(shapes.shapes).length;
+    const shapes = symbol === null ? null : this.shapesOf(symbol);
     return {
       colorBins: structuredClone(this.colorBins),
       smoothing: structuredClone(this.smoothing),
@@ -168,7 +190,7 @@ export class PlotOptions {
       keepLevels: { ...this.keepLevels },
       wrapCols: this.wrapCols,
       levelSizes: [...this.#levelSizes].map(([column, sizes]) => [column, plain(sizes)]),
-      levelShapes: picked ? { column: symbol, shapes: plain(shapes.shapes) } : null,
+      levelShapes: shapes ? { column: symbol, shapes: plain(shapes) } : null,
     };
   }
 
@@ -189,6 +211,7 @@ export class PlotOptions {
     this.#levelShapes = shapes
       ? { column: shapes.column, shapes: Object.assign(Object.create(null), shapes.shapes) }
       : { column: undefined, shapes: Object.create(null) };
+    this.#waitingShapes = null;
   }
 
   // Sets back the settings `saved` returned, from `state` (`Builder`'s load).

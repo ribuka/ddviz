@@ -1300,6 +1300,32 @@ body.filter-reordering * {
   color: var(--danger);
 }
 
+/* The ▾ of the zone's history (`Builder.historyButton`): shown only while
+   the chip is hovered or holds the keyboard's focus, so that the chips stay
+   quiet; its room is kept, so that the chip does not move as it shows. */
+.chip-history {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--text-icon);
+  cursor: pointer;
+  visibility: hidden;
+}
+
+.chip:hover > .chip-history,
+.chip:focus-within > .chip-history {
+  visibility: visible;
+}
+
+.chip-history:hover {
+  color: var(--accent);
+}
+
+/* The rotated Y zone turns the ▾ upside down: turn it back. */
+.zone.vertical[data-role="y"] .chip-history {
+  transform: rotate(180deg);
+}
+
 #drop-line {
   position: fixed;
   pointer-events: none;

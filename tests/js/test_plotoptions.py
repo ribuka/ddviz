@@ -163,3 +163,36 @@ def test_shared_size_is_null_with_level_sizes(js_page: Page) -> None:
         return [...without, o.sharedSize(meta)];""",
     )
     assert result == [7, None, None]
+
+
+def test_shapes_put_back_wait_for_their_columns_result(js_page: Page) -> None:
+    """Shapes put back for a symbol column are requested for it at once, kept in its settings, and replace those of the column drawn once its result is drawn."""
+    result = _call(
+        js_page,
+        """o.setLevelShape("s", "a", "square");
+        o.waitShapes("t", { b: "diamond" });
+        const waiting = [o.request({ symbol: "t" }).level_shapes, o.request({ symbol: "s" }).level_shapes, o.settings("t").levelShapes];
+        const drawn = o.pickedShapes("t");
+        return [...waiting, drawn, o.request({ symbol: "s" }).level_shapes];""",
+    )
+    assert result == [
+        {"b": "diamond"},
+        {"a": "square"},
+        {"column": "t", "shapes": {"b": "diamond"}},
+        {"b": "diamond"},
+        None,
+    ]
+
+
+def test_no_shapes_put_back_drop_those_waiting(js_page: Page) -> None:
+    """Waiting for no shapes (another column placed), or applying settings, drops those waiting."""
+    result = _call(
+        js_page,
+        """o.waitShapes("t", { b: "diamond" });
+        o.waitShapes("u", null);
+        const dropped = [o.request({ symbol: "t" }).level_shapes, o.pickedShapes("t")];
+        o.waitShapes("t", { b: "diamond" });
+        o.applySettings(o.settings(null));
+        return [...dropped, o.shapesOf("t")];""",
+    )
+    assert result == [None, None, None]

@@ -6,7 +6,9 @@
 //
 // The levels of a categorical color column (`meta.color.kind` "levels") come
 // in the palette's colors (`ddviz.shared.palette`); the user may pick another
-// color for a level (`picked`), tinted onto its masks the same way.
+// color for a level (`picked`), tinted onto its masks the same way. The
+// colors picked for a column put back on the Color zone from its history
+// (`waitPicked`) wait for a result of that column.
 //
 // The missing level (`MISSING`, names.js), last of the color levels of any
 // kind, is gray (`MISSING_COLOR`) or the color picked for it; its images are
@@ -71,14 +73,34 @@ export function colorsNow() {
 
 // Colors the user picked for the levels of the color column `column`, by
 // level name; kept while the graphs color by that column.
-const picked = { column: undefined, colors: new Map() };
+let picked = { column: undefined, colors: new Map() };
+// Colors picked for the levels of the color column `column` put back from
+// the Color zone's history, which a result of that column takes
+// (`keepPicked`), or null.
+let waiting = null;
 
 // Keeps the picked colors for a result colored by `column` (null for a single
-// color), or drops them for another column.
+// color), or drops them for another column, taking those waiting for it.
 export function keepPicked(column) {
   if (picked.column === column) return;
-  picked.column = column;
-  picked.colors.clear();
+  const taken = waiting?.column === column;
+  picked = { column, colors: taken ? waiting.colors : new Map() };
+  if (taken) waiting = null;
+}
+
+// Sets the colors picked for the levels of `column`, the Color zone's new
+// column, to wait for a result of it: `colors` (by level name, from
+// `pickedColors`) for a column put back from the zone's history, or none
+// (null) for another column, an edit rolled back or settings applied.
+export function waitPicked(column, colors) {
+  waiting = colors ? { column, colors: new Map(colors) } : null;
+}
+
+// Returns the colors picked for the levels of `column` (a copy, by level
+// name), those waiting for its result too, or null for none.
+export function pickedColors(column) {
+  const colors = [picked, waiting].find((entry) => entry?.column === column)?.colors;
+  return colors?.size ? new Map(colors) : null;
 }
 
 // Picks the color of a color level (its name), or the palette's again (null).
@@ -90,9 +112,10 @@ export function pickColor(level, color) {
 // Returns the color picked for color level `i` of a result, or undefined.
 // Only the levels of a categorical column and the missing level take one.
 function pickedColor(meta, i) {
-  if (meta.color.column !== picked.column) return undefined;
+  const colors = [picked, waiting].find((entry) => entry?.column === meta.color.column)?.colors;
+  if (!colors) return undefined;
   if (meta.color.kind !== "levels" && meta.series[i] !== MISSING) return undefined;
-  return picked.colors.get(meta.series[i]);
+  return colors.get(meta.series[i]);
 }
 
 // Returns whether color level `i` of a result is the missing level.

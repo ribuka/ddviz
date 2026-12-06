@@ -43,8 +43,19 @@
 // the facets replacing each other) takes the stash off; a stashed chip moved
 // to another zone is drawn there. The zones are as the chips show them:
 // a stashed Wrap still refuses an n-th axis.
+// Each zone keeps a history of the columns that left it by an edit
+// (`ZoneHistory`: replaced, removed, moved or swapped away, or replaced by
+// Wrap and the facets), with the settings the page kept for each
+// (`columnSettings`); a stash, a load and a rollback put nothing in it. A
+// chip's ▾, shown while the chip is hovered or focused and the history
+// offers a column, opens the history's menu, and so does a right click on
+// an empty zone: picking a column puts it in place of the chip's (of that
+// n-th axis alone on X and Y), or on the empty zone, as an edit whose
+// settings the page sets again (`restoredSettings`).
 
+import { menuItem, Popup } from "./popup.js";
 import { wrapShape, ZONE_ICONS } from "./zoneicons.js";
+import { ZoneHistory } from "./zonehistory.js";
 
 // Roles that hold a list of columns (the n-th axes after the first).
 const AXES = ["x", "y"];
@@ -64,6 +75,11 @@ const INSERT_SHARE = 0.25;
 // chip and the zone's edge (its border and padding).
 const CHIP_GAP = 4;
 const ZONE_INSET = 4;
+// Why the history's menu cannot put a column on Wrap (`exclusion` "axes").
+const WRAP_REFUSED = "第 n 軸があると Wrap に置けない";
+
+// The menu of a zone's history.
+const historyPopup = new Popup();
 
 // The column being dragged: `{name, numeric, temporal, placed}` from the
 // column list, where `placed()` is called when a drop takes it, or
@@ -171,6 +187,16 @@ export class Builder {
     document.addEventListener("dragend", () => this.endDrag());
     // Counts the edits, so that a snapshot tells whether an edit came after it.
     this.edits = 0;
+    // The columns that left each zone, set by the page: `columnSettings(role,
+    // name)` returns the settings the zone keeps for its column `name` as it
+    // leaves (null for none), `available(name)` whether the data still has
+    // the column.
+    this.history = new ZoneHistory();
+    this.columnSettings = () => null;
+    this.available = () => true;
+    // The column being put back from a zone's history, `{role, settings}`,
+    // while its edit is told to `onChange` (`restoredSettings`).
+    this.restoring = null;
     this.render();
     this.committed = this.snapshot();
   }
@@ -302,7 +328,7 @@ export class Builder {
     const role = zone.dataset.role;
     const column = dragged;
     if (role === "wrap" && this.exclusion(role, false, column.from) === "axes") {
-      return { refused: true, reason: "第 n 軸があると Wrap に置けない" };
+      return { refused: true, reason: WRAP_REFUSED };
     }
     const placed = this.placed(role);
     let index = 0;
@@ -442,6 +468,14 @@ export class Builder {
       zone.title ||= LABELS[role];
     }
     if (role === "wrap") zone.prepend(...wrapShape());
+    // A right click on an empty zone opens its history's menu, when it
+    // offers a column; one on a zone holding a column is the zone's menu's.
+    zone.addEventListener("contextmenu", (event) => {
+      if (this.placed(role).length) return;
+      if (!this.openHistory(role, 0, (menu) => historyPopup.open(menu, event))) return;
+      event.preventDefault();
+      event.stopPropagation();
+    });
     zone.addEventListener("dragover", (event) => {
       if (!dragged) return;
       event.preventDefault();
@@ -517,10 +551,71 @@ export class Builder {
   }
 
   // Sets the columns of `role`; a change of its column takes its stash off.
+  // The columns that leave go first in its history, with their settings.
   setRole(role, list) {
+    const before = this.placed(role);
     const value = AXES.includes(role) ? list : (list[0] ?? null);
     if (value !== this.encoding[role]) this.stashed.delete(role);
+    for (const name of before) {
+      if (!list.includes(name)) this.history.add(role, name, this.columnSettings(role, name));
+    }
     this.encoding[role] = value;
+  }
+
+  // Returns the columns the history of `role` offers to put back, newest
+  // first: none on the zone now nor gone from the data.
+  historyNames(role) {
+    return this.history.names(role, this.placed(role), this.available);
+  }
+
+  // Puts `name` back from the history of `role` in place of the column at
+  // `index` (on an empty zone, as its column), as an edit told to
+  // `onChange`, during which `restoredSettings` gives the settings kept
+  // with it.
+  restore(role, index, name) {
+    this.restoring = { role, settings: this.history.settings(role, name) };
+    try {
+      const column = { name, numeric: this.numeric.get(name), temporal: this.temporal.get(name) };
+      this.place(role, column, { index, insert: false });
+    } finally {
+      this.restoring = null;
+    }
+  }
+
+  // Returns the settings to set again for the column of `role` in the edit
+  // being told to `onChange`: those kept in its history with the column
+  // put back, or null for any other edit (the defaults).
+  restoredSettings(role) {
+    return this.restoring?.role === role ? this.restoring.settings : null;
+  }
+
+  // Opens the menu of the history of `role` (`historyNames`) with `open(menu)`,
+  // unless it offers nothing; picking a column puts it back in place of the
+  // column at `index`. On Wrap while X or Y has an n-th axis, the columns
+  // are shown but cannot be picked. Returns whether it opened.
+  openHistory(role, index, open) {
+    const names = this.historyNames(role);
+    if (!names.length) return false;
+    const refused = role === "wrap" && this.exclusion(role, false) === "axes";
+    const menu = document.createElement("div");
+    menu.className = "scale-menu zone-history-menu";
+    menu.setAttribute("role", "menu");
+    if (refused) menu.title = WRAP_REFUSED;
+    for (const name of names) {
+      const item = menuItem(
+        name,
+        () => {
+          historyPopup.close();
+          this.restore(role, index, name);
+        },
+        { disabled: refused },
+      );
+      item.setAttribute("role", "menuitem");
+      item.dataset.column = name;
+      menu.append(item);
+    }
+    open(menu);
+    return true;
   }
 
   isStashed(role) {
@@ -597,6 +692,7 @@ export class Builder {
     close.title = "外す";
     close.addEventListener("click", () => this.remove(role, index));
     chip.append(text, close);
+    if (this.historyNames(role).length) chip.append(this.historyButton(role, index));
     chip.addEventListener("dragstart", (event) => {
       event.stopPropagation();
       beginDrag({ name, numeric: this.numeric.get(name), temporal: this.temporal.get(name), from: role, index });
@@ -605,5 +701,26 @@ export class Builder {
       event.dataTransfer.effectAllowed = "copyMove";
     });
     return chip;
+  }
+
+  // Returns the ▾ of the chip at `index` of `role`, which opens the menu of
+  // the role's history under it, or closes the menu it opened.
+  historyButton(role, index) {
+    const button = document.createElement("button");
+    button.className = "chip-history";
+    button.type = "button";
+    button.textContent = "▾";
+    button.title = "最近の列";
+    button.setAttribute("aria-label", "最近の列");
+    button.setAttribute("aria-haspopup", "menu");
+    button.addEventListener("click", () => {
+      if (historyPopup.anchor === button) {
+        historyPopup.close();
+        return;
+      }
+      // The history offers nothing any more (its columns gone from the data).
+      if (!this.openHistory(role, index, (menu) => historyPopup.openUnder(menu, button))) this.render();
+    });
+    return button;
   }
 }

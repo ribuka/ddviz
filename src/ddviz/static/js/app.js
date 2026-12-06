@@ -10,6 +10,7 @@ import { bandTickUpdate, withBandTicks } from "./bandticks.js";
 import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
+import { columnSettings, dropWaiting, KEEPING_ROLES, setColumnSettings } from "./columnsettings.js";
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
 import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
@@ -1946,13 +1947,14 @@ const builder = new Builder(
     // A stashed chip removed leaves the drawn graph as it is, but is an edit
     // as any other: it is plotted again, so that its result commits it.
     if (key === drawnRolesKey && placed === placedRolesKey) return;
+    // A zone's new column takes the settings kept with it in the zone's
+    // history when it was picked from there, else the defaults.
     const before = JSON.parse(placedRolesKey);
-    if (builder.encoding.color !== before.color) options.colorBins = null;
-    if (builder.encoding.wrap !== before.wrap) {
-      options.wrapCols = null;
-      options.wrapAuto = null;
-      closeWrapMenu();
+    for (const role of KEEPING_ROLES) {
+      const column = builder.encoding[role];
+      if (column !== before[role]) setColumnSettings(options, role, column, builder.restoredSettings(role));
     }
+    if (builder.encoding.wrap !== before.wrap) closeWrapMenu();
     drawnRolesKey = key;
     placedRolesKey = placed;
     if (drawable(encoding, builder.numeric)) {
@@ -1983,6 +1985,7 @@ const builder = new Builder(
       const wrap = plottedEncoding?.wrap;
       ({ drawnRolesKey, placedRolesKey, plottedEncoding } = state);
       options.load(state);
+      dropWaiting(options);
       axes.levels.clear();
       for (const column of state.keepAxisLevels) axes.levels.set(column, true);
       if (state.elements) elementBar.restore(state.elements);
@@ -1999,6 +2002,10 @@ const builder = new Builder(
     },
   },
 );
+// A column leaving a zone goes into its history with the settings the zone
+// kept for it; the history offers no flag column removed.
+builder.columnSettings = (role, name) => columnSettings(options, role, name);
+builder.available = (name) => !deletedFlags.has(name);
 // An empty Y zone of a figure of X alone names the counts' axis, in the
 // height of its bars and the way they are put together, or of its ECDF,
 // drawn only with a numeric x column.
@@ -2151,6 +2158,7 @@ function applySettings(settings, index = null) {
   }
   const wrap = builder.encoding.wrap;
   applyOthers(settings);
+  dropWaiting(options);
   builder.load(settings.zones);
   const encoding = builder.drawn();
   drawnRolesKey = drawnRoles(encoding);
