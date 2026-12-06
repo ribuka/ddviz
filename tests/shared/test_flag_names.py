@@ -1,4 +1,4 @@
-"""The names and values of the flag columns (`ddviz.shared.flags`, Issue #387, #403)."""
+"""The names and values of the flag columns, and the keys of their parts (`ddviz.shared.flags`, Issue #387, #403, #534)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import pytest
 
 from ddviz.shared.flags import (
     bound_text,
+    expression_part_key,
     flag_name,
     flag_part_key,
     flag_texts,
@@ -117,4 +118,15 @@ def test_the_part_key_follows_the_definition() -> None:
         flag_part_key("t", "k", "ne", "10", labels),
     ]
     assert key not in others
+    assert len(set(others)) == len(others)
+
+
+def test_the_part_key_of_an_expression_follows_the_type_of_its_values() -> None:
+    """The same expression over the same parts names other parts of another type (Issue #534); a string's key is that before the type was kept."""
+    expr, sources = 'pl.col("a") + 1', ["k"]
+    string = expression_part_key(expr, "String", sources)
+    assert string == 'String\0expression:"pl.col(\\"a\\") + 1"\0["k"]'
+    assert expression_part_key(f"  {expr}\n", "String", sources) == string
+    others = [expression_part_key(expr, t, sources) for t in ("Int64", "Float64", "Datetime(time_unit='us', time_zone=None)")]
+    assert string not in others
     assert len(set(others)) == len(others)

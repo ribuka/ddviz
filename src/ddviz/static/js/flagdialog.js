@@ -5,7 +5,7 @@
 // steps of undo and redo and the favorites applied are checked against. The
 // page (app.js) opens the dialog from the column menu (columnmenu.js) and
 // applies the settings.
-import { reconcile, referencedColumns } from "./drawfile.js";
+import { holdsKind, reconcile, referencedColumns } from "./drawfile.js";
 import { columnOperators, flagBody, flagName, flagTexts } from "./flagtexts.js";
 import { sendFlag } from "./flagsend.js";
 import { FlagValues } from "./flagvalues.js";
@@ -91,16 +91,24 @@ export function droppedFlagsText(dropped) {
 }
 
 // The names of the flag columns removed on this page: one made again under
-// its name is forgotten.
+// its name is forgotten, but settings that hold it of another kind than it
+// is made again lose it.
 export class DeletedFlags {
   #names = new Set();
+  // The kind of each flag column made again under a removed name.
+  #remade = new Map();
 
   add(name) {
     this.#names.add(name);
   }
 
-  forget(name) {
-    this.#names.delete(name);
+  // The flag column `name` is made again (or anew), of the kind `kind`
+  // (`/api/column-kinds`), or null when it is not known: a flag by
+  // expression may be of another kind than the one removed (Issue #534).
+  forget(name, kind) {
+    if (!this.#names.delete(name)) return;
+    if (kind === null) this.#remade.delete(name);
+    else this.#remade.set(name, kind);
   }
 
   // Whether the flag column `name` was removed (and not made again).
@@ -109,9 +117,12 @@ export class DeletedFlags {
   }
 
   // Returns `{settings, dropped}`: `settings` without the columns removed
-  // they refer to (`withoutColumns`); `dropped` empty when none.
+  // they refer to, and those made again they hold of another kind
+  // (`holdsKind`), as `withoutColumns` takes them out; `dropped` empty when
+  // none.
   strip(settings) {
-    const gone = referencedColumns(settings).filter((name) => this.#names.has(name));
+    const changed = (name) => this.#remade.has(name) && !holdsKind(settings, name, this.#remade.get(name));
+    const gone = referencedColumns(settings).filter((name) => this.#names.has(name) || changed(name));
     if (!gone.length) return { settings, dropped: [] };
     return withoutColumns(settings, gone);
   }

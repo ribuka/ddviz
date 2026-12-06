@@ -4,7 +4,8 @@ A ``Datetime`` or ``Date`` column becomes the milliseconds since the epoch,
 a ``Time`` column the milliseconds since midnight, and a ``Duration`` column
 its seconds, all as Float64. A ``Datetime`` with a time zone is taken at its
 wall-clock time in that zone: plotly's date axis has no time zone. The kinds
-are named as `ddviz.shared.temporal.KINDS`.
+are named as `ddviz.shared.temporal.KINDS`; a temporal column is listed as
+numeric (`listed_type`).
 """
 
 from __future__ import annotations
@@ -38,6 +39,24 @@ def temporal_kind(dtype: pl.DataType) -> str | None:
     if dtype == pl.Time:
         return "time"
     return None
+
+
+def listed_type(dtype: pl.DataType) -> dict:
+    """Return how the schema lists a column of type `dtype` (``/api/columns``).
+
+    Parameters
+    ----------
+    dtype : polars.DataType
+        The type.
+
+    Returns
+    -------
+    dict
+        ``{"dtype", "numeric", "temporal"}``: its text, whether it is a
+        number or temporal, and its temporal kind (`temporal_kind`) or None.
+    """
+    kind = temporal_kind(dtype)
+    return {"dtype": str(dtype), "numeric": dtype.is_numeric() or kind is not None, "temporal": kind}
 
 
 def as_number(column: str, dtype: pl.DataType) -> pl.Expr:

@@ -2451,7 +2451,7 @@ function selectionFlagMade({ name, merged }) {
 // rows left out of the automatic ranges and they are left out, whichever
 // way it was made or painted (docs/spec.md, "自動範囲から除外する行").
 async function flagPainted(name, merged, message) {
-  deletedFlags.forget(name);
+  await forgetDeleted(name);
   toasts.show(message, "success");
   try {
     await columnList.refresh();
@@ -2533,13 +2533,40 @@ window.ddvizToggleRangeExclude = () => {
 // After a flag column made: its name is no longer one removed, the column
 // list is searched again as it is, and a toast tells it.
 async function flagCreated(name) {
-  deletedFlags.forget(name);
+  await forgetDeleted(name);
   toasts.show(`フラグ列を作りました：${name}`, "success");
   try {
     await columnList.refresh();
   } catch (error) {
     statusLine.error(error.message);
   }
+}
+
+// Forgets the flag column `name` made among those removed on this page,
+// with the kind it is made of (`DeletedFlags.forget`); a kind not read is
+// told in the status bar, and the settings that hold it keep it.
+async function forgetDeleted(name) {
+  if (!deletedFlags.has(name)) return;
+  let kind = null;
+  try {
+    kind = (await columnKinds([name]))[name] ?? null;
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  deletedFlags.forget(name, kind);
+}
+
+// Returns the kind of each column `names` in the data (`POST
+// /api/column-kinds`): "numeric", "categorical", a temporal kind, or null
+// for one it lacks.
+async function columnKinds(names) {
+  const response = await fetch("/api/column-kinds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ names }),
+  });
+  if (!response.ok) throw new Error(errorText(await response.text(), response.status));
+  return response.json();
 }
 
 // Returns `settings` without the flag columns removed on this page they
@@ -2603,13 +2630,7 @@ async function applyInitialDraw(draw) {
   try {
     if (draw.source.join) await joinInitialDraw(draw.source.join);
     if (draw.source.flags.length) await flagInitialDraw(draw.source.flags);
-    const response = await fetch("/api/column-kinds", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ names: referencedColumns(draw.settings) }),
-    });
-    if (!response.ok) throw new Error(errorText(await response.text(), response.status));
-    const checked = reconcile(draw.settings, draw.columns, await response.json());
+    const checked = reconcile(draw.settings, draw.columns, await columnKinds(referencedColumns(draw.settings)));
     if (checked.dropped.length) toasts.show(droppedText(checked.dropped));
     // The filter cards' summaries come first: without them, the conditions
     // taken as the settings are applied would be none (Issue #342).

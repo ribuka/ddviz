@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
@@ -104,11 +104,19 @@ class ExpressionFlag:
         The columns it reads, in the order first written.
     name : str
         Its name, written apart from the expression.
+    dtype, numeric, temporal
+        The type of its values as the schema lists it, as the check of its
+        types found it (`typed`; ``String``, False and None until then):
+        a number or temporal result keeps its type, any other is a string
+        (`ddviz.compute.flagexpr.kept_type`, Issue #534).
     """
 
     expr: str
     columns: tuple[str, ...]
     name: str
+    dtype: str = "String"
+    numeric: bool = False
+    temporal: str | None = None
 
     def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
         """Return whether `other` is a flag of the same expression, white space at either end aside."""
@@ -117,6 +125,10 @@ class ExpressionFlag:
     def definition(self) -> dict:
         """Return ``{"kind": "expression", "expr"}``."""
         return {"kind": "expression", "expr": self.expr}
+
+    def typed(self, found: dict) -> ExpressionFlag:
+        """Return the flag with the type of its values the check of its types answered (``{"dtype", "numeric", "temporal"}``)."""
+        return replace(self, dtype=found["dtype"], numeric=found["numeric"], temporal=found["temporal"])
 
 
 @dataclass(frozen=True)
@@ -229,8 +241,9 @@ def read_step_spec(raw: dict) -> dict:
 def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag:
     """Return the flag by condition or by expression `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`).
 
-    Its column (by condition) is checked as a new flag's; the columns of an
-    expression are checked when its parts are written.
+    Its column (by condition) is checked as a new flag's; the columns and the
+    types of an expression, by `ddviz.server.source.Source._restored_read`,
+    which gives it the type of its values.
 
     Raises
     ------

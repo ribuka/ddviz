@@ -130,7 +130,7 @@ def test_the_settings_without_a_column_and_the_names_removed(js_page: Page) -> N
           const deleted = new m.DeletedFlags();
           deleted.add("c");
           const stripped = deleted.strip(settings);
-          deleted.forget("c");
+          deleted.forget("c", "categorical");
           const kept = deleted.strip(settings);
           return {
             without: without.dropped,
@@ -151,6 +151,37 @@ def test_the_settings_without_a_column_and_the_names_removed(js_page: Page) -> N
     assert found["stripped"] == ["c"]
     assert (found["keptColor"], found["kept"], found["given"]) == ("c", [], "c")
     assert found["text"] == "削除したフラグ列を外しました：a, b"
+
+
+def test_a_flag_made_again_of_another_kind_is_taken_out_of_the_settings_holding_the_old(js_page: Page) -> None:
+    """A flag removed and made again of another kind (a flag by expression of numbers, Issue #534) is taken out of the settings that hold it of the kind before: a zone's column by its kind, temporal included, a filter card's by whether it is numeric; of the same kind, or of a kind not known, it stays."""
+    found = js_page.evaluate(
+        """async (settings) => {
+          const m = await import("/static/js/flagdialog.js");
+          const remade = (name, kind) => {
+            const deleted = new m.DeletedFlags();
+            deleted.add(name);
+            deleted.forget(name, kind);
+            return [deleted.has(name), deleted.strip(settings).dropped];
+          };
+          const again = new m.DeletedFlags();
+          again.add("c");
+          again.forget("c", "numeric");
+          again.add("c");
+          again.forget("c", "categorical");
+          return {
+            zone: [remade("c", "numeric"), remade("c", "categorical"), remade("c", null)],
+            temporal: [remade("a", "datetime"), remade("a", "numeric")],
+            card: [remade("f", "numeric"), remade("f", "datetime"), remade("f", "categorical")],
+            again: again.strip(settings).dropped,
+          };
+        }""",
+        SETTINGS,
+    )
+    assert found["zone"] == [[False, ["c"]], [False, []], [False, []]]
+    assert found["temporal"] == [[False, ["a"]], [False, []]]
+    assert found["card"] == [[False, ["f"]], [False, ["f"]], [False, []]]
+    assert found["again"] == []
 
 
 def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:

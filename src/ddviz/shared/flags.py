@@ -197,13 +197,16 @@ def flag_part_key(
     return f"String\0flag:{column}\0{definition_text(op, value)}\0{json.dumps(list(labels))}\0{source_key}"
 
 
-def expression_part_key(expr: str, source_keys: list[str]) -> str:
+def expression_part_key(expr: str, dtype: str, source_keys: list[str]) -> str:
     """Return what names the parts of a flag by expression besides its name (Issue #404).
 
     Parameters
     ----------
     expr : str
         The expression as written, white space at either end aside.
+    dtype : str
+        The type of its values (`ddviz.compute.flagexpr.kept_type`, Issue
+        #534): parts of another type are not taken.
     source_keys : list of str
         What names the parts of each column it reads besides their names,
         in the order first read.
@@ -213,7 +216,7 @@ def expression_part_key(expr: str, source_keys: list[str]) -> str:
     str
         The key: a flag of the same expression over the same parts takes the same parts.
     """
-    return f"String\0expression:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"
+    return f"{dtype}\0expression:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"
 
 
 def selection_part_key(base: str, steps: list[tuple[str, dict, dict[str, str]]]) -> str:

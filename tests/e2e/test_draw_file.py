@@ -650,3 +650,26 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
         assert summary(page, "selection") == levels
         select_all(page)
         assert table_column(page, "selection") == values
+
+
+def test_a_flag_by_expression_of_numbers_once_categorical_is_left_out(
+    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
+) -> None:
+    """A file whose flag by expression of numbers was a categorical Color (saved before Issue #534) opens: the flag is made again as a numeric column, the Color is left out with the warning, and the rest applies."""
+    content = flagged_file(app_page)
+    content["source"]["flags"] = [{"kind": "expression", "expr": 'pl.col("x") + 1', "name": "x_ge_0"}]
+    assert content["columns"]["x_ge_0"] == "categorical"
+    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
+        with page.expect_request("**/api/plot") as request:
+            page.goto(url)
+        assert request.value.post_data_json["encoding"]["color"] is None
+        wait_idle(page)
+        row = page.locator("#columns .column").last
+        expect(row).to_have_attribute("data-name", "x_ge_0")
+        expect(row.locator(".flag")).to_have_text("F")
+        expect(row.locator(".column-type")).to_have_text("#")
+        expect(page.locator("#toasts .toast")).to_contain_text(
+            "描画設定のうち、データに無い列か種類の違う列を外しました：x_ge_0"
+        )
+        assert chip_names(page, "color") == []
+        assert (chip_names(page, "x"), chip_names(page, "y")) == (["x"], ["y"])

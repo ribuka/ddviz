@@ -323,7 +323,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
 
 
 def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Page) -> None:
-    """The ? button by the title opens and closes the list (aria-expanded) above the buttons: the kinds with their items, then what may not be written; it is closed at each opening of the dialog and read once per page (Issue #414)."""
+    """The ? button by the title opens and closes the list (aria-expanded) above the buttons: the note of the type of the result (Issue #534), the kinds with their items, then what may not be written; it is closed at each opening of the dialog and read once per page (Issue #414)."""
     root = dialog.locator("#expr-under-test")
     button = root.locator(".flag-expression-head .flag-help-button")
     panel = root.locator(".flag-help")
@@ -334,6 +334,11 @@ def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Pa
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(panel).to_be_visible()
     expect(panel.locator(".flag-help-title")).to_have_text(["メソッド", "使えないもの"])
+    # The note of the type of the result comes first, before every heading (Issue #534).
+    expect(panel.locator(":scope > *").first).to_have_class("flag-help-note")
+    expect(panel.locator(".flag-help-note")).to_have_text(
+        "結果が数か日時なら数値・日時の列、それ以外は文字（カテゴリ）の列になります。カテゴリにするときは最後に .cast(pl.String) を書きます。"
+    )
     expect(panel.locator(".flag-help-item").first).to_have_text(".ge以上（>= と同じ）")
     expect(panel.locator(".flag-help-refused")).to_have_text("and・or・notPython の真偽で、式の値にならない。代わり：&・|・~")
     assert root.evaluate("(d) => [...d.children].map((c) => c.className).slice(-2)") == ["flag-help", "join-buttons"]

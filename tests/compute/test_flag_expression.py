@@ -8,8 +8,15 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from polars.testing import assert_series_equal
 
-from ddviz.compute.flagexpr import flag_expression, run_flag_check, run_flag_expression
+from ddviz.compute.flagexpr import (
+    flag_expression,
+    kept_type,
+    run_flag_check,
+    run_flag_expression,
+)
+from ddviz.compute.temporal import listed_type
 from ddviz.shared.flagallowed import (
     ALLOWED,
     DT_METHOD,
@@ -37,14 +44,20 @@ def _parts(tmp_path: Path, columns: dict[str, list[list]], dtypes: dict[str, pl.
     return parts
 
 
-def _write(tmp_path: Path, expr: str, sources: dict[str, list[str]]) -> tuple[list[list], dict]:
-    """Write the parts of the flag `expr` named ``f``; return their values and the manifest."""
+def _written(tmp_path: Path, expr: str, sources: dict[str, list[str]]) -> tuple[list[pl.Series], dict]:
+    """Write the parts of the flag `expr` named ``f``; return them and the manifest."""
     out = tmp_path / "out"
     out.mkdir()
     count = len(next(iter(sources.values())))
     parts = [str(tmp_path / f"f{i}.parquet") for i in range(count)]
     run_flag_expression(FlagExpressionTask(expr, "f", sources, parts), out, lambda _: None)
-    return [pl.read_parquet(p)["f"].to_list() for p in parts], read_manifest(out)
+    return [pl.read_parquet(p)["f"] for p in parts], read_manifest(out)
+
+
+def _write(tmp_path: Path, expr: str, sources: dict[str, list[str]]) -> tuple[list[list], dict]:
+    """Write the parts of the flag `expr` named ``f``; return their values and the manifest."""
+    parts, manifest = _written(tmp_path, expr, sources)
+    return [p.to_list() for p in parts], manifest
 
 
 def test_a_flag_by_expression_combines_columns_per_file(tmp_path: Path) -> None:
@@ -185,17 +198,14 @@ DTYPES = {"a": pl.Float64, "b": pl.Float64, "s": pl.String, "d": pl.String, "t":
 
 @pytest.mark.parametrize(("expr", "direct"), PER_ROW)
 def test_a_name_added_gives_the_values_of_polars_per_file(tmp_path: Path, expr: str, direct: pl.Expr) -> None:
-    """A flag of a name Issue #414 added has, in each file, the values the same expression written with polars gives applied to that file alone (cast to strings)."""
+    """A flag of a name Issue #414 added has, in each file, the values the same expression written with polars gives applied to that file alone, of the type it keeps (Issue #534)."""
     files = [{**f, "t": t} for f, t in zip(FILES, TIMES, strict=True)]
     columns = flag_expression(expr)[1]
     sources = _parts(tmp_path, {c: [f[c] for f in files] for c in columns}, DTYPES)
     found, _ = _write(tmp_path, expr, sources)
-    expected = [
-        pl.DataFrame({c: f[c] for c in columns}, schema={c: DTYPES[c] for c in columns})
-        .select(direct.cast(pl.String).alias("f"))["f"]
-        .to_list()
-        for f in files
-    ]
+    frames = [pl.DataFrame({c: f[c] for c in columns}, schema={c: DTYPES[c] for c in columns}) for f in files]
+    direct = direct.cast(kept_type(frames[0].select(direct).dtypes[0]))
+    expected = [f.select(direct.alias("f"))["f"].to_list() for f in frames]
     assert found == expected
 
 
@@ -209,7 +219,7 @@ PIECES = [
     ('pl.col("p").str.split("/").list.get(-4)', [["a", None, None, None, None], [None]]),
     ('pl.col("p").str.split("/").list.first()', [["a", "x", "", "", None], ["p"]]),
     ('pl.col("p").str.split("/").list.last()', [["d", "y", "z", "", None], ["r"]]),
-    ('pl.col("p").str.split("/").list.len()', [["4", "2", "3", "1", None], ["3"]]),
+    ('pl.col("p").str.split("/").list.len()', [[4, 2, 3, 1, None], [3]]),
     ('pl.col("p").str.splitn("/", 3).struct.field("field_2")', [["c/d", None, "z", None, None], ["r"]]),
     ('pl.col("p").str.splitn("/", 3).struct.field("field_1")', [["b", "y", "lead", None, None], ["q"]]),
     (
@@ -232,3 +242,105 @@ def test_the_type_of_a_piece_is_checked(tmp_path: Path) -> None:
     found = _check(tmp_path, 'pl.col("a").str.split("/").list.get(0)')
     assert found["ok"] is False
     assert "expected `String`, got `f64`" in found["message"]
+
+
+# ---- the type a flag by expression keeps (Issue #534) ----
+
+# Two files: an Int64 ``a``, a Float64 ``x`` with NaN, null and inf, a
+# Datetime ``t`` and ``t0``, one with a time zone ``z``, and a string ``s``.
+TYPED_FILES = [
+    {
+        "a": [1, None, 3],
+        "x": [1.5, math.nan, None],
+        "t": [dt.datetime(2026, 3, 31, 12), None, dt.datetime(2026, 11, 2)],  # noqa: DTZ001 - a column without a zone
+        "t0": [dt.datetime(2026, 3, 30), dt.datetime(2026, 1, 1), None],  # noqa: DTZ001
+        "z": [dt.datetime(2026, 1, 1, 23), None, dt.datetime(2026, 7, 1)],  # noqa: DTZ001 - given its zone below
+        "s": ["p/q", None, "r"],
+    },
+    {
+        "a": [-4, 5],
+        "x": [math.inf, -2.0],
+        "t": [dt.datetime(2026, 12, 31, 23, 59), dt.datetime(2026, 5, 5)],  # noqa: DTZ001
+        "t0": [dt.datetime(2026, 12, 31), dt.datetime(2026, 5, 6)],  # noqa: DTZ001
+        "z": [dt.datetime(2026, 2, 28, 15), dt.datetime(2026, 12, 31, 20)],  # noqa: DTZ001
+        "s": ["s/t/u", ""],
+    },
+]
+TYPED_DTYPES = {
+    "a": pl.Int64,
+    "x": pl.Float64,
+    "t": pl.Datetime("us"),
+    "t0": pl.Datetime("us"),
+    "z": pl.Datetime("ms", "Asia/Tokyo"),
+    "s": pl.String,
+}
+# The expression, the type of its parts, and how the schema lists it.
+TYPED = [
+    ('pl.col("a") * 2', pl.Int64, {"dtype": "Int64", "numeric": True, "temporal": None}),
+    ('pl.col("x") / 2', pl.Float64, {"dtype": "Float64", "numeric": True, "temporal": None}),
+    ('pl.col("x") * 0', pl.Float64, {"dtype": "Float64", "numeric": True, "temporal": None}),
+    ('pl.col("t").dt.quarter()', pl.Int8, {"dtype": "Int8", "numeric": True, "temporal": None}),
+    (
+        'pl.col("t").dt.offset_by("1d")',
+        pl.Datetime("us"),
+        {"dtype": "Datetime(time_unit='us', time_zone=None)", "numeric": True, "temporal": "datetime"},
+    ),
+    (
+        'pl.col("z").dt.offset_by("1d")',
+        pl.Datetime("ms", "Asia/Tokyo"),
+        {"dtype": "Datetime(time_unit='ms', time_zone='Asia/Tokyo')", "numeric": True, "temporal": "datetime"},
+    ),
+    ('pl.col("t").dt.date()', pl.Date, {"dtype": "Date", "numeric": True, "temporal": "date"}),
+    ('pl.col("t").dt.time()', pl.Time, {"dtype": "Time", "numeric": True, "temporal": "time"}),
+    (
+        '(pl.col("t") - pl.col("t0"))',
+        pl.Duration("us"),
+        {"dtype": "Duration(time_unit='us')", "numeric": True, "temporal": "duration"},
+    ),
+    ('(pl.col("a") > 2)', pl.String, {"dtype": "String", "numeric": False, "temporal": None}),
+    ('pl.when(pl.col("x") > 1).then(pl.lit("hot")).otherwise(pl.lit("cold"))', pl.String, {"dtype": "String", "numeric": False, "temporal": None}),
+    ('pl.col("s").str.split("/").list.get(1)', pl.String, {"dtype": "String", "numeric": False, "temporal": None}),
+    ('pl.when(pl.col("a") > 0).then(pl.lit(None))', pl.String, {"dtype": "String", "numeric": False, "temporal": None}),
+]
+
+
+def _typed_check(tmp_path: Path, expr: str, sources: dict[str, list[str]]) -> dict:
+    """Check `expr` against the types of the first part of each column it reads."""
+    out = tmp_path / "check"
+    out.mkdir()
+    schemas = {c: [paths[0], c] for c, paths in sources.items()}
+    run_flag_check(FlagCheckTask(expr, schemas, []), out, lambda _: None)
+    return read_manifest(out)
+
+
+@pytest.mark.parametrize(("expr", "dtype", "listed"), TYPED, ids=[t[0] for t in TYPED])
+def test_a_number_or_a_time_keeps_its_type_and_the_check_tells_it(
+    tmp_path: Path, expr: str, dtype: pl.DataType, listed: dict
+) -> None:
+    """A result that is a number or temporal keeps its type (its unit and zone too), any other is a string; the parts have the values polars gives each file, its floats' NaN taken for null first (inf times 0 is NaN), and the check answers the type of the parts, as the schema lists a column of the input of that type."""
+    columns = flag_expression(expr)[1]
+    sources = _parts(tmp_path, {c: [f[c] for f in TYPED_FILES] for c in columns}, TYPED_DTYPES)
+    parts, _ = _written(tmp_path, expr, sources)
+    direct = flag_expression(expr)[0]
+    for part, f in zip(parts, TYPED_FILES, strict=True):
+        frame = pl.DataFrame({c: f[c] for c in columns}, schema={c: TYPED_DTYPES[c] for c in columns})
+        frame = frame.with_columns(pl.col("x").fill_nan(None)) if "x" in columns else frame
+        assert part.dtype == dtype
+        assert_series_equal(part, frame.select(direct.cast(dtype).alias("f"))["f"])
+    assert _typed_check(tmp_path, expr, sources) == {"kind": "flag-check", "ok": True, **listed}
+    assert listed_type(dtype) == listed
+
+
+def test_the_values_of_numbers_with_nan_null_and_inf(tmp_path: Path) -> None:
+    """NaN of a float column read is null, inf stays; a NaN the expression makes stays NaN (inf times 0), as a float column read from a file."""
+    found = {}
+    for name, expr in (("half", 'pl.col("x") / 2'), ("zero", 'pl.col("x") * 0')):
+        (tmp_path / name).mkdir()
+        sources = _parts(tmp_path / name, {"x": [f["x"] for f in TYPED_FILES]}, TYPED_DTYPES)
+        found[name] = _write(tmp_path / name, expr, sources)
+    assert found["half"][0] == [[0.75, None, None], [math.inf, -1.0]]
+    assert sorted(found["half"][1]["nonnull"].values()) == [1, 2]
+    (first, (nan, minus)) = found["zero"][0]
+    assert first == [0.0, None, None]
+    assert math.isnan(nan)
+    assert minus == 0.0

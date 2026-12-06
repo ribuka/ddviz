@@ -36,6 +36,22 @@ export function referencedColumns(settings) { // noqa: C901
   return [...names].sort();
 }
 
+// Returns whether the drawing settings `settings` hold the column `name` as
+// of the kind `kind` (`/api/column-kinds`: "numeric", "categorical" or a
+// temporal kind): a zone's column by its temporal kind, else by whether it
+// is numeric; else a filter card's by whether it is numeric alone (that of
+// a temporal column is numeric). A column of neither (an axis' or a
+// legend's setting alone) holds any kind.
+export function holdsKind(settings, name, kind) {
+  const numeric = new Map(settings.zones.numeric);
+  if (numeric.has(name)) {
+    const temporal = new Map(settings.zones.temporal).get(name) ?? null;
+    return (temporal ?? (numeric.get(name) ? "numeric" : "categorical")) === kind;
+  }
+  const card = settings.filters.find((c) => c.name === name);
+  return card === undefined || card.numeric === (kind !== "categorical");
+}
+
 // Returns the elements of the settings as the icons let them be after the
 // zones changed (`ElementBar.allow`, as a chip removed by hand does): those
 // the axis columns no longer allow are turned off and blocked, those they
