@@ -78,8 +78,12 @@ def test_show_null_rows_toggles_per_zone_and_the_missing_level_is_colored(  # no
         page.locator('.zone[data-role="symbol"]')
     )
     expect(items).to_have_count(4)
+    # The empty Color has no menu of its own: its history's opens, with k (Issue #523).
     open_zone_menu(page, "color")
     expect(page.locator(".zone-menu")).to_have_count(0)
+    expect(page.locator(".zone-history-menu .scale-menu-item")).to_have_text(["k"])
+    page.keyboard.press("Escape")
+    expect(page.locator(".zone-history-menu")).to_have_count(0)
     open_zone_menu(page, "symbol")
     expect(item).to_have_class("scale-menu-item checked")
     page.keyboard.press("Escape")
