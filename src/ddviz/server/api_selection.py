@@ -103,18 +103,11 @@ def selection_router(  # noqa: C901
 
     @router.get("/api/table")
     async def table(offset: int = 0, col_offset: int = 0, col_limit: int = 50) -> dict:
-        """Return a page of the selected rows, the columns of a window of the table.
-
-        The table shows the plot's columns first, then the others in the
-        source's order.
-        """
+        """Return a page of the selected rows, the columns of a window of the table (`_table_order`)."""
         layer = results.layer
         if layer is None:
             raise HTTPException(409, "no selection")
-        first = list(dict.fromkeys(layer.spec.hover))
-        order = first + [
-            c["name"] for c in await source.schema() if c["name"] not in first
-        ]
+        first, order = _table_order(layer, await source.schema())
         window = order[col_offset : col_offset + min(col_limit, TABLE_MAX_COLUMNS)]
         # The export of the plot's data runs in the same pool: a page now
         # would kill it.
@@ -154,3 +147,13 @@ def selection_router(  # noqa: C901
         }
 
     return router
+
+
+def _table_order(layer: Layer, schema: list[dict]) -> tuple[list[str], list[str]]:
+    """Return the plot's columns, and every column in the table's order.
+
+    The table shows the plot's columns first, then the others in the
+    source's order.
+    """
+    first = list(dict.fromkeys(layer.spec.hover))
+    return first, first + [c["name"] for c in schema if c["name"] not in first]
