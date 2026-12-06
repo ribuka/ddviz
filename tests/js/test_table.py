@@ -329,3 +329,19 @@ def test_every_change_of_jumpable_is_told(table_page: Page) -> None:
         }"""
     )
     assert table_page.evaluate("() => window.jumpable") == [False, True, False, True, False, False]
+
+
+def test_a_jump_before_any_page_widens_the_table_first(table_page: Page) -> None:
+    """While the pages wait for an export (no chunk has come, the table is 0 columns wide), the jump still scrolls to the column."""
+
+    def exporting(route: Route) -> None:
+        route.fulfill(status=409, body=json.dumps({"detail": "exporting"}))
+
+    table_page.route("**/api/table?*", exporting)
+    _maximized(table_page)
+    table_page.evaluate('() => table.jumpTo("c150")')
+    assert table_page.evaluate("() => [table.wait.hidden, table.inner.style.width]") == [
+        False,
+        f"{90 + 202 * 120}px",
+    ]
+    assert table_page.evaluate(VIEW) == {"scrollLeft": 152 * 120, "lit": [f"{90 + 152 * 120}px"]}

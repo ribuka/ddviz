@@ -194,8 +194,10 @@ export class SelectionTable {
     }
     if (!current()) return;
     // The first chunk may not have come yet (or waits for an export): the
-    // inner element then takes every column's width, to scroll to it.
+    // inner element takes every column's width (`render`) before the
+    // scroll, which the browser would cut to the old width.
     this.totalColumns = body.total_columns;
+    this.render();
     this.scroll.scrollLeft = body.position * COLUMN_WIDTH;
     this.lightHeader(body.position);
     // The scroll left may not change, and then no scroll event comes.
