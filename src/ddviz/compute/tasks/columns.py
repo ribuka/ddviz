@@ -9,7 +9,7 @@ import polars_helpers as plh
 
 from ddviz.compute.progress import Emit
 from ddviz.compute.summary import summarize_column
-from ddviz.compute.temporal import temporal_kind
+from ddviz.compute.temporal import listed_type
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.generated import generated_names
 from ddviz.shared.manifest import write_manifest
@@ -71,13 +71,7 @@ def run_schema(paths: list[str], out: Path, emit: Emit) -> None:
     generated = generated_names(dtypes, len(paths))
     dtypes.update(dict.fromkeys(generated, pl.String))
     pl.DataFrame(schema=dtypes).write_parquet(out / SCHEMA)
-    columns = []
-    for name, dtype in dtypes.items():
-        kind = temporal_kind(dtype)
-        numeric = dtype.is_numeric() or kind is not None
-        columns.append(
-            {"name": name, "dtype": str(dtype), "numeric": numeric, "temporal": kind}
-        )
+    columns = [{"name": name, **listed_type(dtype)} for name, dtype in dtypes.items()]
     casts = [
         {"name": name, "dtypes": list(found[name]), "dtype": str(dtypes[name])}
         for name in varied
