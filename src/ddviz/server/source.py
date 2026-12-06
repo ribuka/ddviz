@@ -25,6 +25,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from ddviz.server.broker import Pool, TaskBroker
+from ddviz.server.cancelling import Cancelling
 from ddviz.server.errors import ensure_done
 from ddviz.server.flags import (
     SAME_FLAG,
@@ -52,7 +53,6 @@ from ddviz.server.join import (
     check_rows,
     choose_columns,
 )
-from ddviz.server.joining import Joining
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
@@ -183,9 +183,10 @@ class Source:
         # The last dry run of a join by keys that ended (`check_join`), whose
         # map a join by the same keys takes (`join`).
         self.join_check: JoinCheck | None = None
-        # The dry run or the join running, which the page may cancel
-        # (`cancel_join`); the joined table's conversions go through it too.
-        self.joining = Joining()
+        # The dry run, the join or the flag of duplicates running, which the
+        # page may cancel (`cancel_running`); the joined table's conversions
+        # go through it too.
+        self.cancelling = Cancelling()
         # The flag columns, in the order made (`create_flag`), and the
         # non-null values of their parts written (`FLAGS_NONNULL`).
         self.flags: list[Flag | ExpressionFlag | SelectionFlag] = []
@@ -612,7 +613,7 @@ class Source:
             [by_file[i] for i in order],
             {c: self._generated[c] for c in missing if c in self._generated},
         )
-        end = await self.joining.run(self._broker, task, pool)
+        end = await self.cancelling.run(self._broker, task, pool)
         end.discard()
         if end.type != "done":
             raise HTTPException(500, end.error)
@@ -776,7 +777,7 @@ class Source:
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
         right._summary_lock = self._summary_lock
-        right.joining = self.joining
+        right.cancelling = self.cancelling
         columns = await right.schema()
         if self.joined is not None:
             raise HTTPException(409, "already joined")
@@ -812,7 +813,7 @@ class Source:
         (`ddviz.shared.joined.joined_names`). A refused join adds nothing,
         and the table read stays for another try. A join by keys right after
         a dry run of the same keys (`check_join`) takes its map instead of
-        running the join task again. A join cancelled (`cancel_join`)
+        running the join task again. A join cancelled (`cancel_running`)
         answers 409 ``cancelled`` and adds nothing; the dry run stays.
 
         Parameters
@@ -915,7 +916,7 @@ class Source:
         ------
         fastapi.HTTPException
             As `join` refuses a join by keys; 409 ``cancelled`` when
-            cancelled (`cancel_join`).
+            cancelled (`cancel_running`).
         """
         await self.schema()
         async with self._convert_lock:
@@ -924,27 +925,27 @@ class Source:
             check_keys("key", keys, self._unflagged_dtypes(), right._dtypes)
             id_ = self._join_id("key", keys, right)
             task = self._join_task(keys, right, id_)
-            self.joining.begin()
+            self.cancelling.begin()
             self.converting = True
             try:
                 matched = await self._run_join(task, keys, right)
                 summary = await self._run_summary(task)
             finally:
                 self.converting = False
-                self.joining.end()
+                self.cancelling.end()
             answer = {"rows": sum(self.rows), "matched": matched, "right_rows": sum(right.rows), **summary}
             self.join_check = JoinCheck(id_, keys, task, answer)
         return answer
 
-    async def cancel_join(self) -> None:
-        """Cancel the dry run or the join running, if any (`ddviz.server.joining.Joining`): kill its task in the plot pool, or stop it before the next."""
-        if self.joining.cancel():
+    async def cancel_running(self) -> None:
+        """Cancel the dry run, the join or the flag of duplicates running, if any (`ddviz.server.cancelling.Cancelling`): kill its task in the plot pool, or stop it before the next."""
+        if self.cancelling.cancel():
             await self._broker.cancel("plot")
 
     async def _run_summary(self, join: JoinTask) -> dict:
         """Run the summary of the join task `join` (`ddviz.compute.joinsummary.run_join_summary`) and return what the dry run answers of it."""
         task = JoinSummaryTask(join.keys, join.left, join.right, join.maps, sum(join.rows), join.right_rows)
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         ensure_done(end)
         found = end.take()
         return {k: found[k] for k in ("right_matched", "left_unmatched", "right_unmatched")}
@@ -1050,7 +1051,7 @@ class Source:
         equal: set[str] = set()
         if kind == "rows" and not pairs:
             return maps, task, matched, equal
-        self.joining.begin()
+        self.cancelling.begin()
         self.converting = True
         try:
             if kind == "key":
@@ -1065,7 +1066,7 @@ class Source:
                 equal = await self._run_equal(pairs, right, maps)
         finally:
             self.converting = False
-            self.joining.end()
+            self.cancelling.end()
         return maps, task, matched, equal
 
     async def _run_equal(self, pairs: list[str], right: Source, maps: list[str]) -> set[str]:
@@ -1083,7 +1084,7 @@ class Source:
             self.rows,
             maps,
         )
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         ensure_done(end)
         return set(end.take()["equal"])
 
@@ -1097,7 +1098,7 @@ class Source:
         gaps = await asyncio.to_thread(right.missing, [k["right"] for k in keys])
         if gaps:
             await right._convert(gaps, "plot")
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         if end.type != "done":
             # The merge's files on disk (up to about 4 GiB on 100M rows)
             # would stay until the app quits.

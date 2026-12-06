@@ -63,7 +63,7 @@ def join_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
 
     @router.post("/api/join/cancel", status_code=204)
     async def join_cancel() -> None:
-        """Cancel the dry run or the join running, which answers 409 ``cancelled``; nothing when none runs (`ddviz.server.source.Source.cancel_join`)."""
-        await source.cancel_join()
+        """Cancel the dry run or the join running, which answers 409 ``cancelled``; nothing when none runs (`ddviz.server.source.Source.cancel_running`)."""
+        await source.cancel_running()
 
     return router

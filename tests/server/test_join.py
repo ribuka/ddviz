@@ -577,7 +577,7 @@ class _JoinBroker:
         if self.hold == task.KIND:
             self.held.set()
             if self.late:
-                await self.source.cancel_join()
+                await self.source.cancel_running()
             else:
                 await self.killed.wait()
                 return TaskEnd(0, self.out, {"type": "cancelled"})
@@ -1273,7 +1273,7 @@ async def _cancelled(
     running = asyncio.create_task(run())
     if not late:
         await broker.held.wait()
-        await source.cancel_join()
+        await source.cancel_running()
     with pytest.raises(HTTPException) as raised:
         await running
     broker.hold_on(None)

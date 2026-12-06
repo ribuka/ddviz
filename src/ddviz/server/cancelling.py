@@ -1,13 +1,13 @@
-"""The dry run or the join running now, if any, which the page may cancel (Issue #379).
+"""The long work running now under the lock of the conversions, if any, which the page may cancel (Issue #379).
 
-A dry run (``POST /api/join/check``) and a join (``POST /api/join``) run one
-at a time, under the lock of the conversions (`ddviz.server.source.Source`),
-as several tasks in the plot pool one after another: the conversions of the
-keys, the join task, the summary or the comparison of the columns named
-alike. ``POST /api/join/cancel`` marks the one running cancelled: a task
-given to the pool is killed (plots are refused meanwhile, so the pool runs
-no other task), and no further task is given. The tasks it gave go through
-`Joining.run`.
+A dry run of a join (``POST /api/join/check``) and a join (``POST
+/api/join``) run one at a time, under the lock of the conversions
+(`ddviz.server.source.Source`), as several tasks in the plot pool one after
+another: the conversions of the keys, the join task, the summary or the
+comparison of the columns named alike. ``POST /api/join/cancel`` marks the
+one running cancelled: a task given to the pool is killed (plots are
+refused meanwhile, so the pool runs no other task), and no further task is
+given. The tasks it gave go through `Cancelling.run`.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.shared.tasks import Task
 
 
-class Joining:
-    """Whether a dry run or a join runs, whether it was cancelled, and whether a task of it is in the pool."""
+class Cancelling:
+    """Whether the work runs, whether it was cancelled, and whether a task of it is in the pool."""
 
     def __init__(self) -> None:
         self.running = False
@@ -27,7 +27,7 @@ class Joining:
         self.submitted = False
 
     def begin(self) -> None:
-        """Start a dry run or a join."""
+        """Start the work."""
         self.running = True
         self.cancelled = False
         self.submitted = False
@@ -54,7 +54,7 @@ class Joining:
         return self.submitted
 
     async def run(self, broker: TaskBroker, task: Task, pool: Pool) -> TaskEnd:
-        """Run a task of the dry run or the join; any other task as `broker` runs it.
+        """Run a task of the work running; any other task as `broker` runs it.
 
         Parameters
         ----------
