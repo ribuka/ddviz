@@ -3203,6 +3203,16 @@ html.desktop #toasts {
   width: 360px;
 }
 
+/* The dialog of a flag of duplicates (Issue #538): its rows of columns as
+   the columns a join keeps. */
+.duplicate-flag-dialog {
+  width: 460px;
+}
+
+.duplicate-flag-add {
+  margin: 2px 0 4px;
+}
+
 /* The dialog that makes one: wide enough for a range of two datetimes. */
 .flag-dialog {
   width: 460px;

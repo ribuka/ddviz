@@ -660,3 +660,43 @@ def test_a_flag_of_the_selected_rows_of_the_wrong_form_is_refused(flag: dict) ->
     """A flag of the selected rows is its 4 keys alone: name and base strings not empty, steps a list not empty of a label (not empty), a spec (an object) and the flags read (an object of names to flags of the shape of ``source.flags`` but the name) alone."""
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(_text(source=_source(None, [flag])))
+
+
+#: A flag of duplicates, as the file's `build` is given it and keeps it (Issue #538).
+DUPLICATE_FLAG = {"kind": "duplicate", "columns": ["id", "day"], "labels": ["duplicated", "unique"], "name": "duplicated"}
+
+
+def test_flags_of_duplicates_are_written_and_read() -> None:
+    """A flag of duplicates keeps its 4 keys among the other flags, in their order, and a step of a flag of the selected rows may read one."""
+    content = build(SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0", flags=[FLAG, {**DUPLICATE_FLAG, "x": 1}])
+    assert content["source"]["flags"] == [FLAG, DUPLICATE_FLAG]
+    read = _read({"d": {k: v for k, v in DUPLICATE_FLAG.items() if k != "name"}})
+    draw = parse(_text(source=_source(None, [DUPLICATE_FLAG, read, FLAG])))
+    assert draw.content["source"]["flags"] == [DUPLICATE_FLAG, read, FLAG]
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {**DUPLICATE_FLAG, "columns": []},
+        {**DUPLICATE_FLAG, "columns": "id"},
+        {**DUPLICATE_FLAG, "columns": ["id", ""]},
+        {**DUPLICATE_FLAG, "columns": ["id", 1]},
+        {**DUPLICATE_FLAG, "columns": ["id", "id"]},
+        {**DUPLICATE_FLAG, "labels": ["d"]},
+        {**DUPLICATE_FLAG, "labels": ["d", ""]},
+        {**DUPLICATE_FLAG, "labels": "d"},
+        {**DUPLICATE_FLAG, "name": ""},
+        {k: v for k, v in DUPLICATE_FLAG.items() if k != "labels"},
+        {**DUPLICATE_FLAG, "expr": "x"},
+        _read({"d": {"kind": "duplicate", "columns": [], "labels": ["d", "u"]}}),
+    ],
+    ids=[
+        "columns-empty", "columns-text", "column-empty", "column-number", "column-twice", "labels-one",
+        "label-empty", "labels-text", "name-empty", "labels-missing", "extra-key", "read-columns-empty",
+    ],
+)
+def test_a_flag_of_duplicates_of_the_wrong_form_is_refused(flag: dict) -> None:
+    """A flag of duplicates is its 4 keys alone: columns a list not empty of strings not empty, each once, labels two strings not empty, name a string not empty."""
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(_text(source=_source(None, [flag])))

@@ -648,7 +648,7 @@ def test_the_numbers_of_a_flag_by_expression_show_in_the_table(
         assert values["t2"] == [2.5, 5.0, 7.5, None, None, *values["t"][5:]]
 
 
-def _renamed(body: dict, names: dict[str, str]) -> dict:
+def renamed(body: dict, names: dict[str, str]) -> dict:
     """Return a response body without its task number and times, the flags' names (in labels too) as the columns they copy."""
     text = json.dumps(body)
     for flag, column in names.items():
@@ -658,7 +658,7 @@ def _renamed(body: dict, names: dict[str, str]) -> dict:
     return found
 
 
-def _drawn_and_hovered(client: TestClient, given: dict) -> dict:
+def drawn_and_hovered(client: TestClient, given: dict) -> dict:
     """Draw ``given["encoding"]`` with the rest of `given`; return the body with the hover at the middle of the first panel."""
     body = plot_body(client, **given)
     at = {"task": body["meta"]["task"], "panel": 0, "fx": 0.5, "fy": 0.5, "sx": 1, "sy": 1}
@@ -702,8 +702,8 @@ def test_a_flag_by_expression_copying_a_column_draws_as_it(
             k: v if k == "color_bins" else json.loads(json.dumps(v).replace('"n"', '"n_copy"').replace('"day"', '"day_copy"'))
             for k, v in given.items()
         }
-        drawn = [_drawn_and_hovered(client, body) for body in (copied, given)]
-        assert _renamed(drawn[0], names) == _renamed(drawn[1], names)
+        drawn = [drawn_and_hovered(client, body) for body in (copied, given)]
+        assert renamed(drawn[0], names) == renamed(drawn[1], names)
 
 
 @pytest.mark.parametrize("flag", list(COPIES))

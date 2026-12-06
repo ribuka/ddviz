@@ -1,10 +1,11 @@
-"""Routes of the flag columns (Issue #387, #404, #414, #464): make one from a column and a condition, from an expression or from the selected rows, check an expression, list what an expression may be written with, and remove one (`ddviz.server.source.Source`)."""
+"""Routes of the flag columns (Issue #387, #404, #414, #464, #538): make one from a column and a condition, from an expression, from the selected rows or of the duplicates of columns (and cancel that), check an expression, list what an expression may be written with, and remove one (`ddviz.server.source.Source`)."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
 from ddviz.server.models import (
+    DuplicateFlagRequest,
     FlagDeleteRequest,
     FlagExpressionRequest,
     FlagRequest,
@@ -76,10 +77,40 @@ def flags_router(source: Source, results: Results) -> APIRouter:
         """Return the allow list of the flags by expression, with what each item does and what may not be written."""
         return allow_list()
 
+    router.include_router(_duplicate_router(source))
+
     @router.post("/api/flags/delete")
     async def delete(request: FlagDeleteRequest) -> dict:
         """Remove a flag column."""
         await source.delete_flag(request.name)
         return {}
+
+    return router
+
+
+def _duplicate_router(source: Source) -> APIRouter:
+    """Return the routes of the flags of duplicates (Issue #538): make one, and cancel the one being made.
+
+    Parameters
+    ----------
+    source : Source
+        The input.
+
+    Returns
+    -------
+    fastapi.APIRouter
+        The routes.
+    """
+    router = APIRouter()
+
+    @router.post("/api/flags/duplicate")
+    async def create_duplicate(request: DuplicateFlagRequest) -> dict:
+        """Add a flag of duplicates after the others, its parts written, and return its name; 409 ``cancelled`` when cancelled."""
+        return {"name": await source.create_duplicate_flag(request.columns, request.labels, request.name)}
+
+    @router.post("/api/flags/duplicate/cancel", status_code=204)
+    async def cancel_duplicate() -> None:
+        """Cancel the flag of duplicates being made, which answers 409 ``cancelled``; nothing when none runs (`ddviz.server.source.Source.cancel_running`)."""
+        await source.cancel_running()
 
     return router

@@ -248,6 +248,21 @@ class FlagExpressionRequest(BaseModel):
     name: str
 
 
+class DuplicateFlagRequest(BaseModel):
+    """Body of ``POST /api/flags/duplicate``: the columns of a flag of duplicates, its values and its name (`ddviz.server.source.Source.create_duplicate_flag`, Issue #538).
+
+    ``labels`` is taken as sent and checked by the source
+    (`ddviz.server.flags.check_labels`): ``[duplicated, unique]``. ``labels``
+    and ``name`` left out or null take the defaults.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    columns: list[str]
+    labels: object = None
+    name: str | None = None
+
+
 class FlagDeleteRequest(BaseModel):
     """Body of ``POST /api/flags/delete``: the flag column to remove (`ddviz.server.source.Source.delete_flag`)."""
 

@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ddviz.compute.convert import convert_columns
+from ddviz.compute.duplicateflags import run_duplicate_flag
 from ddviz.compute.flagexpr import run_flag_check, run_flag_expression
 from ddviz.compute.flags import run_flag
 from ddviz.compute.join import run_join, run_join_convert, run_join_equal
@@ -20,6 +21,7 @@ from ddviz.compute.tasks.plotdata import run_plot_data
 from ddviz.compute.tasks.table import run_table
 from ddviz.shared.tasks import (
     ConvertTask,
+    DuplicateFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -55,6 +57,7 @@ RUNNERS: dict[type, Callable[[Task, Path, Emit], None]] = {
     FlagCheckTask: run_flag_check,
     FlagExpressionTask: run_flag_expression,
     SelectionFlagTask: run_selection_flag,
+    DuplicateFlagTask: run_duplicate_flag,
     JoinSummaryTask: run_join_summary,
     PlotTask: lambda t, out, emit: run_plot(t.spec, out, emit),
     SelectionTask: lambda t, out, emit: run_selection(t.spec, out, emit),

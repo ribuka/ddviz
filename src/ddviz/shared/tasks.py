@@ -351,6 +351,33 @@ class SelectionFlagTask:
 
 
 @dataclass(frozen=True)
+class DuplicateFlagTask:
+    """Write the parts of a flag of duplicates: whether another row of every source file holds the same values of the columns chosen (`ddviz.compute.duplicateflags`, Issue #538).
+
+    Parameters
+    ----------
+    sources : dict of str to list of str
+        Per column chosen, in the order chosen, its parts, one per source
+        file.
+    name : str
+        The flag column, as named in its parts.
+    labels : list of str
+        The value of the rows duplicated, then that of the others.
+    parts : list of str
+        The part to write of each source file.
+    rows : list of int
+        The rows of each source file.
+    """
+
+    KIND: ClassVar[str] = "duplicate_flag"
+    sources: dict[str, list[str]]
+    name: str
+    labels: list[str]
+    parts: list[str]
+    rows: list[int]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -595,6 +622,7 @@ Task = (
     | FlagCheckTask
     | FlagExpressionTask
     | SelectionFlagTask
+    | DuplicateFlagTask
     | PlotTask
     | SelectionTask
     | TableTask
@@ -618,6 +646,7 @@ TASKS: dict[str, type[Task]] = {
         FlagCheckTask,
         FlagExpressionTask,
         SelectionFlagTask,
+        DuplicateFlagTask,
         PlotTask,
         SelectionTask,
         TableTask,

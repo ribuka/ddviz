@@ -185,7 +185,7 @@ def test_a_flag_made_again_of_another_kind_is_taken_out_of_the_settings_holding_
 
 
 def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
-    """`Create flag…` is of any column but a flag; `Delete flag` of a flag column; both wait for a conversion, the removal for a plot too."""
+    """`Create flag…` and `Flag duplicates…` are of any column but a flag; `Delete flag` of a flag column; all wait for a conversion, the removal for a plot too."""
     found = js_page.evaluate(
         """async () => {
           const { flagRefusals } = await import("/static/js/columnmenu.js");
@@ -201,12 +201,12 @@ def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
         }"""
     )
     assert found == [
-        {"create": [], "remove": ["フラグ列だけ"]},
-        {"create": [], "remove": ["フラグ列だけ"]},
-        {"create": [], "remove": ["フラグ列だけ"]},
-        {"create": ["フラグ列は対象外"], "remove": []},
-        {"create": ["フラグ列は対象外"], "remove": ["描画中"]},
-        {"create": ["変換中"], "remove": ["フラグ列だけ", "描画中", "変換中"]},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
+        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": []},
+        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": ["描画中"]},
+        {"create": ["変換中"], "duplicate": ["変換中"], "remove": ["フラグ列だけ", "描画中", "変換中"]},
     ]
 
 

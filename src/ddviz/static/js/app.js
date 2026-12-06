@@ -27,6 +27,7 @@ import {
   refusedFlagText,
   withoutColumns,
 } from "./flagdialog.js";
+import { DuplicateFlagDialog } from "./duplicateflagdialog.js";
 import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { countAxisName, countRange } from "./countaxis.js";
@@ -2358,6 +2359,7 @@ const flagDeleteDialog = document.getElementById("flag-delete");
 const flagActions = {
   busy: () => ({ plotting: plotting !== 0, converting: !converting.hidden }),
   create: (column) => flagDialog.open(column),
+  duplicate: (column) => openFlagDuplicates(column),
   remove: (name) => deleteFlag(name),
 };
 
@@ -2385,6 +2387,26 @@ function openFlagExpression() {
 window.ddvizCanFlagExpression = canFlagExpression;
 window.ddvizOpenFlagExpression = openFlagExpression;
 attachFlagExpressionKey(canFlagExpression, () => flagExpressionDialog.open());
+
+// The dialog of a flag of duplicates (`Data → Flag duplicates…`, and
+// `Flag duplicates…` of the column menu with its column in the first row):
+// it may open as the dialog of a flag by expression does.
+const duplicateFlagDialog = new DuplicateFlagDialog(document.getElementById("duplicate-flag"), {
+  created: flagCreated,
+  // Its parts are written under the overlay of a conversion, as a flag by
+  // expression's.
+  answered: () => {
+    converting.hidden = true;
+  },
+  toasts,
+});
+
+function openFlagDuplicates(column = null) {
+  if (canFlagExpression()) duplicateFlagDialog.open(column);
+}
+
+window.ddvizCanFlagDuplicates = canFlagExpression;
+window.ddvizOpenFlagDuplicates = () => openFlagDuplicates();
 
 // ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----
 

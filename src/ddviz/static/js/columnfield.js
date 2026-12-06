@@ -1,6 +1,7 @@
 // A field of a column's name that searches the columns as it is typed and
 // takes only a name picked from the candidates (the join dialog's keys,
-// joindialog.js).
+// joindialog.js; the columns of a flag of duplicates,
+// duplicateflagdialog.js).
 import { plainEnter } from "./keys.js";
 import { placeUnder } from "./popup.js";
 
@@ -18,13 +19,14 @@ function element(tag, className, text) {
 // with `q`, as the column list searches): only a name picked from the
 // candidates is taken (`value`); text typed stays unconfirmed (null) until
 // one is picked. `onPick(name)` is called when one is, `onEdit()` when the
-// text is typed.
+// text is typed; `shown(column)` says whether a column found is a candidate.
 export class ColumnField {
-  constructor(url, placeholder, { onPick = () => {}, onEdit = () => {} } = {}) {
+  constructor(url, placeholder, { onPick = () => {}, onEdit = () => {}, shown = () => true } = {}) {
     this.url = url;
     this.value = null;
     this.onPick = onPick;
     this.onEdit = onEdit;
+    this.shown = shown;
     this.list = null;
     this.active = -1;
     this.timer = null;
@@ -85,7 +87,7 @@ export class ColumnField {
     }
     if (mine !== this.generation || document.activeElement !== this.input) return;
     if (columns === null) this.close();
-    else this.show(columns);
+    else this.show(columns.filter((column) => this.shown(column)));
   }
 
   // Lists `columns` under the field, in the dialog (the top layer).
