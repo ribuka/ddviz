@@ -1,5 +1,6 @@
 // The page: drop columns on the graph builder's zones, plot, zoom and pan,
 // resize, hover, select rows with a box, and filter rows.
+import { ActivityBar } from "./activitybar.js";
 import { decorate } from "./axisdialog.js";
 import { AxisControls } from "./axiscontrols.js";
 import { AxisRanges, autoRanges, axisColumns, lockable, movedAxes } from "./axisranges.js";
@@ -52,6 +53,7 @@ import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { PlotBar } from "./plotbar.js";
 import { openPlotMenu } from "./plotmenu.js";
+import { attachSideToggle } from "./sidepane.js";
 import { SELECTION_FLAG_TITLE, SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
 import { captureScene, PlotImageCopy, thumbnail } from "./plotimage.js";
 import {
@@ -1726,6 +1728,7 @@ function applyFilters() {
 }
 
 const leftPane = new LeftPane(document.getElementById("left"));
+const activityBar = new ActivityBar(document.getElementById("activity"), leftPane);
 // The state of the filter pane that the result drawn last was aggregated
 // with: a filter whose color levels are refused goes back to it (`viewFailed`).
 const restorePoint = new RestorePoint();
@@ -1736,10 +1739,14 @@ const filterPane = new FilterPane(
     statusLine.release();
     applyFilters();
   },
-  (count, text) => leftPane.setFilter(count, text),
+  (count, text, cards) => activityBar.setFilter(count, text, cards),
   // A card added, removed or moved is committed at once (`recordImmediate`).
   (edit) => recordImmediate("filters", edit),
 );
+activityBar.attach(filterPane);
+// The window's title bar folds the right column; its size change aggregates
+// again as the left pane's does.
+attachSideToggle(document.getElementById("side"));
 
 // Removes the figure of a graph that cannot be drawn (`drawable`).
 function clearPlot() {

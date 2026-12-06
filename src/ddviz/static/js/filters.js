@@ -304,7 +304,10 @@ export function filterSettings(snapshot) {
 
 export class FilterPane {
   // `root` is the pane (`#filters`); `onChange` gets the conditions after each
-  // committed change; `onSummary` gets the summary text whenever it changes.
+  // committed change; `onSummary(count, text, cards)` gets the summary
+  // whenever it or the cards change: `count` cards that set a condition,
+  // `text` in words, `cards` cards in all. `root` gets the event
+  // `statechange` after each change of the pane's state (`setState`).
   // `onCards(edit)` is called after a card is added, removed or moved: a
   // change of the cards themselves, which the drawing settings keep;
   // `edit(entries)` returns the cards of the drawing settings `entries`
@@ -316,7 +319,7 @@ export class FilterPane {
     this.body = root.querySelector(".filter-body") ?? this.list;
     this.head = root.querySelector(".filter-summary");
     // The dashed "Drop a column to filter": shown only while no card is
-    // there (render). The whole pane takes a drop either way (attachDrop).
+    // there (render). The whole pane takes a drop either way (acceptDrop).
     this.drop = root.querySelector(".filter-drop");
     this.up = root.querySelector(".filter-up");
     this.down = root.querySelector(".filter-down");
@@ -358,7 +361,9 @@ export class FilterPane {
       this.step(this.state === "collapsed" ? 1 : -1);
     });
     this.attachResize(root.querySelector(".filter-resize"));
-    this.attachDrop();
+    this.acceptDrop(root);
+    // A drag ended over the pane (Escape) leaves no reason behind.
+    document.addEventListener("dragend", () => showDropReason(null));
     this.setState("open");
     this.render();
   }
@@ -380,6 +385,7 @@ export class FilterPane {
     this.down.disabled = state === "collapsed";
     this.up.title = TITLES.up[state] ?? "";
     this.down.title = TITLES.down[state] ?? "";
+    this.root.dispatchEvent(new Event("statechange"));
   }
 
   // Drags the pane's top edge: up makes it taller, down lower, leaving the
@@ -412,38 +418,38 @@ export class FilterPane {
   }
 
   // A column from the list, or a placed one (a chip, which stays placed),
-  // dropped on the pane gets a card. One that has a card already is refused,
-  // and the status bar says so while it is over the pane.
-  attachDrop() {
-    this.root.addEventListener("dragover", (event) => {
+  // dropped on `target` (the pane, or another element that adds to it) gets
+  // a card. One that has a card already is refused, and the status bar says
+  // so while it is over `target`; `target` has the class `over` while it
+  // would take the drop.
+  acceptDrop(target) {
+    target.addEventListener("dragover", (event) => {
       const column = draggedColumn();
       if (!column) return;
       event.preventDefault();
       event.stopPropagation();
       const known = this.cards.some((c) => c.name === column.name);
       event.dataTransfer.dropEffect = known ? "none" : "copy";
-      this.root.classList.toggle("over", !known);
+      target.classList.toggle("over", !known);
       showDropReason(known ? `${column.name} はフィルタにある` : null);
     });
-    this.root.addEventListener("dragleave", (event) => {
-      if (this.root.contains(event.relatedTarget)) return;
-      this.root.classList.remove("over");
+    target.addEventListener("dragleave", (event) => {
+      if (target.contains(event.relatedTarget)) return;
+      target.classList.remove("over");
       showDropReason(null);
     });
-    this.root.addEventListener("drop", (event) => {
+    target.addEventListener("drop", (event) => {
       const column = draggedColumn();
       if (!column) return;
       event.preventDefault();
       event.stopPropagation();
-      this.root.classList.remove("over");
+      target.classList.remove("over");
       showDropReason(null);
       document.dispatchEvent(new Event("dragend"));
       if (this.cards.some((c) => c.name === column.name)) return;
       this.add(column);
       column.placed?.();
     });
-    // A drag ended over the pane (Escape) leaves no reason behind.
-    document.addEventListener("dragend", () => showDropReason(null));
   }
 
   // Forgets the card of the column `name` added before (`known`): a column
@@ -806,7 +812,7 @@ export class FilterPane {
     const count = this.cards.filter((c) => this.isActive(c)).length;
     this.head.textContent = count ? `（${count}）${text}` : "";
     this.head.title = text;
-    this.onSummary(count, text);
+    this.onSummary(count, text, this.cards.length);
   }
 
   render() {

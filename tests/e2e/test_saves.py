@@ -257,7 +257,7 @@ def save_in_window(page: Page, format: str) -> str:
 
 @pytest.mark.parametrize("desktop", [True])
 def test_the_windows_saves(app_page: Page) -> None:
-    """In the window: the title bar's button shows from the first save, 8px left of the OS buttons; the transfer's progress fills the bar past 90%; a saved file opens and shows in its folder; a file gone says so; the history lists every end."""
+    """In the window: the title bar's button shows from the first save, left of the right column's button, which is 8px left of the OS buttons; the transfer's progress fills the bar past 90%; a saved file opens and shows in its folder; a file gone says so; the history lists every end."""
     page = app_page
     draw(page)
     button = page.locator("#titlebar .titlebar-saves")
@@ -271,14 +271,18 @@ def test_the_windows_saves(app_page: Page) -> None:
     page.route("**/api/saves/**", act)
     file = save_in_window(page, "CSV")
     expect(button).to_be_visible()
-    gap = page.evaluate(
+    gaps = page.evaluate(
         """() => {
           const bar = document.getElementById("titlebar");
           const right = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
-          return right - document.querySelector("#titlebar .titlebar-saves").getBoundingClientRect().right;
+          const side = document.querySelector("#titlebar .titlebar-side").getBoundingClientRect();
+          const saves = document.querySelector("#titlebar .titlebar-saves").getBoundingClientRect();
+          return [right - side.right, side.left - saves.right];
         }"""
     )
-    assert gap == pytest.approx(8, abs=0.5)
+    # The right column's button is next to the OS buttons, the history next
+    # to it, with the row's gap between them.
+    assert gaps == [pytest.approx(8, abs=0.5), pytest.approx(4, abs=0.5)]
 
     toast = page.locator("#toasts .toast-save").first
     expect(toast.locator(".save-status")).to_have_text("保存しています…")

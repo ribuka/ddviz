@@ -209,8 +209,11 @@ def test_a_box_dragged_on_a_log_axis_selects_by_its_values(app_page: Page) -> No
     _settled(page)
     page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
     box = page.locator("#plot .nsewdrag").first.bounding_box()
-    x0, x1 = box["x"] + box["width"] * 0.3, box["x"] + box["width"] * 0.7
-    y0, y1 = box["y"] + box["height"] * 0.2, box["y"] + box["height"] * 0.8
+    # Whole pixels: Chrome hands the page the pointer's position cut to a
+    # whole pixel, which on a log axis of a few decades moves the value by
+    # over 1% (Issue #522: the plot area 42px narrower cut 0.9px).
+    x0, x1 = round(box["x"] + box["width"] * 0.3), round(box["x"] + box["width"] * 0.7)
+    y0, y1 = round(box["y"] + box["height"] * 0.2), round(box["y"] + box["height"] * 0.8)
     # The values plotly's x axis has at the box's left and right edges.
     expected = page.evaluate(
         f"""([a, b]) => {{

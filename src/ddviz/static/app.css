@@ -121,6 +121,134 @@ button {
   font: inherit;
 }
 
+/* ---- activity bar (activitybar.js): opens and folds the left pane ---- */
+#activity {
+  flex: none;
+  width: 42px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-pane);
+  min-height: 0;
+}
+
+.activity-button {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.activity-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+.activity-button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.activity-button:disabled {
+  color: var(--text-disabled-icon);
+  cursor: default;
+}
+
+/* The state of the left pane: a line of the accent at the left edge. */
+.activity-button[aria-pressed="true"] {
+  color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.activity-button[hidden] {
+  display: none;
+}
+
+/* While a column is dragged, the filter button takes it as the pane does. */
+.column-drag .activity-filters {
+  outline: 1px dashed var(--border-dashed);
+  outline-offset: -3px;
+}
+
+.activity-filters.over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-bg);
+}
+
+/* The number of filter cards: orange while a condition is set. */
+.activity-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  min-width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--text-hint);
+  color: var(--text-on-color);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.activity-badge.filtered {
+  background: var(--filtered);
+}
+
+.activity-badge[hidden] {
+  display: none;
+}
+
+.activity-separator {
+  flex: none;
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+/* The conditions of the folded pane, read from the top. */
+.activity-summary {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--filtered);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.activity-summary:hover {
+  background: var(--bg-hover);
+}
+
+.activity-summary[hidden] {
+  display: none;
+}
+
+/* Preferences, at the bottom (the window only). */
+.activity-preferences {
+  margin-top: auto;
+}
+
 /* ---- left pane: the column list, the filter pane below it ---- */
 /* Its width is the plot area's too: folding it or dragging its edge makes the
    plot area larger, which aggregates again once the size settles. */
@@ -134,46 +262,9 @@ button {
   min-height: 0;
 }
 
-/* Folded to the left, a strip keeps the filter's conditions in sight. */
+/* Folded away: the activity bar opens it again. */
 #left.collapsed {
-  width: 26px !important;
-}
-
-#left.collapsed > :not(#left-strip) {
   display: none;
-}
-
-#left-strip {
-  display: none;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 0;
-  border: 0;
-  background: var(--bg-pane);
-  cursor: pointer;
-  overflow: hidden;
-}
-
-#left.collapsed #left-strip {
-  display: flex;
-}
-
-#left-strip:hover {
-  background: var(--bg-hover);
-}
-
-.strip-text {
-  writing-mode: vertical-rl;
-  white-space: nowrap;
-  color: var(--text-sub);
-}
-
-#left-strip.filtered .strip-text {
-  color: var(--filtered);
-  font-weight: 600;
 }
 
 .left-resize {
@@ -202,8 +293,7 @@ button {
   font-weight: 600;
 }
 
-.pane-head button,
-.column-head button {
+.pane-head button {
   margin-left: auto;
   border: 0;
   background: none;
@@ -212,8 +302,7 @@ button {
   cursor: pointer;
 }
 
-.pane-head button:hover,
-.column-head button:hover {
+.pane-head button:hover {
   color: var(--accent);
 }
 
@@ -1012,6 +1101,26 @@ body.filter-reordering * {
   gap: 2px;
 }
 #plot-bar[hidden] { display: none; }
+
+/* Folded by the window's title bar (sidepane.js): a strip of the plot bar's
+   buttons in a column, without the legend; the plot area takes the rest. */
+#builder:has(> #side.collapsed) {
+  grid-template-columns: 30px minmax(0, 1fr) 30px 30px;
+}
+#side.collapsed {
+  padding-left: 0;
+  align-items: center;
+}
+#side.collapsed > #legend { display: none; }
+#side.collapsed > #plot-bar {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+#side.collapsed .plot-bar-separator {
+  width: 18px;
+  height: 1px;
+  margin: 3px 0;
+}
 .plot-bar-button {
   box-sizing: border-box;
   width: 26px;
