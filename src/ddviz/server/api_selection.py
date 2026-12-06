@@ -103,18 +103,11 @@ def selection_router(  # noqa: C901
 
     @router.get("/api/table")
     async def table(offset: int = 0, col_offset: int = 0, col_limit: int = 50) -> dict:
-        """Return a page of the selected rows, the columns of a window of the table.
-
-        The table shows the plot's columns first, then the others in the
-        source's order.
-        """
+        """Return a page of the selected rows, the columns of a window of the table (`_table_order`)."""
         layer = results.layer
         if layer is None:
             raise HTTPException(409, "no selection")
-        first = list(dict.fromkeys(layer.spec.hover))
-        order = first + [
-            c["name"] for c in await source.schema() if c["name"] not in first
-        ]
+        first, order = _table_order(layer, await source.schema())
         window = order[col_offset : col_offset + min(col_limit, TABLE_MAX_COLUMNS)]
         # The export of the plot's data runs in the same pool: a page now
         # would kill it.
@@ -153,4 +146,38 @@ def selection_router(  # noqa: C901
             "plot_columns": len(first),
         }
 
+    @router.get("/api/table/position")
+    async def table_position(column: str) -> dict:
+        """Return where the table shows a column, as `col_offset` counts, and its columns.
+
+        The column list orders the columns otherwise, and the page knows the
+        names of the chunks it fetched only: it asks here to jump to one.
+        The schema answers it, without a worker, even during an export.
+        """
+        return _table_position(results.layer, await source.schema(), column)
+
     return router
+
+
+def _table_order(layer: Layer, schema: list[dict]) -> tuple[list[str], list[str]]:
+    """Return the plot's columns, and every column in the table's order.
+
+    The table shows the plot's columns first, then the others in the
+    source's order.
+    """
+    first = list(dict.fromkeys(layer.spec.hover))
+    return first, first + [c["name"] for c in schema if c["name"] not in first]
+
+
+def _table_position(layer: Layer | None, schema: list[dict], column: str) -> dict:
+    """Return the table's index of `column` and its count of columns.
+
+    Raises 409 ``no selection`` without a selection, and 404 ``unknown
+    column`` for a name the table does not show.
+    """
+    if layer is None:
+        raise HTTPException(409, "no selection")
+    _, order = _table_order(layer, schema)
+    if column not in order:
+        raise HTTPException(404, "unknown column")
+    return {"position": order.index(column), "total_columns": len(order)}

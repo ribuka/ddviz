@@ -16,6 +16,10 @@
 // A right click on a listed column's row opens its menu (`onMenu`,
 // columnmenu.js), which places it without dragging; a search that no longer
 // lists the column closes the menu.
+// While the maximized table can jump to a column (`setJumpable`), a left
+// click on a listed column jumps the table to it (`onJump`, Issue #509); the
+// items then have a pointer and a title that says so. A drag or a right
+// click gives no click, so neither jumps.
 import { beginDrag } from "./builder.js";
 import { closeColumnMenuIfGone } from "./columnmenu.js";
 import { flagTitle } from "./flagtexts.js";
@@ -35,7 +39,9 @@ const PENDING_RETRY_MS = 1000;
 // joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
 // (`flag`) has the mark `F`, whose title tells its condition, from the
 // answer's `flags` (`flagTitle`), which `flags()` returns as last answered.
-export function attachColumnList(root, onMenu, joinLabel = () => "") {
+// `onJump(name)` jumps the table to a column clicked while `setJumpable(true)`
+// holds; `setJumpable(on)` turns the clicks and their hints on or off.
+export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = () => {}) {
   const input = root.querySelector(".column-search");
   const kinds = root.querySelectorAll("[data-kind]");
   const hideEmpty = root.querySelector(".column-hide-empty");
@@ -52,6 +58,12 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
   let generation = 0;
   // The flag columns' definitions of the last answer, by name.
   let flags = {};
+  // Whether a click on an item jumps the table to it (`setJumpable`).
+  let jumpable = false;
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest(".column");
+    if (jumpable && item && list.contains(item)) onJump(item.dataset.name);
+  });
 
   async function search() { // noqa: C901
     clearTimeout(timer);
@@ -82,6 +94,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
     const countItem = sortMenu.element?.querySelector('[data-order="count"]');
     if (countItem) countItem.disabled = !sharesDone;
     showColumns(list, found, remember, onMenu, joinLabel());
+    showJumpable(list, jumpable);
     closeColumnMenuIfGone(found.columns.map((column) => column.name));
     if (found.shares === "pending") timer = setTimeout(search, PENDING_RETRY_MS);
     return true;
@@ -117,7 +130,23 @@ export function attachColumnList(root, onMenu, joinLabel = () => "") {
       if (!(await search())) throw new Error("列の一覧を取得できませんでした");
     },
     flags: () => flags,
+    setJumpable(on) {
+      jumpable = on;
+      showJumpable(list, on);
+    },
   };
+}
+
+const JUMP_HINT = "クリックで表のこの列へ移動";
+
+// Marks the list and its items' titles as jumping on a click, or not.
+function showJumpable(list, on) {
+  list.classList.toggle("jumpable", on);
+  for (const item of list.children) {
+    // `showShare` keeps the title without the hint.
+    const title = item.dataset.title;
+    item.title = on ? `${title}\n${JUMP_HINT}` : title;
+  }
 }
 
 // The "Sort by" menu. A press on its button does not close it: the
@@ -228,11 +257,12 @@ function showShare(item, column, sharesState, rows) {
     share.classList.add("unknown");
     share.textContent = sharesState === "pending" ? "…" : "?";
     share.style.removeProperty("--share");
-    item.title = `${column.name}（${column.dtype}）`;
+    item.dataset.title = `${column.name}（${column.dtype}）`;
   } else {
     share.classList.remove("unknown");
     share.textContent = compactCount(column.nonnull, rows);
     share.style.setProperty("--share", `${column.share * 100}%`);
-    item.title = `${column.name}（${column.dtype}、非 null ${column.nonnull.toLocaleString()} 行）`;
+    item.dataset.title = `${column.name}（${column.dtype}、非 null ${column.nonnull.toLocaleString()} 行）`;
   }
+  item.title = item.dataset.title;
 }

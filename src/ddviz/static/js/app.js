@@ -2883,12 +2883,15 @@ const zoneObserver = new ResizeObserver(() => builder.layout());
 for (const zone of axisZones) zoneObserver.observe(zone);
 // A right click on a listed column opens its menu of the roles and the
 // filter pane to place it on. The joined columns are marked with the joined
-// table's name.
+// table's name. While the table is maximized, a click on a listed column
+// jumps the table to it (Issue #509).
 const columnList = attachColumnList(
   document.getElementById("columns"),
   (event, column) => openColumnMenu(event, column, builder, filterPane, flagActions),
   () => joinLabel,
+  (name) => table.jumpTo(name),
 );
+table.onJumpable = () => columnList.setJumpable(table.jumpable());
 // The Preferences dialog of the title bar (`titlebar.js`) calls this after a
 // save, with the values now in effect and the keys changed: the opacity of
 // the inactive series redraws the images drawn, without aggregating again,
