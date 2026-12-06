@@ -155,3 +155,87 @@ def test_a_stash_draws_the_zone_empty_until_its_column_changes(js_page: Page) ->
     assert result["wrapStashed"] is None
     assert result["faceted"] == [None, "g", False]
     assert result["removed"] == [None, False]
+
+
+REASON = """async () => {
+  const { Builder, beginDrag, endDrag } = await import("/static/js/builder.js");
+  const holder = document.createElement("div");
+  holder.innerHTML = '<span id="drop-reason" hidden></span><div id="drop-line" hidden></div>';
+  const root = document.createElement("div");
+  for (const role of ["x", "y", "color", "symbol", "row", "col", "wrap"]) {
+    const zone = document.createElement("div");
+    zone.className = "zone";
+    zone.dataset.role = role;
+    zone.style.cssText = "display: block; width: 200px; height: 20px";
+    root.append(zone);
+  }
+  holder.append(root);
+  document.body.append(holder);
+  const builder = new Builder(root, document.createElement("div"), () => {});
+  const zone = (role) => root.querySelector(`.zone[data-role="${role}"]`);
+  const reason = document.getElementById("drop-reason");
+  const shown = () => (reason.hidden ? null : reason.textContent);
+  const fire = (target, type, share = 0.5) => {
+    const box = target.getBoundingClientRect();
+    target.dispatchEvent(new DragEvent(type, {
+      dataTransfer: new DataTransfer(),
+      bubbles: true,
+      cancelable: true,
+      clientX: box.left + box.width * share,
+      clientY: box.top + box.height / 2,
+    }));
+  };
+  const over = (role, column, share = 0.5) => {
+    beginDrag(column);
+    fire(zone(role), "dragover", share);
+    return shown();
+  };
+  const listed = { name: "w", numeric: false, temporal: null };
+  const put = (role, name, insert = false, index = 0) =>
+    builder.place(role, { name, numeric: false, temporal: null }, { index, insert });
+  const out = {};
+  // X has a second axis: Wrap refuses a column until the pointer leaves it.
+  put("x", "a");
+  put("x", "b", true, 1);
+  out.wrap = over("wrap", listed);
+  fire(zone("wrap"), "dragleave");
+  out.leftWrap = shown();
+  over("wrap", listed);
+  out.color = over("color", listed);
+  over("wrap", listed);
+  document.dispatchEvent(new DragEvent("dragend"));
+  out.ended = shown();
+  over("wrap", listed);
+  fire(zone("wrap"), "drop");
+  out.dropped = [shown(), builder.encoding.wrap];
+  // Wrap has a column: X refuses a second axis at its end, and takes a
+  // replacement in its middle.
+  builder.remove("x", 1);
+  put("wrap", "f");
+  out.insert = over("x", listed, 0.9);
+  out.replace = over("x", listed, 0.5);
+  // A chip dragged back on its own place is refused without a reason.
+  put("color", "c");
+  out.samePlace = [
+    over("color", { name: "c", numeric: false, temporal: null, from: "color", index: 0 }),
+    zone("color").classList.contains("over"),
+  ];
+  endDrag();
+  holder.remove();
+  return out;
+}"""
+
+
+def test_the_status_bar_says_why_a_zone_refuses_the_column(js_page: Page) -> None:
+    """Over a zone that Wrap and the n-th axes keep from taking the column, the status bar says why until the pointer leaves it, the column is dropped or the drag ends; a zone that takes the column and a drop back on a chip's own place show nothing."""
+    result = js_page.evaluate(REASON)
+    assert result == {
+        "wrap": "第 n 軸があると Wrap に置けない",
+        "leftWrap": None,
+        "color": None,
+        "ended": None,
+        "dropped": [None, None],
+        "insert": "Wrap に列があると第 n 軸を置けない",
+        "replace": None,
+        "samePlace": [None, False],
+    }

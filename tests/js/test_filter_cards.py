@@ -58,7 +58,7 @@ CARDS = """async ([height, extra]) => {
         <div class="filter-body"><div class="filter-list"></div><div class="filter-drop">Drop</div></div>
       </div>
     </div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
   window.changes = 0;
   window.errors = [];
@@ -716,7 +716,7 @@ EMPTY = """async () => {
         <div class="filter-body"><div class="filter-list"></div><div class="filter-drop">Drop a column to filter</div></div>
       </div>
     </div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane, filterSettings } = await import("/static/js/filters.js");
   window.errors = [];
   window.addEventListener("error", (e) => window.errors.push(String(e.message)));

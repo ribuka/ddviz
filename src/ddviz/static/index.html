@@ -105,6 +105,7 @@
   </div>
   <footer id="statusbar">
     <span id="status"></span>
+    <span id="drop-reason" hidden></span>
     <span id="hover-warning" class="notice-warning" hidden></span>
     <span id="log-warning" class="notice-warning" hidden></span>
     <span id="memory" title="どちらも各プロセスのワーキングセット（今、物理メモリに載っている量）の合計で、プロセス間で共有するページを重ねて数えた概算です。&#10;バックエンド：ddviz 本体（データの読込と集約を指示するサーバー）と、データを処理するワーカーのプロセス。&#10;フロントエンド：画面を表示する WebView2 のプロセス。">
@@ -118,7 +119,6 @@
     </details>
   </footer>
   <div id="toasts"></div>
-  <div id="drop-tip" hidden></div>
   <div id="drop-line" hidden></div>
   <dialog id="casts">
     <p class="casts-text"></p>

@@ -85,7 +85,7 @@ PANE = """async () => {
     <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane, RestorePoint } = await import("/static/js/filters.js");
   window.changes = 0;
   window.summary = "";
@@ -172,6 +172,51 @@ def test_restore_drops_a_card_added_since_and_keeps_sending_after(
         }"""
     )
     assert result == {"names": ["n", "g"], "same": 0, "after": 1}
+
+
+def test_the_status_bar_says_why_the_pane_refuses_a_carded_column(
+    js_page: Page,
+) -> None:
+    """Over the pane, a column that has a card shows "<列> はフィルタにある" in the status bar until it leaves the pane, is dropped or the drag ends; a column without a card shows nothing."""
+    js_page.evaluate(PANE)
+    result = js_page.evaluate(
+        """async () => {
+          const { beginDrag, endDrag } = await import("/static/js/builder.js");
+          const root = window.pane.root;
+          const reason = document.getElementById("drop-reason");
+          const shown = () => (reason.hidden ? null : reason.textContent);
+          const fire = (target, type) =>
+            target.dispatchEvent(new DragEvent(type, { dataTransfer: new DataTransfer(), bubbles: true, cancelable: true }));
+          const over = (column) => {
+            beginDrag(column);
+            fire(root, "dragover");
+            return shown();
+          };
+          const out = {};
+          out.over = over({ name: "g", numeric: false });
+          fire(root.querySelector(".filter-list"), "dragover");
+          out.overChild = shown();
+          fire(root, "dragleave");
+          out.left = shown();
+          over({ name: "g", numeric: false });
+          fire(root, "drop");
+          out.dropped = [shown(), window.pane.cards.length];
+          over({ name: "g", numeric: false });
+          document.dispatchEvent(new DragEvent("dragend"));
+          out.ended = shown();
+          out.uncarded = over({ name: "new", numeric: false });
+          endDrag();
+          return out;
+        }"""
+    )
+    assert result == {
+        "over": "g はフィルタにある",
+        "overChild": "g はフィルタにある",
+        "left": None,
+        "dropped": [None, 3],
+        "ended": None,
+        "uncarded": None,
+    }
 
 
 def test_the_restore_point_is_the_latest_confirmed(js_page: Page) -> None:
@@ -265,7 +310,7 @@ CANDIDATES = """async () => {
     <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
   window.sent = [];
   const pane = new FilterPane(
@@ -679,7 +724,7 @@ FOUR_KINDS = """async () => {
     <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
   const pane = new FilterPane(document.getElementById("filters"), () => {}, () => {});
   for (const [name, numeric] of [["n", true], ["g", false], ["id", false], ["t", false]]) pane.add({ name, numeric });
@@ -745,7 +790,7 @@ NULLS = """async () => {
     <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
   const pane = new FilterPane(document.getElementById("filters"), () => {}, () => {});
   for (const [name, numeric] of [["n", true], ["g", false], ["t", false], ["e", true]]) pane.add({ name, numeric });
@@ -1004,7 +1049,7 @@ PREPARE = """async () => {
     <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
-    <div id="drop-tip"></div>`;
+    <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
   window.sent = [];
   window.pane = new FilterPane(
