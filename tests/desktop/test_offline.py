@@ -175,11 +175,14 @@ def test_a_runtime_without_the_setting_still_guards_the_navigation(
     assert core.NewWindowRequested.handlers == [guard.new_window]
 
 
-def test_the_arguments_turn_off_component_updates_and_the_proxy() -> None:
+def test_the_arguments_turn_off_component_updates_the_proxy_the_seed_and_one_auth() -> None:
     """Without arguments set, WebView2 gets ddviz's alone."""
     environ: dict[str, str] = {}
     add_arguments(environ)
-    assert environ[ARGUMENTS_VARIABLE] == "--disable-component-update --no-proxy-server"
+    assert environ[ARGUMENTS_VARIABLE] == (
+        "--disable-component-update --no-proxy-server --disable-variations-seed-fetch"
+        " --disable-features=msForceOneAuthWAM,msOneAuthWAM"
+    )
 
 
 def test_the_arguments_of_the_user_stay_before_ddviz_s_once() -> None:
@@ -188,4 +191,19 @@ def test_the_arguments_of_the_user_stay_before_ddviz_s_once() -> None:
     add_arguments(environ)
     assert environ[ARGUMENTS_VARIABLE] == (
         "--remote-debugging-port=9222 --no-proxy-server --disable-component-update"
+        " --disable-variations-seed-fetch --disable-features=msForceOneAuthWAM,msOneAuthWAM"
+    )
+
+
+def test_the_features_the_user_turns_off_join_ddviz_s_in_one_switch() -> None:
+    """The browser keeps only the last ``--disable-features``: the user's features come first in ddviz's one, each once."""
+    environ = {
+        ARGUMENTS_VARIABLE: (
+            "--disable-features=Foo,msOneAuthWAM --remote-debugging-port=9222 --disable-features=Bar"
+        )
+    }
+    add_arguments(environ)
+    assert environ[ARGUMENTS_VARIABLE] == (
+        "--remote-debugging-port=9222 --disable-component-update --no-proxy-server"
+        " --disable-variations-seed-fetch --disable-features=Foo,msOneAuthWAM,Bar,msForceOneAuthWAM"
     )
