@@ -9,6 +9,7 @@ description = ""
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "awesome-datatable",
     "fastapi>=0.162.0",
     "numpy>=2.5.4",
     "polars==2.1.0",
@@ -70,3 +71,4 @@ convention = "numpy"
 
 [tool.uv.sources]
 polars-helpers = { git = "https://github.com/ribuka/polars-helpers.git", rev = "v0.5.0" }
+awesome-datatable = { git = "https://github.com/ribuka/awesome-datatable.git", rev = "v0.2.0" }

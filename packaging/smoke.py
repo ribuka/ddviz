@@ -5,7 +5,10 @@ Run from the repository root with ``uv run packaging/smoke.py`` after
 elsewhere (an unzipped release). It checks that the notices are next to the
 exe, that no WebView2 Runtime is, that the .NET Standard support files of
 ``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``, and that
-``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``. It then
+``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, and
+that the large table's script and stylesheet are in ``_internal`` byte for
+byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
+``awesome_datatable``'s templates beside them. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -31,6 +34,7 @@ from pathlib import Path
 import desktop_check
 import pyarrow as pa
 import pyarrow.parquet as pq
+from awesome_datatable_large import STATIC_DIR
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
@@ -46,6 +50,11 @@ NOTICES = (
 #: The .NET Standard support files that the build puts in PYTHONNET_RUNTIME.
 NETFX = ROOT / "packaging" / "netfx"
 PYTHONNET_RUNTIME = Path("_internal") / "pythonnet" / "runtime"
+#: The large table's files in the exe: where its STATIC_DIR points there.
+LARGE_TABLE_STATIC = Path("_internal") / "awesome_datatable_large" / "static"
+LARGE_TABLE_FILES = ("large_table.js", "large_table.css", "column_index.js")
+#: A template of awesome_datatable, which the large table's reader imports.
+DATATABLE_TEMPLATE = Path("_internal") / "awesome_datatable" / "templates" / "datatable" / "macros.html"
 
 
 def run_worker(exe: Path, task: dict) -> list[dict]:
@@ -223,6 +232,24 @@ def check_layout(folder: Path, netfx: Path = NETFX) -> None:
             raise RuntimeError(f"missing or changed: {copy}")
 
 
+def check_large_table_assets(folder: Path, static: Path = STATIC_DIR) -> None:
+    """Fail unless the large table's files are in the exe, byte for byte, with awesome_datatable's template.
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The folder of the exe.
+    static : pathlib.Path
+        The installed package's folder of the script and stylesheet.
+    """
+    for name in LARGE_TABLE_FILES:
+        copy = folder / LARGE_TABLE_STATIC / name
+        if not copy.is_file() or copy.read_bytes() != (static / name).read_bytes():
+            raise RuntimeError(f"missing or changed: {copy}")
+    if not (folder / DATATABLE_TEMPLATE).is_file():
+        raise RuntimeError(f"missing or changed: {folder / DATATABLE_TEMPLATE}")
+
+
 def check_licenses(folder: Path) -> None:
     r"""Fail unless ``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``.
 
@@ -256,6 +283,7 @@ def main(argv: list[str]) -> int:
     """
     exe = Path(argv[0]).resolve() if argv else EXE
     check_layout(exe.parent)
+    check_large_table_assets(exe.parent)
     check_licenses(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:
         data = Path(tmp) / "data.parquet"
