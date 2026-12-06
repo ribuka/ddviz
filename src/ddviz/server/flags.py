@@ -1,4 +1,4 @@
-"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403, #404).
+"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403, #404, #464, #538).
 
 A flag column cuts a column of the input (or one a join added) by one
 condition (`ddviz.shared.flags`): a numeric or temporal column by a
@@ -12,7 +12,10 @@ expression over columns of the input, named apart from it
 the rows a selection picked and another for the others; painted again
 under its name, the rows the selection then picks take a new value. Each
 step keeps the flags it read as they were then, so that its rows are
-picked again alike once they changed or were removed (Issue #464).
+picked again alike once they changed or were removed (Issue #464). A flag
+of duplicates holds a value for the rows whose values of the columns chosen
+another row of the whole input holds, and another for the others (Issue
+#538).
 """
 
 from __future__ import annotations
@@ -46,6 +49,13 @@ SAME_EXPRESSION = "同じ式のフラグ列がもうあります："
 # those of the rows a step picks, and of the others (Issue #464).
 SELECTION_NAME = "selection"
 SELECTION_LABELS = ("selected", "unselected")
+# The default name of a flag of duplicates, and its default values: those
+# of the rows duplicated, and of the others (Issue #538).
+DUPLICATE_NAME = "duplicated"
+DUPLICATE_LABELS = ("duplicated", "unique")
+# The most rows a flag of duplicates is made over: polars numbers the rows
+# in 32 bits (`polars-runtime-32`), and may panic beyond.
+MAX_ROWS = 2**32 - 1
 
 @dataclass(frozen=True)
 class Flag:
@@ -78,7 +88,7 @@ class Flag:
         """Return the columns it reads: the one it cuts."""
         return (self.column,)
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
         """Return whether `other` has its definition: the column, the condition as written (`definition_text`) and the values."""
         return isinstance(other, Flag) and (self.column, definition_text(self.op, self.value), self.labels) == (
             other.column,
@@ -118,7 +128,7 @@ class ExpressionFlag:
     numeric: bool = False
     temporal: str | None = None
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
         """Return whether `other` is a flag of the same expression, white space at either end aside."""
         return isinstance(other, ExpressionFlag) and other.expr.strip() == self.expr.strip()
 
@@ -157,7 +167,7 @@ class SelectionStep:
     label: str
     spec: dict
     keys: dict[str, str]
-    refs: dict[str, Flag | ExpressionFlag | SelectionFlag]
+    refs: dict[str, Flag | ExpressionFlag | SelectionFlag | DuplicateFlag]
 
     @property
     def columns(self) -> list[str]:
@@ -184,7 +194,7 @@ class SelectionFlag:
     base: str
     steps: tuple[SelectionStep, ...]
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag) -> bool:
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
         """Return whether `other` is a flag of the selected rows of the same base value and steps (values, specs and the keys of the columns read)."""
         return isinstance(other, SelectionFlag) and (self.base, self._painted()) == (other.base, other._painted())
 
@@ -210,6 +220,37 @@ class SelectionFlag:
     def painted(self, step: SelectionStep) -> SelectionFlag:
         """Return the flag painted over by `step`."""
         return SelectionFlag(self.name, self.base, (*self.steps, step))
+
+
+@dataclass(frozen=True)
+class DuplicateFlag:
+    """A flag of duplicates, as ``POST /api/flags/duplicate`` made it (Issue #538).
+
+    Attributes
+    ----------
+    columns : tuple of str
+        The columns chosen, in the order chosen.
+    labels : tuple of str
+        The value of the rows whose values of `columns` another row holds,
+        then that of the others.
+    name : str
+        Its name.
+    """
+
+    columns: tuple[str, ...]
+    labels: tuple[str, str]
+    name: str
+
+    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
+        """Return whether `other` is a flag of duplicates of the same columns, in any order, and the same values."""
+        return isinstance(other, DuplicateFlag) and (set(self.columns), self.labels) == (
+            set(other.columns),
+            other.labels,
+        )
+
+    def definition(self) -> dict:
+        """Return ``{"kind": "duplicate", "columns", "labels"}``."""
+        return {"kind": "duplicate", "columns": list(self.columns), "labels": list(self.labels)}
 
 
 def step_spec(spec: ScatterSpec) -> dict:
@@ -238,12 +279,13 @@ def read_step_spec(raw: dict) -> dict:
     return step_spec(spec)
 
 
-def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag:
-    """Return the flag by condition or by expression `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`).
+def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag | DuplicateFlag:
+    """Return the flag by condition, by expression or of duplicates `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`, `DuplicateFlag.definition`).
 
     Its column (by condition) is checked as a new flag's; the columns and the
-    types of an expression, by `ddviz.server.source.Source._restored_read`,
-    which gives it the type of its values.
+    types of an expression, and the columns of a flag of duplicates, by
+    `ddviz.server.source.Source._restored_read`, which gives an expression
+    the type of its values.
 
     Raises
     ------
@@ -259,6 +301,8 @@ def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Fla
         except ExpressionError as error:
             raise HTTPException(400, str(error)) from error
         return ExpressionFlag(definition["expr"], tuple(checked.columns), name)
+    if definition["kind"] == "duplicate":
+        return _read_duplicate(name, definition)
     if definition["kind"] != "condition":
         raise TypeError(f"unknown kind: {definition['kind']}")
     column, op = definition["column"], definition["op"]
@@ -266,6 +310,26 @@ def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Fla
     if definition["labels"] is None:
         raise TypeError("labels must be two strings")
     return Flag(column, op, value, check_labels(definition["labels"], ("", "")), name)
+
+
+def _read_duplicate(name: str, definition: dict) -> DuplicateFlag:
+    """Return the flag of duplicates `name` of a definition (`DuplicateFlag.definition`), its values checked as a new flag's.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 as `check_labels` refuses.
+    TypeError
+        For columns that are not a list of strings, not empty, each once.
+    """
+    columns = definition["columns"]
+    if not isinstance(columns, list) or not columns or not all(isinstance(c, str) for c in columns):
+        raise TypeError("columns must be a list of column names")
+    if len(set(columns)) != len(columns):
+        raise TypeError("columns must name each column once")
+    if definition["labels"] is None:
+        raise TypeError("labels must be two strings")
+    return DuplicateFlag(tuple(columns), check_labels(definition["labels"], ("", "")), name)
 
 
 def check_label(label: str) -> str:
@@ -283,7 +347,7 @@ def check_label(label: str) -> str:
 
 
 def selection_flag_name(
-    name: str | None, flags: list[Flag | ExpressionFlag | SelectionFlag], taken: list[str]
+    name: str | None, flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], taken: list[str]
 ) -> tuple[str, SelectionFlag | None]:
     """Return the name of a flag of the selected rows to make or paint over, and the flag of that name to paint over.
 
@@ -485,8 +549,87 @@ def new_flag(
     return Flag(column, op, value, chosen, named)
 
 
+def check_duplicate_columns(columns: list[str], schema: dict[str, dict]) -> None:
+    """Refuse the columns of a new flag of duplicates that cannot make one.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 for no column, a column given twice, a column the input lacks
+        and a flag column.
+    """
+    if not columns:
+        raise HTTPException(400, "列を 1 つ以上選んでください")
+    seen: set[str] = set()
+    for column in columns:
+        if column in seen:
+            raise HTTPException(400, f"同じ列が 2 回あります：{column}")
+        seen.add(column)
+        found = schema.get(column)
+        if found is None:
+            raise HTTPException(400, f"列がありません：{column}")
+        if found["flag"]:
+            raise HTTPException(400, f"フラグ列は対象外です：{column}")
+
+
+def new_duplicate_flag(
+    columns: list[str],
+    labels: object,
+    name: str | None,
+    schema: dict[str, dict],
+    flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag],
+) -> DuplicateFlag:
+    """Return a new flag of duplicates named apart from every column, refusing one that cannot be made (Issue #538).
+
+    Parameters
+    ----------
+    columns : list of str
+        The columns chosen, in order (`check_duplicate_columns`).
+    labels : object
+        The values as sent (`check_labels`); None for `DUPLICATE_LABELS`.
+    name : str or None
+        The name as sent, kept white space included; None or blank for the
+        first free one of ``duplicated``, ``duplicated_2``, ...
+    schema : dict of str to dict
+        Every column of the input by name, those of a join and the flags
+        included (`ddviz.server.source.Source.schema`).
+    flags : list
+        The flags already made.
+
+    Returns
+    -------
+    DuplicateFlag
+        The flag.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 as `check_duplicate_columns`, `check_labels` and the name
+        refuse, and when a flag of duplicates of the same columns and
+        values is there (`SAME_FLAG`).
+    """
+    check_duplicate_columns(columns, schema)
+    flag = DuplicateFlag(tuple(columns), check_labels(labels, DUPLICATE_LABELS), "")
+    for other in flags:
+        if other.same(flag):
+            raise HTTPException(400, f"{SAME_FLAG}{other.name}")
+    return replace(flag, name=_column_name(name, DUPLICATE_NAME, set(schema)))
+
+
+def check_duplicate_rows(rows: int) -> None:
+    """Refuse a flag of duplicates over more rows than `MAX_ROWS`.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 ``重複のフラグは 4,294,967,295 行までです（<rows> 行）``.
+    """
+    if rows > MAX_ROWS:
+        raise HTTPException(400, f"重複のフラグは {MAX_ROWS:,} 行までです（{rows:,} 行）")
+
+
 def read_expression_flag(
-    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag | SelectionFlag], taken: list[str]
+    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], taken: list[str]
 ) -> ExpressionFlag:
     """Return a new flag by expression, refusing an expression or a name that cannot make one; its types are not checked here.
 

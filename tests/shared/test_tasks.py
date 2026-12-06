@@ -10,6 +10,7 @@ from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import (
     TASKS,
     ConvertTask,
+    DuplicateFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -70,6 +71,13 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
         FlagCheckTask('pl.col("t")', {"t": ["schema.parquet", "t"]}, ["label"]),
         FlagExpressionTask('pl.col("t")', "f", {"t": ["a/t.parquet"]}, ["a/f.parquet"]),
         SelectionFlagTask("s", "unselected", "B", spec, ["a/p.parquet"], ["a/s.parquet"], [10]),
+        DuplicateFlagTask(
+            {"t": ["a/t.parquet", "b/t.parquet"], "u": ["a/u.parquet", "b/u.parquet"]},
+            "duplicated",
+            ["duplicated", "unique"],
+            ["a/d.parquet", "b/d.parquet"],
+            [10, 20],
+        ),
         JoinEqualTask(
             [{"left": "v", "right": "v"}],
             {"v": ["a/v.parquet", "b/v.parquet"]},

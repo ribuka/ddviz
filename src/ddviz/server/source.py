@@ -25,17 +25,21 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from ddviz.server.broker import Pool, TaskBroker
+from ddviz.server.cancelling import Cancelling
 from ddviz.server.errors import ensure_done
 from ddviz.server.flags import (
     SAME_FLAG,
     SELECTION_LABELS,
+    DuplicateFlag,
     ExpressionFlag,
     Flag,
     SelectionFlag,
     SelectionStep,
     check_condition,
+    check_duplicate_rows,
     check_label,
     check_labels,
+    new_duplicate_flag,
     new_flag,
     read_definition,
     read_expression_flag,
@@ -52,12 +56,16 @@ from ddviz.server.join import (
     check_rows,
     choose_columns,
 )
-from ddviz.server.joining import Joining
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flagexpr import ExpressionError
-from ddviz.shared.flags import expression_part_key, flag_part_key, selection_part_key
+from ddviz.shared.flags import (
+    duplicate_part_key,
+    expression_part_key,
+    flag_part_key,
+    selection_part_key,
+)
 from ddviz.shared.generated import part_key
 from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
@@ -70,6 +78,7 @@ from ddviz.shared.joined import (
 from ddviz.shared.scatter import RANGE_EXCLUDED, Filter, ScatterSpec
 from ddviz.shared.tasks import (
     ConvertTask,
+    DuplicateFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -183,12 +192,13 @@ class Source:
         # The last dry run of a join by keys that ended (`check_join`), whose
         # map a join by the same keys takes (`join`).
         self.join_check: JoinCheck | None = None
-        # The dry run or the join running, which the page may cancel
-        # (`cancel_join`); the joined table's conversions go through it too.
-        self.joining = Joining()
+        # The dry run, the join or the flag of duplicates running, which the
+        # page may cancel (`cancel_running`); the joined table's conversions
+        # go through it too.
+        self.cancelling = Cancelling()
         # The flag columns, in the order made (`create_flag`), and the
         # non-null values of their parts written (`FLAGS_NONNULL`).
-        self.flags: list[Flag | ExpressionFlag | SelectionFlag] = []
+        self.flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag] = []
         self._flag_nonnull: dict[str, int] | None = None
 
     async def schema(self) -> list[dict]:
@@ -275,19 +285,21 @@ class Source:
             return joined_part_key(self._dtypes[column], self.joined.id, held)
         return part_key(self._dtypes[column], self._generated.get(column), self.paths)
 
-    def _flag_key(self, flag: Flag | ExpressionFlag | SelectionFlag) -> str:
+    def _flag_key(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> str:
         """Return what names a flag's parts besides its name, from the keys of the columns it reads."""
         if isinstance(flag, ExpressionFlag):
             return expression_part_key(flag.expr, flag.dtype, [self._key(c) for c in flag.columns])
         if isinstance(flag, SelectionFlag):
             return selection_part_key(flag.base, [(s.label, s.spec, s.keys) for s in flag.steps])
+        if isinstance(flag, DuplicateFlag):
+            return duplicate_part_key(flag.labels, [(c, self._key(c)) for c in flag.columns])
         return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
 
-    def _flag_parts(self, flag: Flag | ExpressionFlag | SelectionFlag) -> list[str]:
+    def _flag_parts(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> list[str]:
         """Return a flag's parts in the cache, one per source file, whether it is made yet or not."""
         return [str(p) for p in self.cache.parts(flag.name, self._flag_key(flag))]
 
-    def _flag(self, column: str) -> Flag | ExpressionFlag | SelectionFlag | None:
+    def _flag(self, column: str) -> Flag | ExpressionFlag | SelectionFlag | DuplicateFlag | None:
         """Return the flag named `column`, or None for another column."""
         return next((f for f in self.flags if f.name == column), None)
 
@@ -448,6 +460,9 @@ class Source:
     async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of flag columns, one task per column (per step of a flag of the selected rows), from the parts of the columns they read, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
         flags = [self._flag(c) for c in missing]
+        for flag in flags:
+            if isinstance(flag, DuplicateFlag):
+                self._check_held(flag)
         held = list(dict.fromkeys(c for f in flags if not isinstance(f, SelectionFlag) for c in f.columns))
         gaps = await asyncio.to_thread(self.missing, held)
         if gaps:
@@ -458,10 +473,13 @@ class Source:
             else:
                 await self._write_cut(flag, missing[flag.name], pool)
 
-    async def _write_cut(self, flag: Flag | ExpressionFlag, positions: list[int], pool: Pool) -> None:
-        """Write the parts of the files `positions` of a flag by condition or by expression from the parts of the columns it reads, converted; keep their non-null values."""
+    async def _write_cut(self, flag: Flag | ExpressionFlag | DuplicateFlag, positions: list[int], pool: Pool) -> None:
+        """Write the parts of the files `positions` of a flag by condition, by expression or of duplicates (every part of it) from the parts of the columns it reads, converted; keep their non-null values."""
         if isinstance(flag, ExpressionFlag):
             await self._write_expression(flag, positions, pool)
+            return
+        if isinstance(flag, DuplicateFlag):
+            await self._write_duplicate(flag, pool)
             return
         sources, parts = self.parts(flag.column), self._flag_parts(flag)
         task = FlagTask(
@@ -503,7 +521,47 @@ class Source:
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_flag_nonnull, found)
 
-    def _flag_missing(self, flag: Flag | ExpressionFlag | SelectionFlag) -> list[int]:
+    def _check_held(self, flag: DuplicateFlag) -> None:
+        """Refuse a flag of duplicates whose columns are no longer columns of the input.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 ``重複のフラグ <name> の元の列がありません：<column>``.
+        """
+        for column in flag.columns:
+            if column not in self._dtypes or self._flag(column) is not None:
+                raise HTTPException(400, f"重複のフラグ {flag.name} の元の列がありません：{column}")
+
+    async def _write_duplicate(self, flag: DuplicateFlag, pool: Pool) -> None:
+        """Write every part of a flag of duplicates from the parts of the columns it reads, converted, since it compares rows across the source files; keep their non-null values (Issue #538).
+
+        The task goes through `cancelling`, so that the making of the flag
+        can be cancelled; a task that does not end done leaves no output.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 ``重複のフラグを作れません：<reason>`` when the task fails
+            (a type that cannot be hashed, a disk that is full), the first
+            paragraph of its error; 409 ``cancelled`` when it was cancelled
+            or a newer task killed it.
+        """
+        parts = self._flag_parts(flag)
+        task = DuplicateFlagTask(
+            {c: self.parts(c) for c in flag.columns}, flag.name, list(flag.labels), parts, self.rows
+        )
+        end = await self.cancelling.run(self._broker, task, pool)
+        if end.type != "done":
+            end.discard()
+        if end.type == "error":
+            reason = end.error.split("\n\n")[0].strip()
+            raise HTTPException(400, f"重複のフラグを作れません：{reason}")
+        ensure_done(end)
+        found = end.take()["nonnull"]
+        await asyncio.to_thread(self._keep_flag_nonnull, found)
+
+    def _flag_missing(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> list[int]:
         """Return the source files whose part of `flag` is not written."""
         return [i for i, p in enumerate(self._flag_parts(flag)) if not Path(p).exists()]
 
@@ -523,7 +581,7 @@ class Source:
         if gaps:
             await self._convert(gaps, pool)
 
-    async def _write_read(self, flag: Flag | ExpressionFlag | SelectionFlag, painted: str, pool: Pool) -> None:
+    async def _write_read(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag, painted: str, pool: Pool) -> None:
         """Write the missing parts of a flag a step of the flag of the selected rows `painted` read, as it was then (`SelectionStep.refs`), from the columns it reads."""
         if isinstance(flag, SelectionFlag):
             await self._write_selection(flag, painted, pool)
@@ -612,7 +670,7 @@ class Source:
             [by_file[i] for i in order],
             {c: self._generated[c] for c in missing if c in self._generated},
         )
-        end = await self.joining.run(self._broker, task, pool)
+        end = await self.cancelling.run(self._broker, task, pool)
         end.discard()
         if end.type != "done":
             raise HTTPException(500, end.error)
@@ -623,14 +681,16 @@ class Source:
         ``_joined`` and the map are written by the join task, run again
         when a part of them is gone. The joined table's columns are
         converted into its column cache first; the parts are made from
-        them, and their non-null values are kept (`_keep_nonnull`).
+        them, and their non-null values are kept (`_keep_nonnull`). The
+        tasks go through `cancelling`, so that a flag of duplicates of an
+        added column can be cancelled while they run (Issue #538).
         """
         join = self.joined
         if join.task is not None and (
             any(join.names[c] is None for c in missing)
             or not all(Path(p).exists() for p in join.maps)
         ):
-            end = await self._broker.run(join.task, pool)
+            end = await self.cancelling.run(self._broker, join.task, pool)
             ensure_done(end)
             end.discard()
         columns = {c: h for c in missing if (h := join.names[c]) is not None}
@@ -655,7 +715,7 @@ class Source:
             [join.maps[i] for i in order] if join.maps else [],
             [by_file[i] for i in order],
         )
-        end = await self._broker.run(task, pool)
+        end = await self.cancelling.run(self._broker, task, pool)
         ensure_done(end)
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_nonnull, found)
@@ -692,7 +752,7 @@ class Source:
         written = self._read_flag_nonnull()
         for flag in self.flags:
             parts = self.parts(flag.name)
-            if isinstance(flag, SelectionFlag):
+            if isinstance(flag, SelectionFlag | DuplicateFlag):
                 # No row of it is null.
                 counts.append(found["rows"])
             elif all(p in written and Path(p).exists() for p in parts):
@@ -776,7 +836,7 @@ class Source:
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
         right._summary_lock = self._summary_lock
-        right.joining = self.joining
+        right.cancelling = self.cancelling
         columns = await right.schema()
         if self.joined is not None:
             raise HTTPException(409, "already joined")
@@ -812,7 +872,7 @@ class Source:
         (`ddviz.shared.joined.joined_names`). A refused join adds nothing,
         and the table read stays for another try. A join by keys right after
         a dry run of the same keys (`check_join`) takes its map instead of
-        running the join task again. A join cancelled (`cancel_join`)
+        running the join task again. A join cancelled (`cancel_running`)
         answers 409 ``cancelled`` and adds nothing; the dry run stays.
 
         Parameters
@@ -915,7 +975,7 @@ class Source:
         ------
         fastapi.HTTPException
             As `join` refuses a join by keys; 409 ``cancelled`` when
-            cancelled (`cancel_join`).
+            cancelled (`cancel_running`).
         """
         await self.schema()
         async with self._convert_lock:
@@ -924,27 +984,27 @@ class Source:
             check_keys("key", keys, self._unflagged_dtypes(), right._dtypes)
             id_ = self._join_id("key", keys, right)
             task = self._join_task(keys, right, id_)
-            self.joining.begin()
+            self.cancelling.begin()
             self.converting = True
             try:
                 matched = await self._run_join(task, keys, right)
                 summary = await self._run_summary(task)
             finally:
                 self.converting = False
-                self.joining.end()
+                self.cancelling.end()
             answer = {"rows": sum(self.rows), "matched": matched, "right_rows": sum(right.rows), **summary}
             self.join_check = JoinCheck(id_, keys, task, answer)
         return answer
 
-    async def cancel_join(self) -> None:
-        """Cancel the dry run or the join running, if any (`ddviz.server.joining.Joining`): kill its task in the plot pool, or stop it before the next."""
-        if self.joining.cancel():
+    async def cancel_running(self) -> None:
+        """Cancel the dry run, the join or the flag of duplicates running, if any (`ddviz.server.cancelling.Cancelling`): kill its task in the plot pool, or stop it before the next."""
+        if self.cancelling.cancel():
             await self._broker.cancel("plot")
 
     async def _run_summary(self, join: JoinTask) -> dict:
         """Run the summary of the join task `join` (`ddviz.compute.joinsummary.run_join_summary`) and return what the dry run answers of it."""
         task = JoinSummaryTask(join.keys, join.left, join.right, join.maps, sum(join.rows), join.right_rows)
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         ensure_done(end)
         found = end.take()
         return {k: found[k] for k in ("right_matched", "left_unmatched", "right_unmatched")}
@@ -1050,7 +1110,7 @@ class Source:
         equal: set[str] = set()
         if kind == "rows" and not pairs:
             return maps, task, matched, equal
-        self.joining.begin()
+        self.cancelling.begin()
         self.converting = True
         try:
             if kind == "key":
@@ -1065,7 +1125,7 @@ class Source:
                 equal = await self._run_equal(pairs, right, maps)
         finally:
             self.converting = False
-            self.joining.end()
+            self.cancelling.end()
         return maps, task, matched, equal
 
     async def _run_equal(self, pairs: list[str], right: Source, maps: list[str]) -> set[str]:
@@ -1083,7 +1143,7 @@ class Source:
             self.rows,
             maps,
         )
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         ensure_done(end)
         return set(end.take()["equal"])
 
@@ -1097,7 +1157,7 @@ class Source:
         gaps = await asyncio.to_thread(right.missing, [k["right"] for k in keys])
         if gaps:
             await right._convert(gaps, "plot")
-        end = await self.joining.run(self._broker, task, "plot")
+        end = await self.cancelling.run(self._broker, task, "plot")
         if end.type != "done":
             # The merge's files on disk (up to about 4 GiB on 100M rows)
             # would stay until the app quits.
@@ -1183,6 +1243,54 @@ class Source:
             raise HTTPException(409, "converting")
         checked, temporal = check_condition(column, op, value, schema)
         flag = new_flag((column, op, checked), temporal, labels, name, self.flags, list(schema))
+        self._add_flag(flag)
+        return flag.name
+
+    async def create_duplicate_flag(self, columns: list[str], labels: object, name: str | None) -> str:
+        """Add a flag of duplicates after the others, its parts written now (Issue #538).
+
+        The columns chosen are converted and its parts written in the plot
+        pool, under the overlay of a conversion, as a cancellable work
+        (`cancelling`, `cancel_running`): cancelled, it makes no flag.
+
+        Parameters
+        ----------
+        columns : list of str
+            The columns chosen, in order.
+        labels : object
+            The values as sent; None for the default.
+        name : str or None
+            The name; None or blank for the default.
+
+        Returns
+        -------
+        str
+            Its name.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts, ``cancelled``
+            when cancelled; 400 as `ddviz.server.flags.new_duplicate_flag`
+            and `ddviz.server.flags.check_duplicate_rows` refuse, and when its task
+            fails (`_write_duplicate`).
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        if self.converting:
+            raise HTTPException(409, "converting")
+        flag = new_duplicate_flag(columns, labels, name, schema, self.flags)
+        check_duplicate_rows(sum(self.rows))
+        async with self._convert_lock:
+            self.cancelling.begin()
+            self.converting = True
+            try:
+                missing = await asyncio.to_thread(self.missing, list(flag.columns))
+                if missing:
+                    await self._convert(missing, "plot")
+                await self._write_duplicate(flag, "plot")
+            finally:
+                self.converting = False
+                self.cancelling.end()
         self._add_flag(flag)
         return flag.name
 
@@ -1294,7 +1402,7 @@ class Source:
         return flag.name
 
     def _step(
-        self, label: str, spec: dict, name: str, refs: dict[str, Flag | ExpressionFlag | SelectionFlag], first: bool
+        self, label: str, spec: dict, name: str, refs: dict[str, Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], first: bool
     ) -> SelectionStep:
         """Return a step painting the rows the selection of `spec` picks with `label`, with the keys of the columns it reads.
 
@@ -1454,7 +1562,7 @@ class Source:
 
     async def _restored_read(
         self, name: str, definition: dict, schema: dict[str, dict], reader: str
-    ) -> Flag | ExpressionFlag | SelectionFlag:
+    ) -> Flag | ExpressionFlag | SelectionFlag | DuplicateFlag:
         """Return the flag `name` a step of the flag of the selected rows `reader` read, made from its definition; one by expression with the type of its values (`_typed`).
 
         Raises
@@ -1463,8 +1571,8 @@ class Source:
             400 ``範囲選択のフラグの定義を読めません：<name>：<reason>`` for
             one that cannot be made, polars' refusal of the types of an
             expression included; ``範囲選択のフラグ <reader> の元の列がありません：<column>``
-            for a column an expression reads that the input lacks, or a
-            flag column; 409 ``cancelled`` when a newer check of types
+            for a column an expression or a flag of duplicates reads that
+            the input lacks, or a flag column; 409 ``cancelled`` when a newer check of types
             killed that of an expression.
         """
         try:
@@ -1475,11 +1583,13 @@ class Source:
             if error.detail.startswith("範囲選択のフラグの定義を読めません："):
                 raise
             raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{error.detail}") from error
-        if not isinstance(flag, ExpressionFlag):
+        if isinstance(flag, Flag):
             return flag
         for column in flag.columns:
             if column not in self._dtypes or self._flag(column) is not None:
                 raise HTTPException(400, f"範囲選択のフラグ {reader} の元の列がありません：{column}")
+        if isinstance(flag, DuplicateFlag):
+            return flag
         typed, message = await self._typed(flag)
         if message is not None:
             raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{message}")
@@ -1507,7 +1617,7 @@ class Source:
         self._summaries.pop(flag.name, None)
         self._indexes.pop(flag.name, None)
 
-    def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag) -> None:
+    def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> None:
         """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
         self.flags.append(flag)
         if isinstance(flag, ExpressionFlag):

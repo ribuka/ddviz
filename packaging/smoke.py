@@ -10,8 +10,10 @@ writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
 the index of a column's levels and search it (the filter card's candidates,
-`ddviz.compute.levelindex`), and checks what they found, and has one join
-two tables by keys (polars-helpers, `ddviz.compute.join`). Last, it copies the
+`ddviz.compute.levelindex`), and checks what they found, has one join
+two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
+the parts of a flag of duplicates over two files (polars-helpers,
+`ddviz.compute.duplicateflags`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -160,6 +162,41 @@ def check_join(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected join: {found}, {rows}, {indicator}")
 
 
+def check_duplicate_flag(exe: Path, tmp: Path) -> None:
+    """Fail unless a worker writes the parts of a flag of duplicates over two files, a row of one repeated in the other.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The ddviz exe.
+    tmp : pathlib.Path
+        An empty directory to write into.
+    """
+    ids = [[1, 2, 1], [3, 2]]
+    days = [["mon", "mon", "mon"], ["tue", "mon"]]
+    sources: dict[str, list[str]] = {"id": [], "day": []}
+    for i, (id_, day) in enumerate(zip(ids, days, strict=True)):
+        for column, values in (("id", pa.array(id_, pa.int64())), ("day", pa.array(day))):
+            path = tmp / f"{column}{i}.parquet"
+            pq.write_table(pa.table({column: values}), path)
+            sources[column].append(str(path))
+    parts = [str(tmp / f"duplicated{i}.parquet") for i in range(2)]
+    task = {
+        "kind": "duplicate_flag",
+        "sources": sources,
+        "name": "duplicated",
+        "labels": ["duplicated", "unique"],
+        "parts": parts,
+        "rows": [3, 2],
+    }
+    out = tmp / "duplicate"
+    found = run_task(exe, task, out)
+    values = [pq.read_table(p).column("duplicated").to_pylist() for p in parts]
+    expected = [["duplicated", "duplicated", "duplicated"], ["unique", "duplicated"]]
+    if (found["nonnull"], values, (out / "duplicates").exists()) != (dict(zip(parts, [3, 2], strict=True)), expected, False):
+        raise RuntimeError(f"unexpected flag of duplicates: {found}, {values}")
+
+
 def check_layout(folder: Path, netfx: Path = NETFX) -> None:
     """Fail unless the folder has the notices, the .NET Standard support files and no WebView2 Runtime.
 
@@ -234,9 +271,10 @@ def main(argv: list[str]) -> int:
             raise RuntimeError(f"unexpected result: {manifest}")
         check_levels(exe, Path(tmp))
         check_join(exe, Path(tmp))
+        check_duplicate_flag(exe, Path(tmp))
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
-        f"ok: {exe} ran a nonnull task, the tasks of the levels and a join; a copy with"
+        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join and a flag of duplicates; a copy with"
         f" {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )

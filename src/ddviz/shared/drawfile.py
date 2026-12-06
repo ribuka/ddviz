@@ -450,11 +450,17 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
-#: The keys of an item of ``source.flags``: a flag of one condition, one by expression, and one of the selected rows.
+#: The keys of an item of ``source.flags``: a flag of one condition, one by expression, one of the selected rows, and one of duplicates.
 _FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
 _EXPRESSION_KEYS = ("kind", "expr", "name")
 _SELECTION_KEYS = ("kind", "name", "base", "steps")
-_KIND_KEYS = {"condition": _FLAG_KEYS, "expression": _EXPRESSION_KEYS, "selection": _SELECTION_KEYS}
+_DUPLICATE_KEYS = ("kind", "columns", "labels", "name")
+_KIND_KEYS = {
+    "condition": _FLAG_KEYS,
+    "expression": _EXPRESSION_KEYS,
+    "selection": _SELECTION_KEYS,
+    "duplicate": _DUPLICATE_KEYS,
+}
 
 
 def _finite(value: object) -> bool:
@@ -478,6 +484,21 @@ def _expression_shaped(flag: dict) -> bool:
     if set(flag) != set(_EXPRESSION_KEYS):
         return False
     return all(isinstance(flag[k], str) and flag[k] for k in ("expr", "name"))
+
+
+def _labels_shaped(labels: object) -> bool:
+    """Return whether `labels` are the two values of a flag: two strings not empty."""
+    return isinstance(labels, list) and len(labels) == 2 and all(isinstance(t, str) and t for t in labels)
+
+
+def _duplicate_shaped(flag: dict) -> bool:
+    """Return whether `flag` has the shape of a flag of duplicates (Issue #538): the keys `_DUPLICATE_KEYS` alone, ``columns`` a list not empty of strings not empty, each once, ``labels`` two strings not empty, ``name`` a string not empty."""
+    if set(flag) != set(_DUPLICATE_KEYS):
+        return False
+    columns, name = flag["columns"], flag["name"]
+    if not (isinstance(columns, list) and columns and all(isinstance(c, str) and c for c in columns)):
+        return False
+    return len(set(columns)) == len(columns) and _labels_shaped(flag["labels"]) and isinstance(name, str) and bool(name)
 
 
 def _read_shaped(read: object) -> bool:
@@ -519,7 +540,8 @@ def _flag_shaped(flag: object) -> bool:
 
     A flag by expression (`_expression_shaped`, ``kind``
     ``"expression"``), one of the selected rows (`_selection_shaped`,
-    ``kind`` ``"selection"``), or an object of the keys `_FLAG_KEYS` alone:
+    ``kind`` ``"selection"``), one of duplicates (`_duplicate_shaped`,
+    ``kind`` ``"duplicate"``), or an object of the keys `_FLAG_KEYS` alone:
     ``kind`` ``"condition"``, ``column`` and ``name`` strings not empty,
     ``op`` one of `ddviz.shared.flags.OPS` with a value of its shape
     (`_condition_value_shaped`), ``labels`` two strings not empty.
@@ -530,12 +552,14 @@ def _flag_shaped(flag: object) -> bool:
         return _expression_shaped(flag)
     if flag.get("kind") == "selection":
         return _selection_shaped(flag)
+    if flag.get("kind") == "duplicate":
+        return _duplicate_shaped(flag)
     if set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
         return False
     column, name, labels = flag["column"], flag["name"], flag["labels"]
     if not (isinstance(column, str) and column and isinstance(name, str) and name):
         return False
-    if not (isinstance(labels, list) and len(labels) == 2 and all(isinstance(t, str) and t for t in labels)):
+    if not _labels_shaped(labels):
         return False
     op = flag["op"]
     return isinstance(op, str) and op in OPS and _condition_value_shaped(op, flag["value"])

@@ -307,14 +307,21 @@ EXCLUDE = "Exclude flagged rows from auto range"
 
 
 def data_item(page: Page, label: str = "Join…") -> Locator:
-    """Open `…` → `Data` and return its item `label` (`Join…`, `Flag by expression…` or `EXCLUDE`)."""
+    """Open `…` → `Data` and return its item `label` (`Join…`, `Flag by expression…`, `Flag duplicates…` or `EXCLUDE`)."""
     page.locator("#titlebar .titlebar-menu").click()
     page.locator(".titlebar-popup .titlebar-item").filter(has_text="Data").click()
     submenu = page.locator(".titlebar-popup").nth(1)
     items = submenu.locator(".titlebar-item")
-    expect(items).to_have_text([re.compile("^Join…"), re.compile("^Flag by expression…"), re.compile(f"{EXCLUDE}$")])
+    expect(items).to_have_text(
+        [
+            re.compile("^Join…"),
+            re.compile("^Flag by expression…"),
+            re.compile("^Flag duplicates…"),
+            re.compile(f"{EXCLUDE}$"),
+        ]
+    )
     # The check item comes after a separator.
-    expect(submenu.locator("> *").nth(2)).to_have_attribute("role", "separator")
+    expect(submenu.locator("> *").nth(3)).to_have_attribute("role", "separator")
     return items.filter(has_text=label)
 
 
@@ -416,6 +423,25 @@ def test_data_flag_by_expression_opens_its_dialog(menu_page: Page) -> None:
     expect(dialog).to_be_visible()
     assert popups(page) == []
     assert not page.evaluate("window.ddvizCanFlagExpression()")
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    assert calls(page) == []
+
+
+def test_data_flag_duplicates_opens_its_dialog(menu_page: Page) -> None:
+    """`Data → Flag duplicates…` (no shortcut) opens its dialog with an empty row, and is disabled while a dialog is open (Issue #538)."""
+    page = menu_page
+    page.wait_for_function("window.ddvizCanFlagDuplicates()")
+    item = data_item(page, "Flag duplicates…")
+    expect(item.locator(".titlebar-shortcut")).to_have_count(0)
+    expect(item).to_be_enabled()
+    item.click()
+    dialog = page.locator("#duplicate-flag")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".join-key-input")).to_have_value("")
+    assert popups(page) == []
+    assert not page.evaluate("window.ddvizCanFlagDuplicates()")
+    page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert calls(page) == []

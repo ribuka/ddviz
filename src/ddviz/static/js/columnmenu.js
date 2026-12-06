@@ -2,9 +2,9 @@
 // add the column to the filter pane or to a role of the graph builder,
 // without dragging it there. Ten items, always in this order; one that
 // cannot be done stays in its place, disabled, with the reason as its tip.
-// Below a separator, two more of the flag columns (flagdialog.js), always
-// shown as well: `Create flag…` of a numeric column that is not temporal,
-// and `Delete flag` of a flag column.
+// Below a separator, three more of the flag columns (flagdialog.js), always
+// shown as well: `Create flag…` and `Flag duplicates…` of a column that is
+// no flag, and `Delete flag` of a flag column.
 // Overwrite on X or Y replaces the axis there when there is one; with two
 // or more, it opens a submenu of the axes in their order (`1. name`), and
 // the one picked is replaced in its place. Append puts the column after the
@@ -62,9 +62,10 @@ export function closeColumnMenuIfGone(names) {
   if (target !== null && !names.includes(target)) closeColumnMenu();
 }
 
-// Returns the reasons `Create flag…` and `Delete flag` cannot be done for
-// `column` (`{numeric, temporal, flag}`) while `busy` (`{plotting,
-// converting}`): `{create, remove}`, each empty when it can.
+// Returns the reasons `Create flag…`, `Flag duplicates…` and `Delete flag`
+// cannot be done for `column` (`{numeric, temporal, flag}`) while `busy`
+// (`{plotting, converting}`): `{create, duplicate, remove}`, each empty
+// when it can.
 export function flagRefusals(column, busy) {
   const create = [];
   if (column.flag) create.push(FLAG);
@@ -73,7 +74,7 @@ export function flagRefusals(column, busy) {
   if (!column.flag) remove.push(NOT_FLAG);
   if (busy.plotting) remove.push(PLOTTING);
   if (busy.converting) remove.push(CONVERTING);
-  return { create, remove };
+  return { create, duplicate: [...create], remove };
 }
 
 // Returns the item `text` of the menu, which calls `pick` after the menu
@@ -95,8 +96,8 @@ function flagItem(text, reasons, pick) {
 // Opens the menu of `column` (`{name, numeric, temporal, flag, placed}`,
 // where `placed()` is called when it is placed) at the pointer of `event`.
 // `builder` is the graph builder, `filters` the filter pane, `flags` the
-// flag columns' actions: `busy()` (`{plotting, converting}`), `create(name)`
-// and `remove(name)`.
+// flag columns' actions: `busy()` (`{plotting, converting}`), `create(column)`,
+// `duplicate(column)` and `remove(name)`.
 export function openColumnMenu(event, column, builder, filters, flags) {
   const menu = document.createElement("div");
   menu.className = "scale-menu column-menu";
@@ -145,6 +146,7 @@ export function openColumnMenu(event, column, builder, filters, flags) {
   menu.append(
     menuSeparator(),
     flagItem("Create flag…", refusals.create, () => flags.create(column)),
+    flagItem("Flag duplicates…", refusals.duplicate, () => flags.duplicate(column)),
     flagItem("Delete flag", refusals.remove, () => flags.remove(column.name)),
   );
   popup.open(menu, event);

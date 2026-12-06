@@ -1,4 +1,4 @@
-"""The flag columns: a column cut by one condition, named and valued by it, and the keys of the parts of every flag (Issue #387, #403, #404, #464).
+"""The flag columns: a column cut by one condition, named and valued by it, and the keys of the parts of every flag (Issue #387, #403, #404, #464, #538).
 
 A flag column holds, per row, a text for the rows the condition holds of
 (``>= 10``) and another for the others (``< 10``), and null where the value
@@ -10,7 +10,8 @@ milliseconds, seconds for a duration). The default name is
 ``<column>_<op>_<v>`` (``Temperature_ge_10``), the default texts the
 condition and its opposite; the page writes them alike (``flagtexts.js``).
 The parts of each kind of flag are named by its definition and the parts it
-reads (`flag_part_key`, `expression_part_key`, `selection_part_key`).
+reads (`flag_part_key`, `expression_part_key`, `selection_part_key`,
+`duplicate_part_key`).
 """
 
 from __future__ import annotations
@@ -241,3 +242,24 @@ def selection_part_key(base: str, steps: list[tuple[str, dict, dict[str, str]]])
     """
     painted = [[label, spec, keys] for label, spec, keys in steps]
     return f"String\0selection:{json.dumps(base)}\0{json.dumps(painted, sort_keys=True)}"
+
+
+def duplicate_part_key(labels: tuple[str, str], sources: list[tuple[str, str]]) -> str:
+    """Return what names the parts of a flag of duplicates besides its name (Issue #538).
+
+    Parameters
+    ----------
+    labels : tuple of str
+        The value of the rows duplicated, then that of the others.
+    sources : list of tuple of str
+        Per column chosen, in the order chosen, its name and what names its
+        parts besides its name: the key of a column of the files is its type
+        alone, which two columns may share.
+
+    Returns
+    -------
+    str
+        The key: a flag of the same values over the same columns and parts
+        takes the same parts.
+    """
+    return f"String\0duplicate:{json.dumps(list(labels))}\0{json.dumps([list(s) for s in sources])}"

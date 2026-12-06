@@ -21,7 +21,10 @@
 // `window.ddvizChooseJoin`. `Data → Flag by expression…` (Ctrl+Shift+J,
 // which the page takes) is enabled on "graph" while the page can open its
 // dialog (`window.ddvizCanFlagExpression`), which it opens
-// (`window.ddvizOpenFlagExpression`). `Data → Exclude flagged rows from
+// (`window.ddvizOpenFlagExpression`). `Data → Flag duplicates…` (no
+// shortcut) is enabled alike (`window.ddvizCanFlagDuplicates`) and opens
+// the dialog of a flag of duplicates (`window.ddvizOpenFlagDuplicates`).
+// `Data → Exclude flagged rows from
 // auto range`, after a separator, is a check item enabled on "graph": it
 // shows whether the page leaves the flagged rows out of the automatic ranges
 // (`window.ddvizRangeExclude` of app.js) and switches it
@@ -67,6 +70,7 @@
       items: [
         { command: "join", label: "Join…", shortcut: "Ctrl+J" },
         { command: "flag-expression", label: "Flag by expression…", shortcut: "Ctrl+Shift+J" },
+        { command: "flag-duplicates", label: "Flag duplicates…" },
         { separator: true },
         { command: "range-exclude", label: "Exclude flagged rows from auto range", checked: () => Boolean(window.ddvizRangeExclude?.()) },
       ],
@@ -102,6 +106,7 @@
     if (command === "save-draw-file") return screen === "graph" && Boolean(window.ddvizCanSaveDrawFile?.());
     if (command === "join") return screen === "graph" && Boolean(window.ddvizCanJoin?.());
     if (command === "flag-expression") return screen === "graph" && Boolean(window.ddvizCanFlagExpression?.());
+    if (command === "flag-duplicates") return screen === "graph" && Boolean(window.ddvizCanFlagDuplicates?.());
     if (command === "range-exclude") return screen === "graph" && Boolean(window.ddvizToggleRangeExclude);
     if (command === "preferences") return screen === "graph" || screen === "chooser";
     return true;
@@ -286,6 +291,7 @@
   const PAGE_COMMANDS = {
     join: () => window.ddvizOpenJoin(),
     "flag-expression": () => window.ddvizOpenFlagExpression(),
+    "flag-duplicates": () => window.ddvizOpenFlagDuplicates(),
   };
 
   async function run(command) {

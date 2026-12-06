@@ -122,9 +122,11 @@ export function flagBody({ column, op, value, labels = null, name = null }) {
 
 // Returns the title of the mark of a flag column defined by `flag` (of
 // `/api/columns`' `flags`): `フラグ：<column> <held>`, `式：<expr>` for one
-// by expression, or `範囲選択（<steps> 回）` for one of the selected rows.
+// by expression, `範囲選択（<steps> 回）` for one of the selected rows, or
+// `重複：<column>, <column>, …` for one of duplicates.
 export function flagTitle(flag) {
   if (flag.kind === "expression") return `式：${flag.expr}`;
   if (flag.kind === "selection") return `範囲選択（${flag.labels.length} 回）`;
+  if (flag.kind === "duplicate") return `重複：${flag.columns.join(", ")}`;
   return `フラグ：${flag.column} ${flag.labels[0]}`;
 }

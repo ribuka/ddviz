@@ -27,8 +27,8 @@ ITEMS = [
     "Add to Facet row",
     "Add to Wrap",
 ]
-# Below a separator, the items of the flag columns (Issue #387).
-FLAG_ITEMS = ["Create flag…", "Delete flag"]
+# Below a separator, the items of the flag columns (Issue #387, #538).
+FLAG_ITEMS = ["Create flag…", "Flag duplicates…", "Delete flag"]
 
 
 # Two names longer than the window is wide, told apart by their ends.
@@ -349,20 +349,20 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
 
 
 def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Page) -> None:
-    """`Create flag…` is of any column but a flag (Issue #403), `Delete flag` of a flag column; off, each tells why."""
+    """`Create flag…` and `Flag duplicates…` are of any column but a flag (Issue #403, #538), `Delete flag` of a flag column; off, each tells why."""
     page = app_page
     errors = watch_errors(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     reasons = {}
     for column in ("p1", "day", "kind"):
         menu = open_menu(page, column)
-        expect(menu.locator(".scale-menu-item")).to_have_count(len(ITEMS) + 2)
+        expect(menu.locator(".scale-menu-item")).to_have_count(len(ITEMS) + len(FLAG_ITEMS))
         reasons[column] = [item(page, text).get_attribute("title") for text in FLAG_ITEMS]
         page.keyboard.press("Escape")
     assert reasons == {
-        "p1": ["", "フラグ列だけ"],
-        "day": ["", "フラグ列だけ"],
-        "kind": ["", "フラグ列だけ"],
+        "p1": ["", "", "フラグ列だけ"],
+        "day": ["", "", "フラグ列だけ"],
+        "kind": ["", "", "フラグ列だけ"],
     }
     open_menu(page, "p1")
     expect(item(page, "Create flag…")).to_be_enabled()
@@ -375,5 +375,7 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
     open_menu(page, "p1_ge_0")
     expect(item(page, "Create flag…")).to_be_disabled()
     expect(item(page, "Create flag…")).to_have_attribute("title", "フラグ列は対象外")
+    expect(item(page, "Flag duplicates…")).to_be_disabled()
+    expect(item(page, "Flag duplicates…")).to_have_attribute("title", "フラグ列は対象外")
     expect(item(page, "Delete flag")).to_be_enabled()
     assert errors == []

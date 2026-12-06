@@ -323,10 +323,15 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 }
 
 // Returns the request that makes the flag `flag` of a file of the drawing
-// settings: `[url, body]`, one by expression its expression and name,
-// another its condition, values and name.
+// settings: `[url, body]`, one by expression its expression and name, one
+// of duplicates its columns, values and name, another its condition,
+// values and name.
 function flagRequest(flag) {
   if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr, name: flag.name })];
+  if (flag.kind === "duplicate") {
+    const { columns, labels, name } = flag;
+    return ["/api/flags/duplicate", JSON.stringify({ columns, labels, name })];
+  }
   if (flag.kind === "selection") {
     const { name, base, steps } = flag;
     return ["/api/flags/selection/restore", JSON.stringify({ name, base, steps })];
@@ -337,9 +342,11 @@ function flagRequest(flag) {
 
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
 // `[{kind, column, op, value, labels, name}]`, `[{kind, expr, name}]` by
-// expression and `[{kind, name, base, steps}]` of the selected rows) in
-// their order (`POST /api/flags`, `POST /api/flags/expression`, `POST
-// /api/flags/selection/restore`), under their names, and returns those refused,
+// expression, `[{kind, name, base, steps}]` of the selected rows and
+// `[{kind, columns, labels, name}]` of duplicates) in their order (`POST
+// /api/flags`, `POST /api/flags/expression`, `POST
+// /api/flags/selection/restore`, `POST /api/flags/duplicate`), under their
+// names, and returns those refused,
 // `[{name, detail}]`: one the server has already (the page loaded again) is
 // not refused.
 export async function createFlags(flags) {
