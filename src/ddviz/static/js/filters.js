@@ -316,7 +316,7 @@ export class FilterPane {
     this.body = root.querySelector(".filter-body") ?? this.list;
     this.head = root.querySelector(".filter-summary");
     // The dashed "Drop a column to filter": shown only while no card is
-    // there (render). The whole pane takes a drop either way (attachDrop).
+    // there (render). The whole pane takes a drop either way (acceptDrop).
     this.drop = root.querySelector(".filter-drop");
     this.up = root.querySelector(".filter-up");
     this.down = root.querySelector(".filter-down");
@@ -358,7 +358,9 @@ export class FilterPane {
       this.step(this.state === "collapsed" ? 1 : -1);
     });
     this.attachResize(root.querySelector(".filter-resize"));
-    this.attachDrop();
+    this.acceptDrop(root);
+    // A drag ended over the pane (Escape) leaves no reason behind.
+    document.addEventListener("dragend", () => showDropReason(null));
     this.setState("open");
     this.render();
   }
@@ -412,38 +414,38 @@ export class FilterPane {
   }
 
   // A column from the list, or a placed one (a chip, which stays placed),
-  // dropped on the pane gets a card. One that has a card already is refused,
-  // and the status bar says so while it is over the pane.
-  attachDrop() {
-    this.root.addEventListener("dragover", (event) => {
+  // dropped on `target` (the pane, or another element that adds to it) gets
+  // a card. One that has a card already is refused, and the status bar says
+  // so while it is over `target`; `target` has the class `over` while it
+  // would take the drop.
+  acceptDrop(target) {
+    target.addEventListener("dragover", (event) => {
       const column = draggedColumn();
       if (!column) return;
       event.preventDefault();
       event.stopPropagation();
       const known = this.cards.some((c) => c.name === column.name);
       event.dataTransfer.dropEffect = known ? "none" : "copy";
-      this.root.classList.toggle("over", !known);
+      target.classList.toggle("over", !known);
       showDropReason(known ? `${column.name} はフィルタにある` : null);
     });
-    this.root.addEventListener("dragleave", (event) => {
-      if (this.root.contains(event.relatedTarget)) return;
-      this.root.classList.remove("over");
+    target.addEventListener("dragleave", (event) => {
+      if (target.contains(event.relatedTarget)) return;
+      target.classList.remove("over");
       showDropReason(null);
     });
-    this.root.addEventListener("drop", (event) => {
+    target.addEventListener("drop", (event) => {
       const column = draggedColumn();
       if (!column) return;
       event.preventDefault();
       event.stopPropagation();
-      this.root.classList.remove("over");
+      target.classList.remove("over");
       showDropReason(null);
       document.dispatchEvent(new Event("dragend"));
       if (this.cards.some((c) => c.name === column.name)) return;
       this.add(column);
       column.placed?.();
     });
-    // A drag ended over the pane (Escape) leaves no reason behind.
-    document.addEventListener("dragend", () => showDropReason(null));
   }
 
   // Forgets the card of the column `name` added before (`known`): a column
