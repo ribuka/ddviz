@@ -30,9 +30,9 @@ BUNDLED_FILES = ROOT / "build" / "bundled-files.json"
 #: The license documents of the distributions whose metadata has none, one
 #: folder per distribution, named by its normalized name.
 EXTRA_LICENSES = Path(__file__).resolve().parent / "extra-licenses"
-#: The distributions that need no license here, by normalized name: ddviz and
-#: polars-helpers, by the same author.
-EXCLUDED = frozenset({"ddviz", "polars-helpers"})
+#: The distributions that need no license here, by normalized name: ddviz,
+#: polars-helpers and awesome-datatable, by the same author.
+EXCLUDED = frozenset({"ddviz", "polars-helpers", "awesome-datatable"})
 #: The names (lower case) of the license documents next to ``METADATA``,
 #: taken when the metadata has no ``licenses`` folder.
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "authors")
