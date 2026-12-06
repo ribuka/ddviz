@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import math
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import polars as pl
@@ -551,3 +552,169 @@ def test_the_allow_list_is_listed_as_it_is_checked(
     assert "mean" in found["refused"][0]["names"]
     assert "over" in found["refused"][1]["names"]
     assert "rolling_*" in found["refused"][1]["names"]
+
+
+# ---- the type of a flag by expression (Issue #534) ----
+
+
+@pytest.fixture
+def typed(tmp_path: Path) -> Path:
+    """Return a folder of 2 files, 5 rows, with a column of each type a flag by expression can keep."""
+    root = tmp_path / "typed"
+    schema = {
+        "a": pl.Int64,
+        "x": pl.Float64,
+        "t": pl.Datetime("us"),
+        "t0": pl.Datetime("us"),
+        "z": pl.Datetime("ms", "Asia/Tokyo"),
+        "q": pl.Int8,
+        "d": pl.Date,
+        "h": pl.Time,
+        "du": pl.Duration("us"),
+    }
+    files = [
+        {
+            "a": [1, None, 3],
+            "x": [1.5, math.nan, None],
+            "t": [datetime(2026, 3, 31, 12), None, datetime(2026, 11, 2)],  # noqa: DTZ001 - a column without a zone
+            "t0": [datetime(2026, 3, 30), datetime(2026, 1, 1), None],  # noqa: DTZ001
+            "z": [datetime(2026, 1, 1, 23), None, datetime(2026, 7, 1)],  # noqa: DTZ001 - given its zone by the schema
+        },
+        {
+            "a": [-4, 5],
+            "x": [math.inf, -2.0],
+            "t": [datetime(2026, 12, 31, 23, 59), datetime(2026, 5, 5)],  # noqa: DTZ001
+            "t0": [datetime(2026, 12, 31), datetime(2026, 5, 6)],  # noqa: DTZ001
+            "z": [datetime(2026, 2, 28, 15), datetime(2026, 12, 31, 20)],  # noqa: DTZ001
+        },
+    ]
+    for name, values in zip(("a.parquet", "b.parquet"), files, strict=True):
+        frame = pl.DataFrame(values, schema={c: schema[c] for c in values})
+        frame = frame.with_columns(
+            q=pl.col("t").dt.quarter(), d=pl.col("t").dt.date(), h=pl.col("t").dt.time(), du=pl.col("t") - pl.col("t0")
+        )
+        write_parquet_file(root / name, frame.select(list(schema)))
+    return root
+
+
+# The expression and the input's column of the type it keeps; None for a string.
+TYPED = [
+    ('pl.col("a") * 2', "a"),
+    ('pl.col("x") / 2', "x"),
+    ('pl.col("x") * 0', "x"),
+    ('pl.col("t").dt.quarter()', "q"),
+    ('pl.col("t").dt.offset_by("1d")', "t"),
+    ('pl.col("z").dt.offset_by("1d")', "z"),
+    ('pl.col("t").dt.date()', "d"),
+    ('pl.col("t").dt.time()', "h"),
+    ('(pl.col("t") - pl.col("t0"))', "du"),
+    ('(pl.col("a") > 2)', None),
+    ('pl.when(pl.col("x") > 1).then(pl.lit("hot")).otherwise(pl.lit("cold"))', None),
+    ('pl.col("a").cast(pl.String).str.split("0").list.get(1)', None),
+    ('pl.when(pl.col("a") > 0).then(pl.lit(None))', None),
+]
+TYPE_KEYS = ("dtype", "numeric", "temporal", "joined", "flag")
+
+
+def test_a_flag_by_expression_is_listed_of_the_type_it_keeps(
+    serve: Callable[..., AbstractContextManager[TestClient]], typed: Path
+) -> None:
+    """A flag of a number or temporal result is listed as a column of the input of its type, a flag still; any other as a string (Issue #534)."""
+    with serve([typed]) as client:
+        for i, (expr, _) in enumerate(TYPED):
+            response = client.post("/api/flags/expression", json={"expr": expr, "name": f"f{i}"})
+            assert response.status_code == 200, response.text
+        listed = _listed(client)
+        string = {"dtype": "String", "numeric": False, "temporal": None, "joined": False, "flag": True}
+        for i, (expr, column) in enumerate(TYPED):
+            found = {k: listed[f"f{i}"][k] for k in TYPE_KEYS}
+            expected = string if column is None else {**{k: listed[column][k] for k in TYPE_KEYS}, "flag": True}
+            assert found == expected, expr
+        assert {k: listed["f0"][k] for k in TYPE_KEYS[:3]} == {"dtype": "Int64", "numeric": True, "temporal": None}
+        assert listed["f4"]["temporal"] == "datetime"
+
+
+def test_the_numbers_of_a_flag_by_expression_show_in_the_table(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The table shows a flag of a number result as numbers, its floats' NaN taken for null, inf kept (Issue #534)."""
+    with serve([data]) as client:
+        for expr, name in (('pl.col("n") * 2', "n2"), ('pl.col("t") / 2', "t2")):
+            response = client.post("/api/flags/expression", json={"expr": expr, "name": name})
+            assert response.status_code == 200, response.text
+        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["n2"] == [10, 20, 30, None, 2, 4, 6]
+        # inf as the input's float column shows it; NaN is null.
+        assert values["t2"] == [2.5, 5.0, 7.5, None, None, *values["t"][5:]]
+
+
+def _renamed(body: dict, names: dict[str, str]) -> dict:
+    """Return a response body without its task number and times, the flags' names (in labels too) as the columns they copy."""
+    text = json.dumps(body)
+    for flag, column in names.items():
+        text = text.replace(flag, column)
+    found = json.loads(text)
+    found["meta"] = {k: v for k, v in found["meta"].items() if k != "task" and not k.endswith("_seconds")}
+    return found
+
+
+def _drawn_and_hovered(client: TestClient, given: dict) -> dict:
+    """Draw ``given["encoding"]`` with the rest of `given`; return the body with the hover at the middle of the first panel."""
+    body = plot_body(client, **given)
+    at = {"task": body["meta"]["task"], "panel": 0, "fx": 0.5, "fy": 0.5, "sx": 1, "sy": 1}
+    return {**body, "hover": client.get("/api/hover", params=at).json()}
+
+
+#: Flags by expression that copy a column of `data`, of its type: an Int64 and a Date.
+COPIES = {"n_copy": ('pl.col("n") + 0', "n"), "day_copy": ('pl.col("day").dt.offset_by("0d")', "day")}
+#: Encodings drawn with a column of `data` and with its copy, with options of the request (Issue #534).
+ROLES = [
+    ({**XY, "color": "n"}, {}),
+    ({**XY, "color": "n"}, {"color_bins": {"n": 3, "by": "rows"}}),
+    ({**XY, "color": "day"}, {}),
+    ({**XY, "symbol": "n"}, {}),
+    ({**XY, "col": "n"}, {}),
+    ({**XY, "wrap": "day"}, {}),
+    ({"x": ["n"], "y": ["y"]}, {}),
+    ({"x": ["n"], "y": ["y"]}, {"axis_scales": {"x": {"n": "log"}, "y": {"y": "linear"}}}),
+    ({"x": ["n"], "y": ["y"]}, {"ref_stats": {"n": {"moments": True, "quantiles": [50], "sigma": 1}}}),
+    ({"x": ["day"], "y": ["x"]}, {}),
+    ({"x": ["n"], "y": ["y"], "elements": ["points", "box"]}, {}),
+    ({"x": ["n"], "y": ["y"], "elements": ["points", "smooth"]}, {}),
+    ({"x": ["day"], "y": ["y"], "elements": ["points", "line"]}, {}),
+    ({"x": ["n"], "y": [], "elements": ["hist"]}, {}),
+]
+
+
+@pytest.mark.parametrize(("encoding", "options"), ROLES, ids=[str(i) for i in range(len(ROLES))])
+def test_a_flag_by_expression_copying_a_column_draws_as_it(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, encoding: dict, options: dict
+) -> None:
+    """A flag by expression of numbers or dates draws (Color with its bins, Symbol, Facet, Wrap, axes, a log axis, reference lines, box plots, smoothing, lines, histograms), filters by a range and hovers as the column of the input of its values and type (Issue #534)."""
+    names = {flag: column for flag, (_, column) in COPIES.items()}
+    with serve([data]) as client:
+        for flag, (expr, _) in COPIES.items():
+            response = client.post("/api/flags/expression", json={"expr": expr, "name": flag})
+            assert response.status_code == 200, response.text
+        given = {"encoding": encoding, "filters": [{"column": "n", "range": [2, 12]}], **options}
+        # ``n`` of the color bins is their number.
+        copied = {
+            k: v if k == "color_bins" else json.loads(json.dumps(v).replace('"n"', '"n_copy"').replace('"day"', '"day_copy"'))
+            for k, v in given.items()
+        }
+        drawn = [_drawn_and_hovered(client, body) for body in (copied, given)]
+        assert _renamed(drawn[0], names) == _renamed(drawn[1], names)
+
+
+@pytest.mark.parametrize("flag", list(COPIES))
+def test_a_flag_by_expression_copying_a_column_is_summarized_as_it(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, flag: str
+) -> None:
+    """The filter card's summary of a flag by expression of numbers or dates is that of the column of its values and type (Issue #534)."""
+    expr, column = COPIES[flag]
+    with serve([data]) as client:
+        response = client.post("/api/flags/expression", json={"expr": expr, "name": flag})
+        assert response.status_code == 200, response.text
+        summaries = [client.get("/api/summary", params={"column": c}).json() for c in (flag, column)]
+        assert json.loads(json.dumps(summaries[0]).replace(flag, column)) == summaries[1]
+        assert summaries[1]["numeric"] is True

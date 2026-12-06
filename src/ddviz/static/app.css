@@ -3363,6 +3363,10 @@ html.desktop #toasts {
   font-size: 12px;
 }
 
+.flag-help-note {
+  margin: 4px 0;
+}
+
 .flag-help-title {
   margin: 8px 0 2px;
   font-size: 12px;

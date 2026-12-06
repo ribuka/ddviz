@@ -274,3 +274,32 @@ def test_a_step_reading_a_flag_made_later_is_made_again_first(
             made = client.post("/api/flags/selection/restore", json={k: flag[k] for k in ("name", "base", "steps")})
             assert made.json() == {"name": flag["name"]}, made.text
         assert {c: _values(client, c) for c in ("selection", "b")} == values
+
+
+def test_a_flag_by_expression_a_step_read_is_made_again_of_its_type(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """A flag by expression of numbers a step read is made again with the type of its values: its parts are those the flag wrote, none written anew; one reading a column the input lacks is refused (Issue #534)."""
+    with serve([data]) as client:
+        made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+        assert made.status_code == 200, made.text
+        _select(client, {"x": ["x2"], "y": ["y"]}, [3.5, 8.5])
+        _paint(client)
+        values = _values(client, "selection")
+        assert values == _expected(("selected", range(2, 5)))
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["selection"]}).json()
+        (flag,) = [f for f in saved["source"]["flags"] if f["name"] == "selection"]
+        assert flag["steps"][0]["refs"] == {"x2": {"kind": "expression", "expr": 'pl.col("x") * 2'}}
+        for name in ("selection", "x2"):
+            assert client.post("/api/flags/delete", json={"name": name}).status_code == 200
+        parts = set((tmp_path / "cache").rglob("c*.parquet"))
+        restore = {k: flag[k] for k in ("name", "base", "steps")}
+        gone = {**flag["steps"][0], "refs": {"x2": {"kind": "expression", "expr": 'pl.col("zz") * 2'}}}
+        assert _refused(client, "/api/flags/selection/restore", {**restore, "steps": [gone]}) == (
+            400,
+            "範囲選択のフラグ selection の元の列がありません：zz",
+        )
+        assert client.post("/api/flags/selection/restore", json=restore).json() == {"name": "selection"}
+        assert set((tmp_path / "cache").rglob("c*.parquet")) == parts
+        _drop_parts(tmp_path)
+        assert _values(client, "selection") == values

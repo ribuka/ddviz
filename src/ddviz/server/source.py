@@ -278,7 +278,7 @@ class Source:
     def _flag_key(self, flag: Flag | ExpressionFlag | SelectionFlag) -> str:
         """Return what names a flag's parts besides its name, from the keys of the columns it reads."""
         if isinstance(flag, ExpressionFlag):
-            return expression_part_key(flag.expr, [self._key(c) for c in flag.columns])
+            return expression_part_key(flag.expr, flag.dtype, [self._key(c) for c in flag.columns])
         if isinstance(flag, SelectionFlag):
             return selection_part_key(flag.base, [(s.label, s.spec, s.keys) for s in flag.steps])
         return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
@@ -1200,10 +1200,10 @@ class Source:
         return schemas, texts
 
     async def _expression_problem(self, expr: str, name: str) -> tuple[ExpressionFlag | None, dict | None]:
-        """Return a new flag by expression, or what is wrong with it: ``{"message", "start", "end"}``.
+        """Return a new flag by expression with the type of its values, or what is wrong with it: ``{"message", "start", "end"}``.
 
         The text is read and checked here (`read_expression_flag`); its
-        types, in the check pool against the columns' types, reading no row.
+        types, in the check pool (`_typed`).
         """
         schema = {c["name"]: c for c in await self.schema()}
         try:
@@ -1211,13 +1211,30 @@ class Source:
         except ExpressionError as error:
             where = [None if p is None else {"line": p.line, "column": p.column} for p in (error.start, error.end)]
             return None, {"message": error.message, "start": where[0], "end": where[1]}
-        task = FlagCheckTask(expr, *self._type_sources(flag.columns))
+        typed, message = await self._typed(flag)
+        if message is not None:
+            return None, {"message": message, "start": None, "end": None}
+        return typed, None
+
+    async def _typed(self, flag: ExpressionFlag) -> tuple[ExpressionFlag | None, str | None]:
+        """Return a flag by expression with the type of its values, or polars' refusal of its types (Issue #534).
+
+        Checked in the check pool against the types of the columns it reads,
+        reading no row (`FlagCheckTask`); those must be columns of the input
+        or of a join.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``cancelled`` when a newer check killed this one.
+        """
+        task = FlagCheckTask(flag.expr, *self._type_sources(flag.columns))
         end = await self._broker.run(task, "check")
         ensure_done(end)
         found = end.take()
         if not found["ok"]:
-            return None, {"message": found["message"], "start": None, "end": None}
-        return flag, None
+            return None, found["message"]
+        return flag.typed(found), None
 
     async def check_expression_flag(self, expr: str, name: str) -> dict:
         """Return whether a flag by expression can be made (``POST /api/flags/check``, Issue #404).
@@ -1407,14 +1424,14 @@ class Source:
         if self.converting:
             raise HTTPException(409, "converting")
         named, before = selection_flag_name(name, self.flags, list(schema))
-        flag = self._restored(named, base, steps, schema)
+        flag = await self._restored(named, base, steps, schema)
         self._refuse_same(flag)
         if before is not None:
             raise HTTPException(400, f"既にある列名です：{named}（範囲選択のフラグにだけ塗り重ねられます）")
         await self._paint(flag, None)
         return flag.name
 
-    def _restored(self, name: str, base: str, steps: list[dict], schema: dict[str, dict]) -> SelectionFlag:
+    async def _restored(self, name: str, base: str, steps: list[dict], schema: dict[str, dict]) -> SelectionFlag:
         """Return the flag of the selected rows `name` of a definition (`SelectionFlag.definition`), the flags its steps read made from theirs.
 
         Raises
@@ -1429,29 +1446,44 @@ class Source:
             flag = SelectionFlag(name, other, ())
             for i, step in enumerate(steps):
                 label = first if i == 0 else check_label(step["label"])
-                refs = {c: self._restored_read(c, d, schema) for c, d in step["refs"].items()}
+                refs = {c: await self._restored_read(c, d, schema, name) for c, d in step["refs"].items()}
                 flag = flag.painted(self._step(label, read_step_spec(step["spec"]), name, refs, i == 0))
         except (KeyError, TypeError, AttributeError) as error:
             raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{error!r}") from error
         return flag
 
-    def _restored_read(self, name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag | SelectionFlag:
-        """Return the flag `name` a step read, made from its definition.
+    async def _restored_read(
+        self, name: str, definition: dict, schema: dict[str, dict], reader: str
+    ) -> Flag | ExpressionFlag | SelectionFlag:
+        """Return the flag `name` a step of the flag of the selected rows `reader` read, made from its definition; one by expression with the type of its values (`_typed`).
 
         Raises
         ------
         fastapi.HTTPException
             400 ``範囲選択のフラグの定義を読めません：<name>：<reason>`` for
-            one that cannot be made.
+            one that cannot be made, polars' refusal of the types of an
+            expression included; ``範囲選択のフラグ <reader> の元の列がありません：<column>``
+            for a column an expression reads that the input lacks, or a
+            flag column; 409 ``cancelled`` when a newer check of types
+            killed that of an expression.
         """
         try:
             if definition["kind"] == "selection":
-                return self._restored(name, definition["base"], definition["steps"], schema)
-            return read_definition(name, definition, schema)
+                return await self._restored(name, definition["base"], definition["steps"], schema)
+            flag = read_definition(name, definition, schema)
         except HTTPException as error:
             if error.detail.startswith("範囲選択のフラグの定義を読めません："):
                 raise
             raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{error.detail}") from error
+        if not isinstance(flag, ExpressionFlag):
+            return flag
+        for column in flag.columns:
+            if column not in self._dtypes or self._flag(column) is not None:
+                raise HTTPException(400, f"範囲選択のフラグ {reader} の元の列がありません：{column}")
+        typed, message = await self._typed(flag)
+        if message is not None:
+            raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{message}")
+        return typed
 
     def _refuse_same(self, flag: SelectionFlag) -> None:
         """Refuse a new flag of the selected rows of the definition of another (`ddviz.server.flags.SAME_FLAG`)."""
@@ -1476,10 +1508,13 @@ class Source:
         self._indexes.pop(flag.name, None)
 
     def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag) -> None:
-        """Add a flag column after the others: a string, of the categorical columns."""
+        """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
         self.flags.append(flag)
-        self._dtypes[flag.name] = "String"
-        added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
+        if isinstance(flag, ExpressionFlag):
+            added = {"name": flag.name, "dtype": flag.dtype, "numeric": flag.numeric, "temporal": flag.temporal}
+        else:
+            added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
+        self._dtypes[flag.name] = added["dtype"]
         # A new list, as `_add_join` makes.
         self._schema = [*self._schema, {**added, "joined": False, "flag": True}]
 
