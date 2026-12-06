@@ -12,7 +12,7 @@ import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } fro
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
 import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
-import { attachmentName, droppedText, reconcile, referencedColumns } from "./drawfile.js";
+import { droppedText, reconcile, referencedColumns } from "./drawfile.js";
 import { ElementBar } from "./elements.js";
 import { Favorites, FavoritesMenu } from "./favorites.js";
 import {
@@ -2191,25 +2191,6 @@ async function drawFileResponse() {
   return response;
 }
 
-// Downloads the file of the drawing settings, in a browser (the favorites'
-// pull-down).
-async function downloadDrawFile() {
-  try {
-    const response = await drawFileResponse();
-    const name = attachmentName(response.headers.get("Content-Disposition"), "ddviz.ddviz.json");
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (error) {
-    toasts.show(`描画設定を保存できませんでした：${error.message}`);
-  }
-}
-
 // The window's `File → 描画設定を保存…` (`titlebar.js`): whether it is
 // enabled, the file's content to save (null when it cannot be saved now),
 // and the result of the save, `{saved}`, `{error}` or null when the dialog
@@ -2832,33 +2813,34 @@ try {
 builder.commit();
 emptySettings = captureSettings();
 if (!initialDraw) record(captureSettings());
-undoControls = undoButtons(undo, redo);
 attachUndoKeys(undo, redo);
-favoritesMenu = new FavoritesMenu({
-  favorites,
-  // As saved: a step applied without the flag columns removed shows without them.
-  shown: () => (settingsHistory.index < 0 ? null : shownSettings()),
-  canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
-  capture: () => {
-    let image = null;
-    try {
-      image = thumbnail(captureScene({ gd, meta: current, layers, legend }), window.devicePixelRatio || 1).canvas;
-    } catch (error) {
-      console.error(error);
-    }
-    return { settings: shownSettings(), thumbnail: image };
-  },
-  // A favorite recalled while a plot is in flight replaces it, as an edit
-  // by hand does: the newer request supersedes the older.
-  apply: (settings) => applySettings(withoutDeleted(settings)),
-  blocked: () => !converting.hidden,
-  // A browser has no app menu: the pull-down saves the file of the drawing
-  // settings instead (`File` in the window's).
-  saveFile: document.documentElement.classList.contains("desktop")
-    ? null
-    : { enabled: canSaveDrawFile, run: downloadDrawFile },
-});
-favoritesMenu.placeAfter(undoControls.redo);
+// The buttons of undo and redo and of the favorites are in the window's
+// title bar; a browser has none, and neither favorites nor the file of the
+// drawing settings, which the window's menu saves (Issue #521).
+const titlebarMenu = document.querySelector("#titlebar .titlebar-menu");
+if (titlebarMenu) {
+  undoControls = undoButtons(titlebarMenu, undo, redo);
+  favoritesMenu = new FavoritesMenu({
+    favorites,
+    // As saved: a step applied without the flag columns removed shows without them.
+    shown: () => (settingsHistory.index < 0 ? null : shownSettings()),
+    canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
+    capture: () => {
+      let image = null;
+      try {
+        image = thumbnail(captureScene({ gd, meta: current, layers, legend }), window.devicePixelRatio || 1).canvas;
+      } catch (error) {
+        console.error(error);
+      }
+      return { settings: shownSettings(), thumbnail: image };
+    },
+    // A favorite recalled while a plot is in flight replaces it, as an edit
+    // by hand does: the newer request supersedes the older.
+    apply: (settings) => applySettings(withoutDeleted(settings)),
+    blocked: () => !converting.hidden,
+  });
+  favoritesMenu.placeAfter(undoControls.redo);
+}
 showUndo();
 // The overlay of a conversion turns the buttons and keys off while shown.
 new MutationObserver(showUndo).observe(converting, { attributes: true, attributeFilter: ["hidden"] });

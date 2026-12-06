@@ -23,7 +23,7 @@ from tests.e2e.conftest import TOKEN, make_app, served
 from tests.e2e.test_app_menu import FAKE_API, GEOMETRY, open_item, popups
 from tests.e2e.test_column_menu import item as column_item
 from tests.e2e.test_column_menu import open_menu as open_column_menu
-from tests.e2e.test_favorites import menu, open_menu, set_line
+from tests.e2e.test_favorites import set_line
 from tests.e2e.test_flag_columns import create, made
 from tests.e2e.test_join_dialog import (
     join_dialog,
@@ -40,8 +40,6 @@ from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
 
 pytestmark = pytest.mark.e2e
 
-# The star menu's item, on the page in a browser.
-SAVE_FILE = "描画設定を保存…"
 # The title bar's `File` item, in the window.
 SAVE_MENU_ITEM = "Save drawing settings…"
 # Stands in for the window's `save_draw_file`: records the file's content.
@@ -62,22 +60,18 @@ def set_marker_size(page: Page, size: int) -> None:
     wait_idle(page)
 
 
-def download(page: Page) -> tuple[str, dict]:
-    """Save the drawing settings from the favorites' pull-down; return the file's name and content."""
-    item = open_menu(page).get_by_role("menuitem", name=SAVE_FILE)
-    expect(item).to_be_enabled()
-    with page.expect_download() as downloaded:
-        item.click()
-    expect(menu(page)).to_have_count(0)
-    path = Path(downloaded.value.path())
-    return downloaded.value.suggested_filename, json.loads(path.read_text(encoding="utf-8"))
+def drawn_file(page: Page) -> dict:
+    """Return the file of the drawing settings the window's `File → Save drawing settings…` saves (`window.ddvizDrawFile`)."""
+    text = page.evaluate("window.ddvizDrawFile()")
+    assert text is not None
+    return json.loads(text)
 
 
 def saved_file(page: Page) -> dict:
     """Draw x against y with 9 px markers and return the file of its drawing settings."""
     x_and_y(page)
     set_marker_size(page, 9)
-    return download(page)[1]
+    return drawn_file(page)
 
 
 @contextmanager
@@ -88,8 +82,10 @@ def opened_with(
     scatter_path: Path,
     settings_store: SettingsStore,
 ) -> Iterator[str]:
-    """Serve the input again, opened with the file `content`; leave its page before it stops."""
-    app = make_app(tmp_path, scatter_path, settings_store, False, content)
+    """Serve the input again, opened with the file `content`, as the window does (its title bar holds the buttons of undo and redo, Issue #521); leave its page before it stops."""
+    app = make_app(tmp_path, scatter_path, settings_store, True, content)
+    page.add_init_script(GEOMETRY)
+    page.add_init_script(FAKE_API)
     with served(app) as url:
         try:
             yield f"{url}/?token={TOKEN}"
@@ -100,19 +96,17 @@ def opened_with(
 def test_a_saved_file_draws_the_same_graph_again(
     page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
 ) -> None:
-    """The file downloaded holds the zones, the size, the filter card, a reference line and the columns; a server opened with it draws them, with no step to undo."""
+    """The file saved holds the zones, the size, the filter card, a reference line and the columns; a server opened with it draws them, with no step to undo."""
     errors = watch_errors(page)
     expect(app_page.locator("#columns .column").first).to_be_visible()
     # Nothing drawn: nothing to save.
-    expect(open_menu(page).get_by_role("menuitem", name=SAVE_FILE)).to_be_disabled()
-    page.keyboard.press("Escape")
+    assert page.evaluate("window.ddvizCanSaveDrawFile()") is False
     x_and_y(page)
     set_marker_size(page, 9)
     drop_on_filters(page, page.locator("#columns .column").filter(has=page.get_by_text("label", exact=True)), 1)
     wait_idle(page)
     set_line(page, "0.5")
-    name, content = download(page)
-    assert name == "scatter.ddviz.json"
+    content = drawn_file(page)
     assert content["format"] == "ddviz-draw-settings"
     assert content["version"] == 11
     assert content["source"] == {
@@ -308,7 +302,7 @@ def test_a_file_joined_joins_again_and_draws_its_joined_columns(
     place(page, "y", "y")
     drop_on_filters(page, page.locator("#columns .column").filter(has=page.get_by_text("score", exact=True)), 1)
     wait_idle(page)
-    content = download(page)[1]
+    content = drawn_file(page)
     assert content["source"]["join"] == {
         "paths": [str(p) for p in join_paths],
         "recursive": False,
@@ -377,7 +371,7 @@ def test_a_file_joined_with_columns_picked_joins_them_again(
     place(page, "score", "x")
     place(page, "y", "y")
     wait_idle(page)
-    content = download(page)[1]
+    content = drawn_file(page)
     assert content["source"]["join"]["columns"] == ["score"]
     assert content["source"]["join"]["same_names"] is None
 
@@ -417,7 +411,7 @@ def test_a_file_joined_on_skip_equal_compares_again(
     place(page, "score", "x")
     place(page, "y", "y")
     wait_idle(page)
-    content = download(page)[1]
+    content = drawn_file(page)
     assert content["source"]["join"]["same_names"] == "skip_equal"
 
     with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
@@ -488,9 +482,6 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     page.add_init_script(FAKE_SAVE)
     page.reload()
     expect(page.locator("#columns .column").first).to_be_visible()
-    # A browser's item is the menu's in the window.
-    expect(open_menu(page).get_by_role("menuitem", name=SAVE_FILE)).to_have_count(0)
-    page.keyboard.press("Escape")
     open_item(page, "File")
     assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", SAVE_MENU_ITEM, "Quit"]]
     expect(page.locator(".titlebar-popup .titlebar-item").filter(has_text=SAVE_MENU_ITEM)).to_be_disabled()
@@ -518,7 +509,7 @@ def flagged_file(page: Page) -> dict:
         open_column_menu(page, "x_ge_0")
         column_item(page, "Add to Color").click()
     wait_idle(page)
-    return download(page)[1]
+    return drawn_file(page)
 
 
 def test_a_file_with_a_flag_makes_it_again(
@@ -579,7 +570,7 @@ def test_a_file_keeps_the_values_and_the_name_of_a_flag(
         open_column_menu(app_page, "is_a")
         column_item(app_page, "Add to Color").click()
     wait_idle(app_page)
-    content = download(app_page)[1]
+    content = drawn_file(app_page)
     assert content["source"]["flags"] == [
         {"kind": "condition", "column": "color", "op": "eq", "value": "a", "labels": ["A", "not A"], "name": "is_a"}
     ]
@@ -645,7 +636,7 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
     select_all(app_page)
     values = table_column(app_page, "selection")
     assert set(values) == set(legend)
-    content = download(app_page)[1]
+    content = drawn_file(app_page)
     (flag,) = content["source"]["flags"]
     assert (flag["kind"], flag["name"], flag["base"]) == ("selection", "selection", "unselected")
     assert [step["label"] for step in flag["steps"]] == ["selected", "B"]

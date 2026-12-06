@@ -1,8 +1,11 @@
-// Drop zones of the graph builder, laid out around the figure: Facet column
-// above the figure, Y left of it, Facet row right of it, X below it, Wrap in
-// the corner right of Facet column and above Facet row, and Symbol above Color
-// beside it. They are outside the scrolled figure and name its axes. The
-// zones edit the graph (`ddviz.server.encoding.Encoding`):
+// Drop zones of the graph builder, laid out around the figure: Color, Symbol
+// and Facet column above the figure, Y left of it, Facet row right of it, X
+// below it, and Wrap in the corner right of Facet column and above Facet
+// row. They are outside the scrolled figure and name its axes: X and Y by
+// their name, the others by an icon (`zoneicons.js`), their name in their
+// title and label. An empty zone shows its name or icon only while a column
+// is dragged (the class `column-drag` of <html>). The zones edit the graph
+// (`ddviz.server.encoding.Encoding`):
 // - A column dropped on a zone takes that role, replacing the column there.
 // - On X and Y, which hold several columns (the n-th axes), the zone is
 //   split along its axis into a region per column. A column dropped in the
@@ -41,9 +44,13 @@
 // to another zone is drawn there. The zones are as the chips show them:
 // a stashed Wrap still refuses an n-th axis.
 
+import { wrapShape, ZONE_ICONS } from "./zoneicons.js";
+
 // Roles that hold a list of columns (the n-th axes after the first).
 const AXES = ["x", "y"];
 const LABELS = { x: "X", y: "Y", col: "Facet column", row: "Facet row", wrap: "Wrap", color: "Color", symbol: "Symbol" };
+// The class of <html> while a column or a chip is dragged.
+const DRAGGING = "column-drag";
 // Roles that wrap replaces.
 const FACETS = ["row", "col"];
 // Roles that can be stashed.
@@ -66,10 +73,12 @@ let dragged = null;
 
 export function beginDrag(column) {
   dragged = column;
+  document.documentElement.classList.add(DRAGGING);
 }
 
 export function endDrag() {
   dragged = null;
+  document.documentElement.classList.remove(DRAGGING);
 }
 
 // The column being dragged, for drop targets outside the builder (the filter pane).
@@ -426,6 +435,13 @@ export class Builder {
   }
 
   attachZone(zone) {
+    const role = zone.dataset.role;
+    if (ZONE_ICONS[role]) {
+      zone.setAttribute("aria-label", LABELS[role]);
+      // Wrap's title explains it (index.html).
+      zone.title ||= LABELS[role];
+    }
+    if (role === "wrap") zone.prepend(...wrapShape());
     zone.addEventListener("dragover", (event) => {
       if (!dragged) return;
       event.preventDefault();
@@ -538,13 +554,27 @@ export class Builder {
       const role = zone.dataset.role;
       const placed = this.placed(role);
       const chips = placed.map((name, index) => this.chip(role, name, index));
-      const label = document.createElement("span");
-      label.className = "zone-label";
-      label.textContent = (role === "y" && !placed.length && this.emptyYName()) || LABELS[role];
-      zone.replaceChildren(label, ...chips);
+      for (const old of zone.querySelectorAll(":scope > .zone-label, :scope > .zone-icon, :scope > .chip")) old.remove();
+      zone.append(this.label(role, placed), ...chips);
       zone.classList.toggle("filled", placed.length > 0);
     }
     this.layout();
+  }
+
+  // Returns what names the zone of `role`: its icon, or for X and Y its
+  // name; an empty Y zone of a figure of X alone names the counts' axis
+  // instead (`emptyYName`), shown whether a column is dragged or not.
+  label(role, placed) {
+    const label = document.createElement("span");
+    if (ZONE_ICONS[role]) {
+      label.className = "zone-icon";
+      label.innerHTML = ZONE_ICONS[role];
+      return label;
+    }
+    const axisName = role === "y" && !placed.length && this.emptyYName();
+    label.className = axisName ? "zone-label axis-name" : "zone-label";
+    label.textContent = axisName || LABELS[role];
+    return label;
   }
 
   chip(role, name, index) {

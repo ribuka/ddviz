@@ -1,4 +1,4 @@
-"""E2E: the favorites of the drawing settings, saved and recalled from the star button's pull-down (Issue #278)."""
+"""E2E: the favorites of the drawing settings, saved and recalled from the star button's pull-down in the window's title bar (Issue #278, #521)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e.test_app_menu import FAKE_API, GEOMETRY
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_format import open_dialog
 from tests.e2e.test_scatter import place, wait_idle, watch_errors
 from tests.e2e.test_undo import (
@@ -32,6 +32,18 @@ EMPTY = "保存済みの描画はありません"
 TIME = re.compile(r"^\d\d:\d\d$")
 # The places of the reference lines on y drawn.
 LINES = "() => (document.getElementById('plot').layout.shapes ?? []).filter((s) => s.yref?.startsWith('y') && s.y0 === s.y1).map((s) => s.y0)"
+
+
+@pytest.fixture
+def desktop() -> bool:
+    """Serve the page as the window does: a browser has no favorites (Issue #521)."""
+    return True
+
+
+@pytest.fixture(autouse=True)
+def window(page: Page, app_page: Page) -> None:
+    """Load the page with the window's API replaced, so that its title bar holds the star."""
+    in_window(page)
 
 
 @pytest.fixture
@@ -109,21 +121,15 @@ def y_middle(page: Page) -> float:
     return page.evaluate(f"() => {{ const r = {FULL}.yaxis.range; return (r[0] + r[1]) / 2; }}")
 
 
-def test_the_button_stands_right_of_redo(app_page: Page) -> None:
-    """In a browser the star is right of redo; on an empty graph its pull-down opens under it with the save disabled and no favorites; a second press, Escape or a press outside closes it."""
+def test_the_pull_down_opens_and_closes(app_page: Page) -> None:
+    """On an empty graph the star's pull-down opens under it with the save disabled and no favorites; a second press, Escape or a press outside closes it."""
     page = app_page
     errors = watch_errors(page)
     expect(page.locator("#columns .column").first).to_be_visible()
-    top = page.locator("#top > *")
-    expect(top.nth(1)).to_have_attribute("aria-label", REDO)
-    expect(top.nth(2)).to_have_attribute("aria-label", FAVORITES)
     star = button(page)
     expect(star).to_have_attribute("title", FAVORITES)
     expect(star).to_have_attribute("aria-haspopup", "menu")
-    redo = page.get_by_role("button", name=REDO).bounding_box()
     box = star.bounding_box()
-    assert redo["x"] + redo["width"] <= box["x"]
-    assert box["x"] + box["width"] <= page.locator("#elements").bounding_box()["x"]
 
     pulled = open_menu(page)
     expect(star).to_have_attribute("aria-expanded", "true")
@@ -394,14 +400,8 @@ def test_a_row_without_a_figure_is_committed_at_once(app_page: Page) -> None:
     assert errors == []
 
 
-@pytest.mark.parametrize("desktop", [True])
-def test_the_window_has_the_button_in_its_title_bar(page: Page, app_page: Page) -> None:
+def test_the_window_has_the_button_in_its_title_bar(page: Page) -> None:
     """In the window the star is right of redo and left of the title, out of the caption's drag, and its pull-down opens under it."""
-    page.add_init_script(GEOMETRY)
-    page.add_init_script(FAKE_API)
-    page.reload()
-    expect(page.locator("#titlebar")).to_be_visible()
-    expect(page.locator("#top .favorites-button")).to_have_count(0)
     star = page.locator("#titlebar").get_by_role("button", name=FAVORITES, exact=True)
     redo = page.locator("#titlebar").get_by_role("button", name=REDO).bounding_box()
     title = page.locator("#titlebar .titlebar-title").bounding_box()

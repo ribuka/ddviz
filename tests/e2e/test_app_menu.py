@@ -74,13 +74,18 @@ def scatter_path(scatter_path: Path) -> Path:
     return Path(shutil.copy(scatter_path, scatter_path.with_name(LONG_NAME)))
 
 
-@pytest.fixture
-def menu_page(page: Page, app_page: Page) -> Page:
-    """Return the page with the window's API replaced, loaded again so that it applies."""
+def in_window(page: Page) -> None:
+    """Replace the window's API on the page served as the window's, and load it again so that it applies."""
     page.add_init_script(GEOMETRY)
     page.add_init_script(FAKE_API)
     page.reload()
     expect(page.locator("#titlebar")).to_be_visible()
+
+
+@pytest.fixture
+def menu_page(page: Page, app_page: Page) -> Page:
+    """Return the page with the window's API replaced, loaded again so that it applies."""
+    in_window(page)
     return page
 
 

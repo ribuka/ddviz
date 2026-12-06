@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_freeze import hold
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
@@ -63,9 +64,12 @@ def open_menu(page: Page):  # noqa: ANN201 - a playwright Locator
     return menu
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: PLR0915
     """The icon adds the bars; the bins plot again with the number typed, the height draws again without a plot; a wrong number is refused; a zoom keeps the overview's bars; undo goes back."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
     # X alone draws the histograms alone (Issue #460); Y draws the points
@@ -147,9 +151,12 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     assert errors == []
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_a_height_picked_while_bins_are_plotted_is_a_step_of_its_own(app_page: Page) -> None:
     """A height picked before the plot of other bins ends takes a step with the bins shown; the plot then takes its own, so undo goes back one at a time."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
     place(page, "x", "x")
@@ -203,9 +210,12 @@ BAR_MIDDLE = """([middle, part]) => {
 }"""
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_the_bars_in_front_show_their_hover_without_a_plot(app_page: Page, scatter_path: Path) -> None:
     """The front picks the bars without a plot; over the highest bar the label shows its rows, over a point above the bars the point's row; undo goes back to the points in front (Issue #475)."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
     place(page, "x", "x")

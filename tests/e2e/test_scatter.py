@@ -1691,24 +1691,6 @@ def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -
     expect(page.locator("#left")).to_have_css("width", "26px")
 
 
-def test_the_side_stacks_symbol_color_and_the_legend(app_page: Page) -> None:
-    """The pane right of the figure holds Symbol, then Color, then the legend, top to bottom."""
-    page = app_page
-    for role, label in (("symbol", "Symbol"), ("color", "Color")):
-        expect(page.locator(f'#side [data-role="{role}"] .zone-label')).to_have_text(
-            label
-        )
-    tops = [
-        page.locator(selector).bounding_box()["y"]
-        for selector in [
-            '#side [data-role="symbol"]',
-            '#side [data-role="color"]',
-            "#legend",
-        ]
-    ]
-    assert tops == sorted(tops)
-
-
 def test_the_column_list_keeps_its_items_while_the_shares_are_counted(
     app_page: Page,
 ) -> None:

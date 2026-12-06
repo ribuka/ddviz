@@ -1,4 +1,5 @@
-// Icons above the figure that choose the elements of the graph
+// Buttons above the column list, a segmented control as wide as the left pane,
+// that choose the elements of the graph
 // (`ddviz.server.encoding.ELEMENTS`): points, lines joining them, box plots,
 // smoothing lines and the histograms behind the points.
 // Each icon toggles its element, and several are drawn one over another.

@@ -11,6 +11,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_format import open_dialog
 from tests.e2e.test_axis_freeze import add_filter, set_range
 from tests.e2e.test_kept_ranges import settle, zoom
@@ -74,9 +75,12 @@ def add(dialog: Locator, kind: str, text: str) -> None:
     dialog.get_by_role("button", name="追加").click()
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataFrame) -> None:
     """μ ± 2σ plots once and lies at each panel's own values; another n within the range of the data (Issue #492) moves it without a plot; a percentile plots once; undo and redo of them plot none; a zoom keeps the lines; a filter moves them to its rows."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     place(page, "x", "x")
     place(page, "y", "y")

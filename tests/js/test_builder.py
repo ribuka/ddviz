@@ -239,3 +239,54 @@ def test_the_status_bar_says_why_a_zone_refuses_the_column(js_page: Page) -> Non
         "replace": None,
         "samePlace": [None, False],
     }
+
+
+LABELS = """async () => {
+  const { Builder, beginDrag, endDrag } = await import("/static/js/builder.js");
+  const root = document.createElement("div");
+  for (const role of ["x", "y", "color", "symbol", "row", "col", "wrap"]) {
+    const zone = document.createElement("div");
+    zone.className = "zone";
+    zone.dataset.role = role;
+    if (role === "wrap") zone.title = "Wrap：説明";
+    root.append(zone);
+  }
+  const builder = new Builder(root, document.createElement("div"), () => {});
+  const zone = (role) => root.querySelector(`.zone[data-role="${role}"]`);
+  const names = (role) => ({
+    title: zone(role).getAttribute("title"),
+    label: zone(role).getAttribute("aria-label"),
+    icon: zone(role).querySelectorAll(":scope > .zone-icon svg").length,
+    text: zone(role).querySelector(":scope > .zone-label")?.textContent ?? null,
+  });
+  const out = {};
+  for (const role of ["x", "color", "symbol", "col", "row", "wrap"]) out[role] = names(role);
+  out.wrapShape = [zone("wrap").querySelectorAll(".wrap-outline path").length, zone("wrap").querySelectorAll(".wrap-leg").length];
+  builder.place("color", { name: "c", numeric: false }, { index: 0, insert: false });
+  out.colorFilled = [...zone("color").children].map((e) => e.className);
+  builder.place("wrap", { name: "w", numeric: false }, { index: 0, insert: false });
+  out.wrapFilled = [zone("wrap").querySelectorAll(".wrap-leg").length, zone("wrap").querySelectorAll(".zone-icon").length];
+  builder.emptyYName = () => "Count";
+  builder.render();
+  out.y = [zone("y").querySelector(".zone-label").textContent, zone("y").querySelector(".zone-label").classList.contains("axis-name")];
+  beginDrag({ name: "a", numeric: true });
+  out.dragging = document.documentElement.classList.contains("column-drag");
+  endDrag();
+  out.ended = document.documentElement.classList.contains("column-drag");
+  return out;
+}"""
+
+
+def test_the_zones_other_than_x_and_y_are_named_by_an_icon(js_page: Page) -> None:
+    """Color, Symbol and the facets show an icon, their name in their title and label; Wrap keeps its title and has its ¬; X shows its name, an empty Y the counts' axis; a drag marks the page."""
+    result = js_page.evaluate(LABELS)
+    assert result["x"] == {"title": None, "label": None, "icon": 0, "text": "X"}
+    for role, name in [("color", "Color"), ("symbol", "Symbol"), ("col", "Facet column"), ("row", "Facet row")]:
+        assert result[role] == {"title": name, "label": name, "icon": 1, "text": None}
+    assert result["wrap"] == {"title": "Wrap：説明", "label": "Wrap", "icon": 1, "text": None}
+    assert result["wrapShape"] == [1, 1]
+    assert result["colorFilled"] == ["zone-icon", "chip"]
+    assert result["wrapFilled"] == [1, 1]
+    assert result["y"] == ["Count", True]
+    assert result["dragging"] is True
+    assert result["ended"] is False

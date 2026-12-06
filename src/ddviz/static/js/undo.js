@@ -1,7 +1,7 @@
 // The buttons and keys of undo and redo of the drawing settings
-// (docs/spec.md, "undo/redo"): in the window's title bar right of its `…`
-// menu, or in a browser at the left end of the row above the zones (`#top`);
-// Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, in both.
+// (docs/spec.md, "undo/redo"): the buttons in the window's title bar right
+// of its `…` menu (a browser has none); Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z,
+// in both.
 
 import { Popup } from "./popup.js";
 
@@ -22,19 +22,14 @@ function button(name, label, onClick) {
   return element;
 }
 
-// Makes the two buttons and puts them in their place; returns them as
-// `{undo, redo}`, disabled until `update` says otherwise.
-export function undoButtons(onUndo, onRedo) {
+// Makes the two buttons and puts them right of `menu` (the title bar's `…`);
+// returns them as `{undo, redo}`, disabled until the page enables them.
+export function undoButtons(menu, onUndo, onRedo) {
   const undo = button("undo", "元に戻す (Ctrl+Z)", onUndo);
   const redo = button("redo", "やり直す (Ctrl+Y)", onRedo);
-  const menu = document.querySelector("#titlebar .titlebar-menu");
-  if (menu) {
-    undo.classList.add("titlebar-undo");
-    redo.classList.add("titlebar-undo");
-    menu.after(undo, redo);
-  } else {
-    document.getElementById("top").prepend(undo, redo);
-  }
+  undo.classList.add("titlebar-undo");
+  redo.classList.add("titlebar-undo");
+  menu.after(undo, redo);
   return { undo, redo };
 }
 

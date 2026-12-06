@@ -6,7 +6,9 @@
 import { shapeCanvas } from "./shapepanel.js";
 
 // The side pane's font (app.css, body) and colors (`--text`,
-// `--text-placeholder`, `--text-sub`, `--border-strong`).
+// `--text-placeholder`, `--text-sub`, and `--border-strong` of the frame of
+// a gradient's bar, `.colorbar-strip`: the legend's, not the figure's
+// lighter frame, `--border-frame`).
 const FONT = '"Segoe UI", sans-serif';
 const TEXT = "#222";
 const EMPTY = "#999";

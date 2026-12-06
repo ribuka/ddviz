@@ -1,10 +1,9 @@
 // The favorites of the drawing settings (docs/spec.md, "お気に入り"): up to
 // three settings saved by hand with a thumbnail, recalled from the pull-down
-// of a star button right of redo (in the window's title bar, or in a browser
-// in the row above the zones). The page alone keeps them: a new graph or a
-// reload drops them. `Favorites` is the pure list; `FavoritesMenu` the
-// button and its pull-down; the page (`app.js`) captures and applies the
-// settings.
+// of a star button right of redo in the window's title bar (a browser has
+// none). The page alone keeps them: a new graph or a reload drops them.
+// `Favorites` is the pure list; `FavoritesMenu` the button and its
+// pull-down; the page (`app.js`) captures and applies the settings.
 
 import { settingsKey } from "./history.js";
 import { Popup, menuSeparator, placeUnder } from "./popup.js";
@@ -71,7 +70,6 @@ const STAR =
 export const SAVE_TEXT = "現在の描画を保存";
 export const CHOOSE_TEXT = "上書きするものを選んでください";
 export const EMPTY_TEXT = "保存済みの描画はありません";
-export const SAVE_FILE_TEXT = "描画設定を保存…";
 
 // The star button and its pull-down. The page gives:
 // - `shown()`: the settings of the step shown (the committed drawing
@@ -79,18 +77,14 @@ export const SAVE_FILE_TEXT = "描画設定を保存…";
 // - `canSave()`: whether a figure is drawn and no plot is in flight;
 // - `capture()`: `{settings, thumbnail}` of the figure shown, to save;
 // - `apply(settings)`: recalls a favorite's settings;
-// - `blocked()`: whether the button is off (a conversion's overlay shown);
-// - `saveFile` (in a browser, which has no app menu; null in the window):
-//   `{enabled(), run()}` of the item below the rows that saves the drawing
-//   settings to a file (docs/spec.md, "描画設定のファイル").
+// - `blocked()`: whether the button is off (a conversion's overlay shown).
 export class FavoritesMenu {
   #popup;
   // Whether a save waits for the favorite it replaces to be picked.
   #choosing = false;
 
-  constructor({ favorites, shown, canSave, capture, apply, blocked = () => false, saveFile = null }) {
+  constructor({ favorites, shown, canSave, capture, apply, blocked = () => false }) {
     this.favorites = favorites;
-    this.saveFile = saveFile;
     this.shown = shown;
     this.canSave = canSave;
     this.capture = capture;
@@ -125,10 +119,10 @@ export class FavoritesMenu {
     );
   }
 
-  // Puts the button right of `element` (redo); in the window's title bar
+  // Puts the button right of `element` (redo in the window's title bar),
   // with the title bar's look.
   placeAfter(element) {
-    if (element.closest("#titlebar")) this.button.classList.add("titlebar-favorites");
+    this.button.classList.add("titlebar-favorites");
     element.after(this.button);
   }
 
@@ -210,14 +204,6 @@ export class FavoritesMenu {
       menu.append(empty);
     }
     this.favorites.items.forEach((favorite, index) => menu.append(this.#row(favorite, index, index === current)));
-    if (this.saveFile) {
-      const save = this.#menuButton(SAVE_FILE_TEXT, () => {
-        this.close();
-        this.saveFile.run();
-      });
-      save.disabled = !this.saveFile.enabled();
-      menu.append(menuSeparator(), save);
-    }
     placeUnder(menu, this.button);
     if (at !== null) {
       const items = this.#items();
