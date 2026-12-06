@@ -2429,7 +2429,7 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
 | 一時ファイル | `flag_duplicates_on_disk` の作業ファイルと結果はタスクの出力フォルダ（列のキャッシュの `tasks/<タスク番号>/`）の `duplicates/` に置き、部品を書いたら消す。`done` で終わらなければ（`error`・`cancelled`・kill）`TaskEnd.discard` で出力フォルダごと消す。OS の一時フォルダと polars-helpers の既定の場所は使わない。ディスクの空きは先に調べない | 結合の `merge_on_disk` と同じ。キャッシュのドライブに選んだ列の 2 倍強の空きが要る（polars-helpers の「Disk」。入力は選んだ列だけに絞ってから渡す）。受け入れる |
 | 部品の書き直し | 部品が無くなっていれば（キャッシュの掃除の後など）、使うときに `Source._convert_flags` が呼んだプールで書き直す（`_write_cut` の分岐）。比べる範囲がファイルをまたぐので、欠けた部品が 1 つでも全ファイルの部品を書き直す。選んだ列が無くなっていれば 400 `重複のフラグ <name> の元の列がありません：<列>`（`Source._check_held`） | 範囲選択のフラグと同じ |
 | 失敗 | 子の失敗は 400 `重複のフラグを作れません：<例外の文の最初の段落>`（ハッシュできない型、ディスクの空きが無いなど） | 断ったときは何も変えない（列もスキーマも増えない） |
-| 取り消し | 結合の中止の状態を一般の名前 `ddviz.server.cancelling.Cancelling`（`Source.cancelling`、`Source.cancel_running`）に改め、ドライラン・結合・重複のフラグの作成で共有する（「横の結合」の「ドライランと結合の中止」）。列の変換と `DuplicateFlagTask` は `Cancelling.run` を通り、中止の印が付いていれば次の段を渡さずに 409 `cancelled` で答え、プールにタスクを渡している間なら `TaskBroker.cancel("plot")` で止めて出力フォルダを消す。止めた後は何も足さず、`converting` は False に戻る。書き終わった列の部品は残す。最後の段のタスクが終わった後の中止は止めずに成功で答える。3 つはどれも `_convert_lock` の中で 1 つずつ走るので重ならない | 列の変換（`_convert_files`）が既にこの状態を通るので、変換の段も止められる。別のクラスを作ると変換の経路に 2 つの状態を通すことになる |
+| 取り消し | 結合の中止の状態を一般の名前 `ddviz.server.cancelling.Cancelling`（`Source.cancelling`、`Source.cancel_running`）に改め、ドライラン・結合・重複のフラグの作成で共有する（「横の結合」の「ドライランと結合の中止」）。列の変換（結合で足した列の、対応表を書き直す `JoinTask` と `JoinConvertTask` を含む）と `DuplicateFlagTask` は `Cancelling.run` を通り、中止の印が付いていれば次の段を渡さずに 409 `cancelled` で答え、プールにタスクを渡している間なら `TaskBroker.cancel("plot")` で止めて出力フォルダを消す。止めた後は何も足さず、`converting` は False に戻る。書き終わった列の部品は残す。最後の段のタスクが終わった後の中止は止めずに成功で答える。3 つはどれも `_convert_lock` の中で 1 つずつ走るので重ならない | 列の変換（`_convert_files`）が既にこの状態を通るので、変換の段も止められる。別のクラスを作ると変換の経路に 2 つの状態を通すことになる |
 
 - API（`src/ddviz/server/api_flags.py`）：
   - `POST /api/flags/duplicate`：本文 `{"columns": [str, ...], "labels": [str, str] | null, "name": str | null}`（`DuplicateFlagRequest`、`extra="forbid"`）。`labels` は `[重複の値, 一意の値]`、null なら既定。成功は 200 `{"name": str}`。400 は検査の順に、`列を 1 つ以上選んでください`・`同じ列が 2 回あります：<列>`・`列がありません：<列>`・`フラグ列は対象外です：<列>`（`check_duplicate_columns`）、値の文字（`check_labels` の文）、`同じフラグがあります：<列名>`、名前（`既にある列名です：<name>`・`使えない列名です：<name>`）、`重複のフラグは 4,294,967,295 行までです（<全行数> 行）`、子の失敗。409 は `converting`（変換中）と `cancelled`。
@@ -2467,7 +2467,7 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
 
 - 確かめたこと（2026-12-07、Windows 11 Pro 26200、開発環境）：
   - `tests/compute/test_duplicate_flag_parts.py` で、3 つの元のファイル（Int64・Float64（null・NaN・`0.0`・`-0.0`）・String・Datetime。別のファイルの行どうしの重複を含む）の 1・2・3 列の組の部品が、`pl.concat(<ファイル>).select(pl.struct(<列>).is_duplicated())` から作った期待値と一致し、null が 0 個、manifest の `nonnull` が各ファイルの行数、`duplicates/` が残らない。
-  - `tests/server/test_duplicate_flags.py` で、各 400 と 409 `converting`、断った後の `/api/columns` が前と同じこと、既定の名前、`MAX_ROWS` を小さく差し替えた上限、子の失敗、列の変換の段とタスクの段での中止（409 `cancelled`、列が増えず、出力フォルダが無く、`converting` が False）、最後の段の後の中止、洗い出しの表の各要素。
+  - `tests/server/test_duplicate_flags.py` で、各 400 と 409 `converting`、断った後の `/api/columns` が前と同じこと、既定の名前、`MAX_ROWS` を小さく差し替えた上限、子の失敗、列の変換の段（結合で足した列の `JoinTask`・`JoinConvertTask` を含む）とタスクの段での中止（409 `cancelled`、列が増えず、出力フォルダが無く、`converting` が False）、最後の段の後の中止、洗い出しの表の各要素。
   - `tests/js/test_duplicateflagdialog.py`、`tests/e2e/test_duplicate_flag_columns.py`・`test_app_menu.py`・`test_column_menu.py`（Chrome）。exe の中で `DuplicateFlagTask` が動くことは `packaging/smoke.py` の `check_duplicate_flag`（CI の Exe のジョブ）。
 
 ### 描画設定のファイル（2026-11-19 決定・実装。Issue #287。結合は 2026-11-21 決定・実装。Issue #345）

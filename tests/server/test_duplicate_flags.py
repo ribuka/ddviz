@@ -15,10 +15,12 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from ddviz.server.broker import TaskEnd
+from ddviz.server.join import Join
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
 from ddviz.shared.cache import ColumnCache
 from ddviz.shared.manifest import write_manifest
+from ddviz.shared.tasks import JoinTask
 from tests.server.test_flags import drawn_and_hovered, renamed
 from tests.server.test_source_columns import (
     first_table_page,
@@ -454,6 +456,49 @@ def test_a_flag_cancelled_while_its_task_runs_is_not_made(tmp_path: Path, stage:
     assert _schema(source) == ["k"]
     assert source.converting is False
     assert source.cancelling.running is False
+    assert not broker.out.exists()
+
+
+def _joined_source(tmp_path: Path, broker: _Broker) -> Source:
+    """Return `_source` joined by keys to a table of a column ``w`` added as ``w``, whose parts and map are not written yet."""
+    source = _source(tmp_path, broker)
+    file = write_parquet_file(tmp_path / "b.parquet", pl.DataFrame({"w": [1, 2]}))
+    right = Source([str(file)], False, tmp_path / "right", tmp_path / "index", CacheSettings, broker)
+    right._dtypes = {"w": "Int64"}
+    right.rows = [2]
+    right.files = [file]
+    right.cache = ColumnCache(tmp_path / "right", [file], [file])
+    right.missing = lambda columns: {}
+    right.cancelling = source.cancelling
+    added = {"name": "w", "dtype": "Int64", "numeric": True, "temporal": None, "joined": True, "flag": False}
+    source._schema.append(added)
+    source._dtypes["w"] = "Int64"
+    keys = [{"left": "k", "right": "w"}]
+    maps = [str(tmp_path / "map0.parquet")]
+    task = JoinTask(keys, {"k": []}, {"w": []}, [2], 2, maps, "_joined", [])
+    source.joined = Join(right, "key", keys, None, None, {"w": "w"}, "j", 2, maps, task)
+    return source
+
+
+@pytest.mark.parametrize("stage", ["join", "join_convert"])
+def test_a_flag_of_an_added_column_cancelled_while_it_is_converted_is_not_made(tmp_path: Path, stage: str) -> None:
+    """Cancelled while the join task writing the map runs again or the added column is converted, the task is killed: 409 ``cancelled``, no flag, plots let again; no task follows."""
+    broker = _Broker(tmp_path / "task", hold=stage)
+    source = _joined_source(tmp_path, broker)
+
+    async def made_and_cancelled() -> None:
+        making = asyncio.create_task(source.create_duplicate_flag(["w"], None, None))
+        while not broker.seen or broker.seen[-1][0] != stage:
+            await asyncio.sleep(0)
+        await source.cancel_running()
+        await asyncio.wait_for(making, 10)  # a task not killed holds on
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(made_and_cancelled())
+    assert (caught.value.status_code, caught.value.detail) == (409, "cancelled")
+    assert [kind for kind, _ in broker.seen][-1] == stage
+    assert source.flags == []
+    assert source.converting is False
     assert not broker.out.exists()
 
 

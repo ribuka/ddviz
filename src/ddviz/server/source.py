@@ -681,14 +681,16 @@ class Source:
         ``_joined`` and the map are written by the join task, run again
         when a part of them is gone. The joined table's columns are
         converted into its column cache first; the parts are made from
-        them, and their non-null values are kept (`_keep_nonnull`).
+        them, and their non-null values are kept (`_keep_nonnull`). The
+        tasks go through `cancelling`, so that a flag of duplicates of an
+        added column can be cancelled while they run (Issue #538).
         """
         join = self.joined
         if join.task is not None and (
             any(join.names[c] is None for c in missing)
             or not all(Path(p).exists() for p in join.maps)
         ):
-            end = await self._broker.run(join.task, pool)
+            end = await self.cancelling.run(self._broker, join.task, pool)
             ensure_done(end)
             end.discard()
         columns = {c: h for c in missing if (h := join.names[c]) is not None}
@@ -713,7 +715,7 @@ class Source:
             [join.maps[i] for i in order] if join.maps else [],
             [by_file[i] for i in order],
         )
-        end = await self._broker.run(task, pool)
+        end = await self.cancelling.run(self._broker, task, pool)
         ensure_done(end)
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_nonnull, found)
