@@ -290,3 +290,241 @@ def test_the_zones_other_than_x_and_y_are_named_by_an_icon(js_page: Page) -> Non
     assert result["y"] == ["Count", True]
     assert result["dragging"] is True
     assert result["ended"] is False
+
+
+# A builder whose zones keep a history; `settings` is what the page keeps
+# for each column (`columnSettings`), `put` drops a listed column.
+HISTORY_BUILDER = """
+  const { Builder, beginDrag } = await import("/static/js/builder.js");
+  const root = document.createElement("div");
+  for (const role of ["x", "y", "color", "symbol", "row", "col", "wrap"]) {
+    const zone = document.createElement("div");
+    zone.className = "zone";
+    zone.dataset.role = role;
+    root.append(zone);
+  }
+  const columnList = document.createElement("div");
+  const changes = [];
+  let builder = null;
+  const restored = [];
+  builder = new Builder(root, columnList, (e) => {
+    changes.push(e);
+    restored.push(Object.fromEntries(["x", "color", "symbol", "wrap"].map((r) => [r, builder.restoredSettings(r)])));
+  });
+  builder.columnSettings = (role, name) => ({ role, name });
+  const put = (role, name, index = 0, insert = false) =>
+    builder.place(role, { name, numeric: false, temporal: null }, { index, insert });
+  const offered = (role) => builder.historyNames(role);
+  const zone = (role) => root.querySelector(`.zone[data-role="${role}"]`);
+"""
+
+
+def _history(page: Page, body: str) -> object:
+    """Return what `body` returns, run after `HISTORY_BUILDER`."""
+    return page.evaluate(f"async () => {{ {HISTORY_BUILDER} {body} }}")
+
+
+def test_a_column_replaced_by_a_drop_goes_into_the_zones_history(js_page: Page) -> None:
+    """A drop replacing a chip puts the replaced column first in that zone's history, with its settings; an insert puts nothing."""
+    result = _history(
+        js_page,
+        """put("color", "a");
+        const first = offered("color");
+        put("color", "b");
+        put("color", "c");
+        put("x", "p");
+        put("x", "q", 1, true);
+        return [first, offered("color"), builder.history.settings("color", "b"), offered("x")];""",
+    )
+    assert result == [[], ["b", "a"], {"role": "color", "name": "b"}, []]
+
+
+def test_a_chip_removed_or_dropped_out_goes_into_the_history(js_page: Page) -> None:
+    """The ×, a chip dropped on the column list and the column list's menu all put the column that left in the history."""
+    result = _history(
+        js_page,
+        """put("y", "a");
+        put("y", "b", 1, true);
+        zone("y").querySelectorAll(".chip-remove")[1].click();
+        const removed = offered("y");
+        // The end of a drag hides the status bar's reason and the drop line.
+        const holder = document.createElement("div");
+        holder.innerHTML = '<span id="drop-reason" hidden></span><div id="drop-line" hidden></div>';
+        document.body.append(holder);
+        builder.line = document.getElementById("drop-line");
+        beginDrag({ name: "a", numeric: false, temporal: null, from: "y", index: 0 });
+        columnList.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true }));
+        holder.remove();
+        const dropped = [builder.encoding.y, offered("y")];
+        put("symbol", "s");
+        builder.menuPlace("symbol", "set", { name: "t", numeric: false, temporal: null }, 0);
+        return [removed, dropped, offered("symbol")];""",
+    )
+    assert result == [["b"], [[], ["a", "b"]], ["s"]]
+
+
+def test_a_chip_moved_or_swapped_leaves_its_column_in_the_history_it_left(js_page: Page) -> None:
+    """A chip moved to another zone, or swapped with its chip, goes into the history of the zone it left; a move within X puts nothing."""
+    result = _history(
+        js_page,
+        """put("color", "a");
+        put("symbol", "s");
+        builder.place("symbol", { name: "a", numeric: false, from: "color", index: 0 }, { index: 0, insert: false });
+        const swapped = [builder.encoding.color, builder.encoding.symbol, offered("color"), offered("symbol")];
+        builder.place("row", { name: "a", numeric: false, from: "symbol", index: 0 }, { index: 0, insert: false });
+        const moved = [builder.encoding.symbol, offered("symbol")];
+        put("x", "p");
+        put("x", "q", 1, true);
+        builder.place("x", { name: "q", numeric: false, from: "x", index: 1 }, { index: 0, insert: true });
+        return [swapped, moved, builder.encoding.x, offered("x")];""",
+    )
+    assert result == [
+        ["s", "a", ["a"], ["s"]],
+        [None, ["a", "s"]],
+        ["q", "p"],
+        [],
+    ]
+
+
+def test_wrap_and_the_facets_put_the_columns_they_replace_in_the_history(js_page: Page) -> None:
+    """A column on Wrap puts the facets' columns in their histories, and a facet the Wrap column in Wrap's."""
+    result = _history(
+        js_page,
+        """put("row", "r");
+        put("col", "c");
+        put("wrap", "w");
+        const wrapped = [offered("row"), offered("col")];
+        put("col", "d");
+        return [wrapped, offered("wrap")];""",
+    )
+    assert result == [[["r"], ["c"]], ["w"]]
+
+
+def test_a_stash_a_load_and_a_rollback_put_nothing_in_the_history(js_page: Page) -> None:
+    """Stash keeps the chip; undo, a favorite or a file (`load`) and a failed plot (`rollback`) are no edit of the zones by hand."""
+    result = _history(
+        js_page,
+        """put("color", "a");
+        builder.toggleStash("color");
+        builder.toggleStash("color");
+        const stashed = offered("color");
+        const settings = Builder.settings(builder.snapshot());
+        builder.load({ ...settings, encoding: { ...settings.encoding, color: "b" } });
+        const loaded = offered("color");
+        builder.commit();
+        put("symbol", "s");
+        builder.rollback();
+        return [stashed, loaded, builder.encoding.symbol, offered("symbol"), offered("color")];""",
+    )
+    assert result == [[], [], None, [], []]
+
+
+def test_a_rollback_gives_back_the_history_as_committed(js_page: Page) -> None:
+    """A failed replacement on a full history drops none of its columns: the rollback brings back the five, in their order, with their settings."""
+    result = _history(
+        js_page,
+        """for (const name of ["b", "c", "d", "e", "f", "a"]) put("color", name);
+        builder.commit();
+        const committed = offered("color");
+        put("color", "z");
+        const candidate = offered("color");
+        builder.rollback();
+        return [committed, candidate, builder.encoding.color, offered("color"), builder.history.settings("color", "b")];""",
+    )
+    assert result == [
+        ["f", "e", "d", "c", "b"],
+        ["a", "f", "e", "d", "c"],
+        "a",
+        ["f", "e", "d", "c", "b"],
+        {"role": "color", "name": "b"},
+    ]
+
+
+def test_a_column_put_back_replaces_the_chip_with_its_settings(js_page: Page) -> None:
+    """Picking a column of the history replaces the chip, gives the page the kept settings during that edit alone, and puts the replaced column in the history."""
+    result = _history(
+        js_page,
+        """put("color", "a");
+        put("color", "b");
+        builder.restore("color", 0, "a");
+        const back = [builder.encoding.color, offered("color"), restored.at(-1).color, restored.at(-1).symbol];
+        put("color", "c");
+        return [back, restored.at(-1).color, changes.length];""",
+    )
+    assert result == [["a", ["b"], {"role": "color", "name": "a"}, None], None, 4]
+
+
+def test_a_column_put_back_on_x_replaces_that_axis_alone(js_page: Page) -> None:
+    """On X, the column picked replaces the axis of the chip whose ▾ was pressed; the others stay."""
+    result = _history(
+        js_page,
+        """put("x", "p");
+        put("x", "q", 1, true);
+        put("x", "r", 1);
+        zone("x").querySelectorAll(".chip-history")[1].click();
+        const items = [...document.querySelectorAll(".zone-history-menu .scale-menu-item")].map((i) => i.textContent);
+        document.querySelector('.zone-history-menu [data-column="q"]').click();
+        return [items, builder.encoding.x, offered("x"), document.querySelectorAll(".zone-history-menu").length];""",
+    )
+    assert result == [["q"], ["p", "q"], ["r"], 0]
+
+
+def test_the_chips_show_a_history_button_only_when_the_history_offers_a_column(js_page: Page) -> None:
+    """A chip has the ▾ only while its zone's history offers a column: none gone from the data nor on the zone."""
+    result = _history(
+        js_page,
+        """const buttons = (role) => zone(role).querySelectorAll(".chip-history").length;
+        put("color", "a");
+        const none = buttons("color");
+        put("color", "b");
+        const one = buttons("color");
+        builder.available = (name) => name !== "a";
+        builder.render();
+        const gone = buttons("color");
+        return [none, one, gone, zone("color").querySelector(".chip-remove + .chip-history") === null];""",
+    )
+    assert result == [0, 1, 0, True]
+
+
+def test_a_right_click_on_an_empty_zone_opens_its_history(js_page: Page) -> None:
+    """An empty zone's right click opens the history's menu, whose column is placed when picked; an empty history opens nothing."""
+    result = _history(
+        js_page,
+        """document.body.append(root);
+        const click = (role) => {
+          const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+          zone(role).dispatchEvent(event);
+          return event.defaultPrevented;
+        };
+        const menus = () => document.querySelectorAll(".zone-history-menu");
+        const empty = [click("row"), menus().length];
+        put("row", "r");
+        builder.remove("row", 0);
+        const opened = [click("row"), [...menus()[0].querySelectorAll(".scale-menu-item")].map((i) => i.textContent)];
+        menus()[0].querySelector('[data-column="r"]').click();
+        const placed = [builder.encoding.row, menus().length];
+        const filled = [click("row"), menus().length];
+        root.remove();
+        return [empty, opened, placed, filled];""",
+    )
+    assert result == [[False, 0], [True, ["r"]], ["r", 0], [False, 0]]
+
+
+def test_wrap_history_cannot_be_picked_while_x_has_an_nth_axis(js_page: Page) -> None:
+    """While X has a second axis, the empty Wrap zone's history shows its columns, which cannot be picked."""
+    result = _history(
+        js_page,
+        """document.body.append(root);
+        put("wrap", "w");
+        builder.remove("wrap", 0);
+        put("x", "p");
+        put("x", "q", 1, true);
+        zone("wrap").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        const menu = document.querySelector(".zone-history-menu");
+        const items = [...menu.querySelectorAll(".scale-menu-item")].map((i) => [i.textContent, i.disabled]);
+        const title = menu.title;
+        menu.remove();
+        root.remove();
+        return [items, title, builder.encoding.wrap];""",
+    )
+    assert result == [[["w", True]], "第 n 軸があると Wrap に置けない", None]

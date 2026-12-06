@@ -103,6 +103,11 @@ export class DeletedFlags {
     this.#names.delete(name);
   }
 
+  // Whether the flag column `name` was removed (and not made again).
+  has(name) {
+    return this.#names.has(name);
+  }
+
   // Returns `{settings, dropped}`: `settings` without the columns removed
   // they refer to (`withoutColumns`); `dropped` empty when none.
   strip(settings) {
