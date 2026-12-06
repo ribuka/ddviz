@@ -1393,51 +1393,70 @@ BOXES = """(els) => els.map((e) => {
 })"""
 
 
-def test_the_mode_bar_shows_without_hover_and_stays_in_sight(app_page: Page) -> None:
-    """The mode bar shows with the pointer off the plot, apart from the facet labels, and stays at the top right of a grid that scrolls."""
+def test_the_plot_bar_replaces_the_mode_bar_and_stays_in_sight(app_page: Page) -> None:
+    """The plot bar at the top of the right column holds the mode bar's buttons (plotly's does not show), shows the drag mode pressed, resets the axes, and stays where it is while a grid scrolls."""
     page = app_page
+    bar = page.locator("#plot-bar")
     # Two panels of their smallest width do not fit: the grid scrolls.
     page.set_viewport_size({"width": 800, "height": 600})
     columns = page.locator("#columns .column")
     expect(columns.filter(has_text="label")).to_be_visible()
+    # Without a figure, no bar.
+    expect(bar).to_be_hidden()
     place(page, "x", "x")
     place(page, "y", "y")
     place(page, "facet", "col")
     expect(page.locator("#stage")).to_have_class(re.compile(r"\bscrolls\b"))
-    page.mouse.move(0, 0)
-    mode_bar = page.locator("#plot .modebar")
-    expect(mode_bar).to_be_visible()
-    expect(mode_bar).to_have_css("opacity", "1")
-    stage = page.locator("#stage").bounding_box()
-    labels = page.locator(".sticky-strip .facet.col")
-    expect(labels).to_have_count(2)
-
-    for left in [0, 10_000]:
-        # A scroll that moves fires its own scroll event a frame later, which
-        # rebuilds the labels: wait for it, then read the boxes at once, so
-        # that no label is replaced (and has no box) between two reads.
+    expect(bar).to_be_visible()
+    expect(page.locator("#plot .modebar")).to_have_count(0)
+    # The top margin has no row of the mode bar.
+    assert page.evaluate("document.getElementById('plot')._fullLayout.margin.t") == 30
+    titles = bar.get_by_role("button").evaluate_all("(els) => els.map((e) => e.title)")
+    assert titles == ["Zoom", "Pan", "Box Select", "Reset axes", "データを保存（CSV / Parquet）"]
+    pressed = bar.locator('[aria-pressed="true"]')
+    expect(pressed).to_have_attribute("aria-label", "Pan")
+    # At the top of the right column, above the legend, out of the area that scrolls.
+    box = bar.bounding_box()
+    assert abs(box["y"] - page.locator("#side").bounding_box()["y"]) < 1
+    assert box["y"] + box["height"] <= page.locator("#legend").bounding_box()["y"]
+    for left in [10_000, 0]:
         page.locator("#scroller").evaluate(SCROLL_AND_SETTLE, left)
-        box = mode_bar.bounding_box()
-        assert stage["x"] <= box["x"]
-        assert box["x"] + box["width"] <= stage["x"] + stage["width"]
-        assert stage["y"] <= box["y"] < stage["y"] + 30
-        for label in labels.evaluate_all(BOXES):
-            if label["width"] and label["height"]:
-                assert not overlaps(box, label)
-        # The button on top takes the click, not the strip under it.
-        mode_bar.locator('[data-val="zoom"]').click()
-        assert (
-            page.evaluate("document.getElementById('plot').layout.dragmode") == "zoom"
-        )
-        mode_bar.locator('[data-val="pan"]').click()
+        assert bar.bounding_box() == box
+
+    bar.get_by_role("button", name="Zoom", exact=True).click()
+    assert page.evaluate("document.getElementById('plot')._fullLayout.dragmode") == "zoom"
+    expect(pressed).to_have_count(1)
+    expect(pressed).to_have_attribute("aria-label", "Zoom")
+
+    # A zoom, then Reset axes goes back to the overview without aggregating.
+    status = page.locator("#status")
+    area = page.locator("#plot .nsewdrag").first.bounding_box()
+    cx = area["x"] + area["width"] / 2
+    cy = area["y"] + area["height"] / 2
+    page.mouse.move(cx - 30, cy - 30)
+    page.mouse.down()
+    page.mouse.move(cx + 30, cy + 30, steps=5)
+    page.mouse.up()
+    expect(status).to_contain_text("表示範囲に")
+    page.wait_for_function(SETTLED)
+    plots: list[str] = []
+    page.on(
+        "request",
+        lambda request: "/api/plot" in request.url and plots.append(request.url),
+    )
+    bar.get_by_role("button", name="Reset axes").click()
+    expect(status).not_to_contain_text("表示範囲に")
+    assert plots == []
+    # The drag mode stays as it was.
+    expect(pressed).to_have_attribute("aria-label", "Zoom")
 
 
-def test_the_mode_bar_saves_the_plot_data(app_page: Page) -> None:
-    """The mode bar's download button opens a menu that saves the plot's rows: its radios pick the rows and columns (the toasts of the saves: `test_saves.py`)."""
+def test_the_plot_bar_saves_the_plot_data(app_page: Page) -> None:
+    """The plot bar's save button opens a menu that saves the plot's rows: its radios pick the rows and columns (the toasts of the saves: `test_saves.py`)."""
     page = app_page
     place(page, "x", "x")
     place(page, "y", "y")
-    button = page.locator('#plot .modebar-btn[data-title^="データを保存"]')
+    button = page.locator('#plot-bar [title^="データを保存"]')
     button.click()
     menu = page.locator(".data-menu")
     expect(menu).to_be_visible()
@@ -1792,7 +1811,7 @@ def test_the_pending_mark_shows_only_on_a_slow_result(app_page: Page) -> None:
 def test_a_right_click_on_the_plot_picks_the_drag_mode_and_resets_the_axes(  # noqa: PLR0915
     app_page: Page,
 ) -> None:
-    """The plot's right-click menu checks the drag mode, switches it as the mode bar does, resets the axes to the overview without aggregating, and keeps a box selection."""
+    """The plot's right-click menu checks the drag mode, switches it as the plot bar does, resets the axes to the overview without aggregating, and keeps a box selection."""
     page = app_page
     place(page, "x", "x")
     place(page, "y", "y")
@@ -1823,8 +1842,8 @@ def test_a_right_click_on_the_plot_picks_the_drag_mode_and_resets_the_axes(  # n
 
     pick("Zoom")
     assert dragmode() == "zoom"
-    expect(page.locator('#plot .modebar-btn[data-val="zoom"]')).to_have_class(
-        re.compile(r"\bactive\b")
+    expect(page.locator('#plot-bar [aria-pressed="true"]')).to_have_attribute(
+        "aria-label", "Zoom"
     )
     page.mouse.move(cx - 60, cy - 60)
     page.mouse.down()
@@ -1858,7 +1877,7 @@ def test_a_right_click_on_the_plot_picks_the_drag_mode_and_resets_the_axes(  # n
     assert dragmode() == "select"
 
     # An axis's tick labels open the axis's own menu (Issue #90; the x ticks
-    # lie under the table); the mode bar opens none.
+    # lie under the table).
     tick = page.locator("#plot .ytick text").first.bounding_box()
     page.mouse.click(
         tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2, button="right"
@@ -1866,8 +1885,6 @@ def test_a_right_click_on_the_plot_picks_the_drag_mode_and_resets_the_axes(  # n
     expect(page.locator(".axis-menu")).to_be_visible()
     expect(menu).to_have_count(0)
     page.keyboard.press("Escape")
-    page.locator('#plot .modebar-btn[data-val="pan"]').click(button="right")
-    expect(menu).to_have_count(0)
     assert plots == []
 
 

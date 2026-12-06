@@ -31,6 +31,7 @@ from ddviz.server.settings import (
     Settings,
 )
 from ddviz.server.source import Source
+from ddviz.shared.layout import MARGIN_TOP
 from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.scatter import POINT_SIZE, SHAPE_SIZE
 from ddviz.shared.shapes import SHAPES, kernel
@@ -354,7 +355,7 @@ def test_the_margins_asked_for_go_to_the_plot_view_and_overview(
     assert (view["margin_left"], view["margin_bottom"]) == (50, 120)
     high = {**SIZE, "margin_bottom": 10_000}
     overview = client.post("/api/overview", json=high).json()["meta"]
-    assert overview["margin_bottom"] == 300 - 54 - 17 - 1
+    assert overview["margin_bottom"] == 300 - MARGIN_TOP - 17 - 1
 
 
 def test_view_and_overview_need_a_plot(client: TestClient) -> None:

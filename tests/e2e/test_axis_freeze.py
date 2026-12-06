@@ -113,9 +113,9 @@ def lock(page: Page) -> None:
 
 
 def reset_axes(page: Page) -> None:
-    """Click Reset axes of the mode bar."""
+    """Click Reset axes of the plot bar."""
     page.locator("#plot").hover()
-    page.locator('.modebar-btn[data-attr="zoom"][data-val="reset"]').click()
+    page.locator('#plot-bar [title="Reset axes"]').click()
 
 
 def near(range_: list[float], expected: list[float], tol: float = 0.05) -> bool:

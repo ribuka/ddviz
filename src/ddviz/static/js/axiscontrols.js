@@ -184,8 +184,7 @@ export class AxisControls {
   // in a grid that scrolls, the left strip and the gap left of it
   // (`sticky.js`), which the strip shows the leftmost panels' labels of
   // whatever the scroll; otherwise the figure's margin and the gap
-  // (`yMarginAt`). Other UI over the margin (the mode bar, the table) keeps
-  // its own.
+  // (`yMarginAt`). Other UI over the margin (the table) keeps its own.
   hit(event) {
     const hit = this.#anyHit(event);
     // The counts' axis of a figure of X alone has no dialog nor menu.
@@ -198,8 +197,7 @@ export class AxisControls {
     const { clientX, clientY, target } = event;
     const gd = this.gd;
     const current = this.current();
-    const open = gd.contains(target) ? !target.closest(".modebar") : this.marginTargets.includes(target);
-    if (!open) return null;
+    if (!gd.contains(target) && !this.marginTargets.includes(target)) return null;
     const from = this.yZone.getBoundingClientRect().right;
     const strip = this.sticky.axisAt(clientX, clientY, from);
     if (strip) return { axis: strip.axis, index: strip.axis === "x" ? strip.panel.x : strip.panel.y, strip: true };
@@ -389,7 +387,7 @@ export class AxisControls {
     const { gd, builderRoot } = this;
     gd.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      if (!gd._fullLayout || event.target.closest(".modebar")) return;
+      if (!gd._fullLayout) return;
       this.hideHover();
       // On the tick labels of an axis, the menu of its column (`axismenu.js`).
       const hit = this.current() && this.hit(event);

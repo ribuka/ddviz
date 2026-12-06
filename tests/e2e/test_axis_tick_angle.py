@@ -437,15 +437,15 @@ def test_a_turned_y_sets_the_left_margin(app_page: Page) -> None:
     shown = labels(page, "y")
     for label in shown["labels"]:
         assert label["left"] >= shown["edge"]["left"] + 2 - 0.5
-    # A turned label reaching above its panel opens the dialog from there.
-    top = page.evaluate(
-        f"document.getElementById('plot').getBoundingClientRect().top + {FULL}.yaxis._offset"
-    )
-    above = [label for label in shown["labels"] if label["top"] < top - 8]
+    # A turned label reaching above its panel opens the dialog from there,
+    # within the figure: a long label reaches out of the figure's top margin.
+    plot_top = page.evaluate("document.getElementById('plot').getBoundingClientRect().top")
+    top = page.evaluate(f"{plot_top} + {FULL}.yaxis._offset")
+    above = [label for label in shown["labels"] if max(label["top"], plot_top) < top - 8]
     assert above
     label = above[0]
     wait_apart(page)
-    page.mouse.dblclick((label["left"] + label["right"]) / 2, label["top"] + 3)
+    page.mouse.dblclick((label["left"] + label["right"]) / 2, max(label["top"], plot_top) + 3)
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog.locator("h2")).to_have_text("Y 軸: interest")
     expect(dialog.locator("input[name=angle]")).to_have_value("90")

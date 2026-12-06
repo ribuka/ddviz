@@ -31,8 +31,8 @@ def margins(page: Page, by_hand: float | None, needed: float, size: float) -> di
         (40, 80, 80),
         # Between the bounds: the size set by hand.
         (250, 250, 250),
-        # Above the most the area leaves (1000 - 30 - 17 - 1, 1000 - 54 - 17 - 1).
-        (2000, 952, 928),
+        # Above the most the area leaves (1000 - 30 - 17 - 1, 1000 - 30 - 17 - 1).
+        (2000, 952, 952),
     ],
 )
 def test_a_size_by_hand_stays_within_the_bounds(
@@ -42,7 +42,7 @@ def test_a_size_by_hand_stays_within_the_bounds(
     shown = margins(js_page, by_hand, 80, 1000)
     assert (shown["left"], shown["bottom"]) == (left, bottom)
     assert shown["leftLimits"] == {"least": 80, "most": 952}
-    assert shown["bottomLimits"] == {"least": 80, "most": 928}
+    assert shown["bottomLimits"] == {"least": 80, "most": 952}
 
 
 def test_without_a_size_by_hand_the_margin_is_measured(js_page: Page) -> None:
@@ -57,7 +57,7 @@ def test_without_a_size_by_hand_the_margin_is_measured(js_page: Page) -> None:
 def test_a_narrower_area_lowers_the_most_and_keeps_the_size(js_page: Page) -> None:
     """A narrower area caps a size set by hand; wide again, the size set comes back."""
     assert margins(js_page, 400, 50, 300)["left"] == 252
-    assert margins(js_page, 400, 50, 300)["bottom"] == 228
+    assert margins(js_page, 400, 50, 300)["bottom"] == 252
     assert margins(js_page, 400, 50, 1000)["left"] == 400
     # The least the labels need wins over a size set by hand below it.
     assert margins(js_page, 60, 120, 300)["left"] == 120

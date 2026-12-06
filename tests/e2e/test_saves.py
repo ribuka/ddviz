@@ -31,13 +31,13 @@ PLOT_DATA = re.compile(r"/api/plot-data/\d+$")
 
 
 def open_menu(page: Page) -> Locator:
-    """Open the save menu of the mode bar and return it.
+    """Open the save menu of the plot bar and return it.
 
-    The toasts lie over the mode bar at the top right, a save's for as long
+    The toasts lie over the plot bar at the top right, a save's for as long
     as it runs: the click is dispatched to the button (`test_scatter.py`
     clicks it).
     """
-    page.locator('#plot .modebar-btn[data-title^="データを保存"]').dispatch_event("click")
+    page.locator('#plot-bar [title^="データを保存"]').dispatch_event("click")
     menu = page.locator(".data-menu")
     expect(menu).to_be_visible()
     return menu
@@ -337,7 +337,7 @@ def test_the_windows_saves(app_page: Page) -> None:
 
 
 def save_filtered_rows(page: Page) -> list[int]:
-    """Save `All filtered rows` as a CSV from the mode bar and return the row indices of the file."""
+    """Save `All filtered rows` as a CSV from the plot bar and return the row indices of the file."""
     menu = open_menu(page)
     menu.locator('[aria-labelledby="data-menu-rows"] [data-value="filtered"]').click()
     with page.expect_download() as info:
@@ -405,7 +405,7 @@ def open_table_menu(page: Page) -> Locator:
 def test_the_tables_save_button_saves_the_selected_rows(
     app_page: Page, scatter_path: Path
 ) -> None:
-    """The table bar's save button, left of ▲, opens a menu of the columns and formats; a format downloads every selected row; the columns picked are the mode bar menu's too (Issue #328)."""
+    """The table bar's save button, left of ▲, opens a menu of the columns and formats; a format downloads every selected row; the columns picked are the plot bar menu's too (Issue #328)."""
     page = app_page
     draw(page)
     box_select(page)
@@ -440,7 +440,7 @@ def test_the_tables_save_button_saves_the_selected_rows(
         page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
     ).to_have_count(1)
 
-    # The columns picked are shared with the mode bar's menu, both ways.
+    # The columns picked are shared with the plot bar's menu, both ways.
     menu = open_menu(page)
     expect(menu.get_by_role("radio", name="All columns")).to_have_attribute("aria-checked", "true")
     menu.get_by_role("radio", name="Drawn columns").click()
@@ -455,7 +455,7 @@ def test_the_tables_save_button_saves_the_selected_rows(
 def test_the_tables_save_waits_for_an_export_and_says_a_lost_selection(
     app_page: Page,
 ) -> None:
-    """While the mode bar's save is written, the table's menu disables its formats and says why, its radios still picked; a selection gone by the time it is asked for ends in an error toast."""
+    """While the plot bar's save is written, the table's menu disables its formats and says why, its radios still picked; a selection gone by the time it is asked for ends in an error toast."""
     page = app_page
     draw(page)
     box_select(page)

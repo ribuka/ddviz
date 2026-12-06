@@ -218,11 +218,11 @@ def test_a_higher_bottom_margin_lowers_the_panels_and_may_scroll() -> None:
     assert lo == 1 - (layout.panel_height + GAP + layout.panel_height) / area
     assert round(hi * area) == area - (layout.panel_height + GAP)
     assert not grid_layout(600, 400, nrow=2, ncol=1).scroll
-    scrolled = grid_layout(600, 400, nrow=2, ncol=1, margin_bottom=120)
+    scrolled = grid_layout(600, 400, nrow=2, ncol=1, margin_bottom=150)
     assert scrolled.scroll
     assert scrolled.panel_height == MIN_PANEL_HEIGHT
-    assert scrolled.height == MARGIN_TOP + 120 + 2 * MIN_PANEL_HEIGHT + GAP
-    assert scrolled.margin_bottom == 120
+    assert scrolled.height == MARGIN_TOP + 150 + 2 * MIN_PANEL_HEIGHT + GAP
+    assert scrolled.margin_bottom == 150
 
 
 def test_the_bottom_margin_counts_in_the_wrapped_panels_to_a_row() -> None:

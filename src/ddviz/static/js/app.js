@@ -50,6 +50,7 @@ import { levelText } from "./names.js";
 import { bottomLimits, bottomMarginOf, leftLimits, leftMarginOf, MarginHandles } from "./marginhandles.js";
 import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
+import { PlotBar } from "./plotbar.js";
 import { openPlotMenu } from "./plotmenu.js";
 import { SELECTION_FLAG_TITLE, SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
 import { captureScene, PlotImageCopy, thumbnail } from "./plotimage.js";
@@ -298,6 +299,7 @@ const axes = new AxisControls({
     openPlotMenu(
       event,
       gd,
+      { setDragMode: (mode) => plotBar.setDragMode(mode), resetAxes: () => resetAxes() },
       imageCopy,
       { blocked: selectionFlagReason, open: openSelectionFlag },
       { blocked: exclusionReason, paint: paintExclusion },
@@ -431,35 +433,9 @@ const hideHover = attachHover(
   () => options.histogram,
 );
 
-// The mode bar holds zoom, pan, box select and reset, and a button that saves
-// the plot's data (`datamenu.js`); pan is the starting drag mode (`dragmode` in
-// the figure). It shows always, not only on hover, so that the drag mode in
-// use is in sight.
-const DOWNLOAD_DATA = {
-  name: "downloadData",
-  title: "データを保存（CSV / Parquet）",
-  icon: Plotly.Icons.disk,
-  click: (_, event) =>
-    openDataMenu(
-      event.currentTarget ?? event.target.closest(".modebar-btn"),
-      () => (overview ? { task: overview.meta.task, filters } : null),
-      saves,
-    ),
-};
-// Reset axes of the mode bar, in place of plotly's own (`resetScale2d`),
-// which goes back to the ranges of the figure's first draw: the page puts
-// the axes back to the automatic ranges of the filter (`resetAxes`). The
-// attributes are plotly's, which the plot's menu clicks (`plotmenu.js`).
-const RESET_AXES = {
-  name: "resetAxes",
-  title: "Reset axes",
-  icon: Plotly.Icons.home,
-  attr: "zoom",
-  val: "reset",
-  click: () => resetAxes(),
-};
+// plotly's mode bar does not show: the plot bar (`plotbar.js`) holds its buttons.
 const PLOT_CONFIG = {
-  displayModeBar: true,
+  displayModeBar: false,
   displaylogo: false,
   scrollZoom: false,
   // A click on an axis's end would open plotly's box to type that end, and
@@ -468,8 +444,16 @@ const PLOT_CONFIG = {
   showAxisRangeEntryBoxes: false,
   // A double click resets the axes as Reset axes does (`onDoubleClick`).
   doubleClick: false,
-  modeBarButtons: [["zoom2d", "pan2d", "select2d", RESET_AXES, DOWNLOAD_DATA]],
 };
+// Zoom, Pan, Box Select, Reset axes and the save of the plot's data, at the
+// top of the right column; pan is the starting drag mode (`dragmode` in the
+// figure). Reset axes is the page's (`resetAxes`), not plotly's own, which
+// goes back to the ranges of the figure's first draw.
+const plotBar = new PlotBar(document.getElementById("plot-bar"), gd, {
+  resetAxes: () => resetAxes(),
+  openData: (button) =>
+    openDataMenu(button, () => (overview ? { task: overview.meta.task, filters } : null), saves),
+});
 
 // Sets the meta of the result whose images are drawn. Only a grid laid out
 // to scroll scrolls: the larger figure drawn while a new size is aggregated
@@ -724,6 +708,9 @@ function listenToFigure() {
   // The chips of X and Y follow the axes drawn now and on every later draw.
   for (const event of ["plotly_afterplot", "plotly_relayout"]) gd.on(event, () => builder.layout());
   builder.layout();
+  // The plot bar shows the drag mode of every draw and relayout.
+  for (const event of ["plotly_afterplot", "plotly_relayout"]) gd.on(event, () => plotBar.sync());
+  plotBar.sync();
   gd.on("plotly_relayout", onRelayout);
   gd.on("plotly_doubleclick", onDoubleClick);
   gd.on("plotly_selected", (event) => {
@@ -1764,6 +1751,7 @@ function clearPlot() {
   setPending(false);
   hideHover();
   Plotly.purge(gd);
+  plotBar.sync();
   drawnKey = null;
   legend.clear();
   showImages(null, null);
