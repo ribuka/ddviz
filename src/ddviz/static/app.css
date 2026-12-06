@@ -781,6 +781,11 @@ body.filter-reordering * {
   background: var(--bg-hover);
 }
 
+/* While the maximized table jumps to a clicked column (columns.js, setJumpable). */
+.column-list.jumpable .column {
+  cursor: pointer;
+}
+
 .column-type {
   flex: none;
   width: 14px;
@@ -1398,6 +1403,11 @@ body.filter-reordering * {
 
 .tc.plot.th {
   color: var(--accent);
+}
+
+/* The header of the column the table jumped to, for a moment (table.js, jumpTo). */
+.tc.th.jump {
+  background: var(--accent-bg);
 }
 
 .tc.ti {

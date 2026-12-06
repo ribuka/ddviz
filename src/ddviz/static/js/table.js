@@ -12,6 +12,11 @@
 // saves every selected row as a file (`datamenu.js`, Issue #328). Folded,
 // the drawer hides with its bar, and a button in the corner of the grid,
 // outside the plot, opens it again (Issue #474).
+// Maximized, the table jumps to a column clicked in the column list
+// (`jumpTo`, Issue #509): the column list orders the columns otherwise, and
+// the page knows the names of the fetched chunks only, so the server tells
+// the column's position (`GET /api/table/position`). The table scrolls it
+// right of the row index and flashes its header.
 import { attachDrag } from "./dragresize.js";
 
 const COLUMN_WIDTH = 120;
@@ -22,6 +27,8 @@ const SCROLL_SETTLE_MS = 120;
 const MIN_HEIGHT = 80;
 // Wait before fetching again a page refused for an export that has ended.
 const EXPORT_RETRY_MS = 1000;
+// How long the header of the column jumped to is lit.
+const FLASH_MS = 1500;
 // Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
 // height it was given (by dragging its edge), and the whole plot area. ▲
 // and ▼ step through them.
@@ -68,6 +75,15 @@ export class SelectionTable {
     // Called when the rows shown change (`show`): the app follows them with
     // the flag and exclude buttons.
     this.onRows = () => {};
+    // Called when whether the table can jump to a column (`jumpable`) may
+    // have changed (`setState`, `show`): the app follows it with the column
+    // list's clicks.
+    this.onJumpable = () => {};
+    // Bumped by every jump, so that only the latest click's answer scrolls.
+    this.jumpToken = 0;
+    // The column whose header is lit after a jump, and the timer that ends it.
+    this.flash = null;
+    this.flashTimer = null;
     // Shown while the server refuses the pages: the plot's data is being
     // written in the table's pool (409 `exporting`), until `exportEnded`.
     this.wait = root.querySelector(".table-wait");
@@ -147,6 +163,55 @@ export class SelectionTable {
     this.showOpener();
     this.render();
     this.fetchInView();
+    this.onJumpable();
+  }
+
+  // Tells whether a click in the column list jumps to its column: only on
+  // a shown table that covers the whole plot area.
+  jumpable() {
+    return !this.root.hidden && this.state === "maximized";
+  }
+
+  // Scrolls the column `name` right of the row index and lights its header
+  // for a moment; does nothing unless `jumpable`. An answer is dropped when
+  // a later jump, a new selection or page, or a change of height came
+  // first; a name the table lacks (404) or a selection gone (409) does
+  // nothing.
+  async jumpTo(name) {
+    if (!this.jumpable()) return;
+    const token = ++this.jumpToken;
+    const generation = this.generation;
+    const current = () => token === this.jumpToken && generation === this.generation && this.jumpable();
+    let body;
+    try {
+      const response = await fetch(`/api/table/position?${new URLSearchParams({ column: name })}`);
+      if (response.status === 404 || response.status === 409) return;
+      if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+      body = await response.json();
+    } catch (error) {
+      if (current()) console.error(error);
+      return;
+    }
+    if (!current()) return;
+    // The first chunk may not have come yet (or waits for an export): the
+    // inner element then takes every column's width, to scroll to it.
+    this.totalColumns = body.total_columns;
+    this.scroll.scrollLeft = body.position * COLUMN_WIDTH;
+    this.lightHeader(body.position);
+    // The scroll left may not change, and then no scroll event comes.
+    this.render();
+    this.fetchInView();
+  }
+
+  // Lights the header of column `c` for `FLASH_MS`, or none (null) at once.
+  lightHeader(c) {
+    clearTimeout(this.flashTimer);
+    this.flash = c;
+    if (c === null) return;
+    this.flashTimer = setTimeout(() => {
+      this.flash = null;
+      this.render();
+    }, FLASH_MS);
   }
 
   // Shows a new selection of `rows` rows from its first page; null hides the table.
@@ -154,10 +219,13 @@ export class SelectionTable {
     this.generation++;
     this.chunks.clear();
     this.wait.hidden = true;
+    // A new selection may order the columns otherwise.
+    this.lightHeader(null);
     if (rows === null) {
       this.root.hidden = true;
       this.showOpener();
       this.onRows();
+      this.onJumpable();
       return;
     }
     this.rows = rows;
@@ -169,6 +237,7 @@ export class SelectionTable {
     this.updateTitle();
     this.fetchInView();
     this.onRows();
+    this.onJumpable();
   }
 
   // The opener stands in for the folded drawer of a selection only.
@@ -281,9 +350,10 @@ export class SelectionTable {
       const column = chunk && !(chunk instanceof Promise) ? chunk.columns[c % CHUNK] : null;
       const left = INDEX_WIDTH + c * COLUMN_WIDTH;
       const plot = c < this.plotColumns ? " plot" : "";
+      const jump = c === this.flash ? " jump" : "";
       const name = column ? column.name : "…";
       const title = column ? `${column.name}（${column.dtype}）` : "";
-      header.push(`<div class="tc th${plot}" style="top:${top}px;left:${left}px" title="${escapeHtml(title)}">${escapeHtml(name)}</div>`);
+      header.push(`<div class="tc th${plot}${jump}" style="top:${top}px;left:${left}px" title="${escapeHtml(title)}">${escapeHtml(name)}</div>`);
       if (!column) continue;
       column.values.forEach((value, r) => {
         const text = formatValue(value);

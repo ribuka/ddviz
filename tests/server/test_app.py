@@ -439,6 +439,46 @@ def test_selection_and_table(client: TestClient) -> None:
     assert client.get("/api/table").status_code == 409
 
 
+def _select(client: TestClient) -> None:
+    """Draw `ENCODING` and select a box of its first panel."""
+    meta = _plot(client)["meta"]
+    box = {"task": meta["task"], "panel": 0, "x_range": [-5, 5], "y_range": [-5, 5]}
+    assert client.post("/api/selection", json=box).status_code == 200
+
+
+def _position(client: TestClient, column: str) -> Response:
+    return client.get("/api/table/position", params={"column": column})
+
+
+def test_the_table_position_counts_as_the_table_pages(client: TestClient) -> None:
+    """A column's position is its `col_offset` in the table, with the table's columns; an unknown name is 404, no selection 409."""
+    assert _position(client, "x").status_code == 409
+    _select(client)
+    assert _position(client, "x").json() == {"position": 0, "total_columns": 5}
+    label = _position(client, "label").json()
+    assert label == {"position": 4, "total_columns": 5}
+    page = client.get(
+        "/api/table", params={"col_offset": label["position"], "col_limit": 1}
+    ).json()
+    assert [c["name"] for c in page["columns"]] == ["label"]
+    unknown = _position(client, "nope")
+    assert unknown.status_code == 404
+    assert unknown.json() == {"detail": "unknown column"}
+    assert client.delete("/api/selection").json() == {}
+    gone = _position(client, "x")
+    assert gone.status_code == 409
+    assert gone.json() == {"detail": "no selection"}
+
+
+def test_the_table_position_of_a_flag_column_is_last(client: TestClient) -> None:
+    """A flag column comes after the source's columns in the table, and its position says so."""
+    response = client.post("/api/flags", json={"column": "x", "op": "ge", "value": 0})
+    assert response.status_code == 200, response.text
+    flag = response.json()["name"]
+    _select(client)
+    assert _position(client, flag).json() == {"position": 5, "total_columns": 6}
+
+
 def test_a_graph_without_x_draws_one_band(client: TestClient) -> None:
     """Without an x column, numeric y columns have their boxes in one band; a box selects rows of it."""
     encoding = {"y": ["y"], "color": "color", "elements": ["box"]}
