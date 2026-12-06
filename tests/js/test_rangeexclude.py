@@ -107,6 +107,7 @@ MENU = """async (reason) => {
   const open = () => openPlotMenu(
     new MouseEvent("contextmenu", { clientX: 10, clientY: 10 }),
     gd,
+    { setDragMode: () => {}, resetAxes: () => {} },
     { available: () => true, copy: () => {} },
     { blocked: () => "", open: () => {} },
     { blocked: (include) => (include ? reason : ""), paint: (include) => painted.push(include) },

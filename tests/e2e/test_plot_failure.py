@@ -385,7 +385,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     assert again.value.request.post_data_json == {"task": view.value.json()["meta"]["task"]}
 
     # The plot's data is the drawn overview's.
-    page.locator('#plot .modebar-btn[data-title^="データを保存"]').click()
+    page.locator('#plot-bar [title^="データを保存"]').click()
     with page.expect_download() as download:
         page.locator(".data-menu").get_by_role("button", name="CSV").click()
     assert pl.read_csv(download.value.path()).columns[0] == "index"

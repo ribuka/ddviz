@@ -73,7 +73,6 @@
   --shadow-drawer: 0 -2px 8px rgb(0 0 0 / 8%);
 
   /* Stacking, lowest first. Within a box of their own: */
-  --z-modebar: 1;          /* #plot .modebar-container, over the figure */
   --z-list-resize: 1;      /* .filter-list-resize, over its card's rows; in the
                               filter body, under the pane's .filter-resize */
   --z-table-index: 1;      /* .tc.ti, the row numbers of the table */
@@ -972,6 +971,48 @@ body.filter-reordering * {
   min-height: 0;
 }
 
+/* The plot bar (plotbar.js) at the top of the right column, right-aligned:
+   the drag mode in use pressed. */
+#plot-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+}
+#plot-bar[hidden] { display: none; }
+.plot-bar-button {
+  box-sizing: border-box;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.plot-bar-button:hover {
+  background: var(--bg-hover);
+}
+.plot-bar-button[aria-pressed="true"] {
+  border-color: var(--accent-on-border);
+  background: var(--accent-on-bg);
+  color: var(--accent-on-text);
+}
+.plot-bar-button svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.plot-bar-separator {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+
 .zone {
   box-sizing: border-box;
   display: flex;
@@ -1355,7 +1396,7 @@ body.filter-reordering * {
   font-weight: 600;
 }
 
-/* The save button's disk (Plotly.Icons.disk, as the mode bar's) inline in
+/* The save button's disk (Plotly.Icons.disk, as the plot bar's) inline in
    the line of its text, so that the button is as high as ▲ and ▼ beside it. */
 .table-save svg {
   width: 0.9em;
@@ -2171,11 +2212,6 @@ html.desktop #toasts {
   display: none;
 }
 
-/* The mode bar of a grid that scrolls lies over the top strip. */
-#plot .modebar-container {
-  z-index: var(--z-modebar);
-}
-
 .sticky-strip {
   position: absolute;
   overflow: hidden;
@@ -2243,7 +2279,7 @@ html.desktop #toasts {
   pointer-events: none;
 }
 
-/* ---- menu of the mode bar's download button (datamenu.js) ---- */
+/* ---- menu of the plot bar's save button (datamenu.js) ---- */
 .data-menu-group {
   display: flex;
   flex-direction: column;
@@ -2385,7 +2421,7 @@ html.desktop #toasts {
   height: 16px;
 }
 
-/* The history: under the title bar's button, or the mode bar's save button
+/* The history: under the title bar's button, or the plot bar's save button
    in a browser; newest first, scrolling past six rows. Over the toasts. */
 .saves-panel {
   position: fixed;

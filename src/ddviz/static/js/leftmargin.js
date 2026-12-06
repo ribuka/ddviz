@@ -17,7 +17,7 @@
 export const MARGIN_LEFT = 50;
 export const MARGIN_BOTTOM = 30;
 const MARGIN_RIGHT = 30;
-const MARGIN_TOP = 54;
+const MARGIN_TOP = 30;
 const SCROLLBAR = 17;
 // Room in pixels left between the figure's edge and the farthest label.
 const EDGE_PAD = 2;

@@ -179,10 +179,25 @@ def page(app_page: Page) -> Page:
     return app_page
 
 
+# The middle of the first panel whose middle is in sight (of the scroller),
+# off the strips of a grid that scrolls: the middle of the scroller may fall
+# on an axis, whose right click opens the axis's menu.
+PANEL_IN_SIGHT = """() => {
+  const area = document.getElementById("scroller").getBoundingClientRect();
+  for (const drag of document.querySelectorAll("#plot .nsewdrag")) {
+    const { left, top, width, height } = drag.getBoundingClientRect();
+    const x = left + width / 2;
+    const y = top + height / 2;
+    if (x > area.left + 60 && x < area.right - 40 && y > area.top + 40 && y < area.bottom - 40) return [x, y];
+  }
+  return null;
+}"""
+
+
 def open_menu(page: Page) -> None:
-    """Right-click the middle of the plot area in sight (of the scroller), off the strips of a grid that scrolls."""
-    area = page.locator("#scroller").bounding_box()
-    page.mouse.click(area["x"] + area["width"] / 2, area["y"] + area["height"] / 2, button="right")
+    """Right-click the middle of a panel in sight, off the strips of a grid that scrolls."""
+    x, y = page.evaluate(PANEL_IN_SIGHT)
+    page.mouse.click(x, y, button="right")
     expect(page.locator(".plot-menu")).to_be_visible()
 
 

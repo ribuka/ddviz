@@ -3,7 +3,7 @@
 // history of the page's saves.
 //
 // A save writes the rows on the server (`POST /api/plot-data/{task}` from the
-// mode bar's menu, `POST /api/plot-data/selection` from the selection
+// plot bar's menu, `POST /api/plot-data/selection` from the selection
 // table's; the export: the bar goes to 90%), then fetches the file as a plain download
 // (the transfer: 90 to 100%). In the desktop window (`html.desktop`),
 // `ddviz.desktop.downloads` saves it to Downloads and tells the page how
@@ -16,7 +16,7 @@
 // One export at a time: the table's pool runs it, and another export would
 // kill it (`running`), whichever menu starts it. The history lives as long
 // as the page; in the window a button in the title bar opens it, in a
-// browser the mode bar's save menu (`datamenu.js`).
+// browser the plot bar's save menu (`datamenu.js`).
 import { Popup } from "./popup.js";
 import { waitingText } from "./waiting.js";
 
@@ -426,7 +426,7 @@ export class Saves {
   }
 
   // Opens the history under `anchor`: the title bar's button, or in a
-  // browser the mode bar's save button.
+  // browser the plot bar's save button.
   openHistory(anchor) {
     this.closeHistory();
     const panel = document.createElement("div");

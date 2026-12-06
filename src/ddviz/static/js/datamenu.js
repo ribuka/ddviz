@@ -1,13 +1,13 @@
 // The menus that save rows of the plot (`ddviz.compute.tasks.plotdata`) as a
-// CSV or a Parquet file: the mode bar's download button saves the plot's rows,
+// CSV or a Parquet file: the plot bar's save button saves the plot's rows,
 // the selection table's save button the selected rows, and the join dialog's
 // save button the rows of both tables of its dry run (its own radios of the
 // columns, `joindialog.js`). Radios pick the rows
-// (drawn, or every row the filter keeps; the mode bar's menu only) and the
+// (drawn, or every row the filter keeps; the plot bar's menu only) and the
 // columns (drawn, or all; both menus share them), kept by the page until it
 // is reloaded. A format closes the menu and starts the save (`saves.js`),
 // whose progress and end show in a toast; no format while an export runs. A
-// click outside or Esc closes the menu. In a browser, the mode bar menu's
+// click outside or Esc closes the menu. In a browser, the plot bar menu's
 // last item opens the history of the saves (in the window, the title bar's
 // button does).
 import { Popup } from "./popup.js";
@@ -116,7 +116,7 @@ function saveMenu(heading, choices, picked, saves, start) {
   return menu;
 }
 
-// Opens the menu under `anchor` (the mode bar's button). `drawn` returns
+// Opens the menu under `anchor` (the plot bar's button). `drawn` returns
 // `{task, filters}`, the task of the overview drawn and the page's local
 // filter, or null without a plot; the rows are chosen by that filter, not
 // the overview's, which is older while zoomed or under the lock of the axes,
@@ -148,8 +148,8 @@ export function openDataMenu(anchor, drawn, saves) {
 
 // Opens the menu of the selection table's save button under `anchor`: the
 // selected rows (`POST /api/plot-data/selection`), so no radios of the rows;
-// the columns are those `picked` holds, shared with the mode bar's menu. No
-// history item: the mode bar's menu or the title bar opens it.
+// the columns are those `picked` holds, shared with the plot bar's menu. No
+// history item: the plot bar's menu or the title bar opens it.
 export function openSelectionDataMenu(anchor, saves) {
   const columns = CHOICES.filter((c) => c.key === "columns");
   const menu = saveMenu("選んだ行を保存", columns, picked, saves, (format) =>

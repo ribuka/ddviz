@@ -98,7 +98,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     page.wait_for_function(
         "() => !document.querySelector('#plot').classList.contains('pending')"
     )
-    button = page.locator('#plot .modebar-btn[data-title^="データを保存"]')
+    button = page.locator('#plot-bar [title^="データを保存"]')
 
     def saved() -> bytes:
         button.click()

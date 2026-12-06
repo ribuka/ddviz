@@ -14,7 +14,7 @@ from ddviz.server.derive import (
     unchanged,
 )
 from ddviz.shared.keys import BinGrid
-from ddviz.shared.layout import WRAP_GAP, AxisGrid, facet_grid, grid_layout
+from ddviz.shared.layout import MARGIN_TOP, WRAP_GAP, AxisGrid, facet_grid, grid_layout
 from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.scatter import Binning, Boxes, Filter, Histogram, Hists, ScatterSpec
 
@@ -84,7 +84,7 @@ def test_resized_spec_keeps_the_margins_within_the_size(manifest: PlotManifest) 
         margin_left=10,
         margin_bottom=1000,
     )
-    assert (spec.margin_left, spec.margin_bottom) == (50, 300 - 54 - 17 - 1)
+    assert (spec.margin_left, spec.margin_bottom) == (50, 300 - MARGIN_TOP - 17 - 1)
     assert not unchanged(manifest, spec)
 
 
