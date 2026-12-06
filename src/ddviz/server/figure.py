@@ -28,14 +28,22 @@ from ddviz.shared.scatter import BAND, ONE_BAND, PSEUDO_COLUMNS, Hists, ScatterS
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.temporal import DATE_KINDS
 
-# Each plot area is white with a frame line around it, on a light gray
-# figure, so neighboring panels stand apart. The frame lies just outside the
-# plot area, where the series canvas (clipped to it) does not cover it; with
-# the one-pixel `GAP`, neighbors share one line.
-FRAME_COLOR = "#aaa"
-PAPER_COLOR = "#f5f5f5"
+# Each plot area is white with a light frame line around it, on a figure
+# as white: the frame sets neighboring panels apart. The frame lies just
+# outside the plot area, where the series canvas (clipped to it) does not
+# cover it; with the one-pixel `GAP`, neighbors share one line. An axis
+# that draws grid lines draws them fainter than the frame.
+FRAME_COLOR = "#d0d0d0"
+PAPER_COLOR = "#fff"
 PLOT_COLOR = "#fff"
-_FRAME = {"showline": True, "mirror": True, "linecolor": FRAME_COLOR, "linewidth": 1}
+GRID_COLOR = "#ececec"
+_FRAME = {
+    "showline": True,
+    "mirror": True,
+    "linecolor": FRAME_COLOR,
+    "linewidth": 1,
+    "gridcolor": GRID_COLOR,
+}
 # Room between the tick labels of a categorical axis, and from a y tick label
 # to the left edge, in pixels.
 TICK_PAD = 6

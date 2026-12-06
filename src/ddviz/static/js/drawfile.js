@@ -113,15 +113,3 @@ export function reconcile(settings, columns, kinds) {
 export function droppedText(dropped) {
   return `描画設定のうち、データに無い列か種類の違う列を外しました：${dropped.join(", ")}`;
 }
-
-// Returns the file name of a `Content-Disposition` header
-// (`filename*=UTF-8''<quoted>`, as the server sends it), or `fallback`.
-export function attachmentName(header, fallback) {
-  const match = /filename\*=UTF-8''([^;]+)/i.exec(header ?? "");
-  if (!match) return fallback;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return fallback;
-  }
-}

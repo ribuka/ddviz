@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from ddviz.server.settings_store import SettingsStore
-from tests.e2e.test_draw_file import download, opened_with
+from tests.e2e.test_draw_file import drawn_file, opened_with
 from tests.e2e.test_flag_columns import LEGEND_NAMES, color_by, made, open_dialog
 from tests.e2e.test_scatter import wait_idle, watch_errors
 from tests.e2e.test_undo import chip_names, x_and_y
@@ -75,7 +75,7 @@ def test_a_range_of_datetimes_is_made_again_from_the_file(
     x_and_y(app_page)
     make_range(app_page)
     color_by(app_page, NAME)
-    content = download(app_page)[1]
+    content = drawn_file(app_page)
     epoch = datetime(1970, 1, 1)  # noqa: DTZ001 - the column's wall-clock times
     lo = (datetime(2026, 1, 2, 6) - epoch) / timedelta(milliseconds=1)  # noqa: DTZ001 - as above
     hi = (datetime(2026, 1, 3, 18, 30) - epoch) / timedelta(milliseconds=1)  # noqa: DTZ001 - as above

@@ -13,9 +13,6 @@ import pytest
 from ddviz.compute.tasks.plot import run_plot
 from ddviz.server import figure
 from ddviz.server.figure import (
-    FRAME_COLOR,
-    PAPER_COLOR,
-    PLOT_COLOR,
     FigureMeta,
     build_figure,
     count_range,
@@ -260,20 +257,21 @@ def test_the_largest_bars_of_each_height() -> None:
     assert found == pytest.approx({"count": 27, "ratio": 90, "ratio_panel": 67.5})
 
 
-def test_every_panel_is_framed_on_a_gray_figure(
+def test_every_panel_is_framed_on_a_white_figure(
     tmp_path: Path, scatter_spec: ScatterSpec
 ) -> None:
-    """Each plot area is white and framed on all four sides; the figure around it is gray."""
+    """The figure and each plot area are white; each plot area is framed on all four sides in a light gray, its grid fainter."""
     two = replace(scatter_spec, x=["x", "y"], width=900, height=400)
     layout = _figure(two, tmp_path / "task")["figure"]["layout"]
-    assert layout["paper_bgcolor"] == PAPER_COLOR
-    assert layout["plot_bgcolor"] == PLOT_COLOR != PAPER_COLOR
+    assert layout["paper_bgcolor"] == "#fff"
+    assert layout["plot_bgcolor"] == "#fff"
     axes = [k for k in layout if k.startswith(("xaxis", "yaxis"))]
     assert len(axes) == 8
     for axis in axes:
         assert layout[axis]["showline"]
         assert layout[axis]["mirror"] is True
-        assert layout[axis]["linecolor"] == FRAME_COLOR
+        assert layout[axis]["linecolor"] == "#d0d0d0"
+        assert layout[axis]["gridcolor"] == "#ececec"
 
 
 def test_facet_labels_center_on_their_panels(

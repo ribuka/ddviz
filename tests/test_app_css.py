@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from ddviz.server import figure
+
 CSS = Path(__file__).resolve().parents[1] / "src" / "ddviz" / "static" / "app.css"
 COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
 
@@ -128,3 +130,35 @@ def test_stacking_order() -> None:
     assert page == sorted(set(page))
     plot = [_root_number(name) for name in ("--z-table", "--z-drop", "--z-toast")]
     assert plot == sorted(set(plot))
+
+
+def _root_value(name: str) -> str:
+    """Return the value of a `:root` variable as written.
+
+    Parameters
+    ----------
+    name : str
+        The variable's name, with its leading `--`.
+
+    Returns
+    -------
+    str
+        Its value, trimmed.
+    """
+    match = re.search(rf"{re.escape(name)}\s*:\s*([^;]+);", _rule(":root"))
+    assert match, name
+    return match.group(1).strip()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("--bg-paper", figure.PAPER_COLOR),
+        ("--border-frame", figure.FRAME_COLOR),
+        ("--bg-zone", "#f0f2f5"),
+        ("--border-separator", "#e4e4e4"),
+    ],
+)
+def test_colors_of_the_figure_and_around_it(name: str, value: str) -> None:
+    """The page's paper and frame are the figure's (`ddviz.server.figure`); the drop zones are gray beside the white figure, the right column apart by a faint line."""
+    assert _root_value(name) == value

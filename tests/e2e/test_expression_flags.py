@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 
 from ddviz.server.settings_store import SettingsStore
-from tests.e2e.test_draw_file import download, opened_with
+from tests.e2e.test_draw_file import drawn_file, opened_with
 from tests.e2e.test_flag_columns import LEGEND_NAMES, color_by, listed, made
 from tests.e2e.test_scatter import wait_idle, watch_errors
 from tests.e2e.test_undo import chip_names, x_and_y
@@ -65,7 +65,7 @@ def test_a_flag_by_expression_is_made_again_from_the_file(
     """The file keeps the expression; opened, the flag is made again and colors the first plot; an expression outside the allow list is told in the status bar, unrun."""
     x_and_y(app_page)
     make(app_page)
-    content = download(app_page)[1]
+    content = drawn_file(app_page)
     assert content["source"]["flags"] == [{"kind": "expression", "expr": EXPR, "name": "xa"}]
     with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
         with page.expect_request("**/api/plot") as request:

@@ -9,6 +9,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_line_element import at
 from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
@@ -86,9 +87,12 @@ def make_from_menu(page: Page) -> int:
     return rows
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) -> None:
     """The plot's menu makes the flag of a box, which colors the graph with the box's rows; another box painted over from the table's bar plots the graph once, with a third level and the buttons of undo as they were."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     x_and_y(page)
     first = make_from_menu(page)

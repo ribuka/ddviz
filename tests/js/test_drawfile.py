@@ -211,20 +211,16 @@ def test_a_column_the_file_does_not_list_is_taken_out(js_page: Page) -> None:
     assert result["settings"]["axes"]["dialog"] == [["b", {"ticks": 5}]]
 
 
-def test_the_attachment_name_and_the_warning(js_page: Page) -> None:
-    """The file name comes from the server's `Content-Disposition`; the warning lists the columns."""
+def test_the_warning_lists_the_columns(js_page: Page) -> None:
+    """The warning of the columns left out lists them."""
     result = js_page.evaluate(
         """async () => {
           const m = await import("/static/js/drawfile.js");
           return [
-            m.attachmentName("attachment; filename*=UTF-8''%E5%A3%B2%E4%B8%8A.ddviz.json", "x"),
-            m.attachmentName(null, "fallback.json"),
             m.droppedText(["a", "b"]),
           ];
         }"""
     )
     assert result == [
-        "売上.ddviz.json",
-        "fallback.json",
         "描画設定のうち、データに無い列か種類の違う列を外しました：a, b",
     ]

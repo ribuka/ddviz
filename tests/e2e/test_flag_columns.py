@@ -11,6 +11,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_favorites import close_menu, rows, save
 from tests.e2e.test_favorites import open_menu as open_favorites
@@ -161,9 +162,12 @@ def test_a_flag_in_use_is_removed_once_confirmed(app_page: Page) -> None:
     assert errors == []
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_steps_and_favorites_with_a_flag_removed_go_without_it(app_page: Page) -> None:
     """Undo to a step of the flag removed, and a favorite of it, draw without it and tell so in a toast."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     x_and_y(page)
     create(page, "Temperature", "10")
     made(page, FLAG)

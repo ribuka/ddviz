@@ -312,7 +312,8 @@ def test_long_chips_fit_their_regions_and_chips_without_a_figure(
     expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     x_zone = page.locator('.zone[data-role="x"]')
     y_zone = page.locator('.zone[data-role="y"]')
-    expect(x_zone.locator(".zone-label")).to_be_visible()
+    # An empty zone shows its name only while a column is dragged.
+    expect(x_zone.locator(".zone-label")).to_be_hidden()
 
     # No figure (Y is empty): one chip is centered, two spread evenly.
     place(page, "x", "x")

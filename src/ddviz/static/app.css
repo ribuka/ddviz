@@ -30,15 +30,14 @@
 
   /* surfaces */
   --bg: #fff;
-  --bg-zone: #fcfcfc;
+  --bg-zone: #f0f2f5; /* the drop zones, apart from the white figure */
   --bg-table-header: #f8fafc;
   --bg-pane: #f6f6f6;
-  --bg-paper: #f5f5f5; /* ddviz.server.figure.PAPER_COLOR */
+  --bg-paper: #fff; /* ddviz.server.figure.PAPER_COLOR */
   --bg-card-head: #f3f6fb;
   --bg-hover: #eef4ff;
   --bg-hover-gray: #f2f2f2;
   --bg-menu-hover: #eef3fb;
-  --bg-chip: #e8eef9;
   --bg-pressed: #e3e3e3;
   --bg-tip: rgb(0 0 0 / 75%);
   --bg-veil: rgb(255 255 255 / 70%);
@@ -47,7 +46,8 @@
   /* borders */
   --border: #ccc;
   --border-dashed: #bbb;
-  --border-strong: #aaa; /* ddviz.server.figure.FRAME_COLOR */
+  --border-strong: #aaa;
+  --border-frame: #d0d0d0; /* ddviz.server.figure.FRAME_COLOR */
   --border-card: #d4d9e4;
   --border-table: #d8dee4;
   --border-separator: #e4e4e4;
@@ -202,7 +202,8 @@ button {
   font-weight: 600;
 }
 
-.pane-head button {
+.pane-head button,
+.column-head button {
   margin-left: auto;
   border: 0;
   background: none;
@@ -211,7 +212,8 @@ button {
   cursor: pointer;
 }
 
-.pane-head button:hover {
+.pane-head button:hover,
+.column-head button:hover {
   color: var(--accent);
 }
 
@@ -646,10 +648,72 @@ body.filter-reordering * {
   display: none;
 }
 
-.column-search {
+/* The icon that names a part of the left pane (index.html): the column
+   list's left of its search box, the filter pane's in its head. */
+.pane-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-faint);
+}
+
+/* The column list's icon, its search box and ◀ in one row. */
+.column-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 6px 8px 4px;
+}
+
+.column-search {
+  flex: 1;
+  min-width: 0;
   padding: 3px 6px;
   font: inherit;
+}
+
+/* The graph's elements (`static/js/elements.js`) above the column list: a
+   segmented control as wide as the left pane. Each button takes at least
+   32px, so five fit in one row down to the pane's narrowest width
+   (`leftpane.js`). */
+#elements {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(32px, 1fr);
+  margin: 6px 8px 0;
+}
+.element {
+  height: 26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+/* Neighbors share one border line. */
+.element + .element {
+  margin-left: -1px;
+}
+.element:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.element:last-child {
+  border-radius: 0 4px 4px 0;
+}
+.element.on {
+  /* Its border over its neighbors'. */
+  position: relative;
+  border-color: var(--accent-on-border);
+  background: var(--accent-on-bg);
+  color: var(--accent-on-text);
+}
+.element:disabled {
+  color: var(--text-disabled-icon);
+  border-style: dashed;
+  cursor: not-allowed;
 }
 
 /* The search history under the search box (searchhistory.js). */
@@ -837,94 +901,59 @@ body.filter-reordering * {
   padding: 6px;
 }
 
-/* Facet column and, in the corner above Facet row, Wrap. A placed Wrap column
-   widens its zone over Facet column, which then has no column. */
+/* Color, Symbol, Facet column and, in the corner above Facet row, Wrap,
+   from the left edge of Y's column: no corner left empty. */
 #top {
-  grid-area: 1 / 2 / 2 / 4;
+  grid-area: 1 / 1 / 2 / 4;
   display: flex;
   gap: 4px;
   min-width: 0;
 }
+#top > .zone { flex-wrap: nowrap; }
+#top > [data-role="color"],
+#top > [data-role="symbol"] { flex: 0 1 auto; min-width: 34px; max-width: 25%; }
 #top > [data-role="col"] { flex: 1; min-width: 0; }
-
-/* Icons of the graph's elements, left of Facet column (`static/js/elements.js`). */
-#elements {
-  flex: 0 0 auto;
-  display: flex;
-  gap: 2px;
-  align-items: center;
+/* Wrap is a ¬ (`static/js/zoneicons.js`): a band 100px wide at the right
+   end of the row and a leg as long as the band is high, down over Facet
+   row's column. The outline draws both; the leg takes a drop as the band
+   does. The icon stands in the corner, the chip in the band left of it. */
+#top > [data-role="wrap"] {
+  flex: 0 0 100px;
+  position: relative;
+  overflow: visible;
+  justify-content: flex-start;
+  padding: 3px 30px 3px 4px;
+  border: 0;
+  background: none;
 }
-.element {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--text-muted);
-  cursor: pointer;
+#top > [data-role="wrap"] > .chip { position: relative; }
+#top > [data-role="wrap"] > .zone-icon {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 30px;
+  height: 100%;
 }
-.element.on {
-  border-color: var(--accent-on-border);
-  background: var(--accent-on-bg);
-  color: var(--accent-on-text);
+.wrap-outline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  fill: var(--bg-zone);
+  stroke: none;
+  stroke-dasharray: 3 2;
+  pointer-events: none;
 }
-.element:disabled {
-  color: var(--text-disabled-icon);
-  border-style: dashed;
-  cursor: not-allowed;
+.wrap-leg {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: 30px;
+  height: 34px;
 }
-/* Undo and redo of the drawing settings (`static/js/undo.js`), at the left
-   end of the row in a browser; in the window, in its title bar
-   (titlebar.css). */
-#top > .undo-button {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-#top > .undo-redo { margin-right: 6px; }
-#top > .undo-button:hover:not(:disabled) { color: var(--text); }
-#top > .undo-button:disabled {
-  color: var(--text-disabled-icon);
-  cursor: default;
-}
-/* The favorites of the drawing settings (`static/js/favorites.js`), right
-   of redo in a browser; in the window, in its title bar (titlebar.css). */
-#top > .favorites-button {
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  margin-right: 6px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-#top > .favorites-button:hover:not(:disabled),
-#top > .favorites-button[aria-expanded="true"] { color: var(--text); }
-#top > .favorites-button:disabled {
-  color: var(--text-disabled-icon);
-  cursor: default;
-}
-#top > [data-role="wrap"] { flex: 0 0 30px; }
-#top > [data-role="wrap"].filled { flex: 0 1 auto; max-width: 60%; flex-wrap: nowrap; }
 #builder > [data-role="y"] { grid-area: 2 / 1; }
 #stage { grid-area: 2 / 2; }
-#builder > [data-role="row"] { grid-area: 2 / 3; }
+/* Below Wrap's leg: 34px below the band, the grid's gap included. */
+#builder > [data-role="row"] { grid-area: 2 / 3; margin-top: 30px; }
 #builder > [data-role="x"] { grid-area: 3 / 2; }
 
 /* The lock of the continuous axes' ranges (`static/js/axisranges.js`), in
@@ -963,12 +992,15 @@ body.filter-reordering * {
 #axis-freeze[aria-pressed="true"] .lock-open { display: none; }
 #axis-freeze[aria-pressed="true"] .lock-closed { display: block; }
 
+/* The plot bar and the legend, apart from the figure by a faint line. */
 #side {
   grid-area: 1 / 4 / 4 / 5;
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-height: 0;
+  padding-left: 4px;
+  border-left: 1px solid var(--border-separator);
 }
 
 /* The plot bar (plotbar.js) at the top of the right column, right-aligned:
@@ -1013,6 +1045,8 @@ body.filter-reordering * {
   background: var(--border);
 }
 
+/* A zone is its gray ground alone; while a column is dragged (`builder.js`),
+   each shows its dashed border, and an empty one its name or icon. */
 .zone {
   box-sizing: border-box;
   display: flex;
@@ -1021,14 +1055,18 @@ body.filter-reordering * {
   justify-content: center;
   gap: 4px;
   padding: 3px;
-  border: 1px dashed var(--border-dashed);
+  border: 1px dashed transparent;
   border-radius: 4px;
   background: var(--bg-zone);
   overflow: hidden;
 }
 
-.zone.stacked {
-  min-height: 34px;
+.column-drag .zone {
+  border-color: var(--border-dashed);
+}
+
+.column-drag .wrap-outline {
+  stroke: var(--border-dashed);
 }
 
 .zone.vertical {
@@ -1048,20 +1086,38 @@ body.filter-reordering * {
   transform: none;
 }
 
-.zone.filled {
-  border-style: solid;
-  border-color: var(--border-card);
-  background: var(--bg);
-}
-
 .zone.over {
   border-color: var(--accent);
   background: var(--accent-bg);
 }
 
+.zone.over > .wrap-outline {
+  fill: var(--accent-bg);
+  stroke: var(--accent);
+}
+
 .zone-label {
   color: var(--text-placeholder);
   font-size: 11px;
+}
+
+.zone-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-icon);
+}
+
+/* An empty zone's name or icon shows only while a column is dragged; the
+   name of the counts' axis on an empty Y always. */
+.zone:not(.filled) > .zone-label:not(.axis-name),
+.zone:not(.filled) > .zone-icon {
+  visibility: hidden;
+}
+
+:root.column-drag .zone > .zone-label,
+:root.column-drag .zone > .zone-icon {
+  visibility: visible;
 }
 
 .zone.filled .zone-label {
@@ -1076,15 +1132,13 @@ body.filter-reordering * {
      (vertical writing), so that a long name ends in "…" there too. */
   max-inline-size: 100%;
   min-inline-size: 0;
-  padding: 1px 2px 1px 8px;
-  border-radius: 10px;
-  background: var(--bg-chip);
+  padding: 1px 2px 1px 4px;
   cursor: grab;
   white-space: nowrap;
 }
 
 .zone.vertical .chip {
-  padding: 8px 1px 2px;
+  padding: 4px 1px 2px;
 }
 
 /* Two columns or more on X or Y: each chip stands at the middle of its

@@ -1,4 +1,4 @@
-"""E2E: undo and redo of the drawing settings, by the buttons and the keys (Issue #277)."""
+"""E2E: undo and redo of the drawing settings, by the keys, and by the buttons of the window (Issue #277, #521)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, Request, Route, expect
 
-from tests.e2e.test_app_menu import FAKE_API, GEOMETRY
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_freeze import card
 from tests.e2e.test_kept_ranges import zoom
 from tests.e2e.test_scatter import (
@@ -85,30 +85,30 @@ def x_and_y(page: Page) -> None:
     place(page, "y", "y")
 
 
-def test_the_buttons_lead_the_row_and_start_disabled(app_page: Page) -> None:
-    """In a browser the two buttons are the first of the row above the zones, disabled on a new page."""
-    page = app_page
-    expect(page.locator("#columns .column").first).to_be_visible()
-    top = page.locator("#top > *")
-    expect(top.nth(0)).to_have_attribute("aria-label", UNDO)
-    expect(top.nth(1)).to_have_attribute("aria-label", REDO)
-    undo = page.get_by_role("button", name=UNDO)
-    redo = page.get_by_role("button", name=REDO)
-    expect(undo).to_be_disabled()
-    expect(redo).to_be_disabled()
-    expect(undo).to_have_attribute("title", UNDO)
-    expect(redo).to_have_attribute("title", REDO)
-    a, b = undo.bounding_box(), redo.bounding_box()
-    elements = page.locator("#elements").bounding_box()
-    assert a["x"] + a["width"] <= b["x"]
-    assert b["x"] + b["width"] <= elements["x"]
-    expect(page.locator("#titlebar")).to_have_count(0)
-
-
-def test_undo_and_redo_a_column_replaced(app_page: Page) -> None:
-    """Undo puts the Y replaced back and plots it; redo puts the new one back; the buttons follow."""
+def test_a_browser_has_no_buttons_and_undoes_by_the_keys(app_page: Page) -> None:
+    """In a browser no button of undo, redo or the favorites is made; Ctrl+Z and Ctrl+Y undo and redo."""
     page = app_page
     errors = watch_errors(page)
+    expect(page.locator("#columns .column").first).to_be_visible()
+    expect(page.locator(".undo-button")).to_have_count(0)
+    expect(page.locator(".favorites-button")).to_have_count(0)
+    expect(page.locator("#titlebar")).to_have_count(0)
+    x_and_y(page)
+    place(page, "z", "y")
+    assert press(page, "Control+z")["encoding"]["y"] == ["y"]
+    assert chip_names(page, "y") == ["y"]
+    assert press(page, "Control+y")["encoding"]["y"] == ["z"]
+    assert chip_names(page, "y") == ["z"]
+    assert errors == []
+
+
+@pytest.mark.parametrize("desktop", [True])
+def test_undo_and_redo_a_column_replaced(page: Page, app_page: Page) -> None:
+    """In the window, undo puts the Y replaced back and plots it; redo puts the new one back; the buttons follow, disabled on a new page."""
+    in_window(page)
+    errors = watch_errors(page)
+    expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
+    expect(page.get_by_role("button", name=REDO)).to_be_disabled()
     x_and_y(page)
     undo = page.get_by_role("button", name=UNDO)
     redo = page.get_by_role("button", name=REDO)
@@ -221,9 +221,10 @@ def test_ctrl_z_in_a_text_field_is_the_fields(app_page: Page) -> None:
     assert chip_names(page, "y") == ["z"]
 
 
-def test_undo_while_plotting_cancels_the_edit(app_page: Page) -> None:
-    """Ctrl+Z while a plot is held puts the chips back; the held result, once it comes, is not drawn."""
-    page = app_page
+@pytest.mark.parametrize("desktop", [True])
+def test_undo_while_plotting_cancels_the_edit(page: Page, app_page: Page) -> None:
+    """Ctrl+Z while a plot is held puts the chips back; the held result, once it comes, is not drawn; the window's buttons follow."""
+    in_window(page)
     errors = watch_errors(page)
     x_and_y(page)
     held: list[Route] = []
@@ -265,11 +266,7 @@ def test_undo_while_plotting_cancels_the_edit(app_page: Page) -> None:
 @pytest.mark.parametrize("desktop", [True])
 def test_the_window_has_the_buttons_in_its_title_bar(page: Page, app_page: Page) -> None:
     """In the window the buttons stand right of `…` and left of the title, out of the caption's drag, and undo."""
-    page.add_init_script(GEOMETRY)
-    page.add_init_script(FAKE_API)
-    page.reload()
-    expect(page.locator("#titlebar")).to_be_visible()
-    expect(page.locator("#top .undo-button")).to_have_count(0)
+    in_window(page)
     menu = page.locator("#titlebar .titlebar-menu").bounding_box()
     undo = page.locator("#titlebar").get_by_role("button", name=UNDO)
     redo = page.locator("#titlebar").get_by_role("button", name=REDO)

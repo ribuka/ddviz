@@ -10,6 +10,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_hist_element import icon, open_menu
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, wait_apart, watch_errors
@@ -262,9 +263,12 @@ def edge_texts(page: Page, edges: list[float]) -> list[str]:
     return page.evaluate("(edges) => edges.map((e) => e.toPrecision(6))", edges)
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) -> None:
     """Stacked, the counts' axis runs to the highest stack, in ratio then ratio of the panel; filled to 100 %, 0 to 100 named Share (%) without the height; none plots again; the filled bar's hover shows its share; undo goes back (Issue #476)."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     meta = place_x_and_color(page)
     hist = meta["panels"][0]["hist"]
@@ -315,9 +319,12 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
     assert errors == []
 
 
+@pytest.mark.parametrize("desktop", [True])
 def test_the_ecdf_is_counted_in_1000_bins_and_hovers_its_lines(app_page: Page) -> None:
     """ECDF plots again with the kind asked for, counted in 1000 bins, without the way of putting the bars together nor the bins; the hover of a line shows the rows up to its bin; undo plots the histograms again (Issue #476)."""
     page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
     errors = watch_errors(page)
     place_x_and_color(page)
     bodies: list[dict] = []
