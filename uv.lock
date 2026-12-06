@@ -186,7 +186,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.162.0" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "polars", specifier = "==2.1.0" },
-    { name = "polars-helpers", git = "https://github.com/ribuka/polars-helpers.git?rev=v0.4.0" },
+    { name = "polars-helpers", git = "https://github.com/ribuka/polars-helpers.git?rev=v0.5.0" },
     { name = "pyarrow", specifier = ">=26.0.0" },
     { name = "pywebview", specifier = ">=6.2.1" },
     { name = "tomlkit", specifier = ">=0.15.2" },
@@ -418,8 +418,8 @@ wheels = [
 
 [[package]]
 name = "polars-helpers"
-version = "0.4.0"
-source = { git = "https://github.com/ribuka/polars-helpers.git?rev=v0.4.0#57450378d50170b4d7fdc8e5d4f390348e7d572e" }
+version = "0.5.0"
+source = { git = "https://github.com/ribuka/polars-helpers.git?rev=v0.5.0#e86e08d290c17389193f9e257ab09968de4520e9" }
 dependencies = [
     { name = "polars" },
 ]
