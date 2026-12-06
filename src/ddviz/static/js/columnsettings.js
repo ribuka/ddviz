@@ -8,7 +8,7 @@
 // the settings of the axis columns and the sizes of the symbol levels are
 // kept by column already. A column placed any other way starts from the
 // defaults.
-import { pickedColors, waitPicked } from "./colorscale.js";
+import { pickedColors, waitingPicked, waitPicked } from "./colorscale.js";
 
 // The roles whose zone keeps settings for its column.
 export const KEEPING_ROLES = ["color", "symbol", "wrap"];
@@ -39,9 +39,16 @@ export function setColumnSettings(options, role, name, settings) {
   }
 }
 
-// Drops the colors and the shapes picked that wait for a column's result
-// (`setColumnSettings`): the zones went back to the committed graph.
-export function dropWaiting(options) {
-  waitPicked(null, null);
-  options.waitShapes(null, null);
+// Returns the colors and the shapes picked that wait for a column's result
+// (`setColumnSettings`), for the state a rollback goes back to (`Builder`'s
+// related state): a graph without a figure is committed while they wait.
+export function savedWaiting(options) {
+  return { colors: waitingPicked(), shapes: options.waitingShapes() };
+}
+
+// Sets back the colors and the shapes waiting that `savedWaiting` returned,
+// or drops them for null (settings applied).
+export function loadWaiting(options, saved) {
+  waitPicked(saved?.colors?.column ?? null, saved?.colors?.colors ?? null);
+  options.waitShapes(saved?.shapes?.column ?? null, saved?.shapes?.shapes ?? null);
 }

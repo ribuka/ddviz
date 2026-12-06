@@ -10,7 +10,7 @@ import { bandTickUpdate, withBandTicks } from "./bandticks.js";
 import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
-import { columnSettings, dropWaiting, KEEPING_ROLES, setColumnSettings } from "./columnsettings.js";
+import { columnSettings, KEEPING_ROLES, loadWaiting, savedWaiting, setColumnSettings } from "./columnsettings.js";
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
 import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
@@ -1979,13 +1979,14 @@ const builder = new Builder(
       plottedEncoding,
       elements: elementBar?.state() ?? null,
       keepAxisLevels: axes.levels.columns(),
+      waiting: savedWaiting(options),
       ...options.saved(),
     }),
     load: (state) => {
       const wrap = plottedEncoding?.wrap;
       ({ drawnRolesKey, placedRolesKey, plottedEncoding } = state);
       options.load(state);
-      dropWaiting(options);
+      loadWaiting(options, state.waiting);
       axes.levels.clear();
       for (const column of state.keepAxisLevels) axes.levels.set(column, true);
       if (state.elements) elementBar.restore(state.elements);
@@ -2158,7 +2159,7 @@ function applySettings(settings, index = null) {
   }
   const wrap = builder.encoding.wrap;
   applyOthers(settings);
-  dropWaiting(options);
+  loadWaiting(options, null);
   builder.load(settings.zones);
   const encoding = builder.drawn();
   drawnRolesKey = drawnRoles(encoding);

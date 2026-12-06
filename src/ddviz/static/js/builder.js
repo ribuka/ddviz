@@ -51,7 +51,9 @@
 // offers a column, opens the history's menu, and so does a right click on
 // an empty zone: picking a column puts it in place of the chip's (of that
 // n-th axis alone on X and Y), or on the empty zone, as an edit whose
-// settings the page sets again (`restoredSettings`).
+// settings the page sets again (`restoredSettings`). A rollback brings the
+// history back as committed, so that a failed edit leaves nothing in it nor
+// drops an older column from it.
 
 import { menuItem, Popup } from "./popup.js";
 import { wrapShape, ZONE_ICONS } from "./zoneicons.js";
@@ -209,6 +211,7 @@ export class Builder {
       numeric: new Map(this.numeric),
       temporal: new Map(this.temporal),
       stashed: new Set(this.stashed),
+      history: this.history.copy(),
       related: this.related?.save() ?? null,
       edits: this.edits,
     };
@@ -253,14 +256,15 @@ export class Builder {
     return this.edits !== this.committed.edits;
   }
 
-  // Goes back to the committed state, the related state too, without
-  // telling `onChange`: nothing is plotted again.
+  // Goes back to the committed state, the related state and the zones'
+  // history too, without telling `onChange`: nothing is plotted again.
   rollback() {
-    const { encoding, numeric, temporal, stashed, related } = this.committed;
+    const { encoding, numeric, temporal, stashed, history, related } = this.committed;
     this.encoding = structuredClone(encoding);
     this.numeric = new Map(numeric);
     this.temporal = new Map(temporal);
     this.stashed = new Set(stashed);
+    this.history = history.copy();
     if (related !== null) this.related?.load(related);
     // The committed state again, under a new count: an older snapshot of
     // the same count is not taken for it.

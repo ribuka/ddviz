@@ -96,6 +96,12 @@ export function waitPicked(column, colors) {
   waiting = colors ? { column, colors: new Map(colors) } : null;
 }
 
+// Returns the colors waiting for a result of their column (`waitPicked`),
+// `{column, colors}` (a copy), or null for none.
+export function waitingPicked() {
+  return waiting && { column: waiting.column, colors: new Map(waiting.colors) };
+}
+
 // Returns the colors picked for the levels of `column` (a copy, by level
 // name), those waiting for its result too, or null for none.
 export function pickedColors(column) {

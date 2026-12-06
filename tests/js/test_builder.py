@@ -419,6 +419,27 @@ def test_a_stash_a_load_and_a_rollback_put_nothing_in_the_history(js_page: Page)
     assert result == [[], [], None, [], []]
 
 
+def test_a_rollback_gives_back_the_history_as_committed(js_page: Page) -> None:
+    """A failed replacement on a full history drops none of its columns: the rollback brings back the five, in their order, with their settings."""
+    result = _history(
+        js_page,
+        """for (const name of ["b", "c", "d", "e", "f", "a"]) put("color", name);
+        builder.commit();
+        const committed = offered("color");
+        put("color", "z");
+        const candidate = offered("color");
+        builder.rollback();
+        return [committed, candidate, builder.encoding.color, offered("color"), builder.history.settings("color", "b")];""",
+    )
+    assert result == [
+        ["f", "e", "d", "c", "b"],
+        ["a", "f", "e", "d", "c"],
+        "a",
+        ["f", "e", "d", "c", "b"],
+        {"role": "color", "name": "b"},
+    ]
+
+
 def test_a_column_put_back_replaces_the_chip_with_its_settings(js_page: Page) -> None:
     """Picking a column of the history replaces the chip, gives the page the kept settings during that edit alone, and puts the replaced column in the history."""
     result = _history(

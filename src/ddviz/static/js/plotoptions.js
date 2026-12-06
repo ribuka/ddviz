@@ -123,6 +123,13 @@ export class PlotOptions {
     return entry && Object.keys(entry.shapes).length ? entry.shapes : null;
   }
 
+  // Returns the shapes waiting for a result of their column (`waitShapes`),
+  // `{column, shapes}` (a copy), or null for none.
+  waitingShapes() {
+    const waiting = this.#waitingShapes;
+    return waiting && { column: waiting.column, shapes: Object.assign(Object.create(null), waiting.shapes) };
+  }
+
   // Sets the shapes picked for the levels of `column`, the Symbol zone's new
   // column, to wait for a result of it: `shapes` (by level name, from
   // `shapesOf`) for a column put back from the zone's history, or none

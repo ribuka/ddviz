@@ -21,7 +21,7 @@ def _call(page: Page, body: str) -> object:
           const c = await import("/static/js/colorscale.js");
           const o = new PlotOptions();
           c.keepPicked(null);
-          s.dropWaiting(o);
+          s.loadWaiting(o, null);
           const levels = (column) => ({{ color: {{ column, kind: "levels", shapes: 1 }}, series: ["a", "b"], colors: ["#111111", "#222222"] }});
           {body}
         }}"""
@@ -76,10 +76,32 @@ def test_dropping_what_waits_keeps_the_colors_of_the_column_drawn(js_page: Page)
         """c.keepPicked("d");
         c.pickColor("a", "#0000ff");
         s.setColumnSettings(o, "color", "a", { colorBins: null, colors: new Map([["a", "#ff0000"]]) });
-        s.dropWaiting(o);
+        s.loadWaiting(o, null);
         return [c.levelColors(levels("d")), c.levelColors(levels("a"))];""",
     )
     assert result == [["#0000ff", "#222222"], ["#111111", "#222222"]]
+
+
+def test_what_waits_comes_back_as_saved(js_page: Page) -> None:
+    """The colors and the shapes waiting when saved (a graph without a figure committed) come back after a later edit drops them."""
+    result = _call(
+        js_page,
+        """c.keepPicked("d");
+        s.setColumnSettings(o, "color", "a", { colorBins: null, colors: new Map([["b", "#00ff00"]]) });
+        s.setColumnSettings(o, "symbol", "t", { shapes: { p: "x" } });
+        const saved = s.savedWaiting(o);
+        s.setColumnSettings(o, "color", "z", null);
+        s.setColumnSettings(o, "symbol", "u", null);
+        const dropped = [c.levelColors(levels("a")), o.request({ symbol: "t" }).level_shapes];
+        s.loadWaiting(o, saved);
+        return [...dropped, c.levelColors(levels("a")), o.request({ symbol: "t" }).level_shapes];""",
+    )
+    assert result == [
+        ["#111111", "#222222"],
+        None,
+        ["#111111", "#00ff00"],
+        {"p": "x"},
+    ]
 
 
 def test_symbol_and_wrap_keep_and_set_their_settings(js_page: Page) -> None:

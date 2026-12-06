@@ -3,7 +3,8 @@
 // HISTORY_SIZE a zone, each column once, with the settings the zone kept
 // for it (`columnsettings.js`), so that a column picked from the history
 // comes back with them. Only the page holds it: it is in no drawing
-// settings, and a reload drops it (docs/spec.md, "欄の履歴").
+// settings, and a reload drops it (docs/spec.md, "欄の履歴"). A copy
+// (`copy`) keeps it as it was, for an edit rolled back.
 
 export const HISTORY_SIZE = 5;
 
@@ -27,6 +28,14 @@ export class ZoneHistory {
     return (this.#roles.get(role) ?? [])
       .map((entry) => entry.name)
       .filter((name) => !placed.includes(name) && available(name));
+  }
+
+  // Returns a copy of the history, which later additions to either leave
+  // as it is.
+  copy() {
+    const copy = new ZoneHistory();
+    for (const [role, entries] of this.#roles) copy.#roles.set(role, entries.slice());
+    return copy;
   }
 
   // Returns the settings kept with `name` in the history of `role`, or null.
