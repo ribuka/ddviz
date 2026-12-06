@@ -237,7 +237,8 @@ def table_page(clock_page: Page) -> Page:
         body = {"position": POSITIONS[column], "total_columns": 202}
         route.fulfill(body=json.dumps(body), content_type="application/json")
 
-    clock_page.clock.install()
+    clock_page.clock.install(time=0)
+    clock_page.clock.pause_at(1000)
     clock_page.route("**/api/table?*", page)
     clock_page.route("**/api/table/position?*", position)
     clock_page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
