@@ -20,7 +20,7 @@
 // ticked ones the list does not show, apart. The card switches to the text box
 // (`部分一致`); only the mode shown sets its condition. A search or an order
 // only fetches the candidates: the plot is not aggregated again.
-import { draggedColumn } from "./builder.js";
+import { draggedColumn, showDropReason } from "./builder.js";
 import { attachDrag } from "./dragresize.js";
 import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
@@ -321,7 +321,6 @@ export class FilterPane {
     this.up = root.querySelector(".filter-up");
     this.down = root.querySelector(".filter-down");
     this.state = "open";
-    this.tip = document.getElementById("drop-tip");
     this.onChange = onChange;
     this.onSummary = onSummary;
     this.onCards = onCards;
@@ -413,7 +412,8 @@ export class FilterPane {
   }
 
   // A column from the list, or a placed one (a chip, which stays placed),
-  // dropped on the pane gets a card.
+  // dropped on the pane gets a card. One that has a card already is refused,
+  // and the status bar says so while it is over the pane.
   attachDrop() {
     this.root.addEventListener("dragover", (event) => {
       const column = draggedColumn();
@@ -423,11 +423,12 @@ export class FilterPane {
       const known = this.cards.some((c) => c.name === column.name);
       event.dataTransfer.dropEffect = known ? "none" : "copy";
       this.root.classList.toggle("over", !known);
-      this.showTip(known ? `${column.name} はフィルタにある` : `${column.name} で行を絞る`);
+      showDropReason(known ? `${column.name} はフィルタにある` : null);
     });
     this.root.addEventListener("dragleave", (event) => {
       if (this.root.contains(event.relatedTarget)) return;
       this.root.classList.remove("over");
+      showDropReason(null);
     });
     this.root.addEventListener("drop", (event) => {
       const column = draggedColumn();
@@ -435,17 +436,14 @@ export class FilterPane {
       event.preventDefault();
       event.stopPropagation();
       this.root.classList.remove("over");
-      this.showTip(null);
+      showDropReason(null);
       document.dispatchEvent(new Event("dragend"));
       if (this.cards.some((c) => c.name === column.name)) return;
       this.add(column);
       column.placed?.();
     });
-  }
-
-  showTip(text) {
-    this.tip.textContent = text ?? "";
-    this.tip.hidden = !text;
+    // A drag ended over the pane (Escape) leaves no reason behind.
+    document.addEventListener("dragend", () => showDropReason(null));
   }
 
   // Forgets the card of the column `name` added before (`known`): a column

@@ -219,7 +219,7 @@ def test_a_direction_that_scrolls_spreads_its_chips_evenly(app_page: Page) -> No
 
 
 def test_drops_on_aligned_axes_follow_the_axes(app_page: Page) -> None:  # noqa: PLR0915
-    """Over drawn axes, the middle of an axis replaces its column, the gap between two goes in between, and the room before the first and after the last goes in first and last; the tip, the outline and the line agree."""
+    """Over drawn axes, the middle of an axis replaces its column, the gap between two goes in between, and the room before the first and after the last goes in first and last; the outline and the line agree, and the status bar says nothing."""
     page = app_page
     errors = watch_errors(page)
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -232,7 +232,7 @@ def test_drops_on_aligned_axes_follow_the_axes(app_page: Page) -> None:  # noqa:
     middle = zone["y"] + zone["height"] / 2
     axes = spans(page, "x", 2)["axes"]
     chips = spans(page, "x", 2)["chips"]
-    tip = page.locator("#drop-tip")
+    reason = page.locator("#drop-reason")
     line = page.locator("#drop-line")
     source = page.locator("#columns .column").filter(
         has=page.get_by_text("color", exact=True)
@@ -250,23 +250,23 @@ def test_drops_on_aligned_axes_follow_the_axes(app_page: Page) -> None:  # noqa:
 
     # The middle of the second axis outlines its chip.
     over(mid(axes[1]))
-    expect(tip).to_have_text("X の facet を置き換える")
+    expect(reason).to_be_hidden()
     expect(x_zone.locator(".chip").nth(1)).to_have_class(re.compile(r"\btarget\b"))
     expect(line).to_be_hidden()
     # The last quarter of the first axis's region goes in between, with the line between the chips.
     over(axes[0][1] - 2)
-    expect(tip).to_have_text("X の facet の左に第 2 軸として挿入")
+    expect(reason).to_be_hidden()
     expect(x_zone.locator(".chip.target")).to_have_count(0)
     box = line.bounding_box()
     assert chips[0][1] <= box["x"] and box["x"] + box["width"] <= chips[1][0]
     # The margin left of the first axis goes in first, left of the first chip.
     over(axes[0][0] - 5)
-    expect(tip).to_have_text("X の x の左に第 1 軸として挿入")
+    expect(reason).to_be_hidden()
     box = line.bounding_box()
     assert box["x"] + box["width"] <= chips[0][0]
     # The room of the second facet column goes in last, right of the last chip.
     over(zone["x"] + zone["width"] - 10)
-    expect(tip).to_have_text("X の facet の右に第 3 軸として挿入")
+    expect(reason).to_be_hidden()
     box = line.bounding_box()
     assert chips[1][1] <= box["x"]
     page.evaluate("() => document.dispatchEvent(new DragEvent('dragend'))")

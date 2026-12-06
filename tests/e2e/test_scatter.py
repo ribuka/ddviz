@@ -1550,13 +1550,13 @@ def test_axis_drops_split_the_zone_into_a_region_per_axis(app_page: Page) -> Non
 
 
 def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
-    """While dragging over X, the tip, the line and the outline follow the regions: the middle outlines the column it replaces, the ends show a line."""
+    """While dragging over X, the line and the outline follow the regions: the middle outlines the column it replaces, the ends show a line; the status bar says nothing, as X takes the column."""
     page = app_page
     expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     place(page, "x", "x")
     place(page, "y", "y")
     x_zone = page.locator('.zone[data-role="x"]')
-    tip = page.locator("#drop-tip")
+    reason = page.locator("#drop-reason")
     line = page.locator("#drop-line")
     source = page.locator("#columns .column").filter(
         has=page.get_by_text("facet", exact=True)
@@ -1579,11 +1579,11 @@ def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
         )
 
     over(0.5)
-    expect(tip).to_have_text("X の x を置き換える")
+    expect(reason).to_be_hidden()
     expect(x_zone.locator(".chip.target")).to_have_count(1)
     expect(line).to_be_hidden()
     over(0.9)
-    expect(tip).to_have_text("X の x の右に第 2 軸として挿入")
+    expect(reason).to_be_hidden()
     expect(x_zone.locator(".chip.target")).to_have_count(0)
     expect(line).to_be_visible()
     # The line stands right of the chip, not at the end of the region.
@@ -1591,11 +1591,11 @@ def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
     box = line.bounding_box()
     assert chip["x"] + chip["width"] <= box["x"] < chip["x"] + chip["width"] + 6
     over(0.1)
-    expect(tip).to_have_text("X の x の左に第 1 軸として挿入")
+    expect(reason).to_be_hidden()
     box = line.bounding_box()
     assert chip["x"] - 6 < box["x"] + box["width"] <= chip["x"]
     page.evaluate("() => document.dispatchEvent(new DragEvent('dragend'))")
-    expect(tip).to_be_hidden()
+    expect(reason).to_be_hidden()
     # The end of the last region goes in last: no "+" after the chips.
     expect(page.locator(".zone-add")).to_have_count(0)
 
@@ -2123,7 +2123,7 @@ def test_a_chip_dragged_to_the_filters_adds_a_card_and_stays_placed(
         assert placed_names(page) == before, role
         # The card alone sets no condition.
         expect(page.locator(".filter-summary")).to_have_text("")
-        expect(page.locator("#drop-tip")).to_be_hidden()
+        expect(page.locator("#drop-reason")).to_be_hidden()
         expect(page.locator("#filters")).not_to_have_class(re.compile(r"\bover\b"))
         page.wait_for_function(SETTLED)
         page.locator(".filter-card-remove").click()
@@ -2181,17 +2181,17 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     condition = summary.inner_text()
     task = drawn_task(page)
 
-    # The same column again: refused, with the tip saying so while it hovers.
+    # The same column again: refused, with the status bar saying so while it hovers.
     x_chip.hover()
     page.mouse.down()
     box = filters.bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=5)
     # The drag starts on the first moves; this one is a dragover on the pane.
     page.mouse.move(box["x"] + box["width"] / 2 + 1, box["y"] + box["height"] / 2)
-    expect(page.locator("#drop-tip")).to_have_text("x はフィルタにある")
+    expect(page.locator("#statusbar #drop-reason")).to_have_text("x はフィルタにある")
     expect(filters).not_to_have_class(re.compile(r"\bover\b"))
     page.mouse.up()
-    expect(page.locator("#drop-tip")).to_be_hidden()
+    expect(page.locator("#drop-reason")).to_be_hidden()
     expect(card).to_have_count(1)
     expect(summary).to_have_text(condition)
     expect(lo).to_have_value("0")

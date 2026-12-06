@@ -87,7 +87,7 @@
   --z-pending: 10;         /* #pending */
   --z-hover: 10;           /* #hover-label, #hover-ring, #tick-tip */
   --z-table: 20;           /* #table, the drawer over the plot */
-  --z-drop: 50;            /* #drop-tip, #drop-line */
+  --z-drop: 50;            /* #drop-line */
   --z-card-move: 60;       /* .filter-card-preview, .filter-card-line: over the
                               drop hints, under the toasts and the menus */
   /* Over the page, children of <body>: */
@@ -1091,20 +1091,6 @@ body.filter-reordering * {
   color: var(--danger);
 }
 
-#drop-tip {
-  position: fixed;
-  bottom: 32px;
-  left: 50%;
-  transform: translateX(-50%);
-  pointer-events: none;
-  padding: 4px 12px;
-  border-radius: 12px;
-  background: var(--bg-tip);
-  color: var(--text-on-color);
-  font-size: 12px;
-  z-index: var(--z-drop);
-}
-
 #drop-line {
   position: fixed;
   pointer-events: none;
@@ -1113,8 +1099,7 @@ body.filter-reordering * {
   z-index: var(--z-drop);
 }
 
-#drop-line[hidden],
-#drop-tip[hidden] {
+#drop-line[hidden] {
   display: none;
 }
 

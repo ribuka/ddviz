@@ -25,8 +25,9 @@
 //   those of Facet column and Facet row, and one placed on either removes Wrap's.
 //   Wrap is refused while X or Y has an n-th axis, and an n-th axis while
 //   Wrap has a column.
-// While dragging, a tip says what a drop would do, a line marks where a
-// column would go in, and an outline marks the chip it would replace.
+// While dragging, a line marks where a column would go in, and an outline
+// marks the chip it would replace. Over a zone that refuses the column for
+// Wrap and the n-th axes, the status bar says why (`showDropReason`).
 // An edit is a candidate until the page commits it (its graph is drawn, or
 // needs no figure): a failed plot rolls the zones back to the last committed
 // state, with the state the page derives from them (`related`), and without
@@ -52,8 +53,6 @@ export const STASHABLE = ["color", "symbol", "row", "col", "wrap"];
 // region, not of the chip: the regions split the whole zone, so the bands
 // do not depend on how wide the column names are.
 const INSERT_SHARE = 0.25;
-// Words for before and after a chip on each axis.
-const SIDES = { x: ["左", "右"], y: ["上", "下"] };
 // Pixels kept between two chips spread over their regions, and between a
 // chip and the zone's edge (its border and padding).
 const CHIP_GAP = 4;
@@ -76,6 +75,15 @@ export function endDrag() {
 // The column being dragged, for drop targets outside the builder (the filter pane).
 export function draggedColumn() {
   return dragged;
+}
+
+// Says in the status bar why the drop target under the pointer refuses the
+// dragged column, or hides it for null: the zones and the filter pane write
+// the same element.
+export function showDropReason(text) {
+  const reason = document.getElementById("drop-reason");
+  reason.textContent = text ?? "";
+  reason.hidden = !text;
 }
 
 // Returns `count` equal regions (`[start, end]` each) of a zone from
@@ -128,7 +136,6 @@ export class Builder {
     this.temporal = new Map();
     // The stashed roles: their chips stay, the graph drawn has them empty.
     this.stashed = new Set();
-    this.tip = document.getElementById("drop-tip");
     this.line = document.getElementById("drop-line");
     // The drawn axes of a role's columns (`setAxes`): none yet.
     this.axes = () => null;
@@ -142,7 +149,6 @@ export class Builder {
         if (!dragged?.from) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
-        this.showTip(`${LABELS[dragged.from]} から外す`);
       });
       target.addEventListener("drop", (event) => {
         if (!dragged?.from) return;
@@ -230,7 +236,7 @@ export class Builder {
 
   endDrag() {
     endDrag();
-    this.showTip(null);
+    showDropReason(null);
     this.mark(null, null);
     for (const zone of this.zones) zone.classList.remove("over");
   }
@@ -271,11 +277,6 @@ export class Builder {
     return role === "x" ? [rect.left, rect.right] : [rect.top, rect.bottom];
   }
 
-  showTip(text) {
-    this.tip.textContent = text ?? "";
-    this.tip.hidden = !text;
-  }
-
   // Returns the columns of a role as a list.
   placed(role) {
     const value = this.encoding[role];
@@ -285,46 +286,33 @@ export class Builder {
 
   // Returns what a drop of the dragged column on `zone` at `event` does:
   // `{index, insert}` (go in at `index` of the role's columns, or replace
-  // the column there) and its description, or `{refused}`.
-  action(zone, event) { // noqa: C901
+  // the column there), or `{refused, reason}`: `reason` is what the status
+  // bar says, none for a drop back on the column's own place, which changes
+  // nothing.
+  action(zone, event) {
     const role = zone.dataset.role;
     const column = dragged;
     if (role === "wrap" && this.exclusion(role, false, column.from) === "axes") {
-      return { refused: "第 n 軸があると Wrap に置けない" };
+      return { refused: true, reason: "第 n 軸があると Wrap に置けない" };
     }
     const placed = this.placed(role);
-    const label = LABELS[role];
     let index = 0;
     let insert = false;
     if (AXES.includes(role) && placed.length > 0) {
       ({ index, insert } = this.position(zone, event));
     }
     if (this.exclusion(role, insert, column.from) === "wrap") {
-      return { refused: "Wrap に列があると第 n 軸を置けない" };
+      return { refused: true, reason: "Wrap に列があると第 n 軸を置けない" };
     }
     if (insert) {
       // Where the column ends up once a chip of this role has left its place.
       const moved = column.from === role;
       const final = moved && index > column.index ? index - 1 : index;
-      if (moved && final === column.index) return { refused: "同じ場所" };
-      const others = moved ? placed.filter((_, i) => i !== column.index) : placed;
-      const [before, after] = SIDES[role];
-      const where = final < others.length ? `${others[final]} の${before}` : `${others.at(-1)} の${after}`;
-      return { index, insert, text: `${label} の ${where}に第 ${final + 1} 軸として挿入` };
+      if (moved && final === column.index) return { refused: true };
+      return { index, insert };
     }
-    const target = placed[index];
-    if (column.from === role && index === column.index) return { refused: "同じ場所" };
-    let text;
-    if (target === undefined) {
-      text = `${label} に置く`;
-    } else if (column.from === role) {
-      text = `${label} の ${target} と順番を入れ替える`;
-    } else if (column.from) {
-      text = `${label} の ${target} と入れ替える`;
-    } else {
-      text = `${label} の ${target} を置き換える`;
-    }
-    return { index, insert, text: text + this.replacedNote(role, column.from) };
+    if (column.from === role && index === column.index) return { refused: true };
+    return { index, insert };
   }
 
   // Returns what Wrap and the n-th axes, which exclude each other, refuse
@@ -437,15 +425,6 @@ export class Builder {
     }
   }
 
-  // Returns what a drop on `role` removes besides, as Wrap and the facets
-  // replace each other; "" for nothing.
-  replacedNote(role, from) {
-    const others = role === "wrap" ? FACETS : FACETS.includes(role) ? ["wrap"] : [];
-    const removed = others.filter((r) => r !== from && this.encoding[r] !== null);
-    if (!removed.length) return "";
-    return `（${removed.map((r) => LABELS[r]).join(" と ")} の列を外す）`;
-  }
-
   attachZone(zone) {
     zone.addEventListener("dragover", (event) => {
       if (!dragged) return;
@@ -454,13 +433,14 @@ export class Builder {
       const action = this.action(zone, event);
       zone.classList.toggle("over", !action.refused);
       event.dataTransfer.dropEffect = action.refused ? "none" : dragged.from ? "move" : "copy";
-      this.showTip(action.refused ?? action.text);
+      showDropReason(action.reason);
       this.mark(zone, action);
     });
     zone.addEventListener("dragleave", (event) => {
       if (zone.contains(event.relatedTarget)) return;
       zone.classList.remove("over");
       this.mark(null, null);
+      showDropReason(null);
     });
     zone.addEventListener("drop", (event) => {
       if (!dragged) return;
