@@ -10,6 +10,11 @@ loads pythonnet; it does nothing in development.
 Only the DLLs inside the bundle are touched, without following reparse
 points (junctions, symbolic links); the DLL itself is not written to. A DLL
 without the mark is left alone, so a read-only bundle without marks works.
+A mark that is gone by the time it is removed (e.g. the other exe sharing
+the bundle removed it first) is taken as removed: the DLL is unblocked.
+While another process is removing a mark, Windows refuses both reading and
+removing it with an access error until it is gone; such an error is waited
+out for a short time (`DELETE_PENDING_TIMEOUT`) before it is a failure.
 """
 
 from __future__ import annotations
@@ -17,11 +22,19 @@ from __future__ import annotations
 import os
 import stat
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 #: The alternate data stream that holds the Mark of the Web.
 ZONE_STREAM = "Zone.Identifier"
+
+#: Seconds an access error on a mark is read again, waiting for another
+#: process's removal of it to finish (measured: gone within milliseconds).
+DELETE_PENDING_TIMEOUT = 1.0
+
+#: Seconds between two reads of a mark that refuses access.
+_POLL_INTERVAL = 0.01
 
 
 class UnblockError(Exception):
@@ -130,6 +143,48 @@ def _remove_stream(stream: str) -> None:
     os.remove(stream)
 
 
+def _clock() -> float:
+    """Return the seconds of a monotonic clock (`time.monotonic`; tests replace it)."""
+    return time.monotonic()
+
+
+def _sleep(seconds: float) -> None:
+    """Wait (`time.sleep`; tests replace it)."""
+    time.sleep(seconds)
+
+
+def _has_mark(stream: str) -> bool:
+    """Tell whether a mark exists, reading it again while it refuses access.
+
+    Parameters
+    ----------
+    stream : str
+        The mark's stream (`_zone_stream`).
+
+    Returns
+    -------
+    bool
+        Whether the stream exists, once a read answers.
+
+    Raises
+    ------
+    PermissionError
+        When it still refuses access after `DELETE_PENDING_TIMEOUT`.
+    OSError
+        Any other error of the read, at once.
+    """
+    deadline = _clock() + DELETE_PENDING_TIMEOUT
+    while True:
+        try:
+            return _has_stream(stream)
+        except PermissionError:
+            # Another process may be removing it: Windows answers access
+            # denied until the removal is done, then that it is missing.
+            if _clock() >= deadline:
+                raise
+        _sleep(_POLL_INTERVAL)
+
+
 def unblock_dll(dll: Path) -> bool:
     """Remove the Mark of the Web of one DLL, if it has one.
 
@@ -141,23 +196,36 @@ def unblock_dll(dll: Path) -> bool:
     Returns
     -------
     bool
-        True when a mark was removed, False when there was none (nothing is
-        written then).
+        True when this call removed a mark; False when there was none
+        (nothing is written then) or it was already gone when removed.
 
     Raises
     ------
     UnblockError
-        When the mark cannot be read (``"read"``) or removed (``"remove"``),
-        e.g. without write access: that is not taken as no mark.
+        When the mark cannot be read (``"read"``) or removed (``"remove"``)
+        for another reason than its absence, e.g. without write access: a
+        mark still there after a failed removal fails at once, without
+        waiting.
     """
     stream = _zone_stream(dll)
     try:
-        if not _has_stream(stream):
+        if not _has_mark(stream):
             return False
     except OSError as error:
         raise UnblockError(dll, "read", error) from error
     try:
         _remove_stream(stream)
+    except FileNotFoundError:
+        return False
+    except PermissionError as error:
+        # Another process removing it at the same time also gives this.
+        try:
+            still_there = _has_mark(stream)
+        except OSError:
+            still_there = True
+        if still_there:
+            raise UnblockError(dll, "remove", error) from error
+        return False
     except OSError as error:
         raise UnblockError(dll, "remove", error) from error
     return True
@@ -174,7 +242,8 @@ def unblock_bundle(root: Path) -> int:
     Returns
     -------
     int
-        How many marks were removed.
+        How many marks this call removed (not those already gone when
+        removed).
 
     Raises
     ------
