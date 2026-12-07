@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import subprocess
 import sys
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -393,3 +394,82 @@ def installed_runtime_version() -> str | None:
         if version not in (None, "", "0.0.0.0"):
             return version
     return None
+
+
+def no_runtime_message(app: str) -> str:
+    """Return the message shown when the exe finds no WebView2 runtime.
+
+    Parameters
+    ----------
+    app : str
+        The app's name: its exe, ``<app>.exe``, is where the fixed version goes.
+
+    Returns
+    -------
+    str
+        The text of the message box, with both ways to get a runtime.
+    """
+    return (
+        "WebView2 のランタイムが見つかりません。\n\n"
+        "次のどちらかを行ってから、もう一度起動してください。\n"
+        "- Microsoft Edge WebView2 Runtime（Evergreen 版）をインストールする。\n"
+        "- WebView2 の固定版ランタイムを Microsoft のページから取り、展開したフォルダを"
+        f"「webview2」という名前で {app}.exe と同じフォルダに置く。\n\n"
+        "https://developer.microsoft.com/microsoft-edge/webview2/"
+    )
+
+
+def fixed_runtime() -> Path | None:
+    """Return where an administrator may place a WebView2 fixed-version runtime.
+
+    Returns
+    -------
+    pathlib.Path or None
+        The ``webview2`` folder next to the exe, which may not exist; None in
+        development, where the installed (Evergreen) runtime is used.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    return Path(sys.executable).parent / "webview2"
+
+
+def choose_runtime(
+    app: str, warn: Callable[[str], None], settings: MutableMapping[str, object]
+) -> str | None:
+    """Pick the WebView2 runtime: the fixed version next to the exe, else the installed one.
+
+    Parameters
+    ----------
+    app : str
+        The app's name, which the messages name.
+    warn : callable
+        Shows a message box (`ddcommon.desktop.messages.show_warning` with
+        the app's title).
+    settings : MutableMapping
+        pywebview's settings (``webview.settings``): the fixed version is
+        set as ``WEBVIEW2_RUNTIME_PATH``. This module does not import
+        pywebview.
+
+    Returns
+    -------
+    str or None
+        The runtime picked, for the run log (which opens only later), e.g.
+        ``"the installed WebView2 Runtime 156.0.4314.58"``. None when neither
+        is there, or the fixed version lacks the access that the Windows 10
+        line needs and the user cannot grant it; the user has been told why.
+        In development pywebview finds the installed runtime by itself.
+    """
+    runtime = fixed_runtime()
+    if runtime is None:
+        return "the WebView2 Runtime that pywebview finds"
+    if runtime.is_dir():
+        if not ensure_access(runtime, windows_build()):
+            warn(denied_message(runtime, app))
+            return None
+        settings["WEBVIEW2_RUNTIME_PATH"] = str(runtime)
+        return f"the WebView2 Runtime in {runtime}"
+    version = installed_runtime_version()
+    if version is None:
+        warn(no_runtime_message(app))
+        return None
+    return f"the installed WebView2 Runtime {version}"

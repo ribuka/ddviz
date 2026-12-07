@@ -503,7 +503,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `desktop` | `splash.py` | exe のスプラッシュを閉じる（`close_splash`。Issue #267） |
 | `desktop` | `webview2.py` | WebView2 の UI スレッドでの操作 |
 | `desktop` | `offline.py` | 窓が外へ通信しないこと（`OfflineGuard`。Issue #377） |
-| `desktop` | `webview2_access.py` | WebView2 の固定版の場所と、Windows 10 系での固定版のフォルダの権限の確認 |
+| `desktop` | `webview2_access.py` | WebView2 の固定版の場所と、Windows 10 系での固定版のフォルダの権限の確認、固定版かインストール済みかのランタイムの選び方（`choose_runtime`。2026-12-07。Issue #551） |
 | `server` | `auth.py` | localhost のトークンと Cookie での認証（`TokenAuth`） |
 | `workers` | `runner.py` | 子の待機プロセス、タスクの受け渡し、古い子の kill（`WorkerPool`、`worker_command`） |
 | `workers` | `jobs.py` | Job Object（UI が落ちたら子も終わる。子の合計のメモリの上限。`WorkerJob`） |
@@ -758,6 +758,7 @@ Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジ�
 | `denied_message` | `denied_message(folder, app)`：文の中の「`<app>` からは付けられませんでした」 | `"ddviz"`（`ddviz.desktop.window`） |
 | `worker_command` | `worker_command(module)`：exe では `[sys.executable, "--worker"]`、開発環境では `[sys.executable, "-m", module]` | `"ddviz.workers.worker"`（`ddviz.server.broker.WORKER_MODULE`） |
 | `WorkerPool` | `command` を必須にした（`worker_command()` の既定をやめた） | `worker_command("ddviz.workers.worker")`（`ddviz.server.broker.TaskBroker.start` が `make_pool` に渡す） |
+| `choose_runtime`（2026-12-07。Issue #551 で `ddviz.desktop.window` の `_choose_runtime`・`fixed_runtime`・`NO_RUNTIME_MESSAGE` から移した） | `choose_runtime(app, warn, settings)`：`app` はメッセージの中のアプリの名前（ランタイムが無いときの文の `<app>.exe`、`denied_message`）、`warn` はメッセージボックス、`settings` は pywebview の `webview.settings`（`webview2_access` は pywebview を import しない）。ランタイムが無いときの文は `no_runtime_message(app)` | `choose_runtime(APP_NAME, show_warning, webview.settings)`（`ddviz.desktop.window.run_window`） |
 
 - `dll_access.py` の文には今アプリの名前が無いので、引数を足していない。移したモジュールの docstring とコメントの `ddviz` は「the app」などに言い換えた（`ddcommon` に ddviz の名前を書かない）。
 - ddviz のアプリの名前の置き場所（2026-12-07 決定）：`src/ddviz/desktop/appdir.py` の `APP_NAME = "ddviz"` と、`app_dir()`（`app_data_dir(APP_NAME)`）、`show_warning(text)`（`ddcommon` の `show_warning(text, APP_NAME)`）。`window.py`・`single_instance.py`・`__main__.py` がこれを使う。`ddviz.server` が要る値（Cookie の名前、子のモジュール）は `server` の中の使う場所（`app.py`・`broker.py`）に置く。
