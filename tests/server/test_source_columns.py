@@ -17,6 +17,7 @@ from awesome_datatable.formatting import format_value
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from ddviz.compute.tasks.columns import run_schema
 from ddviz.server.broker import TaskEnd
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
@@ -446,3 +447,75 @@ def test_the_summary_pool_conversion_is_not_marked(tmp_path: Path) -> None:
     asyncio.run(source.convert(["x"], pool="summary"))
     assert broker.seen == [False]
     assert source.converting is False
+
+
+class _HeldSchemaBroker:
+    """A broker that holds each schema task until the test lets them go, then runs it in this process; the summary pool's tasks fail."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.schema_tasks = 0
+        self.first = asyncio.Event()
+        self.second = asyncio.Event()
+        self.go = asyncio.Event()
+
+    async def run(self, task: object, pool: str = "plot") -> TaskEnd:
+        if pool == "summary":
+            return TaskEnd(0, self.root / "summary", {"type": "error"})
+        self.schema_tasks += 1
+        out = self.root / str(self.schema_tasks)
+        out.mkdir(parents=True)
+        (self.first if self.schema_tasks == 1 else self.second).set()
+        await self.go.wait()
+        run_schema(task.paths, out, lambda message: None)
+        return TaskEnd(self.schema_tasks, out, {"type": "done"})
+
+
+class _AskedLock(asyncio.Lock):
+    """A lock that says when a second caller asks for it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asks = 0
+        self.asked_again = asyncio.Event()
+
+    async def acquire(self) -> bool:
+        self.asks += 1
+        if self.asks == 2:
+            self.asked_again.set()
+        return await super().acquire()
+
+
+def test_a_second_call_while_the_columns_are_read_waits_for_that_read(
+    tmp_path: Path,
+) -> None:
+    """The page asks for the columns with several requests at once (the column list, the source, the table of every row): a call while they are read waits for that read and takes its columns, running no second schema task, which would kill the first in the plot pool (Issue #571)."""
+    path = write_parquet_file(tmp_path / "a.parquet", _frame([0, 1], k=["p", "q"]))
+    broker = _HeldSchemaBroker(tmp_path / "tasks")
+    source = Source(
+        [str(path)],
+        False,
+        tmp_path / "cache",
+        tmp_path / "index",
+        lambda: CacheSettings(),
+        broker,
+    )
+
+    async def main() -> tuple[list[dict], list[dict]]:
+        lock = source._schema_lock = _AskedLock()
+        first = asyncio.create_task(source.schema())
+        await broker.first.wait()
+        second = asyncio.create_task(source.schema())
+        # Let the first read end once the second call waits for it, or has
+        # sent a schema task of its own.
+        waits = [asyncio.create_task(e.wait()) for e in (lock.asked_again, broker.second)]
+        await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        broker.go.set()
+        columns = await asyncio.gather(first, second)
+        await source._shares_task
+        return columns
+
+    first, second = asyncio.run(main())
+    assert [c["name"] for c in first] == ["x", "y", "k"]
+    assert second == first
+    assert broker.schema_tasks == 1
