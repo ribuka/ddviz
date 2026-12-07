@@ -1,4 +1,4 @@
-"""Tests of the smoke test's checks of the distribution folder, of the Viewer's exe, and of a copy of the exe with DLLs marked as from the internet.
+"""Tests of the smoke test's checks of the distribution folder, of the Viewer's exe (its times with a time zone too), and of a copy of the exe with DLLs marked as from the internet.
 
 The exe is replaced by a function in place of `subprocess.run`, so these run
 off Windows too (the mark is then a file named ``<dll>:Zone.Identifier``).
@@ -284,6 +284,28 @@ def test_check_viewer_fails_on_a_timeout(
     monkeypatch.setattr(smoke.subprocess, "run", run)
     with pytest.raises(subprocess.TimeoutExpired):
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
+@pytest.mark.usefixtures("no_os_time_zones")
+def test_check_viewer_time_zones_passes_on_the_times_on_the_zones_clock(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The child gets one read of the columns with a time zone, and the Viewer's own code answers it with no time zone data of the OS (as on Windows)."""
+    seen: list = []
+    _viewer_child(smoke, monkeypatch, seen)
+    smoke.check_viewer_time_zones(Path("ddviewer.exe"), tmp_path)
+    assert [json.loads(kwargs["input"])["op"] for _, kwargs in seen] == ["read"]
+
+
+def test_check_viewer_time_zones_fails_on_other_cells(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A read whose times are in UTC, not on the zone's clock, fails."""
+    cells = [["2026-01-01 00:00:00", None], ["2026-01-01 00:00:00", None]]
+    messages = [{"type": "ready"}, {"type": "done", "answer": {"response": {"cells": cells}}}]
+    monkeypatch.setattr(smoke.subprocess, "run", _proc(0, "".join(json.dumps(m) + "\n" for m in messages)))
+    with pytest.raises(RuntimeError, match="time zone"):
+        smoke.check_viewer_time_zones(Path("ddviewer.exe"), tmp_path)
 
 
 @pytest.mark.parametrize("change", ["none", "missing", "changed"])

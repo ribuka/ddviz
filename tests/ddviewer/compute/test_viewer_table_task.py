@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from ddviewer.compute.table import answer
@@ -40,6 +41,15 @@ def test_a_read_across_row_groups_returns_its_cells_by_column(table_file: Path, 
     assert response["seq"] == 7
     assert response["cells"] == [["r8", "r9", "r10", "r11"], ["c", "a", "b", "c"]]
     assert response["row_numbers"] == [8, 9, 10, 11]
+
+
+@pytest.mark.usefixtures("no_os_time_zones")
+def test_a_column_with_a_time_zone_reads_the_time_on_its_zones_clock(time_zone_frame: pl.DataFrame, tmp_path: Path) -> None:
+    """Columns of times with a time zone (us and ms) read as the time on the column's zone's clock, without the offset, and their nulls, with no time zone data of the OS (as on Windows; Issue #567)."""
+    path = tmp_path / "zones.parquet"
+    time_zone_frame.write_parquet(path)
+    read = answer(_task(path, tmp_path / "cache", "read", {"seq": 1, "rows": [0, 2], "columns": [0, 2]}))
+    assert read["response"]["cells"] == [["2026-01-01 09:00:00", None], ["2025-12-31 19:00:00", None]]
 
 
 def test_a_sorted_read_goes_through_its_cache(table_file: Path, tmp_path: Path) -> None:
