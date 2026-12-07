@@ -4,7 +4,11 @@ Each task runs in a child process of its own, so the reader is made for it
 from the dataset's files: it reads the schema and counts the rows again
 (from the files' metadata), and finds the caches of sorts and filters that
 earlier tasks made in the process's cache folder (the reader names them by
-the files and the view).
+the files and the view). Without transforms the reader gets the list of
+files, as before them; with transforms, the table with their columns
+(`ddviewer.compute.transforms.table_frame`) and its key
+(`ddviewer.shared.transforms.cache_key`), which changes as a transform is
+added or removed.
 """
 
 from __future__ import annotations
@@ -12,7 +16,31 @@ from __future__ import annotations
 from awesome_datatable_large import ColumnStatsRequest, ReadRequest
 from awesome_datatable_large.reader import LargeTableReader
 
+from ddviewer.compute.transforms import table_frame
 from ddviewer.shared.tasks import TableTask
+from ddviewer.shared.transforms import cache_key
+
+
+def table_reader(task: TableTask) -> LargeTableReader:
+    """Return the reader of the table of a task: its files, with its transforms' columns when it has any.
+
+    Parameters
+    ----------
+    task : TableTask
+        The task.
+
+    Returns
+    -------
+    awesome_datatable_large.reader.LargeTableReader
+        The reader, whose caches are in the task's ``cache_dir``.
+    """
+    if not task.transforms:
+        return LargeTableReader(list(task.files), cache_dir=task.cache_dir)
+    return LargeTableReader(
+        table_frame(task.files, task.transforms),
+        cache_dir=task.cache_dir,
+        cache_key=cache_key(task.files, task.transforms),
+    )
 
 
 def answer(data: dict) -> dict:
@@ -21,8 +49,8 @@ def answer(data: dict) -> dict:
     Parameters
     ----------
     data : dict
-        The task as JSON (`TableTask.to_dict`): the request and the
-        dataset's files.
+        The task as JSON (`TableTask.to_dict`): the request, the
+        dataset's files and the transforms.
 
     Returns
     -------
@@ -43,7 +71,7 @@ def answer(data: dict) -> dict:
         whose schemas differ).
     """
     task = TableTask.from_dict(data)
-    reader = LargeTableReader(list(task.files), cache_dir=task.cache_dir)
+    reader = table_reader(task)
     if task.op == "info":
         return {"response": reader.info().to_json()}
     if task.op == "read":

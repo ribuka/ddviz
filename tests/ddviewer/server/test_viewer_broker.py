@@ -61,14 +61,14 @@ async def _until(condition: Callable[[], bool]) -> None:
         await asyncio.sleep(0)
 
 
-def test_the_pools_are_the_table_and_the_stats_with_the_viewer_s_children(tmp_path: Path) -> None:
-    """Two pools, whose children run the Viewer's entry point."""
+def test_the_pools_are_the_table_the_stats_and_the_transform_with_the_viewer_s_children(tmp_path: Path) -> None:
+    """Three pools, whose children run the Viewer's entry point."""
 
     async def main() -> dict[str, _FakePool]:
         return _started(tmp_path)[1]
 
     pools = asyncio.run(main())
-    assert sorted(pools) == ["stats", "table"]
+    assert sorted(pools) == ["stats", "table", "transform"]
     assert all(p.command == worker_command(WORKER_MODULE) for p in pools.values())
 
 
@@ -142,3 +142,36 @@ def test_a_newer_read_ends_the_older_as_cancelled(tmp_path: Path) -> None:
         return older_end, cancelled
 
     assert asyncio.run(main()) == ({"type": "cancelled"}, False)
+
+
+def test_a_cancel_of_a_pool_kills_its_task_only(tmp_path: Path) -> None:
+    """The transform's task ends as cancelled, whatever its ``seq``; the read beside it goes on."""
+
+    async def main() -> tuple[dict, dict, int]:
+        broker, pools = _started(tmp_path)
+        made = asyncio.create_task(broker.run("transform", {"op": "expression-write"}, None))
+        read = asyncio.create_task(broker.run("table", {"op": "read"}, 1))
+        await _until(lambda: pools["transform"].running is not None and pools["table"].running is not None)
+        await broker.cancel_pool("transform")
+        pools["table"].end({"type": "done", "answer": {}})
+        return await made, await read, pools["table"].cancels
+
+    made_end, read_end, table_cancels = asyncio.run(main())
+    assert made_end == {"type": "cancelled"}
+    assert read_end["type"] == "done"
+    assert table_cancels == 0
+
+
+def test_a_cancel_of_a_pool_that_runs_nothing_does_nothing(tmp_path: Path) -> None:
+    """A pool whose task ended is not told to cancel."""
+
+    async def main() -> int:
+        broker, pools = _started(tmp_path)
+        made = asyncio.create_task(broker.run("transform", {"op": "expression-check"}, None))
+        await _until(lambda: pools["transform"].running is not None)
+        pools["transform"].end({"type": "done", "answer": {"response": {}}})
+        await made
+        await broker.cancel_pool("transform")
+        return pools["transform"].cancels
+
+    assert asyncio.run(main()) == 0

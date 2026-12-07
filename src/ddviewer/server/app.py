@@ -1,7 +1,7 @@
 """The Viewer's UI server: the page, its static files and the large table's routes, behind the token of the run.
 
-This process never imports polars: the table's tasks run in child processes
-(`ddviewer.server.broker`). Every request needs the token of the run
+This process never imports polars: the table's tasks and the transforms run
+in child processes (`ddviewer.server.broker`). Every request needs the token of the run
 (`ddcommon.server.auth.TokenAuth`), whose cookie is named after the port
 (`cookie_name`).
 """
@@ -20,9 +20,11 @@ from fastapi.staticfiles import StaticFiles
 from ddcommon.server.auth import TokenAuth
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.system_memory import physical_memory
-from ddviewer.server.api_table import table_router
+from ddviewer.server.api_table import TableAnswers, table_router
+from ddviewer.server.api_transforms import transforms_router
 from ddviewer.server.broker import TableBroker
 from ddviewer.server.page import index_page
+from ddviewer.server.transforms import Transforms
 from ddviewer.shared.dataset import dataset_files, dataset_label
 from ddviewer.shared.tasks import Op, TableTask
 
@@ -82,7 +84,7 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
         (`ddviewer.shared.dataset.open_problem`).
     cache_dir : pathlib.Path
         The process's own folder, which exists: the reader's caches of sorts
-        and filters, and the children's log.
+        and filters, the transforms' files and the children's log.
     token : str
         Secret of this run; requests without it are refused with 403.
     port : int
@@ -100,7 +102,10 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     broker = TableBroker(cache_dir / "tasks")
 
     def make_task(op: Op, request: dict) -> TableTask:
-        return TableTask(op, files, str(cache_dir), request)
+        return TableTask(op, files, str(cache_dir), request, transforms.current())
+
+    answers = TableAnswers(broker, make_task)
+    transforms = Transforms(broker, files, cache_dir, answers.info, answers.forget)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -124,5 +129,6 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     async def index() -> HTMLResponse:
         return HTMLResponse(index_page(STATIC / "index.html", path, title))
 
-    app.include_router(table_router(broker, make_task))
+    app.include_router(table_router(answers))
+    app.include_router(transforms_router(transforms))
     return app

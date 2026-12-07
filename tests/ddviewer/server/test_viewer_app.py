@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -195,3 +196,34 @@ def test_the_browser_s_page_has_no_window_mark(serve: Callable, table_file: Path
         page = client.get("/").text
     assert 'class="desktop"' not in page
     assert "<title>ddviewer</title>" in page
+
+
+def _snapshot(folder: Path) -> dict[str, tuple[int, int, str]]:
+    """Return each file under `folder` by its relative path: its size, modification time and SHA-256."""
+    return {
+        str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest())
+        for f in sorted(folder.rglob("*"))
+        if f.is_file()
+    }
+
+
+def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_opened_files_as_they_were(
+    serve: Callable, hive_folder: Path, tmp_path: Path
+) -> None:
+    """The children check and write the column, the table reads it, removing it gives the files' columns back, and no file under the opened path changes (Issue #558)."""
+    before = _snapshot(hive_folder)
+    with serve(hive_folder) as client:
+        check = client.post("/api/transforms/expression/check", json={"expr": 'pl.col("n") * 1.5', "name": "m"}).json()
+        made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 1.5', "name": "m"}).json()
+        info = client.get("/api/table/info").json()
+        read = client.post("/api/table/read", json={"seq": 1, "rows": [0, 5], "columns": [0, 2]}).json()
+        assert client.delete(f"/api/transforms/{made['id']}").status_code == 204
+        after = client.get("/api/table/info").json()
+    assert check == {"ok": True}
+    assert made == {"id": 1, "columns": ["m"]}
+    assert [c["name"] for c in info["columns"]] == ["n", "m"]
+    assert read["cells"] == [["0", "1", "2", "3", "4"], ["0", "1.5", "3", "4.5", "6"]]
+    assert [c["name"] for c in after["columns"]] == ["n"]
+    assert not any((tmp_path / "cache" / "transforms").iterdir())
+    assert _snapshot(hive_folder) == before
+

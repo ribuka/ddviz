@@ -1,8 +1,9 @@
-"""Entry point of a Viewer's child process: a process that answers one task of the table and exits.
+"""Entry point of a Viewer's child process: a process that answers one task and exits.
 
 Protocol, as ddviz's (`ddviz.workers.worker`): the child imports polars,
 writes ``ready`` to stdout, then reads one task as a JSON line from stdin
-(`ddviewer.shared.tasks.TableTask`, with the pool's ``out``, unused). It ends
+(`ddviewer.shared.tasks`, with the pool's ``out``, unused), which
+`ddviewer.compute.tasks` answers by its ``op``. It ends
 with ``{"type": "done", "answer": <the answer>}`` or ``{"type": "error",
 "message": <message>}``. Anything else printed goes to stderr, so stdout
 carries the protocol only.
@@ -33,7 +34,7 @@ def main() -> int:
     protocol = sys.stdout
     sys.stdout = sys.stderr
 
-    from ddviewer.compute.table import answer  # imports polars
+    from ddviewer.compute.tasks import answer  # imports polars
 
     _emit(protocol, {"type": "ready"})
     line = sys.stdin.readline()

@@ -20,9 +20,10 @@ two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
 box for the selection table (awesome_datatable_large's reader,
-`ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` once
-for the table's columns and once for its cells, and checks both answers
-(`ddviewer.compute.table`). Last, it copies the
+`ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` for
+the table's columns, for its cells, for a column by expression written to a
+file and for the cells of the table with that column, and checks the
+answers (`ddviewer.compute.tasks`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -42,7 +43,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from awesome_datatable_large import STATIC_DIR
 
-from ddviewer.shared.tasks import TableTask
+from ddviewer.shared.tasks import ExpressionWriteTask, TableTask
+from ddviewer.shared.transforms import Transform, transform_file
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
 
@@ -269,14 +271,14 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected read of the table: {found}")
 
 
-def run_viewer_task(exe: Path, task: TableTask) -> dict:
-    """Run one task of the table in the Viewer's ``exe --worker`` and return the reader's answer.
+def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask) -> dict:
+    """Run one task in the Viewer's ``exe --worker`` and return its answer's ``response``.
 
     Parameters
     ----------
     exe : pathlib.Path
         The Viewer's exe.
-    task : ddviewer.shared.tasks.TableTask
+    task : ddviewer.shared.tasks.TableTask or ddviewer.shared.tasks.ExpressionWriteTask
         The task.
 
     Returns
@@ -291,12 +293,13 @@ def run_viewer_task(exe: Path, task: TableTask) -> dict:
 
 
 def check_viewer(exe: Path, tmp: Path) -> None:
-    """Fail unless the Viewer's child answers the columns and the cells of a small file.
+    """Fail unless the Viewer's child answers the columns and the cells of a small file, and adds a column by expression to it.
 
     The answers show that the bootloader started Python from the shared
     ``_internal``, that ``ddviewer.__main__`` ran its child entry point, and
-    that polars and the large table's reader read a file inside the exe. The
-    window is not opened.
+    that polars, the expressions' modules (`ddcommon.compute`) and the large
+    table's reader read and write files inside the exe. The window is not
+    opened.
 
     Parameters
     ----------
@@ -309,14 +312,22 @@ def check_viewer(exe: Path, tmp: Path) -> None:
     pq.write_table(pa.table({"n": pa.array([1, 2, None], pa.int64()), "g": ["a", None, "c"]}), data)
     cache = tmp / "viewer-cache"
     cache.mkdir()
-    info = run_viewer_task(exe, TableTask("info", (str(data),), str(cache)))
+    files = (str(data),)
+    info = run_viewer_task(exe, TableTask("info", files, str(cache)))
     names = [column["name"] for column in info["columns"]]
     if (info["total_rows"], names) != (3, ["n", "g"]):
         raise RuntimeError(f"unexpected columns of the Viewer: {info}")
     request = {"seq": 1, "rows": [0, 3], "columns": [0, 2]}
-    read = run_viewer_task(exe, TableTask("read", (str(data),), str(cache), request))
+    read = run_viewer_task(exe, TableTask("read", files, str(cache), request))
     if read["cells"] != [["1", "2", None], ["a", None, "c"]]:
         raise RuntimeError(f"unexpected cells of the Viewer: {read}")
+    expr, path = 'pl.col("n") * 10', transform_file(cache, 1)
+    run_viewer_task(exe, ExpressionWriteTask(files, (), expr, "m", str(path)))
+    added = Transform(1, "expression", {"name": "m", "expr": expr}, ("m",), ("n",), str(path))
+    request = {"seq": 2, "rows": [0, 3], "columns": [0, 3]}
+    read = run_viewer_task(exe, TableTask("read", files, str(cache), request, (added,)))
+    if read["cells"] != [["1", "2", None], ["a", None, "c"], ["10", "20", None]]:
+        raise RuntimeError(f"unexpected cells of the Viewer's column by expression: {read}")
 
 
 def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:
