@@ -186,6 +186,11 @@ class Source:
         self._indexes: dict[str, dict] = {}
         # One levels pool task at a time, as for the summary pool.
         self._levels_lock = asyncio.Lock()
+        # One reading of the columns at a time: the page asks for them with
+        # several requests at once (the column list, the source, the table
+        # of every row), and a second schema task in the plot pool would
+        # kill the first, whose request then fails (Issue #571).
+        self._schema_lock = asyncio.Lock()
         # The table to join, once read (`load_join_source`), and the join
         # once made (`join`).
         self.join_source: Source | None = None
@@ -208,7 +213,7 @@ class Source:
         self.columns_version = 0
 
     async def schema(self) -> list[dict]:
-        """Return the columns of the input, reading them on the first call.
+        """Return the columns of the input, reading them on the first call; a call while they are read waits for that read.
 
         Returns
         -------
@@ -220,7 +225,9 @@ class Source:
             in the order made (``"flag"`` true, String).
         """
         if self._schema is None:
-            await self._read_columns()
+            async with self._schema_lock:
+                if self._schema is None:
+                    await self._read_columns()
         return self._schema
 
     async def _read_columns(self) -> None:
