@@ -503,7 +503,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `derive.py` | 描いた結果の manifest から次のタスクの spec を作る純粋な関数（表示範囲・大きさ・フィルタを変えた spec、範囲選択） |
 | `plotoptions.py` | `POST /api/plot` の描画の設定の検査と、検査済みの設定を 1 つの値で持つ `PlotOptions`（`parse_plot_options` が要求から作り、`plan.scatter_spec` が引数 `options` で受け取る。2026-11-25。Issue #385）と、選べる値の一覧（`SMOOTH_METHODS`・`SHAPE_SIZES`・`LINE_WIDTHS`）と、Color の区間数の下限 `COLOR_BINS_MIN`（2）。グラフの判定と spec の組み立ての `plan.py` から分けた。整数の設定（`shape_size`・`shape_sizes` の値・`line_width`・`wrap_cols`・`color_bins` の `n`）は JSON の整数（bool を除く `int`）だけを受け付け、`7.0`・`"7"`・`true` は 400 で断る。そのため `PlotRequest` の `shape_size`・`wrap_cols` は `object` にして pydantic に変えさせない。ページは整数しか送らず、`StrictBool` の欄と厳しさをそろえるため（2026-11-15。Issue #205） |
 | `api_source.py`、`api_plot.py`、`api_selection.py`、`api_table.py` | エンドポイント（列、描画とホバー、範囲選択、範囲選択の表（2026-12-07。Issue #544））。部品を引数に取って `APIRouter` を返す |
-| `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求の `seq`（`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
+| `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求（表の id と `seq` の組。`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
 | `tablecache.py` | 範囲選択の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544） |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |
@@ -1266,12 +1266,13 @@ plotly との分担：plotly.js はそのまま埋め込み、軸、ズーム・
       | `GET /api/table/info` | 表の全列（表の並び）の型とフィルタの種類（`"info"` のタスク。スキーマだけの `LazyFrame` で reader を作る）。`total_rows` は選択の層の `rows` に置き換える。同じ選択の層と列の定義の版（`Source.columns_version`）では答えを覚えて子を走らせない |
       | `POST /api/table/read` | 見えている範囲の値と行番号（`"read"`）。`view` に隠した列 `__selected__` の `equals` `["true"]` を足して子に渡す |
       | `POST /api/table/stats` | 列の、選んだ行の中での集計（`"stats"`）。入力を `__selected__` で絞り、`view` からは `__selected__` を除いて渡す（部品の集計は入力の全行についてなので） |
-      | `POST /api/table/cancel` | その `seq` の読み出しか集計が進んでいれば、待ちをやめ、走っていれば子を kill して `{"cancelled": true}`（無ければ `false`）。取り消された要求は `{"seq": <seq>, "cancelled": true}` を返す。部品の `cancel(seq)` は使わない（1 要求 1 タスクなので、子を止めれば読み出しも止まる） |
+      | `POST /api/table/cancel` | その表の id と `seq` の読み出しか集計が進んでいれば、待ちをやめ、走っていれば子を kill して `{"cancelled": true}`（無ければ `false`）。取り消された要求は `{"seq": <seq>, "cancelled": true}` を返す。部品の `cancel(seq)` は使わない（1 要求 1 タスクなので、子を止めれば読み出しも止まる） |
       | `GET /api/table/position?column=<name>` | 下 |
 
+      - 表の id：画面は部品を作るたびに、読み出し・集計・取り消しの URL に `?table=<id>`（ページを開いたときの乱数と、そのページで作った部品の通し番号）を付け、サーバーは表の id と `seq` の組で要求を見分ける。理由：部品の `seq` は作るたびに 0 から数え直すので、選択を変えて部品を作り直すと、前の部品の取り消しが新しい部品の同じ `seq` の要求を止める（ページを 2 つ開いたときも同じ）。情報は取り消さないので id を付けない。
       - 選択が無ければ 409 `{"detail": "no selection"}`。走っている間に選択が変わったら（新しい矩形・新しいグラフ・解除）、読み出しと集計は `{"seq", "cancelled": true}` を返し、情報は 409 `{"detail": "stale"}`（Issue の案は 409 `stale` だったが、変えた）。理由：画面はすぐに表を出し直すか隠すので答えは要らず、409 にすると部品が `console.error` と `Failed to load rows.` を出す（範囲選択のフラグを作ってグラフを描き直す E2E で、読み出しの途中に描き直しが始まって起きた）。取り消しの答えは部品が黙って捨てる。形の違う本文、表に無い列（`__selected__` を含む）の並べ替え・フィルタ、表の列数を超える集計の列は 400 `{"error": <文>}`（部品は 400 で前の状態に戻す）。
-      - プール：情報と読み出しは `table`、集計は `tablestats`（重い処理の枠に入れる）。画面は読み出しと集計を同時に送り、同じプールでは後のタスクが前のタスクを kill するため。待機の子が 1 つ増える（約 50MB）のは受け入れた。どの要求も、データの保存の書き出しが走っていれば、その終わりを待ってから走る（「データの保存」）。
-      - 読み出しと集計の前に、要る列（要求の列の範囲・表の中の並べ替えとフィルタの列）のうち、フラグ列と結合した列を table のプールで変換する（`Source.convert`）。部品の入力の `LazyFrame` の `slice` では、結合の対応表を引く読み方ができないため。キーで結合した表の列を初めて表で見るとき、その列の変換を待つ（1 億行の密な列で 1 列約 0.45 秒。受け入れた）。
+      - プール：情報と読み出しは `table`、集計は `tablestats`（重い処理の枠に入れる）。画面は読み出しと集計を同時に送り、同じプールでは後のタスクが前のタスクを kill するため。待機の子が 1 つ増える（約 50MB）のは受け入れた。どの要求も、データの保存の書き出しが走っていれば、その終わりを待ってから走る（「データの保存」）。下の変換を待っている間に書き出しが始まったら、変換の後にもう一度その終わりを待ってからタスクを渡す（変換は書き出しを止めないが、表のタスクを渡すと書き出しを kill するため）。
+      - 読み出しと集計の前に、要る列（要求の列の範囲・表の中の並べ替えとフィルタの列）のうち、フラグ列と結合した列を table のプールで変換する（`Source.convert`）。部品の入力の `LazyFrame` の `slice` では、結合の対応表を引く読み方ができないため。選択の層が読む列（`spec.files`）も一緒に変換に渡す。理由：列のキャッシュが容量を超えると、変換は渡されなかった列の部品を消すので、選択の列の部品が消えると子が選んだ行を読めない。キーで結合した表の列を初めて表で見るとき、その列の変換を待つ（1 億行の密な列で 1 列約 0.45 秒。受け入れた）。
     - 表での列の位置は `GET /api/table/position?column=<name>`（2026-12-06。Issue #509。上の「列リストから表の列へ移る」）。成功は `{"position": <0 始まりの表の列番号>, "total_columns": <表の全列数>}` で、`position` は部品の列の位置と同じ数え方（行番号の列は数えない）。範囲選択が無ければ 409 `{"detail": "no selection"}`、表の列に無い名前は 404 `{"detail": "unknown column"}`。worker を使わずスキーマだけから求めるので、書き出し中でも答える（表のプールを使わず、書き出しを止めない）。表の並びは `api_table.table_order` が作り、表の経路と共有する（同じ並びをコードで保証する）。
     - 子（`ddviz.compute.tasks.largetable`、入力は `ddviz.compute.tableframe`）は `LargeTableReader` を作って 1 回だけ呼び、応答の JSON を manifest に書く。部品の `ValueError`（知らない列・列の種類に合わないフィルタ・読めない境界）は `{"error"}` として返し、サーバーが 400 にする。
       - 入力の行は元のデータの全行で、行の位置 = 元のデータの行番号（フォルダの入力はファイルの順）。部品の `row_numbers` がそのまま行番号の列になる。

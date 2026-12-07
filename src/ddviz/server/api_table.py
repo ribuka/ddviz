@@ -2,7 +2,10 @@
 
 The page's large table (`static/js/table.js`, `mountLargeTable`) reads the
 table's columns, ranges of cells, and a column's summary, and cancels a
-request by its ``seq``. Each request runs one task
+request by its ``seq``; each table it mounts names itself in the URLs of
+its reads, summaries and cancels (``?table=<id>``), since every table
+numbers its requests from 1 (`ddviz.server.tablerequests`). Each request
+runs one task
 (`ddviz.shared.tasks.LargeTableTask`): the columns and the reads in the
 ``table`` pool, the summaries in the ``tablestats`` pool, since the page
 asks for both at once and a task kills the one running in its pool. The
@@ -33,8 +36,8 @@ from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
 from ddviz.server.results import Layer, Results
 from ddviz.server.source import Source
-from ddviz.server.tablerequests import TableRequests
-from ddviz.shared.scatter import Selection
+from ddviz.server.tablerequests import Key, TableRequests
+from ddviz.shared.scatter import PSEUDO_COLUMNS, Selection
 from ddviz.shared.tasks import LargeTableTask
 
 # Name of the hidden column of the selected rows; ``_`` is added in front
@@ -113,6 +116,11 @@ async def _json(request: Request) -> object:
         raise ValueError(f"the body is not JSON: {error}") from error
 
 
+def _table_id(request: Request) -> str:
+    """Return the table that sent a request: the ``table`` of its URL, empty without one."""
+    return request.query_params.get("table", "")
+
+
 def _check_view(view: View, order: list[str]) -> None:
     """Raise ValueError for a column of the view the table does not show."""
     shown = set(order)
@@ -167,14 +175,17 @@ class TableAnswers:
         """Return a task of the table reading the columns `read` (`shown` is its ``columns``).
 
         The flag columns and the columns a join added among them are read
-        from the column cache: they are converted first.
+        from the column cache: they are converted first, with the columns
+        the selection reads from the cache, which the conversion's
+        eviction keeps then.
         """
         source = self.source
         added = source.joined.names if source.joined is not None else {}
         flags = set(source.flag_columns(read))
         cached = [c for c in read if c in added or c in flags]
         if cached:
-            await source.convert(cached, "table")
+            kept = [c for c in layer.spec.files if c not in PSEUDO_COLUMNS]
+            await source.convert(list(dict.fromkeys([*cached, *kept])), "table")
         directory = source.table_cache_dir()
         return LargeTableTask(
             op=op,
@@ -190,24 +201,30 @@ class TableAnswers:
             version=source.columns_version,
         )
 
-    async def _ended(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, seq: int | None, mark: asyncio.Event) -> TaskEnd | None:
+    async def _ended(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
         """Make and run a task once no export runs, again when an export starting killed it; None when the request is cancelled.
 
         The task is made after the export's end, since making it converts
-        columns in the export's pool. A cancel that comes before the pool
-        has the task kills nothing: its end is dropped all the same.
+        columns in the export's pool, and goes to its pool only while no
+        export runs, with no wait between the check and the pool: an export
+        that started while it was made is waited for again, and one that
+        starts later kills it, never the other way round. A cancel that
+        comes before the pool has the task kills nothing: its end is
+        dropped all the same.
         """
         while True:
             if not await self.ended_export(mark):
                 return None
             made = await make()
-            if seq is not None:
-                self.requests.submitted(pool, seq)
+            if self.exporting.active:
+                continue
+            if key is not None:
+                self.requests.submitted(pool, key)
             try:
                 end = await self.broker.run(made, pool)
             finally:
-                if seq is not None:
-                    self.requests.ended(pool, seq)
+                if key is not None:
+                    self.requests.ended(pool, key)
             if mark.is_set():
                 end.discard()
                 return None
@@ -215,23 +232,24 @@ class TableAnswers:
                 return end
             end.discard()
 
-    async def run(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, seq: int | None, chosen: Selection) -> dict | JSONResponse:
+    async def run(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, chosen: Selection) -> dict | JSONResponse:
         """Make and run a task of the table (`make`) once no export runs, and return its answer.
 
         A task killed by a newer task of its pool, or by a cancel of its
-        `seq` (None for a request that cannot be cancelled), answers
+        `key` (None for a request that cannot be cancelled), answers
         ``{"seq", "cancelled": true}``. So does a read or a summary whose
         selection changed meanwhile (a new box, a new plot, the selection
         ended): the page shows another table, or none, at once, and the
         large table drops a cancelled answer without an error. The
-        table's columns (`seq` None) raise 409 ``stale`` then.
+        table's columns (`key` None) raise 409 ``stale`` then.
         """
-        mark = asyncio.Event() if seq is None else self.requests.begin(seq)
+        seq = None if key is None else key[1]
+        mark = asyncio.Event() if key is None else self.requests.begin(key)
         try:
-            end = await self._ended(make, pool, seq, mark)
+            end = await self._ended(make, pool, key, mark)
         finally:
-            if seq is not None:
-                self.requests.end(seq, mark)
+            if key is not None:
+                self.requests.end(key, mark)
         if end is None or end.type == "cancelled":
             if end is not None:
                 end.discard()
@@ -239,7 +257,7 @@ class TableAnswers:
         ensure_done(end)
         answer = end.take()
         if self.results.selection is not chosen:
-            if seq is None:
+            if key is None:
                 raise HTTPException(409, "stale")
             return _cancelled(seq)
         if "error" in answer:
@@ -289,7 +307,8 @@ class TableAnswers:
             "view": with_selected(asked.view, hidden_name([c["name"] for c in schema])).to_json(),
         }
         read = list(dict.fromkeys([*shown, *view_columns(asked.view)]))
-        return await self.run(lambda: self.task("read", layer, sent, shown, read, len(order)), "table", asked.seq, chosen)
+        key = (_table_id(request), asked.seq)
+        return await self.run(lambda: self.task("read", layer, sent, shown, read, len(order)), "table", key, chosen)
 
     async def stats(self, request: Request) -> dict | JSONResponse:
         """Return the summary of a column over the selected rows (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
@@ -310,15 +329,16 @@ class TableAnswers:
             "view": with_selected(asked.view, hidden_name([c["name"] for c in schema])).to_json(),
         }
         read = list(dict.fromkeys([name, *view_columns(asked.view)]))
-        return await self.run(lambda: self.task("stats", layer, sent, [name], read, len(order)), "tablestats", asked.seq, chosen)
+        key = (_table_id(request), asked.seq)
+        return await self.run(lambda: self.task("stats", layer, sent, [name], read, len(order)), "tablestats", key, chosen)
 
     async def cancel(self, request: Request) -> dict | JSONResponse:
-        """Cancel the read or summary of a ``seq``: ``{"cancelled": <whether it was in progress>}``."""
+        """Cancel the read or summary of a ``seq`` of the table of the URL: ``{"cancelled": <whether it was in progress>}``."""
         try:
             asked = CancelRequest.from_json(await _json(request))
         except ValueError as error:
             return _bad_request(error)
-        return {"cancelled": await self.requests.cancel(asked.seq, self.broker)}
+        return {"cancelled": await self.requests.cancel((_table_id(request), asked.seq), self.broker)}
 
 
 def table_router(source: Source, results: Results, broker: TaskBroker, exporting: Exporting) -> APIRouter:

@@ -13,6 +13,7 @@ from playwright.sync_api import Page, Request, Route, expect
 
 from tests.e2e.test_saves import draw, held_one
 from tests.e2e.test_scatter import box_select, place, wait_idle
+from tests.e2e.test_selection_table import is_read
 
 pytestmark = pytest.mark.e2e
 
@@ -91,7 +92,7 @@ def reads_column(position: int) -> Callable[[Request], bool]:
     """Return whether a request is a read of the table whose columns hold `position`."""
 
     def check(request: Request) -> bool:
-        if not request.url.endswith("/api/table/read"):
+        if not is_read(request):
             return False
         start, stop = request.post_data_json["columns"]
         return start <= position < stop

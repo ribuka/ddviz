@@ -31,13 +31,21 @@ const TITLES = {
   up: { open: "描画領域いっぱいに広げる" },
   down: { open: "表を畳む", maximized: "元の高さに戻す" },
 };
-// Where the large table reads (`ddviz.server.api_table`).
-const URLS = {
-  infoUrl: "/api/table/info",
-  readUrl: "/api/table/read",
-  statsUrl: "/api/table/stats",
-  cancelUrl: "/api/table/cancel",
-};
+// Where a large table reads (`ddviz.server.api_table`). Each table numbers
+// its requests from 1, so its reads, summaries and cancels name the table
+// (`table`): the cancel of a table destroyed never reaches a request of the
+// next one.
+function tableUrls(table) {
+  const named = `?${new URLSearchParams({ table })}`;
+  return {
+    infoUrl: "/api/table/info",
+    readUrl: `/api/table/read${named}`,
+    statsUrl: `/api/table/stats${named}`,
+    cancelUrl: `/api/table/cancel${named}`,
+  };
+}
+// Names this page's tables apart from those of a page loaded before.
+const PAGE = Math.random().toString(36).slice(2);
 
 const SAVE_TITLE = "選んだ行を保存（CSV / Parquet）";
 
@@ -83,8 +91,9 @@ export class SelectionTable {
     this.exporting = () => false;
     this.state = "open";
     this.rows = 0;
-    // The large table shown (its handle), or null.
+    // The large table shown (its handle), or null, and the tables mounted.
     this.large = null;
+    this.mounted = 0;
     // Bumped by every new selection, so that late answers are dropped.
     this.generation = 0;
     this.up.addEventListener("click", () => this.step(1));
@@ -152,7 +161,7 @@ export class SelectionTable {
   // shown already, or the drawer is hidden or folded.
   mountShown() {
     if (this.large !== null || this.root.hidden || this.state === "collapsed") return;
-    this.large = this.mount(this.body, URLS);
+    this.large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`));
   }
 
   // Removes the large table, cancelling what it reads.

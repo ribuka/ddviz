@@ -66,13 +66,24 @@ SETUP = """async (html) => {
 
 # The table's positions of the columns the jump tests ask for.
 POSITIONS = {"c150": 152, "c010": 12}
-# Where the large table reads.
-URLS = {
-    "infoUrl": "/api/table/info",
-    "readUrl": "/api/table/read",
-    "statsUrl": "/api/table/stats",
-    "cancelUrl": "/api/table/cancel",
-}
+
+
+
+def _table(urls: dict) -> int:
+    """Return the number of the table mounted with `urls` (1 for the first), checking that its reads, summaries and cancels name it (``?table=<page>-<n>``)."""
+    assert urls["infoUrl"] == "/api/table/info"
+    tables = set()
+    for key, path in (("readUrl", "/api/table/read"), ("statsUrl", "/api/table/stats"), ("cancelUrl", "/api/table/cancel")):
+        url, _, query = urls[key].partition("?")
+        assert url == path
+        tables.add(parse_qs(query)["table"][0])
+    (table,) = tables
+    return int(table.rsplit("-", 1)[1])
+
+
+def _named(calls: list[list]) -> list[list]:
+    """Return the calls of the fake large table with each mount's URLs replaced by the number of its table (`_table`)."""
+    return [[*call[:3], _table(call[3])] if call[0] == "mount" else call for call in calls]
 
 
 @pytest.fixture
@@ -94,7 +105,7 @@ def table_page(clock_page: Page) -> Page:
 
 def _calls(page: Page) -> list[list]:
     """Return the calls of the fake large table so far, and forget them."""
-    return page.evaluate("() => window.calls.splice(0)")
+    return _named(page.evaluate("() => window.calls.splice(0)"))
 
 
 def test_the_save_button_needs_selected_rows(table_page: Page) -> None:
@@ -197,13 +208,13 @@ def test_the_folded_table_hides_and_the_opener_opens_it(table_page: Page) -> Non
 
 def test_the_large_table_is_mounted_only_while_shown_and_open(table_page: Page) -> None:
     """A selection mounts a table in the drawer's body; folding cancels its reads, a selection while folded is mounted only on opening, a new selection or none destroys the one shown (Issue #544)."""
-    calls = {s["step"]: s["calls"] for s in table_page.evaluate(FOLD)}
+    calls = {s["step"]: _named(s["calls"]) for s in table_page.evaluate(FOLD)}
     assert calls["start"] == []
-    assert calls["show"] == [["mount", 0, True, URLS]]
+    assert calls["show"] == [["mount", 0, True, 1]]
     assert calls["fold"] == [["cancel", 0]]
     # Nothing is read for the selection shown while folded.
     assert calls["show folded"] == [["destroy", 0]]
-    assert calls["open"] == [["mount", 1, True, URLS]]
+    assert calls["open"] == [["mount", 1, True, 2]]
     assert calls["maximize"] == []
     assert calls["fold twice"] == [["cancel", 1]]
     # The table folded stays, and reads its place again when opened.
@@ -212,9 +223,9 @@ def test_the_large_table_is_mounted_only_while_shown_and_open(table_page: Page) 
 
 
 def test_a_new_selection_mounts_a_new_table(table_page: Page) -> None:
-    """A new box replaces the table shown with one read from the top."""
+    """A new box replaces the table shown with one read from the top, which names itself apart from the one before in its URLs."""
     table_page.evaluate("() => { table.show(5); table.show(7); }")
-    assert _calls(table_page) == [["mount", 0, True, URLS], ["destroy", 0], ["mount", 1, True, URLS]]
+    assert _calls(table_page) == [["mount", 0, True, 1], ["destroy", 0], ["mount", 1, True, 2]]
 
 
 def _maximized(page: Page) -> None:
@@ -282,7 +293,7 @@ def test_an_answer_after_a_new_selection_is_dropped(table_page: Page) -> None:
         }"""
     )
     assert table_page.evaluate("() => [table.state, window.asked]") == ["maximized", ["c150"]]
-    assert _calls(table_page) == [["destroy", 0], ["mount", 1, True, URLS]]
+    assert _calls(table_page) == [["destroy", 0], ["mount", 1, True, 2]]
 
 
 def test_a_column_the_table_lacks_changes_nothing(table_page: Page) -> None:

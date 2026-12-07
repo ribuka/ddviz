@@ -14,6 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ddviz.server.broker import TaskBroker, TaskEnd
+from ddviz.server.exporting import Exporting
+from ddviz.server.settings import CacheSettings, Settings
 from ddviz.server.source import Source
 from ddviz.shared.tasks import LargeTableTask
 from tests.server.test_app import _hold_exports
@@ -43,9 +45,18 @@ def _select(client: TestClient) -> dict:
     return response.json()
 
 
-def _read(client: TestClient, **request: object) -> Response:
-    """Send a read of the large table: the first 5 rows of every column unless asked otherwise."""
-    return client.post("/api/table/read", json={"seq": 1, "rows": [0, 5], "columns": [0, len(ORDER)], **request})
+def _read(client: TestClient, table: str = "", **request: object) -> Response:
+    """Send a read of the large table `table`: the first 5 rows of every column unless asked otherwise."""
+    return client.post(
+        "/api/table/read",
+        params={"table": table},
+        json={"seq": 1, "rows": [0, 5], "columns": [0, len(ORDER)], **request},
+    )
+
+
+def _cancel(client: TestClient, table: str, seq: int) -> dict:
+    """Cancel the request `seq` of the large table `table` and return the answer."""
+    return client.post("/api/table/cancel", params={"table": table}, json={"seq": seq}).json()
 
 
 def test_the_table_keeps_the_selection_out_of_sight(client: TestClient, scatter_frame: pl.DataFrame) -> None:
@@ -97,7 +108,7 @@ def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
 def test_a_cancel_kills_the_read_and_answers_it_cancelled(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cancel of a read's ``seq`` kills the table pool's task, and the read answers ``{"seq", "cancelled": true}``; another seq cancels nothing."""
+    """A cancel of a read's ``seq`` by its table kills the table pool's task, and the read answers ``{"seq", "cancelled": true}``; another seq, or the same seq of another table (one destroyed before), cancels nothing."""
     _select(client)
     reached, release = threading.Event(), threading.Event()
     run = TaskBroker.run
@@ -118,20 +129,21 @@ def test_a_cancel_kills_the_read_and_answers_it_cancelled(
     monkeypatch.setattr(TaskBroker, "run", held)
     monkeypatch.setattr(TaskBroker, "cancel", counted)
     answer: list[Response] = []
-    thread = threading.Thread(target=lambda: answer.append(_read(client, seq=7)))
+    thread = threading.Thread(target=lambda: answer.append(_read(client, "p-2", seq=7)))
     thread.start()
     try:
         assert reached.wait(30)
-        assert client.post("/api/table/cancel", json={"seq": 8}).json() == {"cancelled": False}
+        assert _cancel(client, "p-2", 8) == {"cancelled": False}
+        assert _cancel(client, "p-1", 7) == {"cancelled": False}
         assert cancels == []
-        assert client.post("/api/table/cancel", json={"seq": 7}).json() == {"cancelled": True}
+        assert _cancel(client, "p-2", 7) == {"cancelled": True}
         assert cancels == ["table"]
     finally:
         release.set()
         thread.join(30)
     assert answer[0].status_code == 200, answer[0].text
     assert answer[0].json() == {"seq": 7, "cancelled": True}
-    assert client.post("/api/table/cancel", json={"seq": 7}).json() == {"cancelled": False}
+    assert _cancel(client, "p-2", 7) == {"cancelled": False}
 
 
 def test_a_read_during_an_export_converts_its_flag_after_the_export(
@@ -173,7 +185,8 @@ def test_a_read_during_an_export_converts_its_flag_after_the_export(
     assert exported[0].status_code == 200, exported[0].text
     assert tables[0].status_code == 200, tables[0].text
     assert tables[0].json()["columns"][-1]["name"] == "x2"
-    assert (["x2"], True) in converted
+    # The flag, with the columns the selection reads, which the cache keeps.
+    assert (["x2", "x", "y", "color", "facet"], True) in converted
     assert [c for c in converted if "x2" in c[0] and not c[1]] == []
 
 
@@ -205,3 +218,76 @@ def test_a_read_whose_selection_ends_meanwhile_answers_cancelled(
     assert answer[0].status_code == 200, answer[0].text
     assert answer[0].json() == {"seq": 4, "cancelled": True}
     assert client.get("/api/table/info").status_code == 409
+
+
+def test_a_read_waits_for_an_export_that_starts_while_it_converts(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An export that starts while a read converts its flag is waited for: the read's task goes to the table's pool only once the export has ended, so that it never kills the export."""
+    made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+    assert made.status_code == 200, made.text
+    plot = client.post("/api/plot", json=PLOT).json()
+    box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
+    assert client.post("/api/selection", json=box).status_code == 200
+    reached, release = _hold_exports(monkeypatch)
+    exportings: list[Exporting] = []
+    begin = Exporting.begin
+
+    def kept(self: Exporting, token: str) -> None:
+        exportings.append(self)
+        begin(self, token)
+
+    monkeypatch.setattr(Exporting, "begin", kept)
+    held_run = TaskBroker.run
+    tasks: list[bool] = []
+
+    async def noted(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if isinstance(task, LargeTableTask):
+            tasks.append(exportings[0].active)
+        return await held_run(self, task, pool)
+
+    monkeypatch.setattr(TaskBroker, "run", noted)
+    body = {"format": "csv", "columns": "drawn", "export": "mine", "rows": "drawn", "filters": []}
+    exported: list[Response] = []
+    export = threading.Thread(
+        target=lambda: exported.append(client.post(f"/api/plot-data/{plot['meta']['task']}", json=body))
+    )
+    convert = Source.convert
+
+    async def export_meanwhile(self: Source, columns: list[str], pool: str = "plot") -> None:
+        if "x2" in columns and not export.is_alive():
+            # The export starts, and reaches its pool, while the read converts.
+            export.start()
+            await asyncio.to_thread(reached.wait, 30)
+        await convert(self, columns, pool)
+
+    monkeypatch.setattr(Source, "convert", export_meanwhile)
+    tables: list[Response] = []
+    reading = threading.Thread(target=lambda: tables.append(_read(client, columns=[0, len(ORDER) + 1])))
+    reading.start()
+    try:
+        assert reached.wait(30)
+        reading.join(1)
+        assert reading.is_alive()
+    finally:
+        release.set()
+        export.join(30)
+        reading.join(30)
+    assert exported[0].status_code == 200, exported[0].text
+    assert tables[0].status_code == 200, tables[0].text
+    assert tasks == [False]
+
+
+def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
+    serve: Callable[..., AbstractContextManager[TestClient]], scatter_path: Path, scatter_frame: pl.DataFrame
+) -> None:
+    """With no room in the column cache, converting a flag for a read keeps the parts of the columns the selection reads, so that the read finds its rows."""
+    with serve([scatter_path], settings=Settings(cache=CacheSettings(max_gb=0))) as client:
+        made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+        assert made.status_code == 200, made.text
+        selected = _select(client)
+        read = _read(client, rows=[0, selected["rows"]], columns=[0, len(ORDER) + 1])
+        assert read.status_code == 200, read.text
+        body = read.json()
+        assert body["columns"][-1]["name"] == "x2"
+        assert len(body["row_numbers"]) == selected["rows"]

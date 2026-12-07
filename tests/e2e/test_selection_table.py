@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlparse
 
 import pytest
 from playwright.sync_api import Page, Request, expect
@@ -12,7 +13,12 @@ from tests.e2e.test_scatter import box_select, place, wait_idle
 pytestmark = pytest.mark.e2e
 
 # The requests of the large table's reads and summaries.
-TABLE_READS = re.compile(r"/api/table/(info|read|stats)$")
+TABLE_READS = re.compile(r"/api/table/(info|read|stats)(\?|$)")
+
+
+def is_read(request: Request) -> bool:
+    """Return whether `request` is a read of the large table (its URL carries the table's id)."""
+    return urlparse(request.url).path == "/api/table/read"
 
 # The cells of the column headed `name` in the rows drawn, top first (a
 # missing value is null); null while a cell or the column is not drawn yet.
@@ -134,7 +140,7 @@ def test_the_folded_table_reads_nothing_until_opened(app_page: Page) -> None:
     expect(page.locator("#table-open")).to_have_attribute("title", f"選んだ {rows:,} 行の表を開く")
     wait_idle(page)
     assert asked == []
-    with page.expect_request(lambda r: r.url.endswith("/api/table/read")):
+    with page.expect_request(is_read):
         page.locator("#table-open").click()
     expect(page.locator("#table .dt-large-corner")).to_have_attribute("title", f"{rows} rows")
     assert table_index(page)[0][1] == 2
@@ -172,7 +178,7 @@ def test_a_sort_in_the_table_orders_the_selected_rows_and_leaves_the_save_whole(
     rows = selected_rows(page)
     before = {n for n, _ in table_index(page)}
     page.locator('#table [aria-label="x menu"]').click()
-    with page.expect_response(lambda r: r.url.endswith("/api/table/read")):
+    with page.expect_response(is_read):
         page.locator("#table .dt-large-menu").get_by_role("button", name="Sort descending").click()
     page.keyboard.press("Escape")
     expect(page.locator('#table .dt-large-colhead[aria-sort="descending"] .dt-large-name')).to_have_text("x")
