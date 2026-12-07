@@ -75,9 +75,6 @@
   /* Stacking, lowest first. Within a box of their own: */
   --z-list-resize: 1;      /* .filter-list-resize, over its card's rows; in the
                               filter body, under the pane's .filter-resize */
-  --z-table-index: 1;      /* .tc.ti, the row numbers of the table */
-  --z-table-head: 2;       /* .tc.th */
-  --z-table-corner: 3;     /* .tc.th.ti */
   --z-filter-resize: 4;    /* .filter-resize */
   --z-left-resize: 5;      /* .left-resize */
   /* Over the plot area: */
@@ -1515,15 +1512,17 @@ body.filter-reordering * {
   height: auto !important;
 }
 
-/* While the plot's data is written, the table's pages wait (Issue #194). */
+/* While the plot's data is written, the table's requests wait (Issue #194):
+   the note lies over the cells read before. */
 .table-wait {
   position: absolute;
   left: 0;
   right: 0;
   top: 50%;
-  padding: 0 16px;
+  padding: 8px 16px;
   text-align: center;
   color: var(--text-muted);
+  background: var(--bg);
   font-size: 12px;
 }
 
@@ -1547,13 +1546,6 @@ body.filter-reordering * {
 
 .table-title {
   font-weight: 600;
-}
-
-.table-pager {
-  color: var(--text-table-muted);
-  min-width: 6em;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 .table-note {
@@ -1594,62 +1586,29 @@ body.filter-reordering * {
   fill: currentColor;
 }
 
-.table-scroll {
+/* The large table of awesome-datatable (`table.js`) fills the drawer below
+   its bar: its box is as high as the drawer (the drawer's three heights and
+   its dragged edge), in the drawer's font, with the accent of the page (the
+   header of the column jumped to is lit with --accent-bg, as before). Its
+   variables are set on .dt-root itself, as awesome-datatable asks; the
+   element keeps its light colors (data-dt-theme), as the page has no dark
+   ones. */
+.table-body {
+  /* Its own stacking context: the large table's sticky headers stay under .table-wait. */
+  position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  border-top: 1px solid var(--border-table);
-}
-
-.table-inner,
-.table-grid {
-  position: relative;
-}
-
-.tc {
-  position: absolute;
-  box-sizing: border-box;
-  width: 120px;
-  height: 24px;
-  padding: 3px 8px;
-  border-right: 1px solid var(--border-table);
-  border-bottom: 1px solid var(--border-table);
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  background: var(--bg);
+  padding: 0 4px 4px;
 }
 
-.tc.num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.tc.th {
-  font-weight: 600;
-  background: var(--bg-table-header);
-  z-index: var(--z-table-head);
-}
-
-.tc.plot.th {
-  color: var(--accent);
-}
-
-/* The header of the column the table jumped to, for a moment (table.js, jumpTo). */
-.tc.th.jump {
-  background: var(--accent-bg);
-}
-
-.tc.ti {
-  width: 90px;
-  color: var(--text-table-muted);
-  text-align: right;
-  background: var(--bg-table-header);
-  z-index: var(--z-table-index);
-}
-
-.tc.th.ti {
-  z-index: var(--z-table-corner);
+.table-body.dt-root {
+  --dt-accent: var(--accent);
+  --dt-accent-soft: var(--accent-bg);
+  --dt-font: inherit;
+  --dt-font-size: 12px;
+  --dt-max-height: 100%;
 }
 
 #statusbar {

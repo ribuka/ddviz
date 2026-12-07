@@ -58,6 +58,7 @@ from ddviz.server.join import (
 )
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
+from ddviz.server.tablecache import clear_table_dir, table_dir
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flagexpr import ExpressionError
 from ddviz.shared.flags import (
@@ -200,6 +201,11 @@ class Source:
         # non-null values of their parts written (`FLAGS_NONNULL`).
         self.flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag] = []
         self._flag_nonnull: dict[str, int] | None = None
+        # Version of the definitions of the columns, raised whenever a flag
+        # column or a join is added, removed or made again: the selection
+        # table's caches of a column made again under its name are not
+        # read (`ddviz.compute.tableframe.cache_key`).
+        self.columns_version = 0
 
     async def schema(self) -> list[dict]:
         """Return the columns of the input, reading them on the first call.
@@ -246,6 +252,7 @@ class Source:
             self._generated = found["generated"]
             self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
             await asyncio.to_thread(self.evict, [])
+            await self.clear_table_caches()
             self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
             stored = self.cache.dir / NONNULL
             if stored.exists():
@@ -266,6 +273,17 @@ class Source:
         found = {k: manifest[k] for k in ("columns", "rows", "casts", "generated")}
         _write_json(self.cache.dir / SCHEMA_JSON, found)
         return found
+
+    def table_cache_dir(self) -> Path:
+        """Return the directory of the selection table's caches of the input (`ddviz.server.tablecache`), made if missing; call after Load."""
+        directory = table_dir(self.cache.dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        return directory
+
+    async def clear_table_caches(self) -> None:
+        """Empty the directory of the selection table's caches (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
+        if self.cache is not None:
+            await asyncio.to_thread(clear_table_dir, table_dir(self.cache.dir))
 
     async def numeric(self) -> dict[str, bool]:
         """Return whether each column is numeric."""
@@ -1180,6 +1198,7 @@ class Source:
             added.append({"name": column, **found, "joined": True, "flag": False})
             self._dtypes[column] = found["dtype"]
         self.joined = join
+        self.columns_version += 1
         # A new list: the column search keeps the ranks of the last one
         # (`ddviz.server.columns`). The flag columns stay last.
         before = len(self._schema) - len(self.flags)
@@ -1613,6 +1632,7 @@ class Source:
             self._add_flag(flag)
             return
         self.flags[self.flags.index(before)] = flag
+        self.columns_version += 1
         # Its values changed.
         self._summaries.pop(flag.name, None)
         self._indexes.pop(flag.name, None)
@@ -1620,6 +1640,7 @@ class Source:
     def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> None:
         """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
         self.flags.append(flag)
+        self.columns_version += 1
         if isinstance(flag, ExpressionFlag):
             added = {"name": flag.name, "dtype": flag.dtype, "numeric": flag.numeric, "temporal": flag.temporal}
         else:
@@ -1644,6 +1665,7 @@ class Source:
         if flag is None:
             raise HTTPException(400, f"フラグ列ではありません：{name}")
         self.flags.remove(flag)
+        self.columns_version += 1
         del self._dtypes[name]
         # A flag made again under the name may cut another column.
         self._summaries.pop(name, None)

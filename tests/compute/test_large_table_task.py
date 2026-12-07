@@ -1,0 +1,274 @@
+"""Tests of the large table's task of the selected rows (`ddviz.compute.tasks.largetable`, `ddviz.compute.tableframe`)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import polars as pl
+import pytest
+from awesome_datatable.formatting import format_value
+
+from ddviz.compute.tableframe import parse_dtype
+from ddviz.compute.tasks.columns import run_schema
+from ddviz.shared.cache import SCHEMA
+from ddviz.shared.manifest import read_manifest
+from ddviz.shared.scatter import Filter, ScatterSpec, Selection
+from ddviz.shared.tasks import SourceFiles
+from tests.compute.conftest import KEEP_SELECTED, SELECTED, RunTable
+
+# Rows of the first file of the input; the second holds the others.
+FIRST = 1000
+# The columns of the table read here: from the source files (x and y, as a
+# plot's columns in the column cache, n of two types, label missing from the
+# second file, the file's name), and from parts (a flag column and a
+# column a join added, both converted).
+COLUMNS = ["x", "y", "n", "label", "filename", "flag", "joined_v"]
+
+
+@pytest.fixture
+def frame(scatter_frame: pl.DataFrame) -> pl.DataFrame:
+    """Return `scatter_frame` with a second X, a count, a flag and a joined column; label missing in the second file's rows."""
+    n = pl.int_range(pl.len())
+    return scatter_frame.with_columns(
+        (pl.col("x") * 2).alias("x2"),
+        n.alias("n"),
+        pl.when(pl.col("y") > 0).then(pl.lit("up")).otherwise(pl.lit("down")).alias("flag"),
+        (n * 10).alias("joined_v"),
+        pl.when(n < FIRST).then(pl.col("label")).alias("label"),
+    )
+
+
+@pytest.fixture
+def table_input(tmp_path: Path, frame: pl.DataFrame) -> tuple[ScatterSpec, SourceFiles, dict[str, list[str]]]:
+    """Write `frame` as an input of two files, its plot's columns as one file, and the flag and joined columns as parts, one per file.
+
+    Returns the spec selecting a box on panel ``q`` of a plot of two X,
+    colored, with a local filter on the color; the source files; the parts.
+    """
+    folder = tmp_path / "input"
+    folder.mkdir()
+    plain = frame.drop("flag", "joined_v")
+    first, second = plain[:FIRST].with_columns(pl.col("n").cast(pl.Int32)), plain[FIRST:].drop("label")
+    paths = [folder / "part-1.parquet", folder / "part-2.parquet"]
+    first.write_parquet(paths[0], row_group_size=300)
+    second.write_parquet(paths[1], row_group_size=300)
+    schema = tmp_path / "schema"
+    schema.mkdir()
+    run_schema([str(p) for p in paths], schema, lambda _: None)
+    found = read_manifest(schema)
+    dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
+    source = SourceFiles(
+        [str(p) for p in paths],
+        found["rows"],
+        str(schema / SCHEMA),
+        {c: dtypes[c] for c in ("x", "y", "n", "label", "filename")},
+        {"filename": "filename"},
+    )
+    parts = {}
+    for column in ("flag", "joined_v"):
+        files = [tmp_path / f"{column}-1.parquet", tmp_path / f"{column}-2.parquet"]
+        frame.select(column)[:FIRST].write_parquet(files[0])
+        frame.select(column)[FIRST:].write_parquet(files[1])
+        parts[column] = [str(f) for f in files]
+    plot = tmp_path / "plot.parquet"
+    frame.select("x", "x2", "y", "color", "facet").write_parquet(plot, row_group_size=300)
+    spec = ScatterSpec(
+        files={c: [str(plot)] for c in ["x", "x2", "y", "color", "facet"]},
+        x=["x", "x2"],
+        y=["y"],
+        color="color",
+        row=None,
+        col="facet",
+        width=400,
+        height=300,
+        hover=["x", "x2", "y", "color", "facet"],
+        filters=[Filter("color", levels=["a", "b"])],
+        selection=Selection(x="x", y="y", x_range=[-1.0, 1.0], y_range=[-0.5, 1.5], col="q"),
+    )
+    return spec, source, parts
+
+
+def _selected(frame: pl.DataFrame) -> pl.DataFrame:
+    """Return the rows the spec of `table_input` selects, with their row number ``i``, found apart from the task."""
+    return frame.with_row_index("i").filter(
+        pl.col("x").is_between(-1.0, 1.0),
+        pl.col("y").is_between(-0.5, 1.5),
+        pl.col("facet") == "q",
+        pl.col("color").is_in(["a", "b"]),
+    )
+
+
+def _cells(values: pl.Series) -> list[str | None]:
+    """Return values as the large table shows them."""
+    return [None if v is None else format_value(v) for v in values.to_list()]
+
+
+def _read(run: RunTable, table: tuple, request: dict) -> dict:
+    """Run a read of `COLUMNS` of `table_input` and return the manifest."""
+    spec, source, parts = table
+    plain = [c for c in COLUMNS if c not in parts]
+    return run("read", spec, COLUMNS, request, parts=parts, source=replace(source, dtypes={c: source.dtypes[c] for c in plain if c != "filename"}))
+
+
+def test_a_read_lists_every_selected_row_with_its_row_number_and_values(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """The rows are those the selection picks, in row order, numbered by their row in the input; each column's values are the input's, whether read from the source files (of two types, missing from a file, added) or from parts."""
+    request = {"seq": 3, "rows": [0, 5000], "columns": [0, len(COLUMNS)], "view": KEEP_SELECTED}
+    response = _read(run_table_task, table_input, request)["response"]
+    rows = _selected(frame)
+    assert {r < FIRST for r in rows["i"]} == {True, False}
+    assert response["seq"] == 3
+    assert response["total_rows"] == rows.height
+    assert response["rows"] == [0, rows.height]
+    assert response["row_numbers"] == rows["i"].to_list()
+    assert [c["name"] for c in response["columns"]] == COLUMNS
+    names = ["part-1" if i < FIRST else "part-2" for i in rows["i"]]
+    expected = {**{c: _cells(rows[c]) for c in COLUMNS if c != "filename"}, "filename": names}
+    assert dict(zip(COLUMNS, response["cells"], strict=True)) == expected
+
+
+def test_a_range_of_columns_reads_those_columns_of_the_table(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """The task reads its columns, the table's from the request's first column on, and answers the table's count of columns."""
+    spec, source, parts = table_input
+    request = {"seq": 1, "rows": [2, 4], "columns": [10, 12], "view": KEEP_SELECTED}
+    found = run_table_task("read", spec, ["n", "flag"], request, parts={"flag": parts["flag"]}, source=replace(source, dtypes={"n": "Int64"}), total=40)
+    response = found["response"]
+    rows = _selected(frame)[2:4]
+    assert response["total_columns"] == 40
+    assert response["row_numbers"] == rows["i"].to_list()
+    assert [c["name"] for c in response["columns"]] == ["n", "flag"]
+    assert response["cells"] == [_cells(rows["n"]), _cells(rows["flag"])]
+
+
+def test_a_sort_and_a_range_filter_work_within_the_selected_rows(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """Sorted by n descending and filtered on a range of y, the rows are the selected ones in that range, in that order; a second read uses the cache made by the first."""
+    view = {
+        "sort": {"column": "n", "descending": True},
+        "filters": {"equals": {SELECTED: ["true"]}, "ranges": {"y": ["0", "1"]}},
+    }
+    request = {"seq": 1, "rows": [0, 5000], "columns": [0, len(COLUMNS)], "view": view}
+    rows = _selected(frame).filter(pl.col("y").is_between(0.0, 1.0)).sort("n", descending=True, nulls_last=True, maintain_order=True)
+    for _ in range(2):
+        response = _read(run_table_task, table_input, request)["response"]
+        assert response["total_rows"] == rows.height
+        assert response["row_numbers"] == rows["i"].to_list()
+        assert response["cells"][COLUMNS.index("n")] == _cells(rows["n"])
+
+
+def test_a_sort_puts_missing_values_last_and_keeps_the_order_of_ties(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """Sorted by label (missing in the second file's rows) ascending, the missing labels come last in row order; sorted by flag, its ties keep row order."""
+    for column in ("label", "flag"):
+        view = {"sort": {"column": column, "descending": False}, "filters": {"equals": {SELECTED: ["true"]}}}
+        request = {"seq": 1, "rows": [0, 5000], "columns": [0, len(COLUMNS)], "view": view}
+        response = _read(run_table_task, table_input, request)["response"]
+        rows = _selected(frame).sort(column, nulls_last=True, maintain_order=True)
+        assert response["row_numbers"] == rows["i"].to_list(), column
+
+
+def test_the_summary_of_a_column_counts_the_selected_rows(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """A summary counts the selected rows only: its rows are their count, its histogram counts their values, and its missing values are theirs; the hidden column's filter is not one of the table's."""
+    spec, source, _ = table_input
+    request = {"seq": 7, "column": 0, "view": KEEP_SELECTED}
+    found = run_table_task("stats", spec, ["n"], request, source=replace(source, dtypes={"n": "Int64"}), total=7)
+    response = found["response"]
+    rows = _selected(frame)
+    assert response["seq"] == 7
+    assert response["column"]["name"] == "n"
+    assert response["rows"] == rows.height
+    assert response["nulls"] == 0
+    assert sum(b["count"] for b in response["histogram"]["bins"]) == rows.height
+    assert all(b["in_filter"] for b in response["histogram"]["bins"])
+    labels = run_table_task("stats", spec, ["label"], request, source=replace(source, dtypes={"label": "String"}))
+    assert labels["response"]["rows"] == rows.height
+    assert labels["response"]["nulls"] == rows["label"].null_count() > 0
+
+
+def test_the_summary_marks_the_bins_of_the_tables_own_filter(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """A range filter of the table on the summary's column marks the bins it keeps, and the counts stay those of every selected row."""
+    spec, source, _ = table_input
+    view = {"filters": {"equals": {SELECTED: ["true"]}, "ranges": {"n": ["0", "999"]}}}
+    request = {"seq": 7, "column": 0, "view": view}
+    response = run_table_task("stats", spec, ["n"], request, source=replace(source, dtypes={"n": "Int64"}))["response"]
+    bins = response["histogram"]["bins"]
+    assert sum(b["count"] for b in bins) == _selected(frame).height
+    assert {b["in_filter"] for b in bins} == {True, False}
+
+
+def test_a_view_that_does_not_fit_a_column_is_an_error_of_the_request(
+    run_table_task: RunTable, table_input: tuple
+) -> None:
+    """A range filter on a text column, or a bound that is no number, is answered as an error, not read."""
+    for filters in ({"ranges": {"label": ["a", None]}}, {"ranges": {"n": ["abc", None]}}):
+        view = {"filters": {**filters, "equals": {SELECTED: ["true"]}}}
+        request = {"seq": 1, "rows": [0, 10], "columns": [0, len(COLUMNS)], "view": view}
+        found = _read(run_table_task, table_input, request)
+        assert set(found) == {"kind", "error"}, filters
+
+
+def test_a_selection_without_rows_reads_no_row(run_table_task: RunTable, table_input: tuple) -> None:
+    """A box where no row is gives no rows and empty columns."""
+    spec, source, parts = table_input
+    empty = replace(spec, selection=replace(spec.selection, x_range=[50.0, 60.0]))
+    request = {"seq": 1, "rows": [0, 100], "columns": [0, len(COLUMNS)], "view": KEEP_SELECTED}
+    response = _read(run_table_task, (empty, source, parts), request)["response"]
+    assert response["total_rows"] == 0
+    assert response["row_numbers"] == []
+    assert response["cells"] == [[] for _ in COLUMNS]
+
+
+def test_the_information_lists_the_columns_with_their_types_and_filters(
+    run_table_task: RunTable, table_input: tuple
+) -> None:
+    """The columns are those given, in their order, each with its type's label and the kind of filter it takes; the hidden column is not among them."""
+    spec, source, _ = table_input
+    dtypes = {
+        "x": "Float64",
+        "n": "Int64",
+        "label": "String",
+        "when": "Datetime(time_unit='us', time_zone=None)",
+        "kind": "Categorical",
+        "ok": "Boolean",
+        "items": "List(Int64)",
+    }
+    found = run_table_task("info", spec, list(dtypes), {}, source=source, dtypes=dtypes)
+    columns = found["response"]["columns"]
+    assert [(c["name"], c["type"], c["filter"]) for c in columns] == [
+        ("x", "f64", "number"),
+        ("n", "i64", "number"),
+        ("label", "str", "text"),
+        ("when", "datetime[μs]", "datetime"),
+        ("kind", "cat", "choice"),
+        ("ok", "bool", "choice"),
+        ("items", "list[i64]", None),
+    ]
+
+
+def test_a_type_is_read_from_its_text() -> None:
+    """The text of a polars type gives the type back, nested and with parameters; other text is refused without being run."""
+    for dtype in (
+        pl.Float64(),
+        pl.String(),
+        pl.Datetime("ns", "Asia/Tokyo"),
+        pl.Duration("ms"),
+        pl.Enum(["a", "b"]),
+        pl.List(pl.Int32()),
+        pl.Array(pl.Float32(), 3),
+        pl.Struct({"a": pl.Int64(), "b": pl.List(pl.String())}),
+        pl.Decimal(10, 2),
+    ):
+        assert parse_dtype(str(dtype)) == dtype
+    for text in ("print('x')", "Float64(", "__import__('os')", "1 + 2"):
+        with pytest.raises(ValueError, match="not a polars type|unexpected text"):
+            parse_dtype(text)

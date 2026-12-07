@@ -16,8 +16,8 @@ from polars.testing import assert_frame_equal
 
 from ddviz.server.plotdata import JOIN_ROWS, SELECTED, file_name
 from tests.server.test_source_columns import (
-    first_table_page,
     plot_body,
+    selected_table,
     write_parquet_file,
 )
 
@@ -101,7 +101,7 @@ def test_the_rows_of_both_tables_are_saved_after_a_dry_run_and_before_the_join(
         _, every = _saved(client, url, "parquet", columns="all")
         assert every.columns == [*expected.columns[:4], "lot_id", "x", "y"]
         task = plot_body(client, {"x": ["x"], "y": ["y"]})["meta"]["task"]
-        first_table_page(client, task)
+        selected_table(client, task)
         name, _ = _saved(client, "/api/plot-data/selection", "csv", columns="all")
         assert re.fullmatch(r"lots_selected_\d{8}-\d{6}\.csv", name), name
         joined = client.post("/api/join", json={"kind": "key", "keys": [{"left": "lot", "right": "lot_id"}]})

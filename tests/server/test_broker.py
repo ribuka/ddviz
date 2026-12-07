@@ -263,15 +263,22 @@ def test_a_newer_task_or_a_cancel_ends_a_waiting_task(tmp_path: Path) -> None:
 
 
 def test_only_the_plot_and_table_pools_wait(tmp_path: Path) -> None:
-    """With the slot taken, the summary, levels and check pools still run at once."""
+    """With the slot taken, the summary, levels and check pools still run at once; the table's summaries wait like its reads."""
 
     async def main() -> None:
-        broker, pools, slots = _admitted(tmp_path, [0.0])
+        broker, pools, slots = _admitted(tmp_path, [1.0])
         slots.free.clear()
         for pool in ("summary", "levels", "check"):
             end = await asyncio.wait_for(broker.run(TASK, pool), 5)
             assert end.type == "done"
             assert len(pools[pool].submitted) == 1
+        stats = asyncio.ensure_future(broker.run(TASK, "tablestats"))
+        await asyncio.sleep(TICK * 3)
+        assert pools["tablestats"].submitted == []
+        slots.free.set()
+        end = await asyncio.wait_for(stats, 5)
+        assert end.type == "done"
+        assert len(pools["tablestats"].submitted) == 1
 
     asyncio.run(main())
 

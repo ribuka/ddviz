@@ -14,7 +14,12 @@ from fastapi.testclient import TestClient
 
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
-from tests.server.test_source_columns import plot_body, table_values, write_parquet_file
+from tests.server.test_source_columns import (
+    plot_body,
+    read_table,
+    table_values,
+    write_parquet_file,
+)
 
 XY = {"x": ["x"], "y": ["y"]}
 #: The rows of the input.
@@ -58,9 +63,7 @@ def _refused(client: TestClient, path: str, body: dict) -> tuple[int, str]:
 def _values(client: TestClient, name: str) -> list[str | None]:
     """Return the values of `name` in every row, from the selection table (selecting every row)."""
     _select(client, XY, EVERYWHERE)
-    table = client.get("/api/table")
-    assert table.status_code == 200, table.text
-    return table_values(table.json())[name]
+    return table_values(read_table(client))[name]
 
 
 def _listed(client: TestClient) -> dict:

@@ -105,10 +105,10 @@ import { attachZoneMenu } from "./zonemenu.js";
 
 const toasts = new Toasts(document.getElementById("toasts"));
 const statusLine = new StatusLine(document.getElementById("status"), toasts);
-// The saves of the plot's data; the table fetches the pages refused while
-// one was written, and the join dialog lets its save start again.
+// The saves of the plot's data; the table says it waits while one is
+// written, and the join dialog lets its save start again once it ends.
 const saves = new Saves(toasts, () => {
-  table.exportEnded();
+  table.exportChanged();
   joinDialog.update();
 });
 // The desktop window saves the plot's data to the Downloads folder by itself

@@ -1,0 +1,141 @@
+"""Task that answers one request of the large table of the selected rows with `awesome_datatable_large`'s reader.
+
+The reader reads a lazy frame over every row of the input
+(`ddviz.compute.tableframe`), so its row numbers are the input's. The
+selected rows are a hidden boolean column, which the server's filter
+``equals`` keeps: the reader makes the cache of their row numbers once, and
+the later reads read rows through it. The frame holds the columns the
+request reads only; the task moves the request's range of columns of the
+table to those of the frame, and the response's back.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import polars as pl
+from awesome_datatable_large import (
+    ColumnStatsRequest,
+    ReadRequest,
+    ReadResponse,
+    View,
+    ViewFilters,
+)
+from awesome_datatable_large.reader import LargeTableReader
+
+from ddviz.compute.progress import Emit
+from ddviz.compute.tableframe import (
+    cache_key,
+    parse_dtype,
+    selected_frame,
+    stand_in,
+    table_frame,
+    with_selected,
+)
+from ddviz.shared.manifest import write_manifest
+from ddviz.shared.tasks import LargeTableTask
+
+
+def _view_columns(view: View) -> list[str]:
+    """Return the columns a view sorts or filters by, each once."""
+    sort = [] if view.sort is None else [view.sort.column]
+    return list(dict.fromkeys([*sort, *view.filters.columns()]))
+
+
+def _without(view: View, name: str) -> View:
+    """Return a view without the sort and the filters of column `name`."""
+    filters = view.filters
+    return View(
+        sort=None if view.sort is not None and view.sort.column == name else view.sort,
+        filters=ViewFilters(
+            text={c: v for c, v in filters.text.items() if c != name},
+            equals={c: v for c, v in filters.equals.items() if c != name},
+            ranges={c: v for c, v in filters.ranges.items() if c != name},
+            nulls={c: v for c, v in filters.nulls.items() if c != name},
+        ),
+    )
+
+
+def _info(task: LargeTableTask, key: str) -> dict:
+    """Return the table's columns, from their types alone (a frame without a row)."""
+    schema = {c: parse_dtype(task.dtypes[c]) for c in task.columns}
+    reader = LargeTableReader(pl.LazyFrame(schema=schema), cache_dir=task.cache_dir, cache_key=key)
+    return reader.info().to_json()
+
+
+def _read(task: LargeTableTask, key: str) -> dict:
+    """Return the cells of the request, through the cache of the view's row numbers (made first when missing)."""
+    request = ReadRequest.from_json(task.request)
+    view = request.view
+    used = [c for c in _view_columns(view) if c != task.selected]
+    data = table_frame(task, list(dict.fromkeys([*task.columns, *used])))
+    frame = (
+        pl.LazyFrame(schema={task.selected: pl.Boolean})
+        if data is None
+        else data.with_columns(stand_in(task.selected))
+    )
+    reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
+    try:
+        reader.table_state(view)
+    except ValueError as error:
+        return {"error": str(error)}
+    if view and not reader.cache_path(view).exists():
+        selected = selected_frame(task.spec, task.selected)
+        making = LargeTableReader(
+            with_selected(table_frame(task, used), selected),
+            cache_dir=task.cache_dir,
+            cache_key=key,
+        )
+        making.read(ReadRequest(seq=request.seq, rows=(0, 0), columns=(0, 0), view=view))
+    response = reader.read(replace(request, columns=(0, len(task.columns))))
+    if isinstance(response, ReadResponse):
+        response = replace(response, total_columns=task.total_columns)
+    return {"response": response.to_json()}
+
+
+def _stats(task: LargeTableTask) -> dict:
+    """Return the summary of the request's column over the selected rows (a frame of those alone, with caches of its own)."""
+    request = ColumnStatsRequest.from_json(task.request)
+    view = _without(request.view, task.selected)
+    used = list(dict.fromkeys([*task.columns, *_view_columns(view)]))
+    selected = selected_frame(task.spec, task.selected)
+    frame = (
+        with_selected(table_frame(task, used), selected)
+        .filter(pl.col(task.selected))
+        .drop(task.selected)
+    )
+    key = cache_key(task, task.spec, selected_only=True)
+    reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
+    try:
+        reader.table_state(view)
+    except ValueError as error:
+        return {"error": str(error)}
+    response = reader.column_stats(replace(request, column=0, view=view))
+    return {"response": response.to_json()}
+
+
+def run_large_table(task: LargeTableTask, out: Path, emit: Emit) -> None:
+    """Answer a request of the table and write the answer as the manifest.
+
+    Parameters
+    ----------
+    task : LargeTableTask
+        The request, the rows' condition and where the columns are.
+    out : pathlib.Path
+        Directory to write the result into: the manifest, ``{"kind":
+        "large_table", "response": <the reader's answer as JSON>}``, or
+        ``{"kind": "large_table", "error": <message>}`` for a view that
+        does not fit the columns (a filter the column's kind does not take,
+        a bound that cannot be read).
+    emit : callable
+        Receives progress messages.
+    """
+    emit({"type": "progress", "stage": task.op})
+    if task.op == "info":
+        answer = {"response": _info(task, cache_key(task, task.spec))}
+    elif task.op == "read":
+        answer = _read(task, cache_key(task, task.spec))
+    else:
+        answer = _stats(task)
+    write_manifest(out, {"kind": "large_table", **answer})

@@ -156,64 +156,26 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
 
 
 def test_the_table_waits_for_an_export(app_page: Page) -> None:
-    """A page of the table refused while the plot's data is written (409 ``exporting``) says so, and is fetched once the export ends."""
+    """While the plot's data is written, the open table says it waits; once the export ends the note hides and the rows show (Issue #194)."""
     page = app_page
     draw(page)
-    exporting = [True]
-
-    def table(route: Route) -> None:
-        if exporting[0]:
-            route.fulfill(status=409, content_type="application/json", body='{"detail": "exporting"}')
-        else:
-            route.continue_()
-
-    page.route("**/api/table*", table)
     box_select(page)
+    held = hold(page)
+    open_menu(page).get_by_role("button", name="CSV").click()
+    route = held_one(page, held)
     wait = page.locator("#table .table-wait")
+    # Folded, the table says nothing.
+    expect(wait).to_be_hidden()
     page.locator("#table-open").click()
     expect(wait).to_be_visible()
     expect(wait).to_have_text(
         "データを書き出している間は表を表示できません。書き出しが終わると表示します。"
     )
-
-    held = hold(page)
-    open_menu(page).get_by_role("button", name="CSV").click()
-    route = held_one(page, held)
-    exporting[0] = False
-    with page.expect_download(), page.expect_request("**/api/table*"):
+    with page.expect_download():
         route.continue_()
     expect(wait).to_be_hidden()
-    expect(page.locator("#table .table-grid .tc.num").first).to_be_visible()
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
     page.unroute(PLOT_DATA)
-
-
-def test_a_table_page_refused_after_the_export_ended_is_fetched_again(app_page: Page) -> None:
-    """A 409 ``exporting`` that comes once the page's export has ended (its end told already) is fetched again by itself."""
-    page = app_page
-    draw(page)
-    refused: list[str] = []
-
-    def table(route: Route) -> None:
-        if not refused:
-            refused.append(route.request.url)
-            route.fulfill(status=409, content_type="application/json", body='{"detail": "exporting"}')
-        else:
-            route.continue_()
-
-    page.route("**/api/table*", table)
-    # A Box Select drag; the table stays open (`box_select` folds it).
-    page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
-    stage = page.locator("#stage").bounding_box()
-    x, y = stage["x"] + stage["width"] / 2, stage["y"] + stage["height"] / 2
-    page.mouse.move(x - 30, y - 30)
-    page.mouse.down()
-    page.mouse.move(x + 30, y + 30, steps=5)
-    page.mouse.up()
-    wait = page.locator("#table .table-wait")
-    expect(wait).to_be_visible()
-    expect(page.locator("#table .table-grid .tc.num").first).to_be_visible()
-    expect(wait).to_be_hidden()
-    assert len(refused) == 1
 
 
 def test_the_history_in_a_browser(app_page: Page) -> None:

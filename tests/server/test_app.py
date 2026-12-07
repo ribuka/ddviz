@@ -36,6 +36,7 @@ from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.scatter import POINT_SIZE, SHAPE_SIZE
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.tasks import PlotDataTask, PlotTask
+from tests.server.test_source_columns import read_table, shown, table_values
 
 if TYPE_CHECKING:
     from httpx import Response
@@ -413,7 +414,7 @@ def test_filter_narrows_the_rows(client: TestClient) -> None:
 
 
 def test_selection_and_table(client: TestClient) -> None:
-    """A box selects rows as a layer; the table pages them; a new plot forgets them."""
+    """A box selects rows as a layer; the table lists them, the plot's columns first; ending the selection forgets them."""
     meta = _plot(client)["meta"]
     assert client.post("/api/selection", json={"task": meta["task"]}).status_code == 409
     box = {"task": meta["task"], "panel": 0, "x_range": [5, -5], "y_range": [-5, 5]}
@@ -428,16 +429,16 @@ def test_selection_and_table(client: TestClient) -> None:
     again = client.post("/api/selection", json={"task": meta["task"]}).json()
     assert again["rows"] == selected["rows"]
 
-    table = client.get("/api/table").json()
-    assert table["rows"] == selected["rows"]
-    assert table["plot_columns"] == 4
-    assert [c["name"] for c in table["columns"]][:4] == ["x", "y", "color", "facet"]
-    assert table["total_columns"] == 5
+    info = client.get("/api/table/info").json()
+    assert info["total_rows"] == selected["rows"]
+    assert [c["name"] for c in info["columns"]] == ["x", "y", "color", "facet", "label"]
+    assert info["total_columns"] == 5
+    assert len(read_table(client)["index"]) == selected["rows"]
 
     no_panel = {**box, "panel": 9}
     assert client.post("/api/selection", json=no_panel).status_code == 400
     assert client.delete("/api/selection").json() == {}
-    assert client.get("/api/table").status_code == 409
+    assert client.get("/api/table/info").status_code == 409
 
 
 def _select(client: TestClient) -> None:
@@ -451,16 +452,15 @@ def _position(client: TestClient, column: str) -> Response:
     return client.get("/api/table/position", params={"column": column})
 
 
-def test_the_table_position_counts_as_the_table_pages(client: TestClient) -> None:
-    """A column's position is its `col_offset` in the table, with the table's columns; an unknown name is 404, no selection 409."""
+def test_the_table_position_counts_as_the_table_reads(client: TestClient) -> None:
+    """A column's position is its place in the table's range of columns read, with the table's columns; an unknown name is 404, no selection 409."""
     assert _position(client, "x").status_code == 409
     _select(client)
     assert _position(client, "x").json() == {"position": 0, "total_columns": 5}
     label = _position(client, "label").json()
     assert label == {"position": 4, "total_columns": 5}
-    page = client.get(
-        "/api/table", params={"col_offset": label["position"], "col_limit": 1}
-    ).json()
+    request = {"seq": 1, "rows": [0, 1], "columns": [label["position"], label["position"] + 1]}
+    page = client.post("/api/table/read", json=request).json()
     assert [c["name"] for c in page["columns"]] == ["label"]
     unknown = _position(client, "nope")
     assert unknown.status_code == 404
@@ -497,7 +497,7 @@ def test_a_graph_without_x_draws_one_band(client: TestClient) -> None:
     box = {"task": meta["task"], "panel": 0, "x_range": [-0.5, 0.5], "y_range": [-1, 1]}
     selected = client.post("/api/selection", json=box).json()
     assert selected["rows"] > 0
-    table = client.get("/api/table").json()
+    table = read_table(client)
     assert table["rows"] == selected["rows"]
     assert [c["name"] for c in table["columns"]][:2] == ["y", "color"]
 
@@ -555,14 +555,14 @@ def test_a_folder_plots_selects_and_lists_as_one_table(
     )
     box = {"task": meta["task"], "panel": 0, "x_range": [-5, 5], "y_range": [-5, 5]}
     selected = client.post("/api/selection", json=box).json()
-    table = client.get("/api/table").json()
+    table = read_table(client)
     assert table["rows"] == selected["rows"]
     names = [c["name"] for c in table["columns"]]
     assert names == ["x", "y", "color", "facet", "label", "n", "source", "filename"]
     rows = folder_frame[table["index"]]
-    columns = {c["name"]: c["values"] for c in table["columns"]}
-    assert columns["label"] == rows["label"].to_list()
-    assert columns["n"] == rows["n"].to_list()
+    columns = table_values(table)
+    assert columns["label"] == shown(rows["label"].to_list())
+    assert columns["n"] == shown(rows["n"].to_list())
     summary = client.get("/api/summary", params={"column": "n"}).json()
     assert summary["nulls"] == folder_frame["n"].null_count()
 
@@ -638,11 +638,9 @@ def test_a_categorical_axis_plots_zooms_filters_and_selects(client: TestClient) 
     }
     selected = client.post("/api/selection", json=box).json()
     assert selected["rows"] > 0
-    table = client.get("/api/table").json()
+    table = read_table(client)
     assert table["rows"] == selected["rows"]
-    assert {
-        v for c in table["columns"] if c["name"] == "color" for v in c["values"]
-    } == {"b"}
+    assert set(table_values(table)["color"]) == {"b"}
 
 
 def test_box_plots_plot_zoom_filter_and_select(client: TestClient) -> None:
@@ -1206,7 +1204,7 @@ def _hold_exports(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, thr
 def test_an_export_holds_the_table_and_is_cancelled_by_its_token(
     tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch, selected: bool
 ) -> None:
-    """While the plot's data or the selected rows are written, the table's pages are 409 ``exporting``; the page's token cancels it, killing the table pool's task, and no file stays."""
+    """While the plot's data or the selected rows are written, the table's requests wait without a task; the page's token cancels the export, killing the table pool's task, no file stays, and the request waiting answers."""
     meta = _plot(client)["meta"]
     box = {"task": meta["task"], "panel": 0, "x_range": [-5, 5], "y_range": [-5, 5]}
     assert client.post("/api/selection", json=box).status_code == 200
@@ -1227,11 +1225,14 @@ def test_an_export_holds_the_table_and_is_cancelled_by_its_token(
     answer: list[Response] = []
     thread = threading.Thread(target=lambda: answer.append(client.post(url, json=body)))
     thread.start()
+    tables: list[Response] = []
+    request = {"seq": 1, "rows": [0, 5], "columns": [0, 5]}
+    waiting = threading.Thread(target=lambda: tables.append(client.post("/api/table/read", json=request)))
     try:
         assert reached.wait(30)
-        table = client.get("/api/table")
-        assert table.status_code == 409
-        assert table.json() == {"detail": "exporting"}
+        waiting.start()
+        waiting.join(1)
+        assert waiting.is_alive()
         # Another token's cancel does nothing.
         assert client.post("/api/plot-data/cancel", json={"export": "other"}).status_code == 204
         assert cancels == []
@@ -1240,10 +1241,13 @@ def test_an_export_holds_the_table_and_is_cancelled_by_its_token(
     finally:
         release.set()
         thread.join(30)
+        if waiting.ident is not None:
+            waiting.join(30)
     assert answer[0].status_code == 409
     assert answer[0].json() == {"cancelled": True}
     assert list((tmp_path / "run" / "table").iterdir()) == []
-    assert client.get("/api/table").status_code == 200
+    assert tables[0].status_code == 200, tables[0].text
+    assert len(tables[0].json()["row_numbers"]) == 5
     assert client.post("/api/plot-data/cancel", json={}).status_code == 422
 
 
@@ -1469,7 +1473,7 @@ def test_a_failed_plot_keeps_the_drawn_results_and_selection(client: TestClient)
     # The server still holds the selection: asked again by the task alone.
     held = client.post("/api/selection", json={"task": view["task"]}).json()
     assert held["rows"] == selected["rows"]
-    assert client.get("/api/table").json()["rows"] == selected["rows"]
+    assert client.get("/api/table/info").json()["total_rows"] == selected["rows"]
 
 
 def test_a_superseded_plot_does_not_replace_the_results(
@@ -1656,7 +1660,7 @@ def test_too_many_levels_of_a_filter_keep_the_drawn_results(
     assert client.get(f"/api/images/{meta['task']}").status_code == 200
     held = client.post("/api/selection", json={"task": view["task"]}).json()
     assert held["rows"] == selected["rows"]
-    assert client.get("/api/table").json()["rows"] == selected["rows"]
+    assert client.get("/api/table/info").json()["total_rows"] == selected["rows"]
 
 
 STATIC_JS = Path(__file__).parents[2] / "src" / "ddviz" / "static" / "js"
@@ -2270,7 +2274,7 @@ def test_a_box_on_the_histograms_of_x_alone_selects_by_x(client: TestClient) -> 
         whole = dict(drawn["counts"])[level]
         assert all(n <= m for n, m in zip(counts, whole, strict=True))
     assert client.get(f"/api/images/{layer['task']}").status_code == 200
-    assert client.get("/api/table").json()["rows"] == layer["rows"]
+    assert client.get("/api/table/info").json()["total_rows"] == layer["rows"]
 
     plain = client.post("/api/plot", json={"encoding": ENCODING, **SIZE}).json()["meta"]
     box = {"task": plain["task"], "panel": 0, "x_range": [5, -5], "y_range": [-5, 5]}

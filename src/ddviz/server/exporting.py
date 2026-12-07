@@ -1,26 +1,40 @@
 """The export of the plot's data that the table's pool writes now, if any (Issue #194).
 
 The export runs in the table's pool, and a task given to that pool kills the
-one running (`ddviz.server.broker`): while an export runs, the pages of the
-selection table are refused (``GET /api/table`` answers 409 ``exporting``)
-so that the graph can be used without killing it. The page cancels its
-export by its token (``POST /api/plot-data/cancel``). The export's task goes
-through `Exporting.run`.
+one running (`ddviz.server.broker`): while an export runs, the requests of
+the selection table wait for it to end (`Exporting.ended`,
+`ddviz.server.api_table`) so that the graph can be used without killing
+it, and an export waits for the requests' work in that pool that began
+before it (`Exporting.table_work`, `Exporting.tables_ended`), so that it
+kills none either. The page cancels its export by its token (``POST /api/plot-data/cancel``).
+The export's task goes through `Exporting.run`.
 """
 
 from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import Iterator
 
 from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.shared.tasks import Task
 
 
 class Exporting:
-    """The token of the export running, whether it was cancelled, and whether its task was given to the pool."""
+    """The token of the export running, whether it was cancelled, whether its task was given to the pool, and its end to wait for."""
 
     def __init__(self) -> None:
         self.token: str | None = None
         self.cancelled = False
         self.submitted = False
+        # Set while no export runs.
+        self._idle = asyncio.Event()
+        self._idle.set()
+        # The table's requests whose work in the table's pool runs, and an
+        # event set while there is none.
+        self._tables = 0
+        self._no_tables = asyncio.Event()
+        self._no_tables.set()
 
     @property
     def active(self) -> bool:
@@ -32,12 +46,38 @@ class Exporting:
         self.token = token
         self.cancelled = False
         self.submitted = False
+        self._idle.clear()
 
     def end(self) -> None:
         """End the export, whatever its end."""
         self.token = None
         self.cancelled = False
         self.submitted = False
+        self._idle.set()
+
+    async def ended(self) -> None:
+        """Return once no export runs: at once without one, else when it ends."""
+        await self._idle.wait()
+
+    @contextlib.contextmanager
+    def table_work(self) -> Iterator[None]:
+        """Count a request of the table while its work in the table's pool runs (its conversion and its task), which an export waits for.
+
+        The caller enters it only while no export runs, with no wait
+        between that check and entering.
+        """
+        self._tables += 1
+        self._no_tables.clear()
+        try:
+            yield
+        finally:
+            self._tables -= 1
+            if self._tables == 0:
+                self._no_tables.set()
+
+    async def tables_ended(self) -> None:
+        """Return once no request of the table works in the table's pool: at once without one."""
+        await self._no_tables.wait()
 
     def cancel(self, token: str) -> bool:
         """Mark the export of `token` cancelled; return whether its task is in the pool to kill.

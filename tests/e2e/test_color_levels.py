@@ -28,6 +28,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.e2e.test_selection_table import table_cells
 
 pytestmark = pytest.mark.e2e
 
@@ -648,9 +649,7 @@ def test_the_hover_selection_and_lines_follow_the_new_levels(app_page: Page) -> 
         page.mouse.up()
     assert selected.value.json()["rows"] > 0
     expect(page.locator("#table")).to_be_visible()
-    table = page.evaluate("() => fetch('/api/table').then((r) => r.json())")
-    values = next(c["values"] for c in table["columns"] if c["name"] == "s")
-    assert set(values) == {"s9"}
+    assert set(table_cells(page, "s")) == {"s9"}
     assert errors == []
 
 

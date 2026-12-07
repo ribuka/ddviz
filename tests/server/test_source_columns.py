@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import polars as pl
 import pytest
+from awesome_datatable.formatting import format_value
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -80,18 +81,41 @@ def plot_body(client: TestClient, encoding: dict, **extra: object) -> dict:
     return response.json()
 
 
-def first_table_page(client: TestClient, task: int) -> dict:
-    """Select every row of a drawn plot and return the first page of the table."""
+def read_table(client: TestClient) -> dict:
+    """Return the selection table as the page reads it: its information, then every selected row of every column.
+
+    Returns ``{"rows": <selected rows>, "index": <their row numbers>,
+    "columns": [{"name", "type", "values": <cells as shown>}, ...]}``.
+    """
+    info = client.get("/api/table/info")
+    assert info.status_code == 200, info.text
+    info = info.json()
+    request = {"seq": 1, "rows": [0, info["total_rows"]], "columns": [0, info["total_columns"]]}
+    read = client.post("/api/table/read", json=request)
+    assert read.status_code == 200, read.text
+    body = read.json()
+    columns = [
+        {"name": c["name"], "type": c["type"], "values": cells}
+        for c, cells in zip(body["columns"], body["cells"], strict=True)
+    ]
+    return {"rows": info["total_rows"], "index": body["row_numbers"], "columns": columns}
+
+
+def selected_table(client: TestClient, task: int) -> dict:
+    """Select every row of a drawn plot and return the selection table (`read_table`)."""
     selected = client.post("/api/selection", json={"task": task, **EVERYWHERE})
     assert selected.status_code == 200, selected.text
-    table = client.get("/api/table")
-    assert table.status_code == 200, table.text
-    return table.json()
+    return read_table(client)
 
 
 def table_values(table: dict) -> dict[str, list]:
-    """Return the values of each column of a table page."""
+    """Return the cells of each column of the selection table (`read_table`)."""
     return {c["name"]: c["values"] for c in table["columns"]}
+
+
+def shown(values: list) -> list[str | None]:
+    """Return values as the selection table shows them in its cells (awesome-datatable's ``format_value``; a missing value is None)."""
+    return [None if v is None else format_value(v) for v in values]
 
 
 def _shares(client: TestClient) -> dict:
@@ -137,21 +161,21 @@ def test_several_files_add_their_source_and_name(
 
         # The table reads the added columns from the files: not in the cache.
         meta = plot_body(client, XY)["meta"]
-        uncached = first_table_page(client, meta["task"])
+        uncached = selected_table(client, meta["task"])
         assert uncached["index"] == list(range(6))
         values = table_values(uncached)
         assert values["k"] == ["a0", "a1", "a2", "b0", "b1", "z0"]
         assert values["source"] == source
         assert values["filename"] == filename == ["run.01"] * 5 + ["z"]
-        dtypes = {c["name"]: c["dtype"] for c in uncached["columns"]}
-        assert dtypes["source"] == dtypes["filename"] == "String"
+        types = {c["name"]: c["type"] for c in uncached["columns"]}
+        assert types["source"] == types["filename"] == "str"
 
         # A filter converts them into the cache; the table then reads it.
         every = [{"column": "filename", "levels": ["run.01", "z"]}]
         every.append({"column": "source", "levels": sorted(set(source))})
         meta = plot_body(client, XY, filters=every)["meta"]
         assert meta["rows"] == 6
-        cached = first_table_page(client, meta["task"])
+        cached = selected_table(client, meta["task"])
         assert cached["index"] == uncached["index"]
         assert table_values(cached) == values
 
@@ -160,7 +184,7 @@ def test_several_files_add_their_source_and_name(
         narrowed = [{"column": "filename", "levels": ["z"]}]
         meta = plot_body(client, XY, filters=narrowed)["meta"]
         assert meta["rows"] == 1
-        assert first_table_page(client, meta["task"])["index"] == [5]
+        assert selected_table(client, meta["task"])["index"] == [5]
 
         summary = client.get("/api/summary", params={"column": "filename"}).json()
         assert dict(map(tuple, summary["levels"])) == {"run.01": 5, "z": 1}
@@ -193,7 +217,7 @@ def test_one_file_adds_nothing(
         schema = client.get("/api/schema").json()
         assert [c["name"] for c in schema] == ["x", "y", "k"]
         meta = plot_body(client, XY)["meta"]
-        assert [c["name"] for c in first_table_page(client, meta["task"])["columns"]] == [
+        assert [c["name"] for c in selected_table(client, meta["task"])["columns"]] == [
             "x",
             "y",
             "k",
@@ -227,15 +251,15 @@ def test_added_names_skip_the_names_of_the_files(
             "filename_2",
         ]
         meta = plot_body(client, XY)["meta"]
-        values = table_values(first_table_page(client, meta["task"]))
+        values = table_values(selected_table(client, meta["task"]))
         assert values["source"] == ["s", "t", None]
-        assert values["source_2"] == [None, None, 7]
+        assert values["source_2"] == [None, None, "7"]
         assert values["filename"] == [None, None, "mine"]
         assert values["source_3"] == [str(first)] * 2 + [str(second)]
         assert values["filename_2"] == ["p1", "p1", "p2"]
         filters = [{"column": "source_3", "levels": [str(second)]}]
         meta = plot_body(client, XY, filters=filters)["meta"]
-        assert table_values(first_table_page(client, meta["task"]))["filename"] == ["mine"]
+        assert table_values(selected_table(client, meta["task"]))["filename"] == ["mine"]
 
 
 def test_a_cache_from_before_the_added_columns_is_read_again(
@@ -277,7 +301,7 @@ def test_a_replaced_file_moving_a_name_reuses_no_part(
     with serve([first.parent]) as client:
         filters = [{"column": "source", "levels": [str(first), str(second)]}]
         meta = plot_body(client, XY, filters=filters)["meta"]
-        assert table_values(first_table_page(client, meta["task"]))["source"] == [
+        assert table_values(selected_table(client, meta["task"]))["source"] == [
             str(first),
             str(first),
             str(second),
@@ -292,7 +316,7 @@ def test_a_replaced_file_moving_a_name_reuses_no_part(
         assert summary["nulls"] == 2
         client.get("/api/summary", params={"column": "source_2"})
         meta = plot_body(client, XY)["meta"]
-        table = first_table_page(client, meta["task"])
+        table = selected_table(client, meta["task"])
         assert table["index"] == [0, 1, 2, 3]
         values = table_values(table)
         assert values["source"] == [None, None, "mine", "yours"]
@@ -334,10 +358,10 @@ def test_another_spelling_of_the_input_has_its_own_paths(
     with serve([alias]) as client:
         assert len(list((tmp_path / "cache").glob("*/source.json"))) == 1
         meta = plot_body(client, XY)["meta"]
-        assert table_values(first_table_page(client, meta["task"]))["source"] == expected
+        assert table_values(selected_table(client, meta["task"]))["source"] == expected
         filters = [{"column": "source", "levels": [expected[2]]}]
         meta = plot_body(client, XY, filters=filters)["meta"]
-        assert table_values(first_table_page(client, meta["task"]))["source"] == expected[2:]
+        assert table_values(selected_table(client, meta["task"]))["source"] == expected[2:]
 
 
 class _RecordingBroker:

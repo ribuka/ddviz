@@ -1,0 +1,317 @@
+"""Tests of the selection table's routes (`ddviz.server.api_table`), with real worker processes."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import polars as pl
+import pytest
+from fastapi.testclient import TestClient
+
+from ddviz.server.broker import TaskBroker, TaskEnd
+from ddviz.server.exporting import Exporting
+from ddviz.server.settings import CacheSettings, Settings
+from ddviz.server.source import Source
+from ddviz.shared.tasks import LargeTableTask, PlotDataTask
+from tests.server.test_app import _hold_exports
+
+if TYPE_CHECKING:
+    from httpx import Response
+
+ENCODING = {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"}
+PLOT = {"encoding": ENCODING, "width": 400, "height": 300, "show_null_rows": {"color": False, "symbol": False}}
+# The table's order: the plot's columns, then the others.
+ORDER = ["x", "y", "color", "facet", "label"]
+
+
+@pytest.fixture
+def client(serve: Callable[..., AbstractContextManager[TestClient]], scatter_path: Path) -> Iterator[TestClient]:
+    """Serve `scatter_path`."""
+    with serve([scatter_path]) as started:
+        yield started
+
+
+def _select(client: TestClient) -> dict:
+    """Draw `ENCODING`, select a box of its first panel and return the answer."""
+    plot = client.post("/api/plot", json=PLOT).json()
+    box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
+    response = client.post("/api/selection", json=box)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _read(client: TestClient, table: str = "", **request: object) -> Response:
+    """Send a read of the large table `table`: the first 5 rows of every column unless asked otherwise."""
+    return client.post(
+        "/api/table/read",
+        params={"table": table},
+        json={"seq": 1, "rows": [0, 5], "columns": [0, len(ORDER)], **request},
+    )
+
+
+def _cancel(client: TestClient, table: str, seq: int) -> dict:
+    """Cancel the request `seq` of the large table `table` and return the answer."""
+    return client.post("/api/table/cancel", params={"table": table}, json={"seq": seq}).json()
+
+
+def test_the_table_keeps_the_selection_out_of_sight(client: TestClient, scatter_frame: pl.DataFrame) -> None:
+    """The columns are in the table's order without the hidden column, the rows are the box's, a read names its columns and counts them all."""
+    selected = _select(client)
+    info = client.get("/api/table/info")
+    assert info.status_code == 200, info.text
+    info = info.json()
+    assert [c["name"] for c in info["columns"]] == ORDER
+    assert (info["total_rows"], info["total_columns"]) == (selected["rows"], len(ORDER))
+
+    read = _read(client, rows=[0, selected["rows"]], columns=[2, 4])
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert [c["name"] for c in body["columns"]] == ["color", "facet"]
+    assert body["total_columns"] == len(ORDER)
+    rows = scatter_frame.with_row_index("index").filter(
+        pl.col("x").is_between(-1, 1),
+        pl.col("y").is_between(-1, 1),
+        pl.col("facet") == "p",
+        pl.col("color").is_not_null(),
+    )
+    assert sorted(body["row_numbers"]) == rows["index"].to_list()
+
+    stats = client.post("/api/table/stats", json={"seq": 2, "column": 0})
+    assert stats.status_code == 200, stats.text
+    assert stats.json()["rows"] == selected["rows"]
+
+
+def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
+    """No selection is 409; a body of another shape, and a filter or column the table does not show, are 400 with the reason."""
+    assert client.get("/api/table/info").status_code == 409
+    assert _read(client).status_code == 409
+    assert client.post("/api/table/stats", json={"seq": 1, "column": 0}).status_code == 409
+    _select(client)
+    for refused in (
+        client.post("/api/table/read", json={"seq": "one"}),
+        client.post("/api/table/read", content=b"not json"),
+        _read(client, view={"filters": {"text": {"nowhere": "a"}}}),
+        _read(client, view={"filters": {"equals": {"__selected__": ["false"]}}}),
+        client.post("/api/table/stats", json={"seq": 1, "column": len(ORDER)}),
+        client.post("/api/table/cancel", json={}),
+    ):
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["error"]
+    assert _read(client).status_code == 200
+
+
+def test_a_cancel_kills_the_read_and_answers_it_cancelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cancel of a read's ``seq`` by its table kills the table pool's task, and the read answers ``{"seq", "cancelled": true}``; another seq, or the same seq of another table (one destroyed before), cancels nothing."""
+    _select(client)
+    reached, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def held(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if isinstance(task, LargeTableTask) and task.op == "read":
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        return await run(self, task, pool)
+
+    cancels: list[str] = []
+    cancel = TaskBroker.cancel
+
+    async def counted(self: TaskBroker, pool: str = "plot") -> None:
+        cancels.append(pool)
+        await cancel(self, pool)
+
+    monkeypatch.setattr(TaskBroker, "run", held)
+    monkeypatch.setattr(TaskBroker, "cancel", counted)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(_read(client, "p-2", seq=7)))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        assert _cancel(client, "p-2", 8) == {"cancelled": False}
+        assert _cancel(client, "p-1", 7) == {"cancelled": False}
+        assert cancels == []
+        assert _cancel(client, "p-2", 7) == {"cancelled": True}
+        assert cancels == ["table"]
+    finally:
+        release.set()
+        thread.join(30)
+    assert answer[0].status_code == 200, answer[0].text
+    assert answer[0].json() == {"seq": 7, "cancelled": True}
+    assert _cancel(client, "p-2", 7) == {"cancelled": False}
+
+
+def test_a_read_during_an_export_converts_its_flag_after_the_export(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read of a flag column while the plot's data is written converts the flag in the table's pool only once the export has ended, so that the export is written whole, and then answers."""
+    made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+    assert made.status_code == 200, made.text
+    plot = client.post("/api/plot", json=PLOT).json()
+    box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
+    assert client.post("/api/selection", json=box).status_code == 200
+    reached, release = _hold_exports(monkeypatch)
+    convert = Source.convert
+    converted: list[tuple[list[str], bool]] = []
+
+    async def recorded(self: Source, columns: list[str], pool: str = "plot") -> None:
+        converted.append((list(columns), release.is_set()))
+        await convert(self, columns, pool)
+
+    monkeypatch.setattr(Source, "convert", recorded)
+    body = {"format": "csv", "columns": "drawn", "export": "mine", "rows": "drawn", "filters": []}
+    exported: list[Response] = []
+    export = threading.Thread(
+        target=lambda: exported.append(client.post(f"/api/plot-data/{plot['meta']['task']}", json=body))
+    )
+    export.start()
+    tables: list[Response] = []
+    reading = threading.Thread(target=lambda: tables.append(_read(client, columns=[0, len(ORDER) + 1])))
+    try:
+        assert reached.wait(30)
+        reading.start()
+        reading.join(1)
+        assert reading.is_alive()
+    finally:
+        release.set()
+        export.join(30)
+        if reading.ident is not None:
+            reading.join(30)
+    assert exported[0].status_code == 200, exported[0].text
+    assert tables[0].status_code == 200, tables[0].text
+    assert tables[0].json()["columns"][-1]["name"] == "x2"
+    # The flag, with the columns the selection reads, which the cache keeps.
+    assert (["x2", "x", "y", "color", "facet"], True) in converted
+    assert [c for c in converted if "x2" in c[0] and not c[1]] == []
+
+
+def test_a_read_whose_selection_ends_meanwhile_answers_cancelled(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read whose selection ends while its task runs answers ``{"seq", "cancelled": true}``, which the large table drops without an error: the page hides the table at once."""
+    _select(client)
+    reached, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def held(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        end = await run(self, task, pool)
+        if isinstance(task, LargeTableTask) and task.op == "read":
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        return end
+
+    monkeypatch.setattr(TaskBroker, "run", held)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(_read(client, seq=4)))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        assert client.delete("/api/selection").json() == {}
+    finally:
+        release.set()
+        thread.join(30)
+    assert answer[0].status_code == 200, answer[0].text
+    assert answer[0].json() == {"seq": 4, "cancelled": True}
+    assert client.get("/api/table/info").status_code == 409
+
+
+def _hold_read(monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[threading.Event, threading.Event, list[str]]:
+    """Hold the first read of the flag ``x2`` until released, while it converts the flag (`at` ``"convert"``) or just before its task goes to the pool (``"submit"``).
+
+    Returns (reached, release, order): `order` gets ``"<read|export> given"``
+    and ``"<read|export> ended <type>"`` as the tasks of reads and exports go
+    to their pools and end.
+    """
+    reached, release = threading.Event(), threading.Event()
+    order: list[str] = []
+
+    async def hold() -> None:
+        if not reached.is_set():
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+
+    convert = Source.convert
+
+    async def held_convert(self: Source, columns: list[str], pool: str = "plot") -> None:
+        if at == "convert" and "x2" in columns:
+            await hold()
+        await convert(self, columns, pool)
+
+    run = TaskBroker.run
+
+    async def noted(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        name = {LargeTableTask: "read", PlotDataTask: "export"}.get(type(task))
+        if name == "read" and at == "submit":
+            await hold()
+        if name is not None:
+            order.append(f"{name} given")
+        end = await run(self, task, pool)
+        if name is not None:
+            order.append(f"{name} ended {end.type}")
+        return end
+
+    monkeypatch.setattr(Source, "convert", held_convert)
+    monkeypatch.setattr(TaskBroker, "run", noted)
+    return reached, release, order
+
+
+@pytest.mark.parametrize("at", ["convert", "submit"])
+def test_an_export_that_starts_while_a_read_works_waits_for_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    """An export that starts while a read converts its flag, or once the read has seen no export and is about to give its task to the table's pool, waits for the read to end before it converts or gives its own task: neither kills the other."""
+    made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+    assert made.status_code == 200, made.text
+    plot = client.post("/api/plot", json=PLOT).json()
+    box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
+    assert client.post("/api/selection", json=box).status_code == 200
+    reached, release, order = _hold_read(monkeypatch, at)
+    waiting = threading.Event()
+    tables_ended = Exporting.tables_ended
+
+    async def noted_wait(self: Exporting) -> None:
+        waiting.set()
+        await tables_ended(self)
+
+    monkeypatch.setattr(Exporting, "tables_ended", noted_wait)
+    tables: list[Response] = []
+    reading = threading.Thread(target=lambda: tables.append(_read(client, columns=[0, len(ORDER) + 1])))
+    body = {"format": "csv", "columns": "drawn", "export": "mine", "rows": "drawn", "filters": []}
+    exported: list[Response] = []
+    export = threading.Thread(
+        target=lambda: exported.append(client.post(f"/api/plot-data/{plot['meta']['task']}", json=body))
+    )
+    reading.start()
+    try:
+        assert reached.wait(30)
+        export.start()
+        assert waiting.wait(30)
+    finally:
+        release.set()
+        reading.join(30)
+        if export.ident is not None:
+            export.join(30)
+    assert tables[0].status_code == 200, tables[0].text
+    assert tables[0].json()["columns"][-1]["name"] == "x2"
+    assert exported[0].status_code == 200, exported[0].text
+    assert order == ["read given", "read ended done", "export given", "export ended done"]
+
+
+def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
+    serve: Callable[..., AbstractContextManager[TestClient]], scatter_path: Path, scatter_frame: pl.DataFrame
+) -> None:
+    """With no room in the column cache, converting a flag for a read keeps the parts of the columns the selection reads, so that the read finds its rows."""
+    with serve([scatter_path], settings=Settings(cache=CacheSettings(max_gb=0))) as client:
+        made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
+        assert made.status_code == 200, made.text
+        selected = _select(client)
+        read = _read(client, rows=[0, selected["rows"]], columns=[0, len(ORDER) + 1])
+        assert read.status_code == 200, read.text
+        body = read.json()
+        assert body["columns"][-1]["name"] == "x2"
+        assert len(body["row_numbers"]) == selected["rows"]

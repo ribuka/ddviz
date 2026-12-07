@@ -2,33 +2,27 @@
 // The drawer lies over the figure and never changes the plot area's size,
 // so opening it or dragging its edge aggregates nothing.
 //
-// The table has a page of rows (the server's page size) and every column of
-// the data: the plot's columns first. Only the columns in view are fetched,
-// a chunk at a time: the server reads a page of a chunk's columns in a
-// worker (`GET /api/table`), from the column cache or from the source.
-// While the plot's data is written in the same pool, the server refuses the
-// pages (409 `exporting`): the table says so, and fetches them once the
-// export has ended (`exportEnded`, Issue #194). The save button of its bar
-// saves every selected row as a file (`datamenu.js`, Issue #328). Folded,
-// the drawer hides with its bar, and a button in the corner of the grid,
-// outside the plot, opens it again (Issue #474).
+// The table is awesome-datatable's large table (`mountLargeTable`, served
+// under /static/large): every selected row and every column of the data,
+// the plot's columns first, scrolled both ways, with a menu per column (its
+// summary over the selected rows, a sort and a filter within the table).
+// It reads its columns, cells and summaries from the server
+// (`/api/table/*`, `ddviz.server.api_table`), which runs a worker for each
+// request. This module keeps the drawer: its bar, its three heights, the
+// opener of the folded drawer (Issue #474), the save of the selected rows
+// (`datamenu.js`, Issue #328), and the note shown while the plot's data is
+// written: the server holds the table's requests until the export ends
+// (Issue #194). A new selection mounts a new table; a selection shown while
+// the drawer is folded is mounted when it opens, so that nothing is read
+// meanwhile.
 // Maximized, the table jumps to a column clicked in the column list
-// (`jumpTo`, Issue #509): the column list orders the columns otherwise, and
-// the page knows the names of the fetched chunks only, so the server tells
-// the column's position (`GET /api/table/position`). The table scrolls it
-// right of the row index and flashes its header.
+// (`jumpTo`, Issue #509): the column list orders the columns otherwise, so
+// the server tells the column's position (`GET /api/table/position`), and
+// the table scrolls it right of the row numbers and lights its header.
+import { mountLargeTable } from "../large/large_table.js";
 import { attachDrag } from "./dragresize.js";
 
-const COLUMN_WIDTH = 120;
-const INDEX_WIDTH = 90;
-// Columns fetched together, and kept around the ones in view.
-const CHUNK = 50;
-const SCROLL_SETTLE_MS = 120;
 const MIN_HEIGHT = 80;
-// Wait before fetching again a page refused for an export that has ended.
-const EXPORT_RETRY_MS = 1000;
-// How long the header of the column jumped to is lit.
-const FLASH_MS = 1500;
 // Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
 // height it was given (by dragging its edge), and the whole plot area. ▲
 // and ▼ step through them.
@@ -37,26 +31,35 @@ const TITLES = {
   up: { open: "描画領域いっぱいに広げる" },
   down: { open: "表を畳む", maximized: "元の高さに戻す" },
 };
+// Where a large table reads (`ddviz.server.api_table`). Each table numbers
+// its requests from 1, so its reads, summaries and cancels name the table
+// (`table`): the cancel of a table destroyed never reaches a request of the
+// next one.
+function tableUrls(table) {
+  const named = `?${new URLSearchParams({ table })}`;
+  return {
+    infoUrl: "/api/table/info",
+    readUrl: `/api/table/read${named}`,
+    statsUrl: `/api/table/stats${named}`,
+    cancelUrl: `/api/table/cancel${named}`,
+  };
+}
+// Names this page's tables apart from those of a page loaded before.
+const PAGE = Math.random().toString(36).slice(2);
 
 const SAVE_TITLE = "選んだ行を保存（CSV / Parquet）";
 
-function formatValue(value) {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "number" && !Number.isInteger(value)) return String(Number(value.toPrecision(6)));
-  return String(value);
-}
-
 export class SelectionTable {
   // `opener` is the button that opens the folded drawer (`#table-open`),
-  // outside it.
-  constructor(root, opener) {
+  // outside it. `mount` shows the large table in an element
+  // (`mountLargeTable`); tests give their own.
+  constructor(root, opener, mount = mountLargeTable) {
     this.root = root;
     this.opener = opener;
+    this.mount = mount;
     this.title = root.querySelector(".table-title");
-    this.pager = root.querySelector(".table-pager");
-    this.scroll = root.querySelector(".table-scroll");
-    this.inner = root.querySelector(".table-inner");
-    this.grid = root.querySelector(".table-grid");
+    // The element the large table fills.
+    this.body = root.querySelector(".table-body");
     this.up = root.querySelector(".table-up");
     this.down = root.querySelector(".table-down");
     // Opens the menu that saves the selected rows; disabled without rows.
@@ -81,33 +84,18 @@ export class SelectionTable {
     this.onJumpable = () => {};
     // Bumped by every jump, so that only the latest click's answer scrolls.
     this.jumpToken = 0;
-    // The column whose header is lit after a jump, and the timer that ends it.
-    this.flash = null;
-    this.flashTimer = null;
-    // Shown while the server refuses the pages: the plot's data is being
-    // written in the table's pool (409 `exporting`), until `exportEnded`.
+    // Shown while the plot's data is written and the table is open: its
+    // requests wait for the export meanwhile (`exportChanged`).
     this.wait = root.querySelector(".table-wait");
     // Whether the page's export runs (`Saves.running`); set by the app.
     this.exporting = () => false;
     this.state = "open";
     this.rows = 0;
-    this.offset = 0;
-    this.pageSize = 100;
-    this.totalColumns = 0;
-    this.plotColumns = 0;
-    // Fetched chunks of the current page: chunk index -> response, or a
-    // promise while it is fetched.
-    this.chunks = new Map();
-    // Bumped by every new selection or page, so that late answers are dropped.
+    // The large table shown (its handle), or null, and the tables mounted.
+    this.large = null;
+    this.mounted = 0;
+    // Bumped by every new selection, so that late answers are dropped.
     this.generation = 0;
-    this.timer = null;
-    this.scroll.addEventListener("scroll", () => {
-      clearTimeout(this.timer);
-      this.render();
-      this.timer = setTimeout(() => this.fetchInView(), SCROLL_SETTLE_MS);
-    });
-    root.querySelector(".table-prev").addEventListener("click", () => this.page(-1));
-    root.querySelector(".table-next").addEventListener("click", () => this.page(1));
     this.up.addEventListener("click", () => this.step(1));
     this.opener.addEventListener("click", () => this.step(1));
     this.down.addEventListener("click", () => this.step(-1));
@@ -118,6 +106,7 @@ export class SelectionTable {
   }
 
   // Drags the drawer's top edge; the drawer covers more or less of the plot.
+  // The large table reads the rows that come into view by itself.
   attachResize(handle) {
     attachDrag(handle, (event) => {
       const startY = event.clientY;
@@ -130,10 +119,9 @@ export class SelectionTable {
         move: (e) => {
           const height = Math.min(Math.max(startHeight + startY - e.clientY, MIN_HEIGHT), limit);
           this.root.style.height = `${height}px`;
-          this.render();
         },
         // A cancelled drag leaves the size where it was dragged to.
-        end: () => this.fetchInView(),
+        end: () => {},
       };
     });
   }
@@ -151,7 +139,9 @@ export class SelectionTable {
   }
 
   // The drawer covers more or less of the plot area, which keeps its size,
-  // so nothing is aggregated again.
+  // so nothing is aggregated again. Folding stops the read on its way (the
+  // table stays, and reads its place again when opened); opening mounts the
+  // table of a selection shown while folded.
   setState(state) {
     this.state = state;
     this.root.classList.toggle("collapsed", state === "collapsed");
@@ -161,9 +151,23 @@ export class SelectionTable {
     this.up.title = TITLES.up[state] ?? "";
     this.down.title = TITLES.down[state] ?? "";
     this.showOpener();
-    this.render();
-    this.fetchInView();
+    if (state === "collapsed") this.large?.cancel();
+    else this.mountShown();
+    this.exportChanged();
     this.onJumpable();
+  }
+
+  // Shows the large table of the selection in the drawer, unless it is
+  // shown already, or the drawer is hidden or folded.
+  mountShown() {
+    if (this.large !== null || this.root.hidden || this.state === "collapsed") return;
+    this.large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`));
+  }
+
+  // Removes the large table, cancelling what it reads.
+  unmount() {
+    this.large?.destroy();
+    this.large = null;
   }
 
   // Tells whether a click in the column list jumps to its column: only on
@@ -172,11 +176,11 @@ export class SelectionTable {
     return !this.root.hidden && this.state === "maximized";
   }
 
-  // Scrolls the column `name` right of the row index and lights its header
-  // for a moment; does nothing unless `jumpable`. An answer is dropped when
-  // a later jump, a new selection or page, or a change of height came
+  // Scrolls the column `name` right of the row numbers and lights its
+  // header for a moment; does nothing unless `jumpable`. An answer is
+  // dropped when a later jump, a new selection, or a change of height came
   // first; a name the table lacks (404) or a selection gone (409) does
-  // nothing.
+  // nothing. The table scrolls once it has its columns.
   async jumpTo(name) {
     if (!this.jumpable()) return;
     const token = ++this.jumpToken;
@@ -188,56 +192,29 @@ export class SelectionTable {
       if (response.status === 404 || response.status === 409) return;
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
       body = await response.json();
+      await this.large?.ready;
     } catch (error) {
       if (current()) console.error(error);
       return;
     }
     if (!current()) return;
-    // The first chunk may not have come yet (or waits for an export): the
-    // inner element takes every column's width (`render`) before the
-    // scroll, which the browser would cut to the old width.
-    this.totalColumns = body.total_columns;
-    this.render();
-    this.scroll.scrollLeft = body.position * COLUMN_WIDTH;
-    this.lightHeader(body.position);
-    // The scroll left may not change, and then no scroll event comes.
-    this.render();
-    this.fetchInView();
+    this.large?.scrollToColumn(body.position, { highlight: true });
   }
 
-  // Lights the header of column `c` for `FLASH_MS`, or none (null) at once.
-  lightHeader(c) {
-    clearTimeout(this.flashTimer);
-    this.flash = c;
-    if (c === null) return;
-    this.flashTimer = setTimeout(() => {
-      this.flash = null;
-      this.render();
-    }, FLASH_MS);
-  }
-
-  // Shows a new selection of `rows` rows from its first page; null hides the table.
+  // Shows a new selection of `rows` rows from the top; null hides the table.
   show(rows) {
     this.generation++;
-    this.chunks.clear();
-    this.wait.hidden = true;
-    // A new selection may order the columns otherwise.
-    this.lightHeader(null);
+    this.unmount();
     if (rows === null) {
       this.root.hidden = true;
-      this.showOpener();
-      this.onRows();
-      this.onJumpable();
-      return;
+    } else {
+      this.rows = rows;
+      this.root.hidden = false;
+      this.updateTitle();
+      this.mountShown();
     }
-    this.rows = rows;
-    this.offset = 0;
-    this.root.hidden = false;
     this.showOpener();
-    this.scroll.scrollLeft = 0;
-    this.scroll.scrollTop = 0;
-    this.updateTitle();
-    this.fetchInView();
+    this.exportChanged();
     this.onRows();
     this.onJumpable();
   }
@@ -250,127 +227,16 @@ export class SelectionTable {
     this.opener.setAttribute("aria-label", label);
   }
 
-  page(step) {
-    const offset = this.offset + step * this.pageSize;
-    if (offset < 0 || offset >= this.rows) return;
-    this.generation++;
-    this.chunks.clear();
-    this.wait.hidden = true;
-    this.offset = offset;
-    this.scroll.scrollTop = 0;
-    this.updateTitle();
-    this.fetchInView();
-  }
-
   updateTitle() {
     this.title.textContent = `選んだ行：${this.rows.toLocaleString()} 行`;
-    const last = Math.min(this.offset + this.pageSize, this.rows);
-    this.pager.textContent = this.rows ? `${(this.offset + 1).toLocaleString()}–${last.toLocaleString()}` : "0";
-    this.root.querySelector(".table-prev").disabled = this.offset === 0;
-    this.root.querySelector(".table-next").disabled = last >= this.rows;
     // No rows to save, as when a filter has hidden the box's panel.
     this.save.disabled = this.rows === 0;
     this.save.title = this.rows ? SAVE_TITLE : "選んだ行がありません";
   }
 
-  // Returns the chunks of the columns in view.
-  chunksInView() {
-    const first = Math.max(Math.floor((this.scroll.scrollLeft - INDEX_WIDTH) / COLUMN_WIDTH), 0);
-    const count = Math.ceil(this.scroll.clientWidth / COLUMN_WIDTH) + 1;
-    const last = this.totalColumns ? Math.min(first + count, this.totalColumns - 1) : first + count;
-    const chunks = [];
-    for (let c = Math.floor(first / CHUNK); c <= Math.floor(last / CHUNK); c++) chunks.push(c);
-    return { first, last, chunks };
+  // An export of the plot's data has started or ended: the note says the
+  // table waits for it while the table is shown and open.
+  exportChanged() {
+    this.wait.hidden = !(this.exporting() && !this.root.hidden && this.state !== "collapsed");
   }
-
-  async fetchInView() {
-    if (this.root.hidden || this.root.classList.contains("collapsed")) return;
-    const { chunks } = this.chunksInView();
-    await Promise.all(chunks.map((c) => this.fetchChunk(c)));
-  }
-
-  async fetchChunk(chunk) {
-    if (this.chunks.has(chunk)) return this.chunks.get(chunk);
-    const mine = this.generation;
-    const query = new URLSearchParams({ offset: this.offset, col_offset: chunk * CHUNK, col_limit: CHUNK });
-    const pending = fetch(`/api/table?${query}`).then(async (response) => {
-      if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
-      return response.json();
-    });
-    this.chunks.set(chunk, pending);
-    this.render();
-    try {
-      const body = await pending;
-      if (mine !== this.generation) return null;
-      this.wait.hidden = true;
-      this.chunks.set(chunk, body);
-      this.pageSize = body.page_size;
-      this.totalColumns = body.total_columns;
-      this.plotColumns = body.plot_columns;
-      this.index = body.index;
-      this.updateTitle();
-      this.render();
-      return body;
-    } catch (error) {
-      if (mine === this.generation) {
-        this.chunks.delete(chunk);
-        if (String(error).includes('"exporting"')) {
-          this.wait.hidden = false;
-          // The export may have ended before this answer came, and told
-          // so already: fetch again (later, in case another page's export
-          // still runs).
-          if (!this.exporting()) setTimeout(() => this.exportEnded(), EXPORT_RETRY_MS);
-        }
-      }
-      // A newer page or column chunk killed the worker of this one.
-      if (!String(error).startsWith("Error: 409")) console.error(error);
-      return null;
-    }
-  }
-
-  // The export of the plot's data has ended: the pages refused meanwhile
-  // are fetched again.
-  exportEnded() {
-    if (this.wait.hidden) return;
-    this.wait.hidden = true;
-    this.fetchInView();
-  }
-
-  // Draws the columns in view from the fetched chunks; the others are
-  // blank. The inner element has the width of every column, so the scroll
-  // bar spans the whole table.
-  render() {
-    const rows = this.index?.length ?? 0;
-    this.inner.style.width = `${INDEX_WIDTH + this.totalColumns * COLUMN_WIDTH}px`;
-    const { first, last } = this.chunksInView();
-    const cells = [];
-    // The header and the row index stay in view: they move with the scroll.
-    const top = this.scroll.scrollTop;
-    const header = [`<div class="tc th ti" style="top:${top}px;left:${this.scroll.scrollLeft}px">行番号</div>`];
-    for (let c = first; c <= last && c < this.totalColumns; c++) {
-      const chunk = this.chunks.get(Math.floor(c / CHUNK));
-      const column = chunk && !(chunk instanceof Promise) ? chunk.columns[c % CHUNK] : null;
-      const left = INDEX_WIDTH + c * COLUMN_WIDTH;
-      const plot = c < this.plotColumns ? " plot" : "";
-      const jump = c === this.flash ? " jump" : "";
-      const name = column ? column.name : "…";
-      const title = column ? `${column.name}（${column.dtype}）` : "";
-      header.push(`<div class="tc th${plot}${jump}" style="top:${top}px;left:${left}px" title="${escapeHtml(title)}">${escapeHtml(name)}</div>`);
-      if (!column) continue;
-      column.values.forEach((value, r) => {
-        const text = formatValue(value);
-        const numeric = typeof value === "number" ? " num" : "";
-        cells.push(`<div class="tc${numeric}${plot}" style="left:${left}px;top:${(r + 1) * 24}px" title="${escapeHtml(text)}">${escapeHtml(text)}</div>`);
-      });
-    }
-    const index = (this.index ?? []).map(
-      (i, r) => `<div class="tc ti" style="left:${this.scroll.scrollLeft}px;top:${(r + 1) * 24}px">${i}</div>`,
-    );
-    this.inner.style.height = `${(rows + 1) * 24}px`;
-    this.grid.innerHTML = cells.join("") + index.join("") + header.join("");
-  }
-}
-
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }

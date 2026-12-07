@@ -436,31 +436,60 @@ class SelectionTask:
 
 
 @dataclass(frozen=True)
-class TableTask:
-    """Read a page of the selected rows.
+class LargeTableTask:
+    """One request of the large table of the selected rows (`ddviz.compute.tasks.largetable`).
 
     Parameters
     ----------
+    op : {"info", "read", "stats"}
+        What to answer: the table's columns (``TableInfo``), cells
+        (``ReadResponse``), or a column's summary over the selected rows
+        (``ColumnStatsResponse``), as `awesome_datatable_large` has them.
     spec : ScatterSpec
-        A spec with a selection.
-    offset, limit : int
-        The page: the selected rows from `offset`, at most `limit`.
+        Whose condition picks the rows the table shows
+        (`ddviz.compute.tableframe.row_condition`): a spec with a selection.
     columns : list of str
-        The columns of the page, in order.
+        For ``"info"``, every column of the table in its order; for
+        ``"read"``, the columns of the request's range of columns (positions
+        ``request["columns"]`` of the table, cut at its end); for
+        ``"stats"``, the request's column alone.
+    dtypes : dict of str to str
+        For ``"info"``, the type of each column as text (``str(dtype)``);
+        empty otherwise.
+    total_columns : int
+        Columns of the table.
     parts : dict of str to list of str
-        The parts of the columns in the column cache; the other columns are
-        read from the source files.
+        The parts in the column cache of the columns a join added and of the
+        flag columns the request reads, converted first; the other columns
+        are read from the source files.
     source : SourceFiles
-        The source files.
+        The source files, for the other columns.
+    selected : str
+        Name of the hidden boolean column of the rows shown, which no column
+        of the table has.
+    request : dict
+        The request as JSON (``ReadRequest`` or ``ColumnStatsRequest``), its
+        view with the filter ``equals`` of `selected` to ``["true"]``;
+        empty for ``"info"``.
+    cache_dir : str
+        Existing directory of the reader's caches of sorts and filters.
+    version : int
+        Version of the definitions of the columns (flag columns and joins),
+        part of the caches' key.
     """
 
-    KIND: ClassVar[str] = "table"
+    KIND: ClassVar[str] = "large_table"
+    op: str
     spec: ScatterSpec
-    offset: int
-    limit: int
     columns: list[str]
+    dtypes: dict[str, str]
+    total_columns: int
     parts: dict[str, list[str]]
     source: SourceFiles
+    selected: str
+    request: dict
+    cache_dir: str
+    version: int
 
 
 @dataclass(frozen=True)
@@ -625,7 +654,7 @@ Task = (
     | DuplicateFlagTask
     | PlotTask
     | SelectionTask
-    | TableTask
+    | LargeTableTask
     | SummaryTask
     | LevelIndexTask
     | LevelSearchTask
@@ -649,7 +678,7 @@ TASKS: dict[str, type[Task]] = {
         DuplicateFlagTask,
         PlotTask,
         SelectionTask,
-        TableTask,
+        LargeTableTask,
         SummaryTask,
         LevelIndexTask,
         LevelSearchTask,

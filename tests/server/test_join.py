@@ -24,8 +24,9 @@ from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import JoinTask
 from tests.compute.test_join_summary import _sets
 from tests.server.test_source_columns import (
-    first_table_page,
     plot_body,
+    selected_table,
+    shown,
     table_values,
     write_parquet_file,
 )
@@ -230,12 +231,12 @@ def test_a_join_by_keys_adds_the_matching_rows(
 
         # Before conversion: read through the map.
         task = plot_body(client, XY)["meta"]["task"]
-        table = first_table_page(client, task)
+        table = selected_table(client, task)
         assert table["index"] == list(range(12))
         values = table_values(table)
-        assert values["x"] == expected["x"].to_list()
+        assert values["x"] == shown(expected["x"].to_list())
         for column in added:
-            assert values[column] == expected[column].to_list(), column
+            assert values[column] == shown(expected[column].to_list()), column
         # The rest does not depend on the number of keys.
         if len(keys) > 1:
             return
@@ -249,7 +250,7 @@ def test_a_join_by_keys_adds_the_matching_rows(
         levels = client.get("/api/filter-levels", params={"column": "vendor"}).json()
         assert {v for v, _ in levels["levels"]} == set(expected["vendor"].drop_nulls())
         task = plot_body(client, XY)["meta"]["task"]
-        assert table_values(first_table_page(client, task)) == values
+        assert table_values(selected_table(client, task)) == values
         converted = {f: _save(client, task, f) for f in ("parquet", "csv")}
         _check_saved(converted, expected, added)
         for f in ("parquet", "csv"):
@@ -280,8 +281,8 @@ def test_keys_of_types_with_a_common_type_match(
             keys = [{"left": "lot", "right": key}]
             answer = _join(client, root, "key", keys)
             assert answer["matched"] == sum(v is not None for v in expected)
-            values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-            assert values["v"] == expected
+            values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+            assert values["v"] == shown(expected)
 
 
 @pytest.mark.parametrize(
@@ -401,16 +402,16 @@ def test_a_join_by_rows_puts_rows_side_by_side(
         added = ["w", "x_joined", "source_joined", "filename_joined"]
         assert answer == {"added": added, "rows": 12, "matched": 12, "skipped": []}
         task = plot_body(client, XY)["meta"]["task"]
-        values = table_values(first_table_page(client, task))
-        assert values["w"] == [float(i) for i in range(12)]
-        assert values["x_joined"] == list(range(50, 62))
+        values = table_values(selected_table(client, task))
+        assert values["w"] == shown([float(i) for i in range(12)])
+        assert values["x_joined"] == shown(list(range(50, 62)))
         assert values["filename_joined"] == ["p1"] * 5 + ["p2"] * 7
         saved = _save(client, task, "parquet")
         for column in added:
-            assert saved[column].to_list() == values[column], column
+            assert shown(saved[column].to_list()) == values[column], column
         # Drawing the columns converts them; a converted column saves as any (the join by keys).
         task = plot_body(client, {"x": ["w"], "y": ["x_joined"]})["meta"]["task"]
-        assert table_values(first_table_page(client, task)) == values
+        assert table_values(selected_table(client, task)) == values
 
 
 def test_a_second_join_and_a_join_without_a_table_are_refused(
@@ -466,21 +467,21 @@ def test_changed_files_are_read_again(
 ) -> None:
     """A changed file of the joined table, or of the input, gives its new values, not old parts."""
     with serve([left]) as client:
-        assert _scores(client, right)[:3] == [0, 1, 2]
+        assert _scores(client, right)[:3] == ["0", "1", "2"]
     time.sleep(0.01)
     write_parquet_file(right / "r1.parquet", _right_file([1, 2, 3], ["a", "a", "a"], 50))
     with serve([left]) as client:
-        assert _scores(client, right)[:3] == [50, 51, 52]
+        assert _scores(client, right)[:3] == ["50", "51", "52"]
     write_parquet_file(left / "a.parquet", _left([3, 2, 1, None], ["a", "b", "a", "a"], 0))
     with serve([left]) as client:
-        assert _scores(client, right)[:3] == [52, 51, 50]
+        assert _scores(client, right)[:3] == ["52", "51", "50"]
 
 
 def _scores(client: TestClient, right: Path) -> list:
-    """Join `right` by ``lot``, draw ``score``, which converts it, and return its values in the table (null left out)."""
+    """Join `right` by ``lot``, draw ``score``, which converts it, and return its cells in the table (null left out)."""
     _join(client, right, "key", KEYS_ONE)
     task = plot_body(client, {"x": ["score"], "y": ["y"]})["meta"]["task"]
-    return table_values(first_table_page(client, task))["score"]
+    return table_values(selected_table(client, task))["score"]
 
 
 def _nonnull(client: TestClient, names: list[str]) -> dict[str, int | None]:
@@ -687,8 +688,8 @@ def test_another_spelling_of_the_paths_joins_its_own_values(
     with serve([left]) as client:
         assert _join(client, root, "key", keys)["matched"] == 4
         assert client.get("/api/summary", params={"column": "v"}).status_code == 200
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-        assert values["v"] == [99.0] * 4 + [None] * 8
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["v"] == shown([99.0] * 4 + [None] * 8)
     spelled = tmp_path / "left" / ".." / "left"
     other = tmp_path / "bysource" / ".." / "bysource"
     with serve([spelled]) as client:
@@ -696,15 +697,15 @@ def test_another_spelling_of_the_paths_joins_its_own_values(
         # Converted, as parts of the first session could be taken.
         for column in ("v", "source_joined"):
             assert client.get("/api/summary", params={"column": column}).status_code == 200
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
         assert values["v"] == [None] * 12
         assert values["_joined"] == ["left_only"] * 12
     with serve([left]) as client:
         _join(client, other, "key", keys)
         for column in ("v", "source_joined"):
             assert client.get("/api/summary", params={"column": column}).status_code == 200
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-        assert values["v"] == [99.0] * 4 + [None] * 8
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["v"] == shown([99.0] * 4 + [None] * 8)
         assert values["source_joined"] == [str((other / "s1.parquet").absolute())] * 4 + [None] * 8
 
 
@@ -748,14 +749,14 @@ def test_columns_named_as_the_internal_ones_keep_their_values(
         answer = _join(client, root, "key", keys)
         assert answer["matched"] == 4
         task = plot_body(client, XY)["meta"]["task"]
-        values = table_values(first_table_page(client, task))
+        values = table_values(selected_table(client, task))
         for column, found in expected.items():
-            assert values[column] == found, column
+            assert values[column] == shown(found), column
         unconverted = _save(client, task, "parquet")
         # Drawing the columns converts them all in one task.
         plot_body(client, {"x": ["__ddviz_left"], "y": ["__ddviz_map"], "color": "__ddviz_value_0"})
         task = plot_body(client, XY)["meta"]["task"]
-        assert table_values(first_table_page(client, task)) == values
+        assert table_values(selected_table(client, task)) == values
         assert _save(client, task, "parquet").equals(unconverted)
 
 
@@ -809,7 +810,7 @@ def _joined_values(
         assert joined.status_code == 200, joined.text
         schema = client.get("/api/schema").json()
         added = [c["name"] for c in schema if c["joined"]]
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
         return joined.json(), added, values
 
 
@@ -1022,7 +1023,7 @@ def test_columns_of_the_same_values_in_the_rows_joined_are_left_out_on_skip_equa
     )
     added = ["_joined", "differ_joined", "half_joined", "day_joined", "tags_joined"]
     assert (answer["added"], answer["skipped"], listed) == (added, ["same", "nulls", "wide"], added)
-    assert values["differ_joined"] == [1.0, 2.0, None, 4.0, 5.0, 6.0, 70.0, None]
+    assert values["differ_joined"] == shown([1.0, 2.0, None, 4.0, 5.0, 6.0, 70.0, None])
 
 
 @pytest.mark.parametrize("kind", ["key", "rows"])
@@ -1254,13 +1255,13 @@ def test_a_join_after_a_dry_run_of_the_same_keys_takes_its_map(
         if case != "same":
             return
         assert joined.json()["matched"] == checked["matched"]
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
     # The values of a join without a dry run, found apart.
     # The input's columns too: rows of the same key take the same values, so those alone miss rows swapped.
     expected = _expected(left, right, ["lot"]).with_columns(pl.col("day").cast(pl.String))  # as the table shows dates
     assert sorted(values) == sorted(LEFT_COLUMNS + ADDED_ONE)
     for column in LEFT_COLUMNS + ADDED_ONE:
-        assert values[column] == expected[column].to_list(), column
+        assert values[column] == shown(expected[column].to_list()), column
     assert values["_joined"].count("both") == checked["matched"]
 
 

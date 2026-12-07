@@ -136,11 +136,12 @@ function iconButton(className, icon, label) {
 }
 
 export class Saves {
-  // `toasts` shows them (`notice.js`); `exportEnded` is called whenever an
-  // export ends, however it ends (the table fetches its pages again).
-  constructor(toasts, exportEnded) {
+  // `toasts` shows them (`notice.js`); `exportChanged` is called whenever an
+  // export starts, and whenever one ends, however it ends (the table says
+  // it waits meanwhile).
+  constructor(toasts, exportChanged) {
     this.toasts = toasts;
-    this.exportEnded = exportEnded;
+    this.exportChanged = exportChanged;
     this.desktop = document.documentElement.classList.contains("desktop");
     // Newest first.
     this.saves = [];
@@ -186,6 +187,7 @@ export class Saves {
     };
     this.saves.unshift(save);
     this.exporting = save;
+    this.exportChanged();
     this.showToast(save);
     this.refreshHistory();
     try {
@@ -223,7 +225,7 @@ export class Saves {
       this.end(save, "error", failure.message);
     } finally {
       this.exporting = null;
-      this.exportEnded();
+      this.exportChanged();
     }
   }
 

@@ -71,16 +71,17 @@ def test_used_variables_are_defined() -> None:
 
 
 def test_one_accent_blue() -> None:
-    """The table's accent is the page's accent: no second blue is left."""
+    """The large table's accent is the page's accent: no second blue is left."""
     text = CSS.read_text(encoding="utf-8").lower()
-    assert "--dt-" not in text
     assert "#1a73e8" not in text
-    assert "var(--accent)" in _rule(".tc.plot.th")
+    body = _rule(".table-body.dt-root")
+    assert "--dt-accent: var(--accent);" in body
+    assert "--dt-accent-soft: var(--accent-bg);" in body
 
 
 @pytest.mark.parametrize(
     "selector",
-    ["#hover-label", "#statusbar", ".colorbar-ticks", ".table-pager", ".column-count", ".sticky-strip"],
+    ["#hover-label", "#statusbar", ".colorbar-ticks", ".column-count", ".sticky-strip"],
 )
 def test_changing_numbers_have_one_width(selector: str) -> None:
     """Text whose numbers change in place sets its digits to one width."""

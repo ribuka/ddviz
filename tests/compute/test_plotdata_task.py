@@ -20,7 +20,6 @@ from ddviz.compute.savefile import index_name
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.compute.tasks.plot import run_plot
 from ddviz.compute.tasks.plotdata import run_plot_data
-from ddviz.compute.tasks.table import run_table
 from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.inputs import parquet_files
@@ -34,7 +33,7 @@ from ddviz.shared.scatter import (
     Histogram,
     ScatterSpec,
 )
-from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles, TableTask
+from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles
 
 # Every column in the cache: no source file is read.
 NO_SOURCE = SourceFiles([], [], "", {}, {})
@@ -176,7 +175,10 @@ def test_filtered_rows_are_those_the_filter_keeps(
 
 @pytest.mark.parametrize("file_format", ["csv", "parquet"])
 def test_selected_rows_are_those_the_selection_table_lists(
-    tmp_path: Path, scatter_frame: pl.DataFrame, file_format: str
+    tmp_path: Path,
+    scatter_frame: pl.DataFrame,
+    file_format: str,
+    read_selected: Callable[[ScatterSpec, list[str]], dict],
 ) -> None:
     """The selected rows are the table's rows, once each in the order of the first X column, with the columns asked after the row index."""
     frame = scatter_frame.with_columns(x2=pl.col("x") * 0.5 + pl.col("y"))
@@ -201,16 +203,7 @@ def test_selected_rows_are_those_the_selection_table_lists(
     # The box on the panel of x2.
     selected = selection_spec(manifest, box_selection(manifest, 1, (-1.0, 1.5), (-0.5, 2.0)))
 
-    table = []
-    while True:
-        page = tmp_path / f"page-{len(table)}"
-        page.mkdir()
-        task = TableTask(selected, len(table), 100, [], {}, NO_SOURCE)
-        run_table(task, page, lambda _: None)
-        rows = read_manifest(page)["index"]
-        table += rows
-        if len(rows) < 100:
-            break
+    table = read_selected(selected, [])["row_numbers"]
     assert 100 < len(table) < frame.height
 
     columns = ["x", "x2", "label"]

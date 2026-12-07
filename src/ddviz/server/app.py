@@ -5,7 +5,8 @@ write. The routes live in `ddviz.server.api_source` (the columns),
 `ddviz.server.api_join` (the join of another table),
 `ddviz.server.api_plot` (drawing and hovers), `ddviz.server.api_export` (the
 plot's data), `ddviz.server.api_events` (the progress events),
-`ddviz.server.api_selection` (the selection and its table),
+`ddviz.server.api_selection` (the selection), `ddviz.server.api_table`
+(the table of the selected rows),
 `ddviz.server.api_drawfile` (the file of the drawing settings) and, in the
 window, `ddviz.server.api_saves` (the saved files). Every request needs the
 token of the run
@@ -19,6 +20,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from awesome_datatable_large import STATIC_DIR as LARGE_TABLE_STATIC
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +37,7 @@ from ddviz.server.api_plot import plot_router
 from ddviz.server.api_saves import SaveActions, saves_router
 from ddviz.server.api_selection import selection_router
 from ddviz.server.api_source import source_router
+from ddviz.server.api_table import table_router
 from ddviz.server.auth import TokenAuth
 from ddviz.server.broker import TaskBroker
 from ddviz.server.exporting import Exporting
@@ -138,6 +141,7 @@ def create_app(
         finally:
             meter.job = None
             broker.close()
+            await source.clear_table_caches()
             job.close()
             results.close()
             log.close()
@@ -145,6 +149,9 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(TokenAuth, token=token)
+    # The large table's script and stylesheet (`ddviz.server.api_table`);
+    # mounted first, since the first mount whose path matches answers.
+    app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     title = f"ddviz - {input_label(data_paths)}" if desktop else None
@@ -179,7 +186,8 @@ def create_app(
     )
     app.include_router(export_router(source, results, broker, exporting))
     app.include_router(events_router(broker))
-    app.include_router(selection_router(source, results, broker, exporting))
+    app.include_router(selection_router(source, results, broker))
+    app.include_router(table_router(source, results, broker, exporting))
     if saves is not None:
         app.include_router(saves_router(saves))
     return app

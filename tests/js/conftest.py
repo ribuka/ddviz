@@ -1,4 +1,4 @@
-"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app.
+"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app, and `/static/large/` the large table's files (`awesome_datatable_large.STATIC_DIR`), as the app does.
 
 A test calls a module's functions with
 `page.evaluate("async (args) => { const m = await import('/static/js/<file>.js'); ... }", args)`.
@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from awesome_datatable_large import STATIC_DIR as LARGE_STATIC
 from playwright.sync_api import Browser, JSHandle, Page, Route
 
 ORIGIN = "http://ddviz.test"
@@ -23,13 +24,14 @@ TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
 
 
 def serve(route: Route) -> None:
-    """Answer `/` with a blank page and `/static/<path>` with the file; anything else is 404."""
+    """Answer `/` with a blank page, `/static/large/<path>` and `/static/<path>` with the file; anything else is 404."""
     path = route.request.url.removeprefix(ORIGIN).split("?")[0]
     if path == "/":
         route.fulfill(body=BLANK, content_type="text/html")
         return
-    file = (STATIC / path.removeprefix("/static/")).resolve()
-    if not path.startswith("/static/") or not file.is_relative_to(STATIC) or not file.is_file():
+    root, prefix = (LARGE_STATIC, "/static/large/") if path.startswith("/static/large/") else (STATIC, "/static/")
+    file = (root / path.removeprefix(prefix)).resolve()
+    if not path.startswith(prefix) or not file.is_relative_to(root) or not file.is_file():
         route.fulfill(status=404)
         return
     route.fulfill(
