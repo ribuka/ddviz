@@ -935,7 +935,9 @@ untime\Python.Runtime.dll` で落ちた。ダウンロードした zip を Explo
   - 範囲：ジャンクション・シンボリックリンクなどの reparse point は辿らない（`is_symlink`・`is_junction`・`FILE_ATTRIBUTE_REPARSE_POINT`）。配布フォルダの外、管理者が横に置く `webview2\`、設定、入力のデータ、保存した CSV・Parquet には触らない。
   - 標準ライブラリのファイル操作（`os.scandir`・`os.stat`・`os.remove` をストリームのパスに）だけで行い、設定の追加、UAC の昇格、外部コマンド（PowerShell の `Unblock-File` など）、OS のセキュリティ設定の変更はしない。ストリームが無い（`FileNotFoundError`）ことだけを「印なし」とし、権限不足などの他のエラーは失敗とする。ただし、ほかのプロセスが消している最中の印は、次のように解除済みとして先へ進む（2026-12-08 決定。Issue #576）。メッセージもログも出さず、消した印の数（`unblock_bundle` の戻り値）には数えない。
     - 削除が `FileNotFoundError`：削除の時点で印は無いので、解除済み。
-    - 読み取り（`os.stat`）か削除が `PermissionError`：10ms ごとに読み直す（上限 `DELETE_PENDING_TIMEOUT` = 1 秒）。印が無くなれば解除済み、印が在れば失敗、上限まで `PermissionError` のままなら失敗。理由：Windows は、削除の途中（delete pending）のストリームへの `os.stat` と `os.remove` に `[WinError 5]`（アクセス拒否）を返し、削除が終わると「無い」と答える。権限不足との区別はこの読み直しの結果でつける。
+    - 読み取り（`os.stat`）が `PermissionError`：10ms ごとに読み直す（上限 `DELETE_PENDING_TIMEOUT` = 1 秒）。印が無くなれば印なし（何もしない）、印が在れば削除へ進む、上限まで `PermissionError` のままなら読み取りの失敗。
+    - 削除が `PermissionError`：同じように読み直す。印が無くなれば解除済み、印が在れば削除の失敗、上限まで `PermissionError` のままなら削除の失敗。
+    - 読み直す理由：Windows は、削除の途中（delete pending）のストリームへの `os.stat` と `os.remove` に `[WinError 5]`（アクセス拒否）を返し、削除が終わると「無い」と答える。権限不足との区別はこの読み直しの結果でつける。
     - 本当の権限不足（読み取り専用の DLL など）は、削除の `PermissionError` の後の 1 回目の読み直しで「印が在る」となり、待たずに止まる。上限まで待つのは、読み取り自体が `PermissionError` を返し続けるときだけ。
     - 経緯（2026-12-08、Windows 11 Pro 26200）：v0.6.0 の zip をダウンロードフォルダに展開した `ddviz.exe` と `ddviewer.exe` が、起動時に `[WinError 2]` の `...dll:Zone.Identifier`（削除の失敗）で、下の「失敗したとき」のメッセージを出して終了することがあった。対象の DLL は回ごとに違った。
       - 2 つの exe は 1 つの `_internal` を共有し（「リリースの exe」の「2 つの exe」）、どちらも窓を開く起動のたびに同じ DLL を解除する。印（`ZoneId=3`）を付けた 500 個のファイルに対して `unblock_bundle` を 2 つのプロセスで同時に走らせると、修正前は 5 回中 5 回、片方が削除の `FileNotFoundError` で失敗した。
