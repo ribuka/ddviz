@@ -488,7 +488,8 @@ class Transforms:
         """
         if self._making:
             raise TransformError(409, BUSY)
-        problem = open_problem(path)
+        # A blank path would name the current folder.
+        problem = open_problem(path) if path.strip() else f'"{path}" was not found.'
         if problem is not None:
             self._source = None
             raise TransformError(400, problem)

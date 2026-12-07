@@ -174,13 +174,13 @@ def test_a_join_before_the_joined_table_is_read_is_409(table: tuple[str, ...], t
 
 @pytest.mark.parametrize(
     ("name", "detail"),
-    [("missing", '"{path}" was not found.'), ("empty", 'No .parquet files in "{path}" or its subfolders.')],
+    [("missing", '"{path}" was not found.'), ("empty", 'No .parquet files in "{path}" or its subfolders.'), ("blank", '"{path}" was not found.')],
 )
 def test_a_path_that_cannot_be_opened_is_refused_and_forgets_the_joined_table(
     table: tuple[str, ...], joined: str, tmp_path: Path, name: str, detail: str
 ) -> None:
-    """A path missing or a folder without Parquet is refused as the Viewer refuses to open it; the joined table read before is then forgotten."""
-    path = tmp_path / name
+    """A path missing, a folder without Parquet, or a blank path (which would name the current folder) is refused as the Viewer refuses to open it; the joined table read before is then forgotten."""
+    path = "  " if name == "blank" else tmp_path / name
     if name == "empty":
         path.mkdir()
         (path / "notes.txt").write_text("x", encoding="utf-8")
