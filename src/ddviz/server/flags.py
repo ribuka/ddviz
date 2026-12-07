@@ -6,7 +6,7 @@ threshold or a range, a categorical one by a value or keywords. Its values
 and its name are those given, or by default the condition's
 (`flag_texts`) and the first free one of ``<column>_<op>_<v>``, ``..._2``,
 ``..._3`` among every column, as a join names the columns it adds
-(`ddviz.shared.joined.free_name`). A flag by expression is one polars
+(`ddcommon.shared.names.free_name`). A flag by expression is one polars
 expression over columns of the input, named apart from it
 (`ddcommon.shared.flagexpr`). A flag of the selected rows holds a value for
 the rows a selection picked and another for the others; painted again
@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from fastapi import HTTPException
 
 from ddcommon.shared.flagexpr import ExpressionError, check_expression, close_name
+from ddcommon.shared.names import free_name
 from ddviz.shared.flags import (
     NUMBER_OPS,
     OPS,
@@ -36,7 +37,6 @@ from ddviz.shared.flags import (
     flag_name,
     flag_texts,
 )
-from ddviz.shared.joined import free_name
 from ddviz.shared.keywords import keywords
 from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
 

@@ -20,6 +20,8 @@ import hashlib
 import json
 from collections.abc import Iterable
 
+from ddcommon.shared.names import free_name
+
 INDICATOR = "_joined"
 SUFFIX = "_joined"
 KINDS = ("key", "rows")
@@ -40,17 +42,6 @@ NESTED = ("List", "Array", "Struct")
 # The column of a part of the map (`ddviz.compute.join`): per row of the
 # input, the row of the joined table, or null.
 MAP_COLUMN = "row"
-
-
-def free_name(base: str, first: str, taken: set[str]) -> str:
-    """Return `base` when free, else the first free name of `first`, `first_2`, ..."""
-    if base not in taken:
-        return base
-    name, n = first, 1
-    while name in taken:
-        n += 1
-        name = f"{first}_{n}"
-    return name
 
 
 def joined_names(
