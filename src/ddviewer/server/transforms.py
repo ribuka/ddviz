@@ -1,4 +1,4 @@
-"""The transforms of the Viewer's table: their list, making a column by expression, and removing one.
+"""The transforms of the Viewer's table: their list, making a column by expression or a flag of duplicates, and removing one.
 
 The UI server keeps the list for the life of the process, in the order made
 (`ddviewer.shared.transforms.Transform`); each table task carries it, so
@@ -11,9 +11,10 @@ refused with 409 `CANCELLED`; the page uses the answer of its latest check
 only.
 
 A transform reads the columns of the files and the columns of the readable
-transforms. A column by expression is not readable, so that a transform
-depends on another one step at most (as ddviz's flags by expression do not
-read the flag columns).
+transforms. A column by expression and a flag of duplicates are not
+readable, so that a transform depends on another one step at most (as
+ddviz's flags by expression do not read the flag columns). The checks of a
+flag of duplicates are in `ddviewer.server.duplicates`.
 """
 
 from __future__ import annotations
@@ -25,8 +26,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
+from ddviewer.server import duplicates
 from ddviewer.server.broker import TableBroker
-from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask
+from ddviewer.shared.tasks import (
+    DuplicateWriteTask,
+    ExpressionCheckTask,
+    ExpressionWriteTask,
+)
 from ddviewer.shared.transforms import (
     Kind,
     Transform,
@@ -172,6 +178,11 @@ class Transforms:
         taken = [c["name"] for c in (await self._info())["columns"]]
         unreadable = {c for t in self._list if not t.readable for c in t.columns}
         return taken, {c for c in taken if c not in unreadable}
+
+    async def readable_columns(self) -> list[str]:
+        """Return the columns a transform may read, in the table's order (``GET /api/transforms/columns``)."""
+        taken, readable = await self._columns()
+        return [c for c in taken if c in readable]
 
     async def _expression_problem(self, expr: str, name: str, *, making: bool) -> list[str]:
         """Check a column by expression and return the columns it reads.
@@ -351,6 +362,72 @@ class Transforms:
             )
 
         return await self._make(plan)
+
+    async def _duplicate_plan(self, columns: list[str], labels: list[str] | None, name: str | None) -> Plan:
+        """Check a flag of duplicates and return what it makes.
+
+        In turn: the columns, the values, another flag of the same
+        definition, the name, and the rows (`ddviewer.server.duplicates`).
+
+        Raises
+        ------
+        TransformError
+            400 with what is wrong.
+        """
+        taken, readable = await self._columns()
+        try:
+            subset = duplicates.check_columns(columns, taken, readable)
+            pair = duplicates.check_labels(labels)
+            duplicates.check_new(subset, pair, self._list)
+            named = duplicates.flag_name(name, taken)
+            problem = name_problem(named, taken)
+            if problem is not None:
+                raise ValueError(problem)
+            duplicates.check_rows((await self._info())["total_rows"])
+        except ValueError as error:
+            raise TransformError(400, str(error)) from error
+        current = self.current()
+        return Plan(
+            "duplicate",
+            {"name": named, "subset": list(subset), "labels": list(pair)},
+            (named,),
+            subset,
+            lambda path: DuplicateWriteTask(self._files, current, subset, pair, named, path).to_dict(),
+        )
+
+    async def create_duplicate(self, columns: list[str], labels: list[str] | None, name: str | None) -> dict:
+        """Add a flag of duplicates after the table's columns (``POST /api/transforms/duplicate``).
+
+        Its values are written over every row in a child of the
+        ``transform`` pool (`_make`), which keeps its intermediate files in
+        the file's working folder. A cancel, or a flag that cannot be made,
+        leaves no file, no working folder and no transform.
+
+        Parameters
+        ----------
+        columns : list of str
+            The columns chosen.
+        labels : list of str or None
+            The values of the rows duplicated and of the others, as sent;
+            None for ``duplicated`` and ``unique``.
+        name : str or None
+            The column's name, as sent; None or blank for the first free
+            one of ``duplicated``, ``duplicated_2``, ...
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns": [<name>]}``.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while another transform is made; 400 as
+            `_duplicate_plan` tells, or ``Could not make the flag of
+            duplicates: <the message>``; 409 `CANCELLED` after a cancel;
+            500 when the child failed.
+        """
+        return await self._make(lambda: self._duplicate_plan(columns, labels, name))
 
     async def cancel(self) -> None:
         """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.

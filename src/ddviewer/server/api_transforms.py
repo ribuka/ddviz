@@ -2,7 +2,10 @@
 
 ``GET /api/transforms`` lists them; ``POST /api/transforms/expression/check``
 and ``POST /api/transforms/expression`` (``{"expr", "name"}``) check and
-make a column by expression; ``POST /api/transforms/cancel`` kills the
+make a column by expression; ``POST /api/transforms/duplicate``
+(``{"columns", "labels", "name"}``) makes a flag of duplicates; ``GET
+/api/transforms/columns`` lists the columns a transform may read (``{"columns"}``,
+in the table's order); ``POST /api/transforms/cancel`` kills the
 transform being made (204); ``DELETE /api/transforms/{id}`` removes one
 (204). A refusal is ``{"detail": <what is wrong>}`` with its status, and
 for a column by expression also ``"start"`` and ``"end"``.
@@ -24,12 +27,54 @@ class ExpressionRequest(BaseModel):
     name: str
 
 
+class DuplicateRequest(BaseModel):
+    """Body of the route of a flag of duplicates: the columns chosen, the values of the rows duplicated and of the others (null for the defaults), and the column's name (null or blank for the default)."""
+
+    columns: list[str]
+    labels: tuple[str, str] | None = None
+    name: str | None = None
+
+
 def _refusal(error: TransformError, expression: bool = False) -> JSONResponse:
     """Return the answer of a refused request: ``{"detail"}``, with ``"start"`` and ``"end"`` for an expression's 400."""
     body: dict = {"detail": error.detail}
     if expression and error.status == 400:
         body |= {"start": error.start, "end": error.end}
     return JSONResponse(body, status_code=error.status)
+
+
+def _add_expression_routes(router: APIRouter, transforms: Transforms) -> None:
+    """Add the routes that check and make a column by expression to `router`."""
+
+    @router.post("/api/transforms/expression/check", response_model=None)
+    async def check(request: ExpressionRequest) -> dict | JSONResponse:
+        try:
+            return await transforms.check_expression(request.expr, request.name)
+        except TransformError as error:
+            return _refusal(error)
+
+    @router.post("/api/transforms/expression", response_model=None)
+    async def create(request: ExpressionRequest) -> dict | JSONResponse:
+        try:
+            return await transforms.create_expression(request.expr, request.name)
+        except TransformError as error:
+            return _refusal(error, expression=True)
+
+
+def _add_duplicate_routes(router: APIRouter, transforms: Transforms) -> None:
+    """Add the routes of a flag of duplicates to `router`: the columns it may read, and its making."""
+
+    @router.get("/api/transforms/columns")
+    async def columns() -> dict:
+        return {"columns": await transforms.readable_columns()}
+
+    @router.post("/api/transforms/duplicate", response_model=None)
+    async def duplicate(request: DuplicateRequest) -> dict | JSONResponse:
+        labels = None if request.labels is None else list(request.labels)
+        try:
+            return await transforms.create_duplicate(request.columns, labels, request.name)
+        except TransformError as error:
+            return _refusal(error)
 
 
 def transforms_router(transforms: Transforms) -> APIRouter:
@@ -51,19 +96,8 @@ def transforms_router(transforms: Transforms) -> APIRouter:
     async def listed() -> dict:
         return {"transforms": transforms.listed()}
 
-    @router.post("/api/transforms/expression/check", response_model=None)
-    async def check(request: ExpressionRequest) -> dict | JSONResponse:
-        try:
-            return await transforms.check_expression(request.expr, request.name)
-        except TransformError as error:
-            return _refusal(error)
-
-    @router.post("/api/transforms/expression", response_model=None)
-    async def create(request: ExpressionRequest) -> dict | JSONResponse:
-        try:
-            return await transforms.create_expression(request.expr, request.name)
-        except TransformError as error:
-            return _refusal(error, expression=True)
+    _add_expression_routes(router, transforms)
+    _add_duplicate_routes(router, transforms)
 
     @router.post("/api/transforms/cancel", status_code=204)
     async def cancel() -> Response:

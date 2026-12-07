@@ -4,14 +4,15 @@ A task of the table (`TableTask`) answers one request of the large table
 (`awesome_datatable_large`): its columns (``info``), a range of cells
 (``read``) or a column's summary (``stats``). A task of a column by
 expression checks its types (`ExpressionCheckTask`) or writes its values
-(`ExpressionWriteTask`). Each task's ``op`` names it; the child picks what
+(`ExpressionWriteTask`); that of a flag of duplicates writes its values
+(`DuplicateWriteTask`). Each task's ``op`` names it; the child picks what
 answers it by its ``op`` (`ddviewer.compute.tasks`).
 
 The child sends the answer back in its ``done`` message
 (`ddviewer.workers.worker`), as ``{"response": <the answer as JSON>}``, or
 ``{"error": <message>}`` for a request that does not fit the table (a view
-of an unknown column, a filter the column's kind does not take) or an
-expression that fails on it.
+of an unknown column, a filter the column's kind does not take), an
+expression that fails on it, or a flag of duplicates that cannot be made.
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ OPS: tuple[Op, ...] = ("info", "read", "stats")
 #: The ``op`` of the tasks of a column by expression.
 EXPRESSION_CHECK = "expression-check"
 EXPRESSION_WRITE = "expression-write"
+#: The ``op`` of the task of a flag of duplicates.
+DUPLICATE_WRITE = "duplicate-write"
 
 
 @dataclass(frozen=True)
@@ -183,6 +186,62 @@ class ExpressionWriteTask:
             files=tuple(data["files"]),
             transforms=tuple(Transform.from_dict(t) for t in data["transforms"]),
             expr=data["expr"],
+            name=data["name"],
+            path=data["path"],
+        )
+
+
+@dataclass(frozen=True)
+class DuplicateWriteTask:
+    """Write the values of a flag of duplicates over every row of the table.
+
+    Parameters
+    ----------
+    files : tuple of str
+        Absolute paths of the dataset's Parquet files, in their order.
+    transforms : tuple of Transform
+        The transforms of the table, whose columns it may read.
+    subset : tuple of str
+        The columns chosen, which the server checked.
+    labels : tuple of str
+        The values of the rows duplicated and of the others.
+    name : str
+        The column's name.
+    path : str
+        Absolute path of the Parquet file to write: first under its partial
+        name (`ddviewer.shared.transforms.partial_file`), then renamed. The
+        task keeps its intermediate files in the file's working folder
+        (`ddviewer.shared.transforms.work_folder`).
+    """
+
+    files: tuple[str, ...]
+    transforms: tuple[Transform, ...]
+    subset: tuple[str, ...]
+    labels: tuple[str, str]
+    name: str
+    path: str
+
+    def to_dict(self) -> dict:
+        """Return the task as a JSON object, with ``op`` `DUPLICATE_WRITE`."""
+        return {
+            "op": DUPLICATE_WRITE,
+            "files": list(self.files),
+            "transforms": [t.to_dict() for t in self.transforms],
+            "subset": list(self.subset),
+            "labels": list(self.labels),
+            "name": self.name,
+            "path": self.path,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> DuplicateWriteTask:
+        """Return the task of a JSON object from `to_dict`; other keys are ignored."""
+        duplicated, unique = data["labels"]
+        return cls(
+            files=tuple(data["files"]),
+            transforms=tuple(Transform.from_dict(t) for t in data["transforms"]),
+            subset=tuple(data["subset"]),
+            labels=(duplicated, unique),
             name=data["name"],
             path=data["path"],
         )
