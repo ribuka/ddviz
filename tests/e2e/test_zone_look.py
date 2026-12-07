@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
@@ -12,6 +13,14 @@ from tests.e2e.test_scatter import place, wait_idle, watch_errors
 pytestmark = pytest.mark.e2e
 
 TRANSPARENT = "rgba(0, 0, 0, 0)"
+# A name far wider than Wrap's band with any font (Issue #572).
+LONG = "long_" + "n" * 60
+
+
+@pytest.fixture
+def scatter_frame(scatter_frame: pl.DataFrame) -> pl.DataFrame:
+    """Return the shared frame with a categorical column of a long name."""
+    return scatter_frame.with_columns(pl.col("facet").alias(LONG))
 
 
 def zone(page: Page, role: str) -> Locator:
@@ -117,15 +126,16 @@ def test_facet_icons_stand_in_the_middle_and_the_chips_beside_them(app_page: Pag
 
 
 def test_wrap_is_a_hook_that_takes_a_drop_on_its_band_and_its_leg(app_page: Page) -> None:
-    """Wrap's leg is as long as its band is high, down to Facet row; a column dropped on the band or on the leg goes on Wrap."""
+    """Wrap's leg is as long as its band is high, with Facet row 4px below it as the zones are apart; a column dropped on the band or on the leg goes on Wrap."""
     page = app_page
     expect(column(page, "x")).to_be_visible()
     wrap = zone(page, "wrap")
     band = wrap.bounding_box()
     leg = wrap.locator(".wrap-leg").bounding_box()
     row = zone(page, "row").bounding_box()
-    assert abs((row["y"] - (band["y"] + band["height"])) - band["height"]) < 1
+    assert abs(leg["y"] - (band["y"] + band["height"])) < 1
     assert abs(leg["height"] - band["height"]) < 1
+    assert abs(row["y"] - (leg["y"] + leg["height"]) - 4) < 1
     # The leg stands over Facet row, at the band's right end.
     assert abs(leg["x"] + leg["width"] - (band["x"] + band["width"])) < 1
     assert abs(leg["x"] - row["x"]) < 1
@@ -138,6 +148,48 @@ def test_wrap_is_a_hook_that_takes_a_drop_on_its_band_and_its_leg(app_page: Page
     column(page, "facet").drag_to(wrap.locator(".wrap-leg"))
     expect(wrap.locator(".chip-name")).to_have_text("facet")
     wait_idle(page)
+
+
+def right(box: dict) -> float:
+    """Return the right end of a bounding box."""
+    return box["x"] + box["width"]
+
+
+def test_a_long_name_on_wrap_ends_in_an_ellipsis_inside_its_band(app_page: Page) -> None:
+    """A name wider than Wrap's band keeps the band 100px, its outline, leg and Facet row ending with it, and the chip inside it left of the icon (Issue #572)."""
+    page = app_page
+    expect(column(page, "x")).to_be_visible()
+    place(page, LONG, "wrap")
+    wrap = zone(page, "wrap")
+    band = wrap.bounding_box()
+    assert abs(band["width"] - 100) < 1
+    for part in [wrap.locator(".wrap-outline"), wrap.locator(".wrap-leg"), zone(page, "row")]:
+        assert abs(right(part.bounding_box()) - right(band)) < 1
+    chip = wrap.locator(".chip").bounding_box()
+    icon = wrap.locator(".zone-icon").bounding_box()
+    assert chip["x"] >= band["x"]
+    assert right(chip) <= icon["x"] + 1
+    name = wrap.locator(".chip-name")
+    assert name.evaluate("e => e.scrollWidth > e.clientWidth")
+    expect(wrap.locator(".chip")).to_have_attribute("title", LONG)
+
+
+def test_a_long_name_on_wrap_keeps_the_band_in_a_narrow_window(app_page: Page) -> None:
+    """In a 700px window, with a long name on Wrap, the band stays inside the top row and its leg over Facet row (Issue #572)."""
+    page = app_page
+    page.set_viewport_size({"width": 700, "height": 800})
+    expect(column(page, "x")).to_be_visible()
+    place(page, "color", "color")
+    place(page, LONG, "wrap")
+    top = page.locator("#top").bounding_box()
+    wrap = zone(page, "wrap")
+    band = wrap.bounding_box()
+    leg = wrap.locator(".wrap-leg").bounding_box()
+    row = zone(page, "row").bounding_box()
+    assert abs(band["width"] - 100) < 1
+    assert right(band) <= right(top) + 1
+    assert abs(leg["x"] - row["x"]) < 1
+    assert abs(right(leg) - right(row)) < 1
 
 
 def test_the_elements_fit_one_row_of_the_narrowest_left_pane(app_page: Page) -> None:

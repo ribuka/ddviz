@@ -1002,9 +1002,13 @@ body.filter-reordering * {
 /* Wrap is a ¬ (`static/js/zoneicons.js`): a band 100px wide at the right
    end of the row and a leg as long as the band is high, down over Facet
    row's column. The outline draws both; the leg takes a drop as the band
-   does. The icon stands in the corner, the chip in the band left of it. */
+   does. The icon stands in the corner, the chip in the band left of it.
+   The band keeps its 100px with a column on it: without `min-width` its
+   least width would be the chip's whole name (`overflow: visible`), so the
+   name ends in "…" inside the band as on the other zones (Issue #572). */
 #top > [data-role="wrap"] {
   flex: 0 0 100px;
+  min-width: 0;
   position: relative;
   overflow: visible;
   justify-content: flex-start;
@@ -1038,8 +1042,9 @@ body.filter-reordering * {
 }
 #builder > [data-role="y"] { grid-area: 2 / 1; }
 #stage { grid-area: 2 / 2; }
-/* Below Wrap's leg: 34px below the band, the grid's gap included. */
-#builder > [data-role="row"] { grid-area: 2 / 3; margin-top: 30px; }
+/* Below Wrap's leg, 4px apart as the zones are (the grid's gap): 38px
+   below the band, the grid's gap included. */
+#builder > [data-role="row"] { grid-area: 2 / 3; margin-top: 34px; }
 #builder > [data-role="x"] { grid-area: 3 / 2; }
 
 /* The lock of the continuous axes' ranges (`static/js/axisranges.js`), in
