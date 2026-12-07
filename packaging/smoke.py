@@ -6,7 +6,9 @@ elsewhere (an unzipped release). It checks that the notices and
 ``ddviewer.exe`` are next to the exe, that the two exes share one
 ``_internal``, that no WebView2 Runtime is, that the .NET Standard support files of
 ``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``, and that
-``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, and
+``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, that
+no distribution that the build leaves out (``packaging/excluded_packages.py``)
+is in ``_internal`` or ``licenses``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
 byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
 ``awesome_datatable``'s templates beside them, and the Viewer's static files
@@ -49,6 +51,8 @@ import desktop_check
 import pyarrow as pa
 import pyarrow.parquet as pq
 from awesome_datatable_large import STATIC_DIR
+from bundled_licenses import normalized_name
+from excluded_packages import EXCLUDED
 
 from ddviewer.shared.tasks import (
     DuplicateWriteTask,
@@ -502,6 +506,33 @@ def check_licenses(folder: Path) -> None:
             raise RuntimeError(f"missing or empty: {folder / 'licenses' / pattern}")
 
 
+def check_excluded(folder: Path, excluded: dict[str, tuple[str, ...]] = EXCLUDED) -> None:
+    r"""Fail if a distribution that the build leaves out is in the folder.
+
+    Looks for its top-level modules in ``_internal`` (a folder, or a file such
+    as an extension module), its ``.dist-info`` in ``_internal`` and its
+    folder in ``licenses`` (``<name>-<version>``: ``build.py`` makes one for
+    each distribution that a bundled file comes from, the PYZ's modules too).
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The folder of the exe.
+    excluded : dict of str to tuple of str
+        The distributions by normalized name, and their top-level modules.
+    """
+    internal = folder / "_internal"
+    modules = {module for names in excluded.values() for module in names}
+    found = [p for p in internal.iterdir() if p.name.split(".")[0] in modules]
+    found += [
+        p for p in internal.glob("*.dist-info") if normalized_name(p.name.split("-")[0]) in excluded
+    ]
+    licenses = folder / "licenses"
+    found += [p for p in licenses.iterdir() if normalized_name(p.name.rsplit("-", 1)[0]) in excluded]
+    if found:
+        raise RuntimeError(f"left out of the build but bundled: {', '.join(map(str, sorted(found)))}")
+
+
 def main(argv: list[str]) -> int:
     """Run the check.
 
@@ -520,6 +551,7 @@ def main(argv: list[str]) -> int:
     check_large_table_assets(exe.parent)
     check_viewer_assets(exe.parent)
     check_licenses(exe.parent)
+    check_excluded(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:
         data = Path(tmp) / "data.parquet"
         pq.write_table(pa.table({"x": [1.0, None, 3.0], "g": ["a", "b", None]}), data)

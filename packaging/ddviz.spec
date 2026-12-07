@@ -4,15 +4,19 @@
 # DLLs and data are there once. Each exe has its own Python modules (its PYZ).
 # config/, the notices and the licenses are copied next to the exes by build.py.
 import json
+import runpy
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 root = Path(SPECPATH).parent
 src = root / "src"
-# The modules left out of both exes. One list for both: the shared _internal
-# would still get a module that one Analysis leaves out and the other bundles.
-EXCLUDES = []
+# The modules left out of both exes (packaging/excluded_packages.py, which
+# smoke.py checks the built folder with). One list for both: the shared
+# _internal would still get a module that one Analysis leaves out and the
+# other bundles. Read by path: putting packaging/ on sys.path would let its
+# scripts shadow the modules that the Analyses look for.
+EXCLUDES = runpy.run_path(str(root / "packaging" / "excluded_packages.py"))["EXCLUDES"]
 # What the windows and the large tables of both exes need in _internal. The
 # .NET Standard 2.0 support files for .NET Framework 4.6.1-4.7.0 go next to
 # pythonnet's Python.Runtime.dll, which loads them from its own folder: without

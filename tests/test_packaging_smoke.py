@@ -332,6 +332,71 @@ def test_check_viewer_assets_fails_without_sources(smoke: ModuleType, tmp_path: 
         smoke.check_viewer_assets(tmp_path, tmp_path / "nothing")
 
 
+# --- the distributions left out
+
+_EXCLUDED = {"charset-normalizer": ("charset_normalizer",), "pytest": ("_pytest", "py", "pytest")}
+
+
+@pytest.fixture
+def kept(tmp_path: Path) -> Path:
+    """Make a distribution folder with only kept packages, some named like the excluded ones."""
+    folder = tmp_path / "ddviz"
+    for name in ("_internal/pyarrow", "_internal/numpy-2.5.4.dist-info", "licenses/pyarrow-26.0.0", "licenses/python-3.13.13"):
+        (folder / name).mkdir(parents=True)
+    (folder / "_internal" / "pyexpat.pyd").write_bytes(b"MZ")
+    return folder
+
+
+def test_check_excluded_passes_on_kept_packages_named_like_excluded_ones(smoke: ModuleType, kept: Path) -> None:
+    """pyarrow, pyexpat and python begin with py, a module of pytest's, and pass."""
+    smoke.check_excluded(kept, _EXCLUDED)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "_internal/charset_normalizer",
+        "_internal/charset_normalizer-3.5.2.dist-info",
+        "licenses/charset-normalizer-3.5.2",
+        "_internal/_pytest",
+        "licenses/pytest-9.1.1",
+    ],
+)
+def test_check_excluded_fails_on_a_folder_of_an_excluded_distribution(
+    smoke: ModuleType, kept: Path, name: str
+) -> None:
+    """A module's folder, a dist-info or a licenses folder of an excluded distribution fails, naming it."""
+    (kept / name).mkdir()
+    with pytest.raises(RuntimeError, match=Path(name).name):
+        smoke.check_excluded(kept, _EXCLUDED)
+
+
+def test_check_excluded_fails_on_an_extension_module_of_an_excluded_distribution(
+    smoke: ModuleType, kept: Path
+) -> None:
+    """A module as a file in _internal, an extension module, fails too."""
+    (kept / "_internal" / "py.cp313-win_amd64.pyd").write_bytes(b"MZ")
+    with pytest.raises(RuntimeError, match=r"py\.cp313-win_amd64\.pyd"):
+        smoke.check_excluded(kept, _EXCLUDED)
+
+
+def test_check_excluded_names_every_bundled_one(smoke: ModuleType, kept: Path) -> None:
+    """All the bundled ones are named, not only the first."""
+    for name in ("_internal/pytest", "licenses/charset-normalizer-3.5.2"):
+        (kept / name).mkdir()
+    with pytest.raises(RuntimeError) as error:
+        smoke.check_excluded(kept, _EXCLUDED)
+    assert str(kept / "_internal" / "pytest") in str(error.value)
+    assert str(kept / "licenses" / "charset-normalizer-3.5.2") in str(error.value)
+
+
+def test_check_excluded_checks_the_shared_list_by_default(smoke: ModuleType, kept: Path) -> None:
+    """Without a list, it checks packaging/excluded_packages.py's, which has requests."""
+    (kept / "licenses" / "requests-2.34.2").mkdir()
+    with pytest.raises(RuntimeError, match="requests"):
+        smoke.check_excluded(kept)
+
+
 # --- running the exe's check
 
 
