@@ -94,7 +94,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ## 配布（2026-12-06 ユーザー判断。5-3）
 
 - 同じ配布フォルダ（同じ zip）に 2 つ目の exe を並べる：`ddviz-<版>-win-x64.zip` の `ddviz\` に、`ddviz.exe` と `ddviewer.exe` を並べる。
-- ビルドの方法（`_internal` を共有するかなど）と、CI・`release.yml` は 5-3 で決める。
+- ビルドの方法、CI と `release.yml`：[ddviz 仕様](spec.md) の「リリースの exe」の「2 つの exe」（1 つの `COLLECT` で `_internal` を共有する）と、`packaging/smoke.py` の確かめ（同じ節の「確かめ方」）。`release.yml` は zip の名前と元のフォルダが変わらないので、手順を変えていない（2026-12-07。Issue #552）。
 - 版は ddviz と同じ（[ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」）。
 
 ## .parquet との関連付け（2026-12-06 ユーザー判断。5-4）

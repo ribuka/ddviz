@@ -847,9 +847,9 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 
 #### リリースの exe（2026-11-02 決定。Issue #71。計測は「CI での exe のビルド」）
 
-- リリースには、配布フォルダ（`dist\ddviz`）の zip `ddviz-<版>-win-x64.zip` を 1 つ添付する。中の一番上は `ddviz\` のフォルダ。zip は Windows の `tar -a`（`%SystemRoot%\System32\tar.exe`。Git の GNU tar ではない）で作る。GitHub Releases の添付は 1 ファイル 2 GiB までなので、分けない。
+- リリースには、配布フォルダ（`dist\ddviz`）の zip `ddviz-<版>-win-x64.zip` を 1 つ添付する。中の一番上は `ddviz\` のフォルダで、その直下に `ddviz.exe` と Viewer の `ddviewer.exe` が並ぶ（下の「2 つの exe」）。zip は Windows の `tar -a`（`%SystemRoot%\System32\tar.exe`。Git の GNU tar ではない）で作る。GitHub Releases の添付は 1 ファイル 2 GiB までなので、分けない。
 - ワークフローは 2 つに分ける。
-  - `.github/workflows/exe.yml`：windows-latest で `packaging/build.py` を動かし、`packaging/smoke.py` で確かめ、zip を run の artifact（1 日で消える。圧縮し直さない `compression-level: 0`）に置く。権限は読み取りだけ。`workflow_call`（`ref` を受け取り、zip の名前を返す）で `release.yml` から呼ぶほか、`packaging/**`・`src/ddviz/__main__.py`・`src/ddviz/desktop/**`・`src/ddcommon/desktop/**`・`exe.yml`・`release.yml` を変えたプルリクエストでも動かし、リリースの前にビルドが壊れていないことを見る。起動の処理（同梱 DLL の解除や pywebview の読み込み）を変えたときも exe で確かめるため、`src` の 2 つを足した（2026-11-15。Issue #207）。起動の処理の一部（同梱 DLL の解除、メッセージボックス、スプラッシュ、ログ、WebView2 の確認）が `ddcommon.desktop` に移ったので、`src/ddcommon/desktop/**` を足した。`src/ddviz/desktop/**` も残す（2026-12-07。Issue #549）。
+  - `.github/workflows/exe.yml`：windows-latest で `packaging/build.py` を動かし、`packaging/smoke.py` で確かめ、zip を run の artifact（1 日で消える。圧縮し直さない `compression-level: 0`）に置く。権限は読み取りだけ。`workflow_call`（`ref` を受け取り、zip の名前を返す）で `release.yml` から呼ぶほか、`packaging/**`・`src/ddviz/__main__.py`・`src/ddviewer/__main__.py`・`src/ddviz/desktop/**`・`src/ddcommon/desktop/**`・`exe.yml`・`release.yml` を変えたプルリクエストでも動かし、リリースの前にビルドが壊れていないことを見る。起動の処理（同梱 DLL の解除や pywebview の読み込み）を変えたときも exe で確かめるため、`src` の 2 つを足した（2026-11-15。Issue #207）。起動の処理の一部（同梱 DLL の解除、メッセージボックス、スプラッシュ、ログ、WebView2 の確認）が `ddcommon.desktop` に移ったので、`src/ddcommon/desktop/**` を足した。`src/ddviz/desktop/**` も残す（2026-12-07。Issue #549）。`ddviewer.exe` の入口を変えたときも exe で確かめるため、`src/ddviewer/__main__.py` を足した（2026-12-07。Issue #552）。
   - `.github/workflows/release.yml`：3 つのジョブを順に動かす（2026-11-14 決定。Issue #190）。
     1. `tag`（ubuntu-latest、`contents: write`）：`VERSION` を確かめ、タグ `v<VERSION>` が無ければ対象のコミットに付けて push する。あるタグは動かさないので、再試行でも同じコミットをビルドする。続いて `packaging/release.py state` でリリースの状態（`none`・`draft`・`published`）を読み、ビルドするかを決める。
     2. `exe`：`exe.yml` にタグを渡してビルドとスモークテストをする。
@@ -861,12 +861,21 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
   - 残すもの：`src/`、`config/`、`packaging/`、`scripts/`、`pyproject.toml`、`uv.lock`、`.python-version`、`VERSION`、`README.md`、`docs/install.md`、`docs/build.md`、`docs/shared-install.md`、`.gitignore`。理由：ソースのアーカイブを展開して `scripts\build.bat`（`uv run --group build packaging/build.py`）で exe を作れるようにする。`docs/install.md`・`docs/build.md`・`docs/shared-install.md` は README が参照する、使う人向けの手順（`.gitattributes` で外していないので、そのまま入る）。`docs/spec.md`（設計の決定と理由）と `docs/benchmarks/`（開発中の計測の記録）は開発者向けで、使う人には要らない（flat-pca は `docs/` を残すが、ddviz では外す）。
 - 2 つのリリースの実行が重ならないよう、`release.yml` に `concurrency: release`（取り消さない）を付ける。
 - 確かめ方（`packaging/smoke.py`）：小さな Parquet を書き、`ddviz.exe --worker` に nonnull のタスクを渡して、`ready` から `done` までのメッセージと結果の件数を確かめる。polars と pyarrow を exe の中で動かす。窓は開かない（CI の runner に画面が無い）。`uv run packaging/smoke.py <exe>` で、展開した zip の exe も確かめられる。
+  - 配布フォルダの形と `ddviewer.exe`（2026-12-07。Issue #552）：`check_layout` が、`ddviz.exe` の隣に `ddviewer.exe` があること（無ければ `missing: <パス>`）と、`_internal` で始まるフォルダが `_internal` の 1 つだけであること（`_internal` が無いか、ほかにあれば `not one _internal in ...`）を確かめる。worker のタスクの後、引数なしの `ddviewer.exe` を、環境変数 `PYINSTALLER_SUPPRESS_SPLASH_SCREEN=1` を足して 60 秒の制限で動かし（`check_viewer`）、終了コード 1（`ddviewer.__main__` の「まだ実装していません」）で終わることを確かめる。時間切れとほかの終了コードは失敗。これで、ブートローダーが共有の `_internal` から Python を起動し、`ddviewer.__main__` まで動くことを確かめる。ブートローダーやインポートの失敗は、ほかの終了コード（`-1` や `0xC0000135` など）か時間切れになる。窓の無い exe なので、標準エラーの文は確かめに使わない。Viewer の中身（#551。#532 の 5-2）が入ったら、`ddviewer.exe --worker` のタスクの確かめに置き換える。単体テストは `tests/test_packaging_smoke.py`（`ddviewer.exe` が無い、`_internal` 以外の `_internal*` がある、`_internal` が無い、終了コードが違う、時間切れのそれぞれで失敗する）。
   - 続いて、印を付けた DLL の解除と .NET の読み込みを確かめる（2026-11-15。Issue #207。`packaging/desktop_check.py`・`packaging/zone_mark.py`）。配布フォルダを、リポジトリの `tmp\exe-smoke\` の下に実行ごとに作るフォルダへコピーし（元の `dist\ddviz` は変えない）、コピーの `_internal` の DLL すべて（今は 130 個。.NET Standard の互換用の 96 個を含む。2026-12-03。`Python.Runtime.dll`・`Microsoft.Web.WebView2.Core.dll`・`Microsoft.Web.WebView2.WinForms.dll` が無ければ失敗）に `[ZoneTransfer]\r\nZoneId=3\r\n` の `Zone.Identifier` を書いて読み戻し、コピーの `ddviz.exe --check-desktop-runtime` を 120 秒の制限で動かす。終了コード 0 と、標準出力が `{"type":"desktop_runtime_ok"}` の 1 行だけであることを確かめ、印がすべて消え、DLL の SHA-256 が印を付ける前と同じことを確かめ、印の無い状態でもう一度動かす。印を付けられない・時間切れ（`subprocess.run` が子を kill する）・非ゼロ・成功の行が無いときは失敗。最後に、その実行のフォルダだけを消す。単体テストは `tests/test_packaging_smoke.py`（`subprocess.run` を差し替える）。
   - `--check-desktop-runtime`（`src/ddviz/desktop/runtime_check.py`。`--help` に出さない。パスや `--recursive`・`--port` と併用すると argparse のエラー）は、通常の起動と同じ解除をしてから `webview.platforms.winforms`、`webview.platforms.edgechromium` の順に import し、.NET の AppDomain に `Microsoft.Web.WebView2.Core` と `Microsoft.Web.WebView2.WinForms` のアセンブリが読み込まれたことを確かめる。窓・UI サーバー・worker・実行中の目印・単一起動の確認は使わない。失敗は標準エラーにパスと例外を出して終了コード 1 で、メッセージボックスは出さない（CI が待たない）。
   - この確かめが保証するのは、手で印を付けた同梱 DLL を exe が解除することと、実際の exe の中で pythonnet と WebView2 の SDK が読み込めることまで。ブラウザでの zip のダウンロード、Explorer による印の引き継ぎ、WebView2 の窓の生成と画面の表示は含まない。
 - zip には WebView2 の固定版ランタイムを入れない（2026-11-02 ユーザー判断。Issue #84）。配布でのオフラインの共有サーバー（WebView2 の無い Server 2016）への対応を、必須の要件から外す。理由：固定版の再配布には、下の 4 つの条件が付く。固定版が要るのは WebView2 の無い Server 2016 だけで、Windows 11 と更新の当たった Windows 10 には Evergreen 版が最初から入っている。Server 2016 では、その組織の管理者が Microsoft のページで条件に同意して固定版を取り、exe の横に置けば済む（手順は `docs/shared-install.md`）。ddviz の開発者は Microsoft のランタイムを再配布しない。zip も小さくなる。それまでの案は、初回起動時の同意画面で同意を取ることだった（通知だけでは「同意させる」として弱い）が、同梱をやめたので要らない。
-- `packaging/build.py` は、最初に `dist\ddviz` の各ファイルを書き込みで開けるか試し（`busy_files`）、開けないファイルがあれば PyInstaller を動かさず、そのファイル名と「`ddviz.exe` を閉じて」を出して終了コード 1 で終える（2026-11-14 決定）。理由：`dist\ddviz` の exe を開いたままビルドすると、PyInstaller の `--clean` が、解析とビルドを全部終えた後に古い DLL（`ClrLoader.dll` など）を消せず `PermissionError` で落ち、待った時間が無駄になった。フォルダの rename は確かめに使えない：実行中の exe のあるフォルダでも rename は通った（2026-11-14、Windows 11 Pro 26200）。確かめたこと（同日）：`dist\ddviz\ddviz.exe --worker` を動かしている間、820 個のファイルのうち 26 個（`.pyd` など）が開けず、確かめは 0.06 秒、`build.py` は 0.19 秒で終了コード 1 で終わった。終わった後は 0 個。窓を開いた `ddviz.exe`（本体と worker の 5 プロセス）では 36 個。テストは `tests/test_packaging_build.py`。
+- `packaging/build.py` は、最初に `dist\ddviz` の各ファイルを書き込みで開けるか試し（`busy_files`）、開けないファイルがあれば PyInstaller を動かさず、そのファイル名と「`ddviz.exe` と `ddviewer.exe` を閉じて」（`close ddviz.exe and ddviewer.exe and build again`。どちらの exe も `_internal` を開いたままにする。2026-12-07。Issue #552）を出して終了コード 1 で終える（2026-11-14 決定）。理由：`dist\ddviz` の exe を開いたままビルドすると、PyInstaller の `--clean` が、解析とビルドを全部終えた後に古い DLL（`ClrLoader.dll` など）を消せず `PermissionError` で落ち、待った時間が無駄になった。フォルダの rename は確かめに使えない：実行中の exe のあるフォルダでも rename は通った（2026-11-14、Windows 11 Pro 26200）。確かめたこと（同日）：`dist\ddviz\ddviz.exe --worker` を動かしている間、820 個のファイルのうち 26 個（`.pyd` など）が開けず、確かめは 0.06 秒、`build.py` は 0.19 秒で終了コード 1 で終わった。終わった後は 0 個。窓を開いた `ddviz.exe`（本体と worker の 5 プロセス）では 36 個。テストは `tests/test_packaging_build.py`。
 - `packaging/build.py` は、ネットから何も取らない（Microsoft のダウンロードの URL もリポジトリから無くなった）。PyInstaller の後に、`config\` と次の 4 つのファイルを `ddviz.exe` と同じ階層へバイト列のままコピーし、同梱した他者のパッケージと Python 本体のライセンスを `licenses\` に集める（下の「同梱したライセンスの収集」）。4 つとも UTF-8（BOM なし）、改行は CRLF（`.gitattributes` の `packaging/*.txt text eol=crlf`）。理由：Server 2016 のメモ帳は LF だけの改行を正しく表示しない（1809 で対応）。`packaging/smoke.py` は、4 つが空でなくあることと、`webview2\` が無いこと、`packaging/netfx` の DLL がすべて `_internal\pythonnet\runtime\` にバイト列のまま入っていること（「.NET Framework 4.6.2 への対応」）、`licenses\` に pyarrow の `NOTICE.txt` と Python の `LICENSE.txt` が空でなくあること（`check_licenses`）も確かめる。
+- 2 つの exe（2026-12-07 決定・実装。Issue #552。計測は「CI での exe のビルド」の「2 つの exe にしたとき」）：
+  - `packaging/ddviz.spec` 1 つに、ddviz と Viewer の 2 つの `Analysis`・2 つの `PYZ`・2 つの `EXE` を書き、1 つの `COLLECT`（名前は `ddviz`）に両方の exe と両方の `binaries`・`datas`・スプラッシュの `binaries` を渡す。2 つの exe は 1 つの `_internal`（Python の DLL、拡張モジュール、ライブラリの DLL とデータ）を共有する（方式 A）。Python のモジュール（PYZ）は exe ごとに持つ（PyInstaller の onedir は PYZ を exe に入れる）。
+  - 理由：同じ配布フォルダ・同じ zip に並べる（ユーザー判断。[Viewer の仕様](viewer-spec.md) の「配布」）とき、A なら zip は `ddviewer.exe` の分しか増えない。代案の B（`contents_directory="_internal-ddviewer"` の別の onedir を写す）は、実行環境とライブラリを重ねて持ち、zip がほぼ倍になりうる。A が動いたので B にしなかった。
+  - A で確かめたこと（2026-12-07、手元の Windows 11 Pro 26200、PyInstaller 6.22.3、`uv run --frozen --group build packaging/build.py`）：(1) `dist\ddviz\` に `_internal` が 1 つだけあり、直下に `ddviz.exe` と `ddviewer.exe` が並んだ。(2) `uv run --frozen packaging/smoke.py` が、今までの確かめ（`ddviz.exe --worker` のタスク、130 個の DLL の印の解除と `--check-desktop-runtime`）と `ddviewer.exe` の確かめを含めて終了コード 0 で通った。(3) 引数なしの `ddviewer.exe` は、スプラッシュを抑えても抑えなくても終了コード 1 で終わった。(4) 2 つの exe の中の CArchive に、それぞれ自分のスプラッシュの資源（`Splash-00.res` と `Splash-01.res`）があり、文が `Starting ddviz…` と `Starting ddviewer…` だった。1 つの `COLLECT` に 2 つの `Splash` を入れても、ビルドは警告もエラーも出さなかった。
+  - `ddviewer.exe` の作り：`Analysis` の入口は `src/ddviewer/__main__.py`、`pathex` は ddviz と同じ `src`。`hiddenimports` と `datas` は、今の入口（`ddviewer.__main__` だけ）には要らないので足さない（Viewer の中身を足す #551 が足す）。`EXE(name="ddviewer", console=False, upx=False)`。アイコンは ddviz と同じ `src/ddviz/static/ddviz.ico`（Viewer のアイコンは作っていない。同じフォルダで見分けにくいのは受け入れる）。
+  - `excludes`：spec の 1 つの定数 `EXCLUDES`（今は空）を 2 つの `Analysis` に渡す。理由：共有の `_internal` に入るものを片方の `Analysis` だけで外しても、もう片方が入れてしまう。
+  - スプラッシュ：ddviz と同じ画像（`build\splash.png`）と見た目で、文だけ `Starting ddviewer…`（末尾は U+2026）。今の `ddviewer.__main__` はスプラッシュを閉じないが、すぐ終わるのでプロセスの終了で消える。
+  - `build\bundled-files.json`（ライセンスの収集が読む）は、2 つの `Analysis` の同梱するファイルの和にする（2026-12-07 のビルドで 2,947 個。PyInstaller の 2 つの `Analysis` の結果（`build\ddviz\Analysis-00.toc`・`Analysis-01.toc`）を比べると、Viewer の `Analysis` だけが同梱するファイルは `src/ddviewer/__main__.py` の 1 つで、ほかはすべて ddviz の `Analysis` も同梱していた）。
 - awesome-datatable の大規模用の部品（2026-12-07 決定・実装。Issue #543。「awesome-datatable の大規模用の部品」）：
   - `packaging/ddviz.spec` の `datas` に、`collect_data_files` で `awesome_datatable_large` と `awesome_datatable` の `.py` 以外のファイル（`awesome_datatable_large/static/` の `large_table.js`・`large_table.css`・`column_index.js`、`awesome_datatable/static/`・`awesome_datatable/templates/`）を入れる。置き場所は PyInstaller の既定の `_internal\<パッケージ名>\...` で、`STATIC_DIR`（`__init__.py` の隣の `static`）が exe でもそのまま指す。`awesome_datatable` の分も入れる理由：`reader` が `awesome_datatable` を import するので、その静的ファイルとテンプレートが無いことで将来落ちる経路を作らない（使わない分だけ zip が数十 KB 大きくなるのは受け入れる）。
   - `hiddenimports` に `awesome_datatable_large` と `awesome_datatable_large.reader` を入れる。理由：子のタスクは関数の中で `reader` を import する（`polars_helpers` と同じ扱い）。どこからも import されないうちから入れ、exe に入ることとライセンスの扱いを先に確かめる。`reader` が読む `awesome_datatable` と `jinja2`・`markupsafe` も入る。
@@ -3731,6 +3740,34 @@ B の細かい集約（全体図の集約に足す分。代表行の値は含め
 - 手元（Windows 11 Pro 26200）で、WebView2 を取得済みのときの `packaging/build.py` は 43 秒。
 - artifact の zip を手元に落とし、Windows の `tar -x` で展開して確かめた：`packaging/smoke.py <展開した exe>` が通った。展開した `ddviz.exe` を Parquet ファイルを引数に窓付きで起動し、WebView2 のリモートデバッグ（`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=…`）で見ると、起動から 2.0 秒でページが開き、2.4 秒で列の欄にファイルの列名が出た。WebView2 は展開したフォルダの `webview2\msedgewebview2.exe`（7 プロセス）で動いた。窓を閉じる（`CloseMainWindow`）と終了コード 0 で終わり、展開したフォルダから動くプロセスは残らなかった。
 - リリースへの添付そのもの（`release.yml` の publish のジョブ）は、タグを付けないと動かないため、プルリクエストでは動かさない。v0.1.1 では添付の前のスモークテストで落ちた（Issue #190）。次の版のリリースで確かめる。
+
+2 つの exe にしたとき（2026-12-07。Issue #552。「リリースの exe」の「2 つの exe」）：
+
+手元（Windows 11 Pro 26200、PyInstaller 6.22.3）で、main（4266b2c）と変更の後のそれぞれで `uv run --frozen --group build packaging/build.py` を 1 回ずつ動かし、zip は Windows の `tar -a`（CI の Zip と同じ）で作った。大きさとファイル数はビルドで決まる値で、閾値には使わない。
+
+| | 前（main。`ddviz.exe` だけ） | 後（`ddviz.exe` と `ddviewer.exe`） | 差 |
+| --- | --- | --- | --- |
+| zip の大きさ | 117,930,783 バイト | 119,505,324 バイト | +1,574,541 バイト（+1.3%） |
+| `dist\ddviz` のファイル数 | 1,062 | 1,063 | +1（`ddviewer.exe`） |
+| `dist\ddviz` の大きさ（展開後） | 335,969,328 バイト | 337,694,832 バイト | +1,725,504 バイト |
+| `ddviewer.exe` の大きさ | — | 1,725,504 バイト | |
+| `packaging/build.py` の時間 | 38 秒 | 32 秒 | |
+
+- 展開後の増えた分は `ddviewer.exe` の大きさと同じで、`_internal` は変わらない（共有した）。`ddviewer.exe` の中身は、ブートローダー、Viewer の PYZ（今は起動と `ddviewer.__main__` に要る標準ライブラリのモジュール 112 個。`build\ddviz\PYZ-01.toc`）とスプラッシュの資源。
+- ビルドの時間は 1 回ずつで、前のほうが長いのは、この作業ツリーで初めてのビルドだったため（依存の同期を含む）と見ている。2 つ目の `Analysis` で目立って長くはならなかった。
+
+CI の Exe ジョブ（windows-latest）。基準は、この PR（#554）を作った時点の main で最後に Exe ジョブが動いた run（PR #550 の head 08c89d0。main の 4266b2c と同じ中身）：
+
+| step | 前（run 47742989290） | 後（run 47749211826、0abb1c1） |
+| --- | --- | --- |
+| Build | 42 秒 | 37 秒 |
+| Smoke test | 10 秒 | 9 秒（`ddviewer.exe` の確かめを含む） |
+| Zip | 10 秒 | 9 秒 |
+| artifact に上げる | 3 秒 | 3 秒 |
+| ジョブ全体 | 1 分 26 秒 | 1 分 13 秒 |
+
+- 1 回ずつの比べで、差は runner のばらつきの内と見ている（2 つ目の exe で長くはならなかった）。
+- 後の artifact の `ddviz-0.4.0-win-x64.zip` は 120,618,989 バイト・1,108 ファイルで、`tar -tf` で `ddviz/ddviz.exe` と `ddviz/ddviewer.exe` が並び、`_internal` で始まるフォルダは `ddviz/_internal/` だけだった。CI のファイル数と大きさが手元と違うのは、runner の環境で同梱するものが違うため（印を付けた DLL も手元の 130 個に対し、前の run 47742989290 と後の run のどちらも 175 個）。
 
 ### 画像の層の持ち方の比較（2026-10-28）
 

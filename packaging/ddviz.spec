@@ -1,5 +1,8 @@
-# PyInstaller spec of ddviz: a onedir build, run by packaging/build.py.
-# config/, the notices and the licenses are copied next to the exe by build.py.
+# PyInstaller spec of ddviz and the Viewer (ddviewer): one onedir build, run by
+# packaging/build.py. Both exes go next to each other in dist\ddviz and share
+# its _internal (one COLLECT): Python, the extension modules and the libraries'
+# DLLs and data are there once. Each exe has its own Python modules (its PYZ).
+# config/, the notices and the licenses are copied next to the exes by build.py.
 import json
 from pathlib import Path
 
@@ -7,10 +10,14 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 
 root = Path(SPECPATH).parent
 src = root / "src"
+# The modules left out of both exes. One list for both: the shared _internal
+# would still get a module that one Analysis leaves out and the other bundles.
+EXCLUDES = []
 
 a = Analysis(
     [str(src / "ddviz" / "__main__.py")],
     pathex=[str(src)],
+    excludes=EXCLUDES,
     # The package's metadata: the app menu's Version reads it. The .NET
     # Standard 2.0 support files for .NET Framework 4.6.1-4.7.0 go next to
     # pythonnet's Python.Runtime.dll, which loads them from its own folder:
@@ -37,42 +44,82 @@ a = Analysis(
         "awesome_datatable_large.reader",
     ],
 )
-# The source paths of every bundled file, for build.py to find the
+# The Viewer: its own entry point; it needs nothing that its imports do not
+# bring yet.
+viewer = Analysis(
+    [str(src / "ddviewer" / "__main__.py")],
+    pathex=[str(src)],
+    excludes=EXCLUDES,
+)
+# The source paths of every bundled file of both exes, for build.py to find the
 # distributions they come from and copy their licenses
 # (packaging/bundled_licenses.py, BUNDLED_FILES: this fixed path).
 bundled = root / "build" / "bundled-files.json"
 bundled.parent.mkdir(parents=True, exist_ok=True)
-sources = {src for toc in (a.scripts, a.pure, a.binaries, a.datas) for _, src, _ in toc if src}
+sources = {
+    src
+    for analysis in (a, viewer)
+    for toc in (analysis.scripts, analysis.pure, analysis.binaries, analysis.datas)
+    for _, src, _ in toc
+    if src
+}
 bundled.write_text(json.dumps(sorted(sources)), encoding="utf-8")
-pyz = PYZ(a.pure)
-# Shown by the bootloader before Python loads, until the window shows
-# (ddcommon.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100
-# px, that build.py writes at this fixed path before running PyInstaller.
-# The text is in Tk's default font (Segoe UI on Windows): a family with a
-# space would need Tcl braces, as PyInstaller does not quote it. Its origin is
-# its lower left corner; its size is in pixels (negative), like the image's,
-# so that it stays inside at any display scale.
-splash = Splash(
-    str(root / "build" / "splash.png"),
-    binaries=a.binaries,
-    datas=a.datas,
-    text_pos=(24, 62),
-    text_size=-20,
-    text_color="#1f1f1f",
-    text_default="Starting ddviz…",  # an ellipsis, U+2026
-    always_on_top=False,
-)
-exe = EXE(
-    pyz,
-    a.scripts,
-    splash,
-    [],
-    exclude_binaries=True,
+# Made from static/icon.svg by packaging/icon.py. Windows also gives it to
+# the window: pywebview takes the exe's icon when none is passed. The Viewer
+# has the same icon: it has none of its own yet.
+ICON = str(src / "ddviz" / "static" / "ddviz.ico")
+
+
+def splash_of(analysis, text):
+    """Return the splash screen of an exe, with ``text`` on it.
+
+    Shown by the bootloader before Python loads, until the window shows
+    (ddcommon.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x
+    100 px, that build.py writes at this fixed path before running
+    PyInstaller. The text is in Tk's default font (Segoe UI on Windows): a
+    family with a space would need Tcl braces, as PyInstaller does not quote
+    it. Its origin is its lower left corner; its size is in pixels
+    (negative), like the image's, so that it stays inside at any display
+    scale.
+    """
+    return Splash(
+        str(root / "build" / "splash.png"),
+        binaries=analysis.binaries,
+        datas=analysis.datas,
+        text_pos=(24, 62),
+        text_size=-20,
+        text_color="#1f1f1f",
+        text_default=text,
+        always_on_top=False,
+    )
+
+
+def exe_of(analysis, splash, name):
+    """Return the exe ``name`` of an Analysis, its files left to the COLLECT."""
+    return EXE(
+        PYZ(analysis.pure),
+        analysis.scripts,
+        splash,
+        [],
+        exclude_binaries=True,
+        name=name,
+        icon=ICON,
+        console=False,
+        upx=False,
+    )
+
+
+splash = splash_of(a, "Starting ddviz…")  # an ellipsis, U+2026
+viewer_splash = splash_of(viewer, "Starting ddviewer…")
+coll = COLLECT(
+    exe_of(a, splash, "ddviz"),
+    exe_of(viewer, viewer_splash, "ddviewer"),
+    a.binaries,
+    a.datas,
+    splash.binaries,
+    viewer.binaries,
+    viewer.datas,
+    viewer_splash.binaries,
     name="ddviz",
-    # Made from static/icon.svg by packaging/icon.py. Windows also gives it to
-    # the window: pywebview takes the exe's icon when none is passed.
-    icon=str(src / "ddviz" / "static" / "ddviz.ico"),
-    console=False,
     upx=False,
 )
-coll = COLLECT(exe, a.binaries, a.datas, splash.binaries, name="ddviz", upx=False)
