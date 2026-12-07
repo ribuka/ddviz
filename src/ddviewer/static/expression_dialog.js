@@ -5,13 +5,12 @@
  * /api/transforms/expression`); the made column is added at the table's
  * right end.
  */
-import { failureText, refusalText, send } from "/static/transform_send.js";
+import { abortTransform, failureText, makeTransform, refusalText, send } from "/static/transform_send.js";
 
 // How long typing pauses before the expression is checked.
 export const CHECK_WAIT_MS = 300;
 const CHECK_URL = "/api/transforms/expression/check";
 const CREATE_URL = "/api/transforms/expression";
-const CANCEL_URL = "/api/transforms/cancel";
 const PLACEHOLDER = 'pl.col("price") * pl.col("quantity")';
 
 // Returns the offset in `text` of a place `{line, column}` (the line from 1,
@@ -208,32 +207,25 @@ export class ExpressionDialog {
     this.running(true);
     let answer;
     try {
-      answer = await send("POST", CREATE_URL, { expr: expr.value, name: name.value });
-    } catch (error) {
-      answer = { failure: failureText(error) };
+      answer = await makeTransform(CREATE_URL, { expr: expr.value, name: name.value });
     } finally {
       this.creating = false;
       this.busy(false);
       this.running(false);
     }
-    if (answer.status === 200) {
+    if (answer.made) {
       this.close();
-      this.created(answer.data);
+      this.created(answer.made);
       return;
     }
-    const cancelled = answer.status === 409 && answer.data?.detail === "cancelled";
-    this.tell(answer.failure ?? (cancelled ? "Cancelled." : refusalText(answer)), answer.data);
-    create.disabled = !cancelled;
+    this.tell(answer.message, answer.data);
+    create.disabled = !answer.cancelled;
     expr.focus();
   }
 
   // Asks the server to cancel the column being made; returns nothing.
   async abort() {
     this.parts.abort.disabled = true;
-    try {
-      await send("POST", CANCEL_URL);
-    } catch {
-      // The create's own answer tells what happened.
-    }
+    await abortTransform();
   }
 }
