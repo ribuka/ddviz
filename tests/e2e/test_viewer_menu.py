@@ -57,6 +57,8 @@ def menu_page(page: Page, tmp_path: Path) -> Iterator[Page]:
     """Open the table's page of the window with the fake API, the association not written yet; it closes before the server stops."""
     with _serve(tmp_path, desktop=True) as url:
         page.goto(f"{url}/?token={TOKEN}")
+        # The table's own buttons (its columns' menus) are there before the tests look.
+        expect(page.locator(".dt-large-menu-button").first).to_be_attached()
         page.evaluate(FAKE_API, NOT_ASSOCIATED)
         yield page
         page.close()
@@ -64,13 +66,13 @@ def menu_page(page: Page, tmp_path: Path) -> Iterator[Page]:
 
 def _open_menu(page: Page) -> None:
     """Press the menu's button and wait for its items; the state they follow arrives after (``expect`` waits for it)."""
-    page.get_by_role("button", name="Menu").click()
-    expect(page.get_by_role("menu")).to_be_visible()
+    page.get_by_role("button", name="Menu", exact=True).click()
+    expect(page.locator(".viewer-menu-list")).to_be_visible()
 
 
 def _item(page: Page, name: str) -> Locator:
     """Return the menu's item named `name`."""
-    return page.get_by_role("menuitem", name=name)
+    return page.get_by_role("menuitem", name=name, exact=True)
 
 
 def test_the_items_follow_the_state(menu_page: Page) -> None:
@@ -80,7 +82,7 @@ def test_the_items_follow_the_state(menu_page: Page) -> None:
     expect(_item(page, ASSOCIATE)).to_be_enabled()
     expect(_item(page, REMOVE)).to_be_disabled()
     page.keyboard.press("Escape")
-    expect(page.get_by_role("menu")).to_be_hidden()
+    expect(page.locator(".viewer-menu-list")).to_be_hidden()
     page.evaluate("() => { window.fakeApi.state = { ...window.fakeApi.state, can_associate: false, can_remove: true }; }")
     _open_menu(page)
     expect(_item(page, REMOVE)).to_be_enabled()
@@ -104,8 +106,8 @@ def test_associate_calls_the_window_once_and_tells_it(menu_page: Page) -> None:
     page = menu_page
     _open_menu(page)
     _item(page, ASSOCIATE).click()
-    expect(page.get_by_role("menu")).to_be_hidden()
-    dialog = page.get_by_role("dialog")
+    expect(page.locator(".viewer-menu-list")).to_be_hidden()
+    dialog = page.locator(".viewer-menu-dialog")
     expect(dialog).to_have_text(f"{ASSOCIATED}OK")
     assert page.evaluate("() => window.fakeApi.calls") == ["associate"]
     dialog.get_by_role("button", name="OK").click()
@@ -118,7 +120,7 @@ def test_enter_picks_the_focused_item(menu_page: Page) -> None:
     _open_menu(page)
     expect(_item(page, ASSOCIATE)).to_be_focused()
     page.keyboard.press("Enter")
-    expect(page.get_by_role("dialog")).to_be_visible()
+    expect(page.locator(".viewer-menu-dialog")).to_be_visible()
     assert page.evaluate("() => window.fakeApi.calls") == ["associate"]
 
 
@@ -139,7 +141,7 @@ def test_remove_calls_the_window_once_and_tells_it(menu_page: Page) -> None:
     page.evaluate("() => { window.fakeApi.state = { ...window.fakeApi.state, can_associate: false, can_remove: true }; }")
     _open_menu(page)
     _item(page, REMOVE).click()
-    dialog = page.get_by_role("dialog")
+    dialog = page.locator(".viewer-menu-dialog")
     expect(dialog.locator(".viewer-menu-message")).to_have_text("The .parquet association of ddviewer was removed.")
     assert page.evaluate("() => window.fakeApi.calls") == ["dissociate"]
     page.keyboard.press("Escape")
@@ -162,7 +164,7 @@ def test_a_press_outside_closes_the_menu(menu_page: Page) -> None:
     page = menu_page
     _open_menu(page)
     page.locator(".viewer-path").click()
-    expect(page.get_by_role("menu")).to_be_hidden()
+    expect(page.locator(".viewer-menu-list")).to_be_hidden()
     assert page.evaluate("() => window.fakeApi.calls") == []
 
 
@@ -170,8 +172,8 @@ def test_a_browser_has_no_menu(page: Page, tmp_path: Path) -> None:
     """The page served for a browser (``--port``, no window mark) hides the button."""
     with _serve(tmp_path, desktop=False) as url:
         page.goto(f"{url}/?token={TOKEN}")
-        expect(page.locator(".viewer-path")).to_be_visible()
-        expect(page.get_by_role("button", name="Menu")).to_be_hidden()
+        expect(page.locator(".dt-large-menu-button").first).to_be_attached()
+        expect(page.get_by_role("button", name="Menu", exact=True)).to_be_hidden()
         page.close()
 
 
