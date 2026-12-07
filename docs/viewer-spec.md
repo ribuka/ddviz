@@ -322,7 +322,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 確かめたこと（2026-12-07。Issue #560）：
 
-- `tests/ddviewer/compute/test_viewer_join.py`：3 ファイル・行グループ 2 行の元の表と 2 ファイルの結合する表で、1 列（Int32 と Int64）と 2 列のキー、null のキー、一致しない行を含めて、足した列と `_joined` が `pl.concat(...).join(..., how="left", maintain_order="left")` から作った期待値と全行で一致し、作業フォルダが残らないこと。分ける数が 16 の経路は `ddcommon.compute.joinkeys.ONE_BUCKET_ROWS` を 0 にして同じ値になること。行の順の join は、ファイルの数と行グループの切れ目が元の表と違う結合する表で、同じ行の値と一致すること。同じ名前の列、名前の付け方、断り。
+- `tests/ddviewer/compute/test_viewer_join_task.py`：3 ファイル・行グループ 2 行の元の表と 2 ファイルの結合する表で、1 列（Int32 と Int64）と 2 列のキー、null のキー、一致しない行を含めて、足した列と `_joined` が `pl.concat(...).join(..., how="left", maintain_order="left")` から作った期待値と全行で一致し、作業フォルダが残らないこと。分ける数が 16 の経路は `ddcommon.compute.joinkeys.ONE_BUCKET_ROWS` を 0 にして同じ値になること。行の順の join は、ファイルの数と行グループの切れ目が元の表と違う結合する表で、同じ行の値と一致すること。同じ名前の列、名前の付け方、断り。
 - `tests/ddviewer/server/test_viewer_join_api.py`：経路の答え、各断りの文と状態コードと、断った後の `GET /api/transforms`・`GET /api/table/info` が前と同じこと、式の列が join の列を読み、外す順の 409 と 204、取り消し。
 - `tests/ddviewer/server/test_viewer_app.py`：本物の子で、キーと行の順の join を作って外す前後で、開いたパスと結合する表のパスの下のファイルが変わらないこと（上の「元のファイル」）。
 - `tests/e2e/test_viewer_join.py`（`desktop=False` のサーバー）：`Join…` でパスを打って `Load`、キーを選んで `Join` すると表に `_joined` と結合した列と結果の文が出て、`Join…` が無効になり、式の列がその列を読め、重複のフラグの列の候補に出て、`Added columns…` で外すと列が消えて `Join…` がまた有効になること。ダイアログの細かい分岐は `tests/js/test_viewer_join_dialog.py`、`_Api.choose_join` は `tests/ddviewer/desktop/test_viewer_window.py`（偽のダイアログ）。窓の中のボタンからの呼び出しは確かめていない。
