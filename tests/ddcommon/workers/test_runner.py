@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
+from ddcommon.workers import runner
+from ddcommon.workers.jobs import WorkerJob
+from ddcommon.workers.runner import WorkerPool, exit_message, worker_command
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import ConvertTask, task_to_dict
-from ddviz.workers import runner
-from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool, exit_message
 
 TIMEOUT = 60
 
@@ -26,7 +26,11 @@ def pool(tmp_path: Path) -> Iterator[tuple[WorkerPool, queue.Queue]]:
     job = WorkerJob(None)
     with open(tmp_path / "workers.log", "ab") as log:
         started = WorkerPool(
-            tmp_path / "tasks", lambda i, m: events.put((i, m)), job, log
+            tmp_path / "tasks",
+            lambda i, m: events.put((i, m)),
+            job,
+            log,
+            worker_command("ddviz.workers.worker"),
         )
         yield started, events
         started.close()
@@ -209,3 +213,16 @@ def test_a_worker_is_started_without_the_splash(
     (kwargs,) = started
     assert kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
     assert kwargs["env"]["DDVIZ_TEST_KEPT"] == "yes"
+
+
+def test_a_worker_runs_the_app_module_or_the_exe_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Outside the exe a worker runs the module the app names; the exe starts itself with ``--worker``."""
+    assert worker_command("app.workers.worker") == [
+        sys.executable,
+        "-m",
+        "app.workers.worker",
+    ]
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert worker_command("app.workers.worker") == [sys.executable, "--worker"]

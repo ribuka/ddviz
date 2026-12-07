@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ddviz.shared.natural import natural_key
+from ddcommon.shared.natural import natural_key
 
 
 def test_numbers_compare_by_value() -> None:

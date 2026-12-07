@@ -1,4 +1,4 @@
-"""Boundaries between the packages of ddviz and between its processes."""
+"""Boundaries between the packages (ddcommon, ddviz, ddviewer), their subpackages and the processes."""
 
 from __future__ import annotations
 
@@ -10,9 +10,17 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-PACKAGE = SRC / "ddviz"
 
-# The ddviz packages each package may import, besides itself.
+# The packages each package may import: the shared one, ddcommon, imports
+# neither app, and the apps import ddcommon but not each other.
+PACKAGES = {
+    "ddcommon": {"ddcommon"},
+    "ddviz": {"ddcommon", "ddviz"},
+    "ddviewer": {"ddcommon", "ddviewer"},
+}
+# The subpackages each subpackage may import, besides itself; the same rule
+# holds within a package and across them (`ddviz.server` may import
+# `ddcommon.workers`, `ddviz.desktop` only `ddcommon.desktop`).
 ALLOWED = {
     "shared": set(),
     "compute": {"shared"},
@@ -20,8 +28,8 @@ ALLOWED = {
     "server": {"shared", "workers"},
     "desktop": set(),
 }
-# Modules that may import more than their package: the worker's entry point
-# imports the tasks once the worker has started.
+# Modules that may import more subpackages of their own package: the worker's
+# entry point imports the tasks once the worker has started.
 EXCEPTIONS = {"ddviz.workers.worker": {"compute"}}
 # The awesome-datatable modules (and the modules under them) a package must not
 # import. The reading side and awesome_datatable import polars, which the UI
@@ -31,16 +39,12 @@ FORBIDDEN_IN_COMPUTE = ("awesome_datatable",)
 
 
 def _modules() -> list[tuple[str, Path]]:
-    """Return the name and file of every module in the packages of `ALLOWED`, subpackages too."""
+    """Return the name and file of every module in the subpackages of `ALLOWED` of each package, theirs too."""
     return [
-        (
-            ".".join(
-                ("ddviz", *p.relative_to(PACKAGE).with_suffix("").parts)
-            ).removesuffix(".__init__"),
-            p,
-        )
-        for package in ALLOWED
-        for p in sorted((PACKAGE / package).rglob("*.py"))
+        (".".join(p.relative_to(SRC).with_suffix("").parts).removesuffix(".__init__"), p)
+        for package in PACKAGES
+        for subpackage in ALLOWED
+        for p in sorted((SRC / package / subpackage).rglob("*.py"))
     ]
 
 
@@ -59,22 +63,48 @@ def _imported_modules(source: str) -> set[str]:
     return found
 
 
-def _imported_packages(path: Path) -> set[str]:
-    """Return the ddviz packages a module imports, also inside functions."""
-    return {
-        parts[1]
-        for name in _imported_modules(path.read_text(encoding="utf-8"))
-        if (parts := name.split("."))[0] == "ddviz" and len(parts) > 1
-    }
+def _import_violations(module: str, source: str) -> set[str]:
+    """Return what the source of a module imports from a package or subpackage it must not.
+
+    Parameters
+    ----------
+    module : str
+        The module's name, ``<package>.<subpackage>...``.
+    source : str
+        Its source.
+
+    Returns
+    -------
+    set of str
+        The imported ``<package>.<subpackage>`` (or ``<package>``) that break
+        `PACKAGES` or `ALLOWED`.
+    """
+    package, subpackage = module.split(".")[:2]
+    found = set()
+    for name in _imported_modules(source):
+        parts = name.split(".")
+        if parts[0] not in PACKAGES:
+            continue
+        if parts[0] not in PACKAGES[package]:
+            found.add(".".join(parts[:2]))
+            continue
+        if len(parts) == 1:
+            continue
+        allowed = {subpackage} | ALLOWED[subpackage]
+        if parts[0] == package:
+            allowed |= EXCEPTIONS.get(module, set())
+        if parts[1] not in allowed:
+            found.add(".".join(parts[:2]))
+    return found
 
 
 def _forbidden_imports(package: str, source: str) -> set[str]:
-    """Return the awesome-datatable modules a source of a ddviz package must not import.
+    """Return the awesome-datatable modules a source of a subpackage must not import.
 
     Only the child process (`compute`) reads tables with polars, so only it
     may import the reading side of the large table,
     ``awesome_datatable_large.reader``. No package imports ``awesome_datatable``
-    itself: ddviz uses it only through ``awesome_datatable_large``.
+    itself: the apps use it only through ``awesome_datatable_large``.
     """
     forbidden = FORBIDDEN_IN_COMPUTE if package == "compute" else FORBIDDEN_IN_UI
     return {
@@ -88,10 +118,32 @@ def _forbidden_imports(package: str, source: str) -> set[str]:
     ("module", "path"), [pytest.param(m, p, id=m) for m, p in _modules()]
 )
 def test_package_imports_only_lower_layers(module: str, path: Path) -> None:
-    """A module imports only its own package and the ones below it."""
-    package = module.split(".")[1]
-    allowed = {package} | ALLOWED[package] | EXCEPTIONS.get(module, set())
-    assert _imported_packages(path) <= allowed
+    """A module imports only the packages and subpackages its own may import."""
+    assert _import_violations(module, path.read_text(encoding="utf-8")) == set()
+
+
+@pytest.mark.parametrize(
+    ("module", "source", "violates"),
+    [
+        ("ddcommon.desktop.x", "from ddviz.desktop.window import X", True),
+        ("ddcommon.shared.x", "import ddviewer.shared.x", True),
+        ("ddcommon.shared.x", "import ddviz", True),
+        ("ddviz.server.x", "from ddviewer.server import x", True),
+        ("ddviewer.server.x", "import ddviz.server.app", True),
+        ("ddviz.desktop.x", "from ddcommon.server.auth import TokenAuth", True),
+        ("ddcommon.workers.x", "def f():\n    from ddviz.server import app", True),
+        ("ddviz.shared.x", "from ddviz.server.app import COOKIE", True),
+        ("ddviz.workers.worker", "from ddcommon.compute import x", True),
+        ("ddviz.server.x", "from ddcommon.workers.runner import WorkerPool", False),
+        ("ddviz.compute.x", "from ddcommon.shared.natural import natural_key", False),
+        ("ddviz.workers.worker", "from ddviz.compute.tasks import run", False),
+        ("ddviz.desktop.x", "from ddcommon.desktop import messages", False),
+        ("ddviewer.server.x", "from ddcommon.server.auth import TokenAuth", False),
+    ],
+)
+def test_import_violations(module: str, source: str, violates: bool) -> None:
+    """The check finds an import across the packages or subpackages against the rules, and only those."""
+    assert bool(_import_violations(module, source)) is violates
 
 
 @pytest.mark.parametrize(
@@ -100,7 +152,7 @@ def test_package_imports_only_lower_layers(module: str, path: Path) -> None:
 def test_package_imports_only_allowed_awesome_datatable_modules(
     module: str, path: Path
 ) -> None:
-    """Only `compute` imports the reading side of the large table, and no package awesome_datatable."""
+    """Only `compute` imports the reading side of the large table, and no subpackage awesome_datatable."""
     package = module.split(".")[1]
     assert _forbidden_imports(package, path.read_text(encoding="utf-8")) == set()
 
@@ -143,10 +195,12 @@ def test_forbidden_imports(package: str, source: str, violates: bool) -> None:
 def test_ui_process_does_not_import_polars() -> None:
     """Every module of the UI process imports without polars, in a fresh interpreter.
 
-    The large table's package is in the list before the UI process uses it.
+    The modules outside `compute` of every package, and the apps' entry
+    points. The large table's package is in the list before the UI process
+    uses it.
     """
-    modules = [m for m, _ in _modules() if not m.startswith("ddviz.compute")]
-    modules += ["ddviz.__main__", "awesome_datatable_large"]
+    modules = [m for m, _ in _modules() if m.split(".")[1] != "compute"]
+    modules += ["ddviz.__main__", "ddviewer.__main__", "awesome_datatable_large"]
     code = (
         "import importlib, sys\n"
         f"for m in {modules!r}:\n"

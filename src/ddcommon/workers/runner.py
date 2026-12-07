@@ -12,22 +12,27 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.system_memory import physical_memory
+from ddcommon.workers.jobs import WorkerJob
+from ddcommon.workers.system_memory import physical_memory
 
 OnEvent = Callable[[int, dict], None]
 
 _CREATE_NO_WINDOW = 0x08000000
 # With this variable, the exe's bootloader shows no splash screen
-# (ddviz.desktop.splash).
+# (ddcommon.desktop.splash).
 _NO_SPLASH = {"PYINSTALLER_SUPPRESS_SPLASH_SCREEN": "1"}
 # Exit code of a fail-fast abort on Windows (STATUS_STACK_BUFFER_OVERRUN):
 # polars (Rust) ends so when an allocation fails, as past the job's memory cap.
 _FAIL_FAST = 0xC0000409
 
 
-def worker_command() -> list[str]:
+def worker_command(module: str) -> list[str]:
     """Return the command that starts a worker: the exe itself when frozen.
+
+    Parameters
+    ----------
+    module : str
+        The app's worker entry point, run with ``-m`` outside the exe.
 
     Returns
     -------
@@ -36,7 +41,7 @@ def worker_command() -> list[str]:
     """
     if getattr(sys, "frozen", False):
         return [sys.executable, "--worker"]
-    return [sys.executable, "-m", "ddviz.workers.worker"]
+    return [sys.executable, "-m", module]
 
 
 def exit_message(code: int, memory_limit: int | None) -> str:
@@ -110,8 +115,8 @@ class WorkerPool:
         Job the workers join.
     log : file object
         Where the workers' stderr goes.
-    command : list of str, optional
-        Command starting a worker; `worker_command` by default.
+    command : list of str
+        Command starting a worker (`worker_command`).
     """
 
     def __init__(
@@ -120,13 +125,13 @@ class WorkerPool:
         on_event: OnEvent,
         job: WorkerJob,
         log: IO[bytes],
-        command: list[str] | None = None,
+        command: list[str],
     ) -> None:
         self._root = root
         self._on_event = on_event
         self._job = job
         self._log = log
-        self._command = command or worker_command()
+        self._command = command
         self._lock = threading.Lock()
         self._next_id = 0
         self._running: _Running | None = None

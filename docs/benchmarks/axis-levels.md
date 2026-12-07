@@ -431,7 +431,7 @@ import httpx
 import psutil
 import uvicorn
 
-import ddviz.workers.runner as runner
+import ddviz.server.broker as broker
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 
@@ -609,7 +609,7 @@ def main():
         done = {json.loads(line)["name"] for line in log.read_text().splitlines()}
     if PROFILE:
         prof = HERE / "prof_worker.py"
-        runner.worker_command = lambda: [sys.executable, str(prof)]
+        broker.worker_command = lambda module: [sys.executable, str(prof)]
     failed = set()
     for group, family, name, file, encoding in cases():
         if groups and group not in groups and name not in groups:

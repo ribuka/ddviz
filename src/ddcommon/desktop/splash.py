@@ -1,10 +1,10 @@
 """The exe's splash screen, shown by PyInstaller's bootloader until the window shows.
 
 The bootloader shows it before Python loads (``Splash`` in
-``packaging/ddviz.spec``) and sets ``_PYI_SPLASH_IPC`` for the app; a run
-without the bootloader (``uv run -m ddviz``) has neither the splash nor the
+the app's PyInstaller spec) and sets ``_PYI_SPLASH_IPC`` for the app; a run
+without the bootloader (``uv run -m <app>``) has neither the splash nor the
 variable. A worker is started with ``PYINSTALLER_SUPPRESS_SPLASH_SCREEN=1``
-(`ddviz.workers.runner`), so it shows no splash.
+(`ddcommon.workers.runner`), so it shows no splash.
 """
 
 from __future__ import annotations

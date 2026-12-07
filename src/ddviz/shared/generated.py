@@ -1,7 +1,7 @@
 """Columns added to an input of several Parquet files: each row's source file.
 
 When an input reads two files or more one after another
-(`ddviz.shared.inputs.parquet_files`), each row gets the absolute path of
+(`ddcommon.shared.inputs.parquet_files`), each row gets the absolute path of
 its file (``source``) and the file's name without its extension
 (``filename``), after the columns of the files. A name the files already
 use is kept for their column; the added one takes the first free name of
@@ -89,7 +89,7 @@ def part_key(dtype: str, kind: str | None, paths: list[str]) -> str:
     kind : str or None
         The kind of an added column; None for a column of the files.
     paths : list of str
-        The input's paths as given (`ddviz.shared.inputs.unique`), which
+        The input's paths as given (`ddcommon.shared.inputs.unique`), which
         with a file's path relative to them make its value.
 
     Returns

@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from ddviz.workers.jobs import WorkerJob
+from ddcommon.workers.jobs import WorkerJob
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 

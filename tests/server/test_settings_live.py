@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from ddcommon.workers.jobs import WorkerJob
 from ddviz.server import app as app_module
 from ddviz.server import source as source_module
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
-from ddviz.workers.jobs import WorkerJob
 from tests.server.test_app import ENCODING, HIDE_NULLS, SIZE
 
 

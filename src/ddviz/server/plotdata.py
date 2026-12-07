@@ -6,7 +6,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from ddviz.shared.inputs import input_name
+from ddcommon.shared.inputs import input_name
 
 FORMATS = {
     "csv": "text/csv; charset=utf-8",
@@ -28,7 +28,7 @@ def file_name(source: list[str], file_format: str, moment: datetime, kind: str =
     ----------
     source : list of str
         The input plotted: a Parquet file or folder, or several Parquet
-        files (`ddviz.shared.inputs.input_name`).
+        files (`ddcommon.shared.inputs.input_name`).
     file_format : str
         ``"csv"`` or ``"parquet"``.
     moment : datetime.datetime

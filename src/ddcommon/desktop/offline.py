@@ -1,6 +1,6 @@
-"""Keeps the window's WebView2 from reaching outside ddviz (Issue #377).
+"""Keeps the window's WebView2 from reaching outside the app (Issue #377).
 
-ddviz runs offline, and nothing it shows needs another host. Before the
+The app runs offline, and nothing it shows needs another host. Before the
 window starts, `OfflineGuard` gives WebView2's browser process `ARGUMENTS`
 (``WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS``, which WebView2 adds to pywebview's
 own): no component updates (``edge.microsoft.com/componentupdater``), no
@@ -29,7 +29,7 @@ import sys
 from collections.abc import Callable, MutableMapping
 from urllib.parse import urlsplit
 
-from ddviz.desktop.webview2 import on_ui, when_ready
+from ddcommon.desktop.webview2 import on_ui, when_ready
 
 _log = logging.getLogger(__name__)
 
@@ -42,15 +42,15 @@ OWN_PAGES = "data:text/html;charset=utf-8;base64,"
 LOGGED_LENGTH = 200
 #: The environment variable of WebView2's additional browser arguments.
 ARGUMENTS_VARIABLE = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
-#: What ddviz adds to them: the window's only server is on 127.0.0.1, which
+#: What the app adds to them: the window's only server is on 127.0.0.1, which
 #: needs no proxy, and the window needs none of the runtime's components and
 #: experiments (the variations seed, which the runtime fetches from
 #: ``config.edge.skype.com`` at the first start of a user data folder; Issue #514).
 ARGUMENTS = ("--disable-component-update", "--no-proxy-server", "--disable-variations-seed-fetch")
 #: The switch of the features to turn off. The browser keeps only the last
-#: one of the switch in the variable, so ddviz's features join the user's.
+#: one of the switch in the variable, so the app's features join the user's.
 FEATURES_SWITCH = "--disable-features="
-#: The runtime's features that ddviz turns off: with either on, OneAuth in
+#: The runtime's features that the app turns off: with either on, OneAuth in
 #: the browser process fetches the photo and the profile of the Windows
 #: account from ``substrate.office.com`` at every start but the first
 #: (Issue #514). Only both off stop it.
@@ -113,13 +113,13 @@ def allowed(uri: str, port: int | None) -> bool:
 
 
 class OfflineGuard:
-    """Keeps a pywebview window's WebView2 on ddviz's pages, without new windows or SmartScreen.
+    """Keeps a pywebview window's WebView2 on the app's pages, without new windows or SmartScreen.
 
     Parameters
     ----------
     port : callable
         Returns the port of the open input's UI server, or None while there
-        is none (`ddviz.desktop.window._App.port`).
+        is none (the app's window).
     """
 
     def __init__(self, port: Callable[[], int | None]) -> None:

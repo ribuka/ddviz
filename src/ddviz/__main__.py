@@ -100,7 +100,7 @@ def main() -> int:
         Exit code.
     """
     # With the check, ``--worker`` is left to argparse, which refuses it.
-    from ddviz.desktop.splash import close_splash
+    from ddcommon.desktop.splash import close_splash
 
     if "--worker" in sys.argv[1:] and "--check-desktop-runtime" not in sys.argv[1:]:
         close_splash()  # a start that opens no window
@@ -140,8 +140,8 @@ def main() -> int:
     from ddviz.server.settings_store import SettingsStore
 
     if args.port is None:
-        from ddviz.desktop.dll_access import unblock_or_warn
-        from ddviz.desktop.messages import show_warning
+        from ddcommon.desktop.dll_access import unblock_or_warn
+        from ddviz.desktop.appdir import show_warning
 
         # Before the window module: pywebview loads pythonnet's DLLs.
         if not unblock_or_warn(show_warning):
@@ -151,10 +151,10 @@ def main() -> int:
         except ValueError as error:
             show_warning(f"{SETTINGS_UNREADABLE}\n\n{error}")
             return 1
+        from ddcommon.shared.inputs import has_parquet_files, input_label
         from ddviz.desktop.window import run_window
         from ddviz.server.preferences import Preferences
         from ddviz.shared.drawfile import DrawFileIO
-        from ddviz.shared.inputs import has_parquet_files, input_label
 
         return run_window(
             paths or None,

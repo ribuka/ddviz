@@ -4,7 +4,10 @@ Follow [common/testing.md](common/testing.md) first; this file adds what is spec
 
 ## Which layer
 
-- Test the Python logic in the tests of its package (`tests/server`, `tests/compute`, `tests/shared`, `tests/workers`, `tests/desktop`).
+- Test the Python logic in the tests of its package:
+  - `ddviz`: `tests/<subpackage>` (`tests/server`, `tests/compute`, `tests/shared`, `tests/workers`, `tests/desktop`).
+  - `ddcommon`: `tests/ddcommon/<subpackage>`. `ddviewer`: `tests/ddviewer` (`tests/ddviewer/<subpackage>` once it has subpackages).
+  - Add no `__init__.py` under `tests/` (but `tests/js/`), and give each test file outside `tests/js/` a name no other such file has: `tests/ddcommon/__init__.py` would hide the real `ddcommon`.
 - Test the JS logic (axis dialog validation, tick and format attributes, time strings, legend and toast logic) in `tests/js/test_<module>.py` (marker `js`), not in E2E.
   - The JS tests call the static modules in a blank browser page without the app. Run them with the JS command in [AGENTS.md](../../AGENTS.md) ("Verification commands"); the default `uv run -m pytest` deselects them.
   - `js_page` (`tests/js/conftest.py`) is the blank page the tests of a session share. A test that installs `page.clock` uses `clock_page`, a page of its own, instead.

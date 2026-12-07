@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from ddviz.desktop import messages, runtime_check
-from ddviz.desktop.dll_access import UnblockError
+from ddcommon.desktop import messages
+from ddcommon.desktop.dll_access import UnblockError
+from ddviz.desktop import runtime_check
 from ddviz.desktop.runtime_check import ASSEMBLIES, PLATFORMS, check_desktop_runtime
 
 
@@ -23,7 +24,7 @@ def steps(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
     )
     monkeypatch.setattr(runtime_check, "_import", lambda name: done.append(name))
     monkeypatch.setattr(runtime_check, "_loaded_assemblies", lambda: {"System", *ASSEMBLIES})
-    monkeypatch.setattr(messages, "show_warning", lambda text: pytest.fail(text))
+    monkeypatch.setattr(messages, "show_warning", lambda text, title: pytest.fail(text))
     return done
 
 

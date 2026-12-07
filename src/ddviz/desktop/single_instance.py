@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from ddviz.desktop.runlog import app_data_dir
+from ddviz.desktop.appdir import app_dir
 
 _log = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def window_record() -> Path:
     pathlib.Path
         The file, which may not exist.
     """
-    return app_data_dir() / "window.json"
+    return app_dir() / "window.json"
 
 
 def claim(

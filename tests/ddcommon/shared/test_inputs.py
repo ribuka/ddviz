@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ddviz.shared.inputs import (
+from ddcommon.shared.inputs import (
     has_parquet_files,
     input_name,
     parquet_files,

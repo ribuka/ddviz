@@ -8,7 +8,7 @@ from typing import Self
 
 import pytest
 
-from ddviz.desktop.webview2 import on_ui, when_ready
+from ddcommon.desktop.webview2 import on_ui, when_ready
 
 
 class _Event:

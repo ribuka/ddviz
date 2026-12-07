@@ -24,20 +24,20 @@ import uvicorn
 import webview
 from webview.dom import DOMEventHandler
 
-from ddviz.desktop.downloads import Downloads
-from ddviz.desktop.messages import show_warning
-from ddviz.desktop.offline import OfflineGuard
-from ddviz.desktop.ports import browsable_socket
-from ddviz.desktop.runlog import RunLog, app_data_dir
-from ddviz.desktop.single_instance import Outcome, claim, record_window
-from ddviz.desktop.splash import close_splash
-from ddviz.desktop.titlebar import TitleBar
-from ddviz.desktop.webview2_access import (
+from ddcommon.desktop.offline import OfflineGuard
+from ddcommon.desktop.ports import browsable_socket
+from ddcommon.desktop.runlog import RunLog
+from ddcommon.desktop.splash import close_splash
+from ddcommon.desktop.webview2_access import (
     denied_message,
     ensure_access,
     installed_runtime_version,
     windows_build,
 )
+from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
+from ddviz.desktop.downloads import Downloads
+from ddviz.desktop.single_instance import Outcome, claim, record_window
+from ddviz.desktop.titlebar import TitleBar
 from ddviz.desktop.webview2_processes import FrontendProcesses
 
 _log = logging.getLogger(__name__)
@@ -862,12 +862,12 @@ def run_window(
         footer).
     label : callable
         Names an input in the window's title
-        (`ddviz.shared.inputs.input_label`; the window does not import it).
+        (`ddcommon.shared.inputs.input_label`; the window does not import it).
     has_parquet : callable
         Whether an input picked on the chooser has a Parquet file to read,
         given its paths and whether to read its subfolders; the chooser
         opens no folder without one
-        (`ddviz.shared.inputs.has_parquet_files`; the window does not import it).
+        (`ddcommon.shared.inputs.has_parquet_files`; the window does not import it).
     preferences : Preferences
         The settings of the Preferences dialog, which the app menu opens on
         the chooser and on the input's page; they outlive the UI servers,
@@ -899,7 +899,7 @@ def run_window(
     runtime = _choose_runtime()
     if runtime is None:
         return 1
-    log = RunLog()
+    log = RunLog(app_dir(), "ddviz.log", keep=None, marker=True)
     try:
         if log.start():
             show_warning(
@@ -933,7 +933,7 @@ def _choose_runtime() -> str | None:
         return "the WebView2 Runtime that pywebview finds"
     if runtime.is_dir():
         if not ensure_access(runtime, windows_build()):
-            show_warning(denied_message(runtime))
+            show_warning(denied_message(runtime, APP_NAME))
             return None
         webview.settings["WEBVIEW2_RUNTIME_PATH"] = str(runtime)
         return f"the WebView2 Runtime in {runtime}"
@@ -1080,7 +1080,7 @@ def _run(
         app.start,
         gui="edgechromium",
         private_mode=False,
-        storage_path=str(app_data_dir() / "webview2"),
+        storage_path=str(app_dir() / "webview2"),
     )
     app.stop()
     return not app.failed

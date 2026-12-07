@@ -3,7 +3,7 @@
 A column with more levels than the filter pane lists
 (`ddviz.compute.summary.MAX_FILTER_LEVELS`) but at most `MAX_SEARCH_LEVELS`
 gets an index on its first search: every level (as text, nulls left out)
-with its rows, in natural order (`ddviz.shared.natural`), written as a
+with its rows, in natural order (`ddcommon.shared.natural`), written as a
 Parquet file of ``value``, ``count`` and ``rank`` (the place in natural
 order). A search reads only that file: it keeps the levels holding every
 keyword of the query (`ddviz.shared.keywords`), orders them by name or by
@@ -16,8 +16,8 @@ from pathlib import Path
 
 import polars as pl
 
+from ddcommon.shared.natural import natural_key
 from ddviz.shared.keywords import keywords
-from ddviz.shared.natural import natural_key
 
 # Most levels a column may have to be searched; one with more is filtered by
 # the text its values contain. The largest count measured on 100M rows

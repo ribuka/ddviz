@@ -1,7 +1,7 @@
 r"""Find the WebView2 runtime: read access to a fixed version, or the installed one.
 
 An administrator may place a fixed-version runtime in ``webview2`` next to the
-exe (ddviz does not bundle one); without it, the exe uses the runtime
+exe (the app does not bundle one); without it, the exe uses the runtime
 installed on the PC (Evergreen), found in the registry.
 
 On Windows 10 and its servers (Server 2016 among them), the fixed-version
@@ -284,13 +284,15 @@ def command_line(folder: Path) -> str:
     return f'icacls "{folder}" /grant {grants}'
 
 
-def denied_message(folder: Path) -> str:
+def denied_message(folder: Path, app: str) -> str:
     """Return the message shown when the access is missing and cannot be granted.
 
     Parameters
     ----------
     folder : pathlib.Path
         The runtime folder.
+    app : str
+        The app's name, which tells who could not grant the access.
 
     Returns
     -------
@@ -299,7 +301,7 @@ def denied_message(folder: Path) -> str:
     """
     return (
         "WebView2 のランタイムのフォルダに、画面の表示に要る読み取りの権限がありません。\n"
-        "このフォルダのアクセス許可を変える権限が無いため、ddviz からは付けられませんでした。\n\n"
+        f"このフォルダのアクセス許可を変える権限が無いため、{app} からは付けられませんでした。\n\n"
         "管理者が、管理者として開いたコマンド プロンプトか PowerShell で、次を 1 回実行してください。\n\n"
         f"{command_line(folder)}\n\n"
         "（Ctrl+C でこのメッセージをコピーできます）"

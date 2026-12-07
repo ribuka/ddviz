@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from ddcommon.shared.natural import natural_key
 from ddviz.shared.keywords import keywords, matches
-from ddviz.shared.natural import natural_key
 
 KINDS = ("numeric", "categorical")
 ORDERS = ("file", "name", "count")
@@ -79,7 +79,7 @@ def search_columns(
         than 0, so that it drops the columns of nulls only.
     order : str
         ``"file"`` for file order, ``"name"`` for the natural order of the
-        names (`ddviz.shared.natural`, as the levels of a categorical
+        names (`ddcommon.shared.natural`, as the levels of a categorical
         column), ``"count"`` for the most non-null values first.
     exact : str, optional
         A column named so (case-sensitive) among the matches comes first,

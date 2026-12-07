@@ -9,13 +9,13 @@ import polars_helpers as plh
 import pytest
 from polars.testing import assert_frame_equal
 
+from ddcommon.shared.inputs import parquet_files
 from ddviz.compute.aggregate import aggregate
 from ddviz.compute.convert import convert_columns
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.shared.cache import SCHEMA, ColumnCache
 from ddviz.shared.generated import part_key
-from ddviz.shared.inputs import parquet_files
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import ConvertTask
