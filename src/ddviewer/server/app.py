@@ -130,5 +130,5 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
         return HTMLResponse(index_page(STATIC / "index.html", path, title))
 
     app.include_router(table_router(answers))
-    app.include_router(transforms_router(transforms))
+    app.include_router(transforms_router(transforms, path))
     return app

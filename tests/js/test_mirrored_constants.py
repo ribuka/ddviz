@@ -12,6 +12,7 @@ import pytest
 from playwright.sync_api import Page
 
 from ddviewer.server import duplicates as viewer_duplicates
+from ddviewer.server import transforms as viewer_transforms
 from ddviz.compute import boxes, joinsummary, levelindex
 from ddviz.server import encoding, figure, plotoptions
 from ddviz.server import flags as server_flags
@@ -118,6 +119,7 @@ VIEWER_PAIRS: dict[str, tuple[str, str, Value]] = {
         list(viewer_duplicates.DUPLICATE_LABELS),
     ),
     "duplicate_dialog.js:DEFAULT_NAME": ("duplicate_dialog.js", "m.DEFAULT_NAME", viewer_duplicates.DUPLICATE_NAME),
+    "save_dialog.js:EXISTS": ("save_dialog.js", "m.EXISTS", viewer_transforms.EXISTS),
 }
 
 

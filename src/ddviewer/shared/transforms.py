@@ -81,6 +81,10 @@ class Transform:
     joined : JoinedFiles or None
         Where its columns are read from when it has no file (a join by
         rows).
+    sources : tuple of str
+        Absolute paths of the files besides the table's that its columns
+        were made from (the joined table's files of a join, by keys or by
+        rows), which a save may not overwrite (Issue #561).
     """
 
     id: int
@@ -91,6 +95,7 @@ class Transform:
     file: str | None
     readable: bool = field(default=False)
     joined: JoinedFiles | None = field(default=None)
+    sources: tuple[str, ...] = field(default=())
 
     def to_dict(self) -> dict:
         """Return the transform as a JSON object, as `from_dict` reads it."""
@@ -103,6 +108,7 @@ class Transform:
             "file": self.file,
             "readable": self.readable,
             "joined": None if self.joined is None else self.joined.to_dict(),
+            "sources": list(self.sources),
         }
 
     @classmethod
@@ -117,6 +123,7 @@ class Transform:
             file=data["file"],
             readable=data["readable"],
             joined=None if data["joined"] is None else JoinedFiles.from_dict(data["joined"]),
+            sources=tuple(data["sources"]),
         )
 
     def listed(self) -> dict:
@@ -183,6 +190,33 @@ def work_folder(path: str | Path) -> Path:
         whether made, refused, failed or cancelled.
     """
     return Path(f"{path}.work")
+
+
+def read_files(files: Sequence[str], transforms: Sequence[Transform]) -> list[str]:
+    """Return the files the table reads or was made from, which a save may not overwrite (Issue #561).
+
+    Parameters
+    ----------
+    files : sequence of str
+        Absolute paths of the dataset's files.
+    transforms : sequence of Transform
+        The transforms, in the order made.
+
+    Returns
+    -------
+    list of str
+        The dataset's files, then per transform its file, the joined
+        table's files it reads (a join by rows) and the files it was made
+        from (`Transform.sources`).
+    """
+    found = list(files)
+    for transform in transforms:
+        if transform.file is not None:
+            found.append(transform.file)
+        if transform.joined is not None:
+            found.extend(transform.joined.files)
+        found.extend(transform.sources)
+    return found
 
 
 def cache_key(files: Sequence[str], transforms: Sequence[Transform]) -> str:
