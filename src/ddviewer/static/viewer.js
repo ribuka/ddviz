@@ -1,10 +1,11 @@
 /*
  * The Viewer's page: mounts the large table and its column index, and sends
- * the toolbar's buttons to the window (pywebview's JS API, which only the
- * window has; the buttons show only there).
+ * the toolbar's buttons and its menu to the window (pywebview's JS API,
+ * which only the window has; they show only there).
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
+import { mountAssociationMenu } from "/static/association_menu.js";
 
 // What each toolbar button calls on the window's API (ddviewer.desktop.window._Api).
 const ACTIONS = {
@@ -30,3 +31,6 @@ for (const button of document.querySelectorAll("[data-action]")) {
     }
   });
 }
+
+// The menu at the toolbar's right end (the .parquet association).
+mountAssociationMenu(document.getElementById("menu"));

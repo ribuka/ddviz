@@ -21,6 +21,9 @@ Releases の zip から exe を使う人向けの手順です。
 - ダブルクリックで起動すると、開く画面とファイルを選ぶダイアログが出ます。
 - 左の列の一覧の項目を押すと、表がその列へ移ります。
 - ツールバーの `Open file…`・`Open folder…` は新しい窓で開き、`Open in ddviz` は同じデータを ddviz で開きます（`ddviz.exe` が同じフォルダに要ります）。
+- 右上の `…` のメニューで `Associate .parquet files with ddviewer` を選ぶと、エクスプローラーで `.parquet` をダブルクリックしたときに `ddviewer.exe` で開きます（自分のユーザーの設定だけを書きます）。`Remove .parquet association` で元に戻します。
+  - 以前に別のアプリを「常にこのアプリを使う」で選んでいたときは、`.parquet` を右クリックして「プログラムから開く」で ddviewer を選び、「常に使う」にチェックを入れます。
+  - exe のフォルダを消したり移したりする前に、`Remove .parquet association` を選んでください（移した後は、移した先の `ddviewer.exe` でもう一度 `Associate…` を選びます）。
 
 ## 印を外せないとき
 

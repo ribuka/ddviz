@@ -1,4 +1,4 @@
-"""Tests of the Viewer's window without opening one: the run's log, the start screen's dialogs and the toolbar's calls."""
+"""Tests of the Viewer's window without opening one: the run's log, the start screen's dialogs, the toolbar's calls and the menu's."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import os
+import sys
 import threading
 import urllib.request
 from collections.abc import AsyncIterator
@@ -19,7 +20,8 @@ import webview
 from fastapi import FastAPI
 
 from ddcommon.desktop.runlog import app_data_dir
-from ddviewer.desktop import launch, window
+from ddviewer.desktop import association, launch, window
+from tests.ddviewer.desktop.conftest import FakeRegistry
 
 
 class _FakeWindow:
@@ -221,3 +223,75 @@ def test_closing_the_window_does_not_wait_for_a_running_request(tmp_path: Path) 
     stopping.join(10)
     assert not stopping.is_alive()
     assert shut_down == ["app"]
+
+
+EXE = r"C:\a b\ddviz\ddviewer.exe"
+
+
+@pytest.fixture
+def frozen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run as ``ddviewer.exe`` at `EXE`."""
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", EXE)
+
+
+@pytest.fixture
+def development(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run outside the exe: ``sys.executable`` is python.exe."""
+    monkeypatch.delattr(sys, "frozen", raising=False)
+
+
+def _api(registry: FakeRegistry) -> window._Api:
+    """Return the window's JS API over `registry`."""
+    return window._Api(_app(None), lambda: registry)
+
+
+def test_the_menu_associates_this_exe(frozen: None, registry: FakeRegistry, notified: list) -> None:
+    """``Associate…`` writes the command of this exe and tells Explorer; then only ``Remove…`` is on."""
+    api = _api(registry)
+    assert api.association_state() == {"unavailable": None, "can_associate": True, "can_remove": False, "other_choice": None}
+    assert api.associate() == {"error": None, "other_choice": None}
+    assert registry.read_value(r"Software\Classes\ddviewer.parquet\shell\open\command", "") == f'"{EXE}" "%1"'
+    assert notified == ["changed"]
+    assert api.association_state()["can_associate"] is False
+
+
+def test_the_menu_tells_the_app_chosen_before(frozen: None, registry: FakeRegistry) -> None:
+    """``UserChoice`` of another app comes back with the association."""
+    registry.write_value(association.USER_CHOICE_KEY, "ProgId", "Other.Parquet")
+    assert _api(registry).associate() == {"error": None, "other_choice": "Other.Parquet"}
+
+
+def test_the_menu_removes_the_association(frozen: None, registry: FakeRegistry) -> None:
+    """``Remove…`` leaves the registry as it was before ``Associate…``."""
+    before = registry.snapshot()
+    api = _api(registry)
+    api.associate()
+    assert api.dissociate() == {"error": None}
+    assert registry.snapshot() == before
+
+
+def test_a_refused_write_comes_back_as_the_error(frozen: None, registry: FakeRegistry) -> None:
+    """The OS's error is the page's to tell; the window goes on."""
+    registry.refused = PermissionError(13, "Access is denied")
+    assert _api(registry).associate() == {"error": "[Errno 13] Access is denied", "other_choice": None}
+
+
+def test_in_development_the_menu_writes_nothing(development: None, registry: FakeRegistry, notified: list) -> None:
+    """Both items are off with the reason, and a call anyway changes nothing."""
+    api = _api(registry)
+    before = registry.snapshot()
+    state = api.association_state()
+    assert (state["can_associate"], state["can_remove"], state["unavailable"]) == (False, False, "Available only in ddviewer.exe")
+    assert api.associate()["error"] == "Available only in ddviewer.exe"
+    assert api.dissociate()["error"] == "Available only in ddviewer.exe"
+    assert (registry.snapshot(), notified) == (before, [])
+
+
+def test_the_start_screen_inlines_the_menu() -> None:
+    """The page without a server carries the menu's script and style, and mounts it."""
+    page = window.start_page()
+    assert "export function mountAssociationMenu" in page
+    assert ".viewer-menu-list" in page
+    assert 'mountAssociationMenu(document.getElementById("menu"));' in page
+    assert "__MENU_" not in page

@@ -1,4 +1,4 @@
-"""Tests of the Viewer's command line: what opens for no path, one, several, a path that cannot be opened, ``--port`` and ``--worker``."""
+"""Tests of the Viewer's command line: what opens for no path, one, several, a path that cannot be opened, ``--port`` and ``--worker``; no start writes the registry."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Self
 
 import pytest
+import webview
 
-from ddcommon.desktop import dll_access
+from ddcommon.desktop import dll_access, offline
 from ddviewer import __main__ as entry
-from ddviewer.desktop import appdir, window
+from ddviewer.desktop import appdir, association, window
 
 
 @pytest.fixture
@@ -145,3 +148,72 @@ def test_help_names_port_but_not_worker(capsys: pytest.CaptureFixture) -> None:
     assert ended.value.code == 0
     assert "--port" in out
     assert "--worker" not in out
+
+
+class _Events:
+    """A window's event that takes handlers with ``+=``."""
+
+    def __iadd__(self, handler: object) -> Self:
+        return self
+
+
+class _UnshownWindow:
+    """The window `webview.create_window` returns; never shown."""
+
+    def __init__(self) -> None:
+        self.events = SimpleNamespace(shown=_Events(), before_show=_Events())
+
+
+@pytest.fixture
+def no_association_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every write of the association fail the test: the functions of the menu and `WinRegistry`'s writes."""
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail("a start wrote the .parquet association")
+
+    for name in ("associate", "dissociate"):
+        monkeypatch.setattr(association, name, refuse)
+    for name in ("write_value", "delete_value", "delete_tree"):
+        monkeypatch.setattr(association.WinRegistry, name, refuse)
+
+
+@pytest.fixture
+def window_start(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """Run the window's start up to the window shown: the runtime, the log, and pywebview's window replaced; return the pages it would show."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    monkeypatch.setenv(offline.ARGUMENTS_VARIABLE, "")
+    monkeypatch.setattr(dll_access, "unblock_or_warn", lambda warn: True)
+    monkeypatch.setattr(window, "choose_runtime", lambda *a: "a runtime")
+    monkeypatch.setattr(window, "RunLog", lambda *a, **k: SimpleNamespace(start=lambda: False, close=lambda: None))
+    monkeypatch.setattr(webview, "settings", dict(webview.settings))
+    pages: list[str] = []
+
+    def create_window(title: str, html: str, js_api: object, **kwargs: object) -> _UnshownWindow:
+        pages.append(html)
+        return _UnshownWindow()
+
+    monkeypatch.setattr(webview, "create_window", create_window)
+    monkeypatch.setattr(webview, "start", lambda *a, **k: None)
+    return pages
+
+
+@pytest.mark.parametrize("frozen", [False, True], ids=["development", "exe"])
+@pytest.mark.parametrize("given", [False, True], ids=["start-screen", "path"])
+def test_a_window_start_writes_no_association(
+    monkeypatch: pytest.MonkeyPatch, no_association_writes: None, window_start: list, table_file: Path, frozen: bool, given: bool
+) -> None:
+    """Starting with or without a path, in the exe or not, only shows the window."""
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    assert entry.main([str(table_file)] if given else []) == 0
+    assert len(window_start) == 1
+
+
+def test_port_writes_no_association(monkeypatch: pytest.MonkeyPatch, no_association_writes: None, table_file: Path, tmp_path: Path) -> None:
+    """``--port`` only serves the page."""
+    import uvicorn
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    served: list[int] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port, **kwargs: served.append(port))
+    assert entry.main(["--port", "8123", str(table_file)]) == 0
+    assert served == [8123]
