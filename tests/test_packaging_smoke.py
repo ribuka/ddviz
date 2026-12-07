@@ -1,4 +1,4 @@
-"""Tests of the smoke test's check of a copy of the exe with DLLs marked as from the internet.
+"""Tests of the smoke test's checks of the distribution folder, of the Viewer's exe, and of a copy of the exe with DLLs marked as from the internet.
 
 The exe is replaced by a function in place of `subprocess.run`, so these run
 off Windows too (the mark is then a file named ``<dll>:Zone.Identifier``).
@@ -38,6 +38,43 @@ def modules(monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, ModuleType]:
 
 
 @pytest.fixture
+def smoke(modules: tuple, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Import ``packaging/smoke.py``, which is not in a package."""
+    monkeypatch.delitem(sys.modules, "smoke", raising=False)
+    import smoke
+
+    return smoke
+
+
+@pytest.fixture
+def layout(tmp_path: Path) -> tuple[Path, Path]:
+    """Make a distribution folder that passes `check_layout`, and the folder of the .NET support files.
+
+    Returns
+    -------
+    tuple of pathlib.Path
+        The distribution folder and the support files' folder.
+    """
+    folder = tmp_path / "dist" / "ddviz"
+    netfx = tmp_path / "netfx"
+    netfx.mkdir()
+    (netfx / "netstandard.dll").write_bytes(b"MZ netstandard")
+    runtime = folder / "_internal" / "pythonnet" / "runtime"
+    runtime.mkdir(parents=True)
+    (runtime / "netstandard.dll").write_bytes(b"MZ netstandard")
+    for name in ("ddviz.exe", "ddviewer.exe"):
+        (folder / name).write_bytes(b"MZ")
+    for name in (
+        "LICENSE-WebView2-SDK.txt",
+        "LICENSE-NETStandard.txt",
+        "THIRD-PARTY-NOTICES-NETStandard.txt",
+        "NOTICE.txt",
+    ):
+        (folder / name).write_text("notice", encoding="utf-8")
+    return folder, netfx
+
+
+@pytest.fixture
 def dist(tmp_path: Path) -> Path:
     """Make a distribution folder with an exe and the DLLs, unmarked."""
     folder = tmp_path / "dist" / "ddviz"
@@ -72,6 +109,73 @@ def _unblocking(zone_mark: ModuleType, calls: list[list[str]], change: bool = Fa
         return subprocess.CompletedProcess(args, 0, _OK, "")
 
     return run
+
+
+# --- the layout of the distribution folder
+
+
+def test_check_layout_passes_with_both_exes_on_one_internal(smoke: ModuleType, layout: tuple) -> None:
+    """ddviz.exe and ddviewer.exe side by side, with one _internal, pass."""
+    smoke.check_layout(*layout)
+
+
+def test_check_layout_fails_without_the_viewer(smoke: ModuleType, layout: tuple) -> None:
+    """A folder without ddviewer.exe fails, naming it."""
+    folder, netfx = layout
+    (folder / "ddviewer.exe").unlink()
+    with pytest.raises(RuntimeError, match="missing: .*ddviewer.exe"):
+        smoke.check_layout(folder, netfx)
+
+
+@pytest.mark.parametrize("name", ["_internal-ddviewer", "_internal2"])
+def test_check_layout_fails_with_a_second_internal(smoke: ModuleType, layout: tuple, name: str) -> None:
+    """A second folder of the runtime and the libraries (the exes not sharing one) fails, naming it."""
+    folder, netfx = layout
+    (folder / name).mkdir()
+    with pytest.raises(RuntimeError, match=f"not one _internal.*{name}"):
+        smoke.check_layout(folder, netfx)
+
+
+def test_check_layout_fails_without_internal(smoke: ModuleType, layout: tuple, tmp_path: Path) -> None:
+    """A folder whose libraries are all elsewhere (no _internal at all) fails."""
+    folder, _ = layout
+    (folder / "_internal").rename(tmp_path / "moved")
+    with pytest.raises(RuntimeError, match="not one _internal"):
+        smoke.check_layout(folder, tmp_path / "netfx")
+
+
+# --- running the Viewer's exe
+
+
+def test_check_viewer_passes_on_the_entry_points_exit_code(smoke: ModuleType) -> None:
+    """Exit code 1 passes; the exe runs without arguments or splash, with a 60 s limit."""
+    seen = {}
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        seen.update(args=args, **kwargs)
+        return subprocess.CompletedProcess(args, 1, b"", b"")
+
+    smoke.check_viewer(Path("ddviewer.exe"), run)
+    assert seen["args"] == ["ddviewer.exe"]
+    assert seen["timeout"] == 60
+    assert seen["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
+
+
+@pytest.mark.parametrize("returncode", [0, 2, -1, 3221225781], ids=["0", "2", "-1", "dll not found"])
+def test_check_viewer_fails_on_another_exit_code(smoke: ModuleType, returncode: int) -> None:
+    """Any exit code but 1 (a bootloader or import failure, or an exe that did something else) fails."""
+    with pytest.raises(RuntimeError, match=f"exited {returncode}, not 1"):
+        smoke.check_viewer(Path("ddviewer.exe"), _proc(returncode, b"", b""))
+
+
+def test_check_viewer_fails_on_a_timeout(smoke: ModuleType) -> None:
+    """An exe that does not end in 60 s fails."""
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    with pytest.raises(RuntimeError, match="took over 60 s"):
+        smoke.check_viewer(Path("ddviewer.exe"), run)
 
 
 # --- running the exe's check

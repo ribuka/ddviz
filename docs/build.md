@@ -33,6 +33,7 @@ uv run --group build packaging/build.py
 | パス | 中身 |
 |------|------|
 | `dist\ddviz\ddviz.exe` | 起動する exe |
+| `dist\ddviz\ddviewer.exe` | Parquet の Viewer の exe（まだ実装していません。`ddviz.exe` と `_internal\` を共有します） |
 | `dist\ddviz\config\` | 設定 |
 | `dist\ddviz\LICENSE-*.txt`・`THIRD-PARTY-NOTICES-*.txt`・`NOTICE.txt` | WebView2 の SDK と .NET Standard の互換用の DLL のライセンスと通知 |
 | `dist\ddviz\licenses\` | 同梱した他者の Python のパッケージ（`<名前>-<版>\`）と Python 本体（`python-<版>\`）のライセンス。ビルドが自動で集め、ライセンスの文書が見つからないパッケージがあればビルドを止める |

@@ -1,9 +1,10 @@
-r"""Check that the built exe can run a worker task: ``dist\ddviz\ddviz.exe``.
+r"""Check that the built exes run: ``dist\ddviz\ddviz.exe`` and ``ddviewer.exe``.
 
 Run from the repository root with ``uv run packaging/smoke.py`` after
 ``packaging/build.py``, or ``uv run packaging/smoke.py <exe>`` for an exe
-elsewhere (an unzipped release). It checks that the notices are next to the
-exe, that no WebView2 Runtime is, that the .NET Standard support files of
+elsewhere (an unzipped release). It checks that the notices and
+``ddviewer.exe`` are next to the exe, that the two exes share one
+``_internal``, that no WebView2 Runtime is, that the .NET Standard support files of
 ``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``, and that
 ``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
@@ -18,7 +19,9 @@ two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
 box for the selection table (awesome_datatable_large's reader,
-`ddviz.compute.tasks.largetable`). Last, it copies the
+`ddviz.compute.tasks.largetable`). It runs ``ddviewer.exe`` without
+arguments, which must end with exit code 1: the Viewer's entry point, not
+implemented yet, says so (`ddviewer.__main__`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -31,6 +34,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 import desktop_check
@@ -43,6 +47,11 @@ from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
+#: The Viewer's exe, next to EXE.
+VIEWER = "ddviewer.exe"
+#: The exit code of the Viewer's entry point, not implemented yet.
+VIEWER_EXIT = 1
+VIEWER_TIMEOUT_S = 60
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
@@ -259,8 +268,37 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected read of the table: {found}")
 
 
+def check_viewer(exe: Path, run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
+    """Fail unless the Viewer's exe, run without arguments, ends in time with the exit code of its entry point.
+
+    The exit code shows that the bootloader started Python from the shared
+    ``_internal`` and ran ``ddviewer.__main__``: a failure of the bootloader or
+    of an import ends with another code. The exe has no console, so what it
+    writes is not read.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The Viewer's exe.
+    run : callable
+        `subprocess.run`, or a stand-in in tests.
+    """
+    try:
+        proc = run(
+            [str(exe)],
+            env=desktop_check.no_splash_env(),
+            capture_output=True,
+            timeout=VIEWER_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"{exe} took over {VIEWER_TIMEOUT_S} s") from error
+    if proc.returncode != VIEWER_EXIT:
+        raise RuntimeError(f"{exe} exited {proc.returncode}, not {VIEWER_EXIT}")
+
+
 def check_layout(folder: Path, netfx: Path = NETFX) -> None:
-    """Fail unless the folder has the notices, the .NET Standard support files and no WebView2 Runtime.
+    """Fail unless the folder has both exes on one ``_internal``, the notices, the .NET Standard support files and no WebView2 Runtime.
 
     Parameters
     ----------
@@ -270,6 +308,11 @@ def check_layout(folder: Path, netfx: Path = NETFX) -> None:
         The folder of the support files whose copies must be next to
         pythonnet's ``Python.Runtime.dll``, byte for byte.
     """
+    if not (folder / VIEWER).is_file():
+        raise RuntimeError(f"missing: {folder / VIEWER}")
+    others = sorted(p.name for p in folder.glob("_internal*") if p.name != "_internal")
+    if others or not (folder / "_internal").is_dir():
+        raise RuntimeError(f"not one _internal in {folder}: _internal and {others}")
     for name in NOTICES:
         path = folder / name
         if not path.is_file() or path.stat().st_size == 0:
@@ -354,10 +397,11 @@ def main(argv: list[str]) -> int:
         check_join(exe, Path(tmp))
         check_duplicate_flag(exe, Path(tmp))
         check_large_table(exe, Path(tmp))
+    check_viewer(exe.parent / VIEWER)
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
-        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table; a copy with"
-        f" {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
+        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table;"
+        f" {VIEWER} ran its entry point; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )
     return 0
