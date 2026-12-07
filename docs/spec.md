@@ -286,6 +286,7 @@ Parquet の読込と集約は、UI とは別のプロセスで行う（2026-10-2
 
 - 確かめたこと（2026-10-30）：内蔵ブラウザで `--port` 起動し、型が違う列（Int32 と Float64）と、あるファイルに無い列を持つ 4 ファイル（うち 1 つはサブフォルダ、`--recursive`）のフォルダを Load した。揃えた列のポップアップ、自然順の行番号（ホバー）、範囲選択と表（無い列は null、揃えた列は Float64）、フィルタ欄の集計とフィルタが動いた。
 - 未確認：pywebview の窓の選択の画面（JS API からの呼び出しと、OS のフォルダ選択ダイアログ）。テストでは `_App` の振る舞いだけを確かめた。
+- 確かめたこと（2026-12-08。Issue #571。Windows 11 Pro 26200、12 論理コア）：「スキーマを読む間の要求」。`uv run -m pytest -m e2e tests/e2e/test_join_dialog.py tests/e2e/test_axis_chips.py tests/e2e/test_zone_look.py tests/e2e/test_all_rows_table.py -n 4` で、直す前は 5 回中 3 回、`test_all_rows_table.py` の 1 件が落ちた（全行の表の件数が `…` のまま、または列リストに列が無く `x` のドラッグが 30 秒で切れた）。どれもトレースで、開いた直後の `GET /api/columns` と `POST /api/table/all` が 500 `{"detail":"cancelled"}` を返していた（`GET /api/source` は 200）。直した後は 10 回とも 23 件が通った。`tests/server/test_source_columns.py` の `test_a_second_call_while_the_columns_are_read_waits_for_that_read` は、直す前は `schema` タスクが 2 つ出て落ち、直した後に通る。
 
 ##### 複数のファイルの入力（2026-11-02 ユーザー判断。Issue #72）
 
