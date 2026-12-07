@@ -220,47 +220,51 @@ class Source:
             in the order made (``"flag"`` true, String).
         """
         if self._schema is None:
-            paths = [Path(p) for p in self.paths]
-            try:
-                files = await asyncio.to_thread(parquet_files, paths, self.recursive)
-            except ValueError as error:
-                raise HTTPException(400, str(error)) from error
-            if not files:
-                raise HTTPException(
-                    400, f"Parquet ファイルがありません：{self.paths[0]}"
-                )
-            self.cache = await asyncio.to_thread(
-                ColumnCache, self._cache_root, paths, files
-            )
-            self.files = files
-            stored = self.cache.dir / SCHEMA_JSON
-            found = None
-            if stored.exists():
-                found = json.loads(stored.read_text(encoding="utf-8"))
-            # A schema stored before columns had their temporal kind, or
-            # before several files had added columns, is read again, and the
-            # non-null counts made with it are measured again.
-            if (
-                found is None
-                or "generated" not in found
-                or any("temporal" not in c for c in found["columns"])
-            ):
-                (self.cache.dir / NONNULL).unlink(missing_ok=True)
-                found = await self._read_schema()
-            self.rows = found["rows"]
-            self.casts = found["casts"]
-            self._generated = found["generated"]
-            self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
-            await asyncio.to_thread(self.evict, [])
-            await self.clear_table_caches()
-            self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
-            stored = self.cache.dir / NONNULL
-            if stored.exists():
-                self.nonnull = json.loads(stored.read_text(encoding="utf-8"))
-                self.shares_state = "done"
-            else:
-                self._shares_task = asyncio.create_task(self._measure_shares())
+            await self._read_columns()
         return self._schema
+
+    async def _read_columns(self) -> None:
+        """Find the input's files and read their columns into `_schema`, from the column cache when it holds them."""
+        paths = [Path(p) for p in self.paths]
+        try:
+            files = await asyncio.to_thread(parquet_files, paths, self.recursive)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        if not files:
+            raise HTTPException(
+                400, f"Parquet ファイルがありません：{self.paths[0]}"
+            )
+        self.cache = await asyncio.to_thread(
+            ColumnCache, self._cache_root, paths, files
+        )
+        self.files = files
+        stored = self.cache.dir / SCHEMA_JSON
+        found = None
+        if stored.exists():
+            found = json.loads(stored.read_text(encoding="utf-8"))
+        # A schema stored before columns had their temporal kind, or
+        # before several files had added columns, is read again, and the
+        # non-null counts made with it are measured again.
+        if (
+            found is None
+            or "generated" not in found
+            or any("temporal" not in c for c in found["columns"])
+        ):
+            (self.cache.dir / NONNULL).unlink(missing_ok=True)
+            found = await self._read_schema()
+        self.rows = found["rows"]
+        self.casts = found["casts"]
+        self._generated = found["generated"]
+        self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
+        await asyncio.to_thread(self.evict, [])
+        await self.clear_table_caches()
+        self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
+        stored = self.cache.dir / NONNULL
+        if stored.exists():
+            self.nonnull = json.loads(stored.read_text(encoding="utf-8"))
+            self.shares_state = "done"
+        else:
+            self._shares_task = asyncio.create_task(self._measure_shares())
 
     async def _read_schema(self) -> dict:
         """Run the schema task and keep its result in the column cache."""
