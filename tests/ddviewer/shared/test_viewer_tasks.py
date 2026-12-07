@@ -11,9 +11,11 @@ from ddviewer.shared.tasks import (
     EXPRESSION_WRITE,
     ExpressionCheckTask,
     ExpressionWriteTask,
+    JoinSourceTask,
+    JoinTask,
     TableTask,
 )
-from ddviewer.shared.transforms import Transform
+from ddviewer.shared.transforms import JoinedFiles, Transform
 
 
 def test_a_task_comes_back_from_its_json() -> None:
@@ -30,6 +32,11 @@ def test_an_unknown_op_is_refused() -> None:
 
 
 ADDED = Transform(2, "expression", {"name": "m", "expr": 'pl.col("n") * 2'}, ("m",), ("n",), "C:/cache/1/transforms/2.parquet")
+#: A join by rows: no file, its columns read from the joined table's files.
+BY_ROWS = Transform(
+    1, "join", {"path": "C:/j", "by": "rows", "keys": []}, ("k_joined", "v"), (), None, True,
+    JoinedFiles(("C:/j/a.parquet", "C:/j/b.parquet"), {"k_joined": "k", "v": "v"}),
+)
 
 
 @pytest.mark.parametrize(
@@ -38,8 +45,14 @@ ADDED = Transform(2, "expression", {"name": "m", "expr": 'pl.col("n") * 2'}, ("m
         TableTask("info", ("C:/d/a.parquet",), "C:/cache/1", {}, (ADDED,)),
         ExpressionCheckTask(("C:/d/a.parquet",), (ADDED,), 'pl.col("m") + 1'),
         ExpressionWriteTask(("C:/d/a.parquet",), (), 'pl.col("n") + 1', " k ", "C:/cache/1/transforms/3.parquet"),
+        TableTask("info", ("C:/d/a.parquet",), "C:/cache/1", {}, (BY_ROWS, ADDED)),
+        JoinSourceTask(("C:/j/a.parquet",), "C:/cache/1"),
+        JoinTask(
+            ("C:/d/a.parquet",), (ADDED,), "key", ({"left": "n", "right": "k"},), ("C:/j/a.parquet",), 7, ("n", "m"),
+            "C:/cache/1/transforms/3.parquet",
+        ),
     ],
-    ids=["table with a transform", "expression check", "expression write"],
+    ids=["table with a transform", "expression check", "expression write", "table with a join by rows", "join source", "join"],
 )
 def test_the_tasks_with_transforms_come_back_from_their_json(task: object) -> None:
     """Each task, its transforms included, is read back as written; the pool's ``out`` is ignored."""

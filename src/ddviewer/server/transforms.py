@@ -1,20 +1,21 @@
-"""The transforms of the Viewer's table: their list, making a column by expression or a flag of duplicates, and removing one.
+"""The transforms of the Viewer's table: their list, making a column by expression, a flag of duplicates or a join, and removing one.
 
 The UI server keeps the list for the life of the process, in the order made
 (`ddviewer.shared.transforms.Transform`); each table task carries it, so
 that the children read the table with the transforms' columns. A transform
 runs in the ``transform`` pool, one at a time: submitting a task to a pool
 kills the task running in it, so a request to make or remove a transform,
-or to check an expression, while one is made is refused with 409
-`BUSY`. A check killed by a newer check (or by a transform made) is
-refused with 409 `CANCELLED`; the page uses the answer of its latest check
-only.
+to check an expression, or to read a joined table, while one is made is
+refused with 409 `BUSY`. A check (or a reading of a joined table) killed by
+a newer one (or by a transform made) is refused with 409 `CANCELLED`; the
+page uses the answer of its latest request only.
 
 A transform reads the columns of the files and the columns of the readable
 transforms. A column by expression and a flag of duplicates are not
 readable, so that a transform depends on another one step at most (as
-ddviz's flags by expression do not read the flag columns). The checks of a
-flag of duplicates are in `ddviewer.server.duplicates`.
+ddviz's flags by expression do not read the flag columns); a join is, and
+its keys are columns of the files. The checks of a flag of duplicates are
+in `ddviewer.server.duplicates`, those of a join in `ddviewer.server.join`.
 """
 
 from __future__ import annotations
@@ -22,18 +23,23 @@ from __future__ import annotations
 import contextlib
 import shutil
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
-from ddviewer.server import duplicates
+from ddviewer.server import duplicates, join
 from ddviewer.server.broker import TableBroker
+from ddviewer.server.join import JoinSource
+from ddviewer.shared.dataset import dataset_files, open_problem
 from ddviewer.shared.tasks import (
     DuplicateWriteTask,
     ExpressionCheckTask,
     ExpressionWriteTask,
+    JoinSourceTask,
+    JoinTask,
 )
 from ddviewer.shared.transforms import (
+    JoinedFiles,
     Kind,
     Transform,
     partial_file,
@@ -48,6 +54,26 @@ CANCELLED = "cancelled"
 
 
 @dataclass(frozen=True)
+class Made:
+    """What a transform's task made (`Plan.made`).
+
+    Parameters
+    ----------
+    columns : tuple of str
+        The columns it adds.
+    joined : JoinedFiles or None
+        Where its columns are read from when the task wrote no file (a join
+        by rows); None for its file.
+    told : dict
+        What the page is told besides its id and columns.
+    """
+
+    columns: tuple[str, ...]
+    joined: JoinedFiles | None = None
+    told: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Plan:
     """What a request checked makes (`Transforms._make`).
 
@@ -57,20 +83,23 @@ class Plan:
         The transform's kind.
     definition : dict
         What made it, as the page wrote it.
-    columns : tuple of str
-        The columns it adds.
     reads : tuple of str
         The columns of the table it reads.
     task : callable
-        Returns the task that writes its columns to a file (an absolute
-        path), as JSON.
+        Returns the task that makes its columns, given the absolute path of
+        the file to write them to, as JSON.
+    made : callable
+        Returns what the task made, given the child's answer.
+    readable : bool
+        Whether other transforms may read its columns.
     """
 
     kind: Kind
     definition: dict
-    columns: tuple[str, ...]
     reads: tuple[str, ...]
     task: Callable[[str], dict]
+    made: Callable[[dict], Made]
+    readable: bool = False
 
 
 class TransformError(Exception):
@@ -164,6 +193,8 @@ class Transforms:
         # Whether a transform is being made, and whether its cancel came.
         self._making = False
         self._cancelled = False
+        # The joined table read last (`load_join_source`).
+        self._source: JoinSource | None = None
 
     def current(self) -> tuple[Transform, ...]:
         """Return the transforms, in the order made."""
@@ -229,8 +260,8 @@ class Transforms:
         await self._run(ExpressionCheckTask(self._files, self.current(), expr).to_dict())
         return checked.columns
 
-    async def _run(self, task: dict) -> None:
-        """Run a task in the ``transform`` pool.
+    async def _run(self, task: dict) -> dict:
+        """Run a task in the ``transform`` pool, and return the child's answer (its ``response``).
 
         Raises
         ------
@@ -245,6 +276,7 @@ class Transforms:
             raise TransformError(500, end["message"])
         if "error" in end["answer"]:
             raise TransformError(400, end["answer"]["error"])
+        return end["answer"]["response"]
 
     async def check_expression(self, expr: str, name: str) -> dict:
         """Return whether a column by expression can be made (``POST /api/transforms/expression/check``).
@@ -287,7 +319,8 @@ class Transforms:
         Returns
         -------
         dict
-            ``{"id", "columns"}``: the transform's id and its columns.
+            ``{"id", "columns"}``: the transform's id and its columns, and
+            what else its task tells (`Made.told`).
 
         Raises
         ------
@@ -306,7 +339,7 @@ class Transforms:
             transform_id = self._last_id + 1
             path = transform_file(self._cache_dir, transform_id)
             try:
-                await self._run(made.task(str(path)))
+                answer = await self._run(made.task(str(path)))
                 # A cancel that came while the task was handed to the pool
                 # killed nothing: the column made is dropped.
                 if self._cancelled:
@@ -324,10 +357,14 @@ class Transforms:
         finally:
             self._making = False
         self._last_id = transform_id
-        transform = Transform(transform_id, made.kind, made.definition, made.columns, made.reads, str(path))
+        result = made.made(answer)
+        file = None if result.joined is not None else str(path)
+        transform = Transform(
+            transform_id, made.kind, made.definition, result.columns, made.reads, file, made.readable, result.joined
+        )
         self._list.append(transform)
         self._changed()
-        return {"id": transform_id, "columns": list(made.columns)}
+        return {"id": transform_id, "columns": list(result.columns), **result.told}
 
     async def create_expression(self, expr: str, name: str) -> dict:
         """Add a column by expression after the table's columns (``POST /api/transforms/expression``).
@@ -356,9 +393,9 @@ class Transforms:
             return Plan(
                 "expression",
                 {"name": name, "expr": expr},
-                (name,),
                 tuple(reads),
                 lambda path: ExpressionWriteTask(self._files, current, expr, name, path).to_dict(),
+                lambda _: Made((name,)),
             )
 
         return await self._make(plan)
@@ -390,9 +427,9 @@ class Transforms:
         return Plan(
             "duplicate",
             {"name": named, "subset": list(subset), "labels": list(pair)},
-            (named,),
             subset,
             lambda path: DuplicateWriteTask(self._files, current, subset, pair, named, path).to_dict(),
+            lambda _: Made((named,)),
         )
 
     async def create_duplicate(self, columns: list[str], labels: list[str] | None, name: str | None) -> dict:
@@ -429,6 +466,119 @@ class Transforms:
         """
         return await self._make(lambda: self._duplicate_plan(columns, labels, name))
 
+    async def load_join_source(self, path: str) -> dict:
+        """Read the joined table of a path in a child of the ``transform`` pool, and keep it for the next join (``POST /api/transforms/join/source``).
+
+        The path is read as the Viewer opens one (`ddviewer.shared.dataset`).
+        A path refused, or files that cannot be read, leave no joined table.
+
+        Returns
+        -------
+        dict
+            ``{"path", "rows", "columns": [{"name", "type"}]}``.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while a transform is made; 400 ``"<path>" was not
+            found.``, ``No .parquet files in "<path>" or its subfolders.``,
+            or ``Could not read the joined table: <the message>``; 409
+            `CANCELLED` when a newer task of the pool killed the reading;
+            500 when the child failed.
+        """
+        if self._making:
+            raise TransformError(409, BUSY)
+        problem = open_problem(path)
+        if problem is not None:
+            self._source = None
+            raise TransformError(400, problem)
+        files = tuple(dataset_files(path))
+        try:
+            read = await self._run(JoinSourceTask(files, str(self._cache_dir)).to_dict())
+        except TransformError as error:
+            if error.status != 409:
+                self._source = None
+            raise
+        self._source = JoinSource(path, files, read["rows"], tuple(read["columns"]))
+        return self._source.told()
+
+    async def _join_plan(self, kind: str, keys: list[dict]) -> Plan:
+        """Check a join and return what it makes.
+
+        In turn: the kind and its keys, another join, the joined table, the
+        keys' columns, and the rows of a join by rows
+        (`ddviewer.server.join`).
+
+        Raises
+        ------
+        TransformError
+            400 with what is wrong; 409 `join.NO_SOURCE` before a joined
+            table is read.
+        """
+        source = self._source
+        try:
+            join.check_kind(kind, keys, self._list)
+            if source is None:
+                raise TransformError(409, join.NO_SOURCE)
+            info = await self._info()
+            taken = tuple(c["name"] for c in info["columns"])
+            added = {c for t in self._list for c in t.columns}
+            join.check_keys(keys, [c for c in taken if c not in added], [c["name"] for c in source.columns])
+            if kind == "rows":
+                join.check_rows(info["total_rows"], source.rows)
+        except ValueError as error:
+            raise TransformError(400, str(error)) from error
+        pairs = tuple({"left": k["left"], "right": k["right"]} for k in keys)
+        current = self.current()
+
+        def made(answer: dict) -> Made:
+            names = answer["names"]
+            told = {"rows": info["total_rows"], "matched": answer["matched"], "skipped": answer["skipped"]}
+            return Made(tuple(names), JoinedFiles(source.files, names) if kind == "rows" else None, told)
+
+        return Plan(
+            "join",
+            {"path": source.path, "by": kind, "keys": [dict(p) for p in pairs]},
+            tuple(p["left"] for p in pairs),
+            lambda path: JoinTask(self._files, current, kind, pairs, source.files, source.rows, taken, path).to_dict(),
+            made,
+            readable=True,
+        )
+
+    async def create_join(self, kind: str, keys: list[dict]) -> dict:
+        """Join the joined table read last to the table, after its columns (``POST /api/transforms/join``).
+
+        A join by keys writes ``_joined`` and the columns added in a child
+        of the ``transform`` pool (`_make`), which keeps its intermediate
+        files in the file's working folder; a join by rows writes no file.
+        A refusal, a cancel or a child that fails leaves no file, no working
+        folder and no transform.
+
+        Parameters
+        ----------
+        kind : str
+            ``"key"`` or ``"rows"``.
+        keys : list of dict
+            The pairs ``{"left", "right"}`` of a join by keys.
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns", "rows", "matched", "skipped"}``: the columns
+            added, the table's rows, those a row of the joined table
+            matched, and the columns of the joined table not added for
+            holding the same values as the table's named alike.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while another transform is made; 400 or 409 as
+            `_join_plan` tells; 400 with the child's refusal, or ``Could not
+            join: <the message>``; 409 `CANCELLED` after a cancel; 500 when
+            the child failed.
+        """
+        return await self._make(lambda: self._join_plan(kind, keys))
+
     async def cancel(self) -> None:
         """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.
 
@@ -463,6 +613,7 @@ class Transforms:
             if other is not found and read:
                 raise TransformError(409, f'"{other.columns[0]}" reads "{read[0]}". Remove it first.')
         self._list.remove(found)
-        with contextlib.suppress(OSError):
-            Path(found.file).unlink(missing_ok=True)
+        if found.file is not None:
+            with contextlib.suppress(OSError):
+                Path(found.file).unlink(missing_ok=True)
         self._changed()

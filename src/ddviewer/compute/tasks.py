@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ddviewer.compute import duplicates, table, transforms
+from ddviewer.compute import duplicates, join, table, transforms
 from ddviewer.shared.tasks import (
     DUPLICATE_WRITE,
     EXPRESSION_CHECK,
     EXPRESSION_WRITE,
+    JOIN,
+    JOIN_SOURCE,
     OPS,
 )
 
@@ -22,6 +24,8 @@ _ANSWERS: dict[str, Callable[[dict], dict]] = {
     EXPRESSION_CHECK: transforms.check_expression_types,
     EXPRESSION_WRITE: transforms.write_expression_column,
     DUPLICATE_WRITE: duplicates.write_duplicate_flag,
+    JOIN_SOURCE: join.read_joined_table,
+    JOIN: join.join_table,
 }
 
 

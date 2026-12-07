@@ -1,12 +1,13 @@
 """The transforms of a Viewer: what each one is, where its added columns are, and the key of the table they make.
 
-A transform adds columns to the table, in a Parquet file of their own under
-the process's cache folder (``transforms/<id>.parquet``), with the rows of
-the table in the same order. The UI server keeps the list of the
-transforms in the order made, for the life of the process; the children
-read the table as the dataset's files with each transform's file beside
-them (`ddviewer.compute.transforms.table_frame`). Nothing here imports
-polars.
+A transform adds columns to the table, with the rows of the table in the
+same order: in a Parquet file of their own under the process's cache folder
+(``transforms/<id>.parquet``), or, for a join by rows, read from the joined
+table's files as they are (`JoinedFiles`), whose rows are the table's. The
+UI server keeps the list of the transforms in the order made, for the life
+of the process; the children read the table as the dataset's files with
+each transform's columns beside them
+(`ddviewer.compute.transforms.table_frame`). Nothing here imports polars.
 """
 
 from __future__ import annotations
@@ -19,9 +20,35 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-Kind = Literal["expression", "duplicate"]
+Kind = Literal["expression", "duplicate", "join"]
 #: The folder of the transforms' files under the process's cache folder.
 FOLDER = "transforms"
+
+
+@dataclass(frozen=True)
+class JoinedFiles:
+    """The columns of a join by rows: read from the joined table's files, renamed.
+
+    Parameters
+    ----------
+    files : tuple of str
+        Absolute paths of the joined table's Parquet files, read as one
+        table in this order; its rows are the table's.
+    names : dict of str to str
+        Per column added, in order, the column of the joined table it holds.
+    """
+
+    files: tuple[str, ...]
+    names: dict[str, str]
+
+    def to_dict(self) -> dict:
+        """Return the columns as a JSON object, as `from_dict` reads it."""
+        return {"files": list(self.files), "names": dict(self.names)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> JoinedFiles:
+        """Return the columns of a JSON object from `to_dict`."""
+        return cls(files=tuple(data["files"]), names=dict(data["names"]))
 
 
 @dataclass(frozen=True)
@@ -32,22 +59,28 @@ class Transform:
     ----------
     id : int
         Its number in the order made, from 1; never given again in the process.
-    kind : {"expression", "duplicate"}
+    kind : {"expression", "duplicate", "join"}
         What it is.
     definition : dict
         What made it, as the page wrote it: ``{"name", "expr"}`` for a
         column by expression; ``{"name", "subset", "labels"}`` for a flag
         of duplicates (the columns chosen, and the values of the rows
-        duplicated and of the others).
+        duplicated and of the others); ``{"path", "by", "keys"}`` for a
+        join (the joined table as given, ``"key"`` or ``"rows"``, and the
+        pairs of keys ``{"left", "right"}``).
     columns : tuple of str
-        The columns it adds, in their order in its file.
+        The columns it adds, in their order.
     reads : tuple of str
         The columns of the table it reads.
-    file : str
-        Absolute path of the Parquet file of its columns.
+    file : str or None
+        Absolute path of the Parquet file of its columns; None when they
+        are read from `joined`.
     readable : bool
         Whether other transforms may read its columns. A column by
-        expression and a flag of duplicates are not.
+        expression and a flag of duplicates are not; a join is.
+    joined : JoinedFiles or None
+        Where its columns are read from when it has no file (a join by
+        rows).
     """
 
     id: int
@@ -55,8 +88,9 @@ class Transform:
     definition: dict
     columns: tuple[str, ...]
     reads: tuple[str, ...]
-    file: str
+    file: str | None
     readable: bool = field(default=False)
+    joined: JoinedFiles | None = field(default=None)
 
     def to_dict(self) -> dict:
         """Return the transform as a JSON object, as `from_dict` reads it."""
@@ -68,6 +102,7 @@ class Transform:
             "reads": list(self.reads),
             "file": self.file,
             "readable": self.readable,
+            "joined": None if self.joined is None else self.joined.to_dict(),
         }
 
     @classmethod
@@ -81,6 +116,7 @@ class Transform:
             reads=tuple(data["reads"]),
             file=data["file"],
             readable=data["readable"],
+            joined=None if data["joined"] is None else JoinedFiles.from_dict(data["joined"]),
         )
 
     def listed(self) -> dict:
@@ -91,7 +127,8 @@ class Transform:
         dict
             ``{"id", "kind", "columns"}`` and the keys of its definition
             (``name`` and ``expr`` for a column by expression; ``name``,
-            ``subset`` and ``labels`` for a flag of duplicates).
+            ``subset`` and ``labels`` for a flag of duplicates; ``path``,
+            ``by`` and ``keys`` for a join).
         """
         return {"id": self.id, "kind": self.kind, "columns": list(self.columns), **self.definition}
 
@@ -166,13 +203,25 @@ def cache_key(files: Sequence[str], transforms: Sequence[Transform]) -> str:
     str
         The SHA-256, in hex, of the JSON of each file's absolute path, size
         and modification time and of each transform's id, kind, definition
-        and file name.
+        and file name; for a transform without a file, of each of the
+        joined table's files and the names of its columns instead of the
+        file name.
     """
-    stats = [os.stat(f) for f in files]
-    data = {
-        "files": [[os.path.abspath(f), s.st_size, s.st_mtime_ns] for f, s in zip(files, stats, strict=True)],
-        "transforms": [
-            {"id": t.id, "kind": t.kind, "definition": t.definition, "file": Path(t.file).name} for t in transforms
-        ],
-    }
+    data = {"files": _stats(files), "transforms": [_transform_key(t) for t in transforms]}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def _stats(files: Sequence[str]) -> list[list]:
+    """Return each file's absolute path, size and modification time (ns)."""
+    stats = [os.stat(f) for f in files]
+    return [[os.path.abspath(f), s.st_size, s.st_mtime_ns] for f, s in zip(files, stats, strict=True)]
+
+
+def _transform_key(transform: Transform) -> dict:
+    """Return what tells a transform's columns apart in `cache_key`."""
+    key: dict = {"id": transform.id, "kind": transform.kind, "definition": transform.definition}
+    if transform.file is not None:
+        key["file"] = Path(transform.file).name
+    if transform.joined is not None:
+        key["joined"] = {"files": _stats(transform.joined.files), "names": transform.joined.names}
+    return key

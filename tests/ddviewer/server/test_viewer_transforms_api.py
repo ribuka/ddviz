@@ -1,4 +1,4 @@
-"""Tests of the transforms' routes (Issue #558; the flags of duplicates, Issue #559), with a broker that answers the tasks with the children's code in this process.
+"""Tests of the transforms' routes (Issue #558; the flags of duplicates, Issue #559; a join, `test_viewer_join_api.py`), with a broker that answers the tasks with the children's code in this process.
 
 A test may hold the writing of a column until it lets it go, to send other
 requests meanwhile, and may put a transform in the server's list itself (a
@@ -24,7 +24,7 @@ from ddviewer.server import duplicates
 from ddviewer.server.api_table import TableAnswers, table_router
 from ddviewer.server.api_transforms import transforms_router
 from ddviewer.server.transforms import Transforms
-from ddviewer.shared.tasks import DUPLICATE_WRITE, EXPRESSION_WRITE, TableTask
+from ddviewer.shared.tasks import DUPLICATE_WRITE, EXPRESSION_WRITE, JOIN, TableTask
 from ddviewer.shared.transforms import (
     Transform,
     partial_file,
@@ -50,13 +50,13 @@ class _InProcess:
 
     async def run(self, pool: str, task: dict, seq: int | None) -> dict:
         self.ops.append((pool, task["op"]))
-        if task["op"] in (EXPRESSION_WRITE, DUPLICATE_WRITE) and self.hold:
-            # A child half way: its partial file is there, and a flag of
-            # duplicates' working folder.
+        if task["op"] in (EXPRESSION_WRITE, DUPLICATE_WRITE, JOIN) and self.hold:
+            # A child half way: its partial file is there, and the working
+            # folder of a flag of duplicates or a join.
             partial = partial_file(task["path"])
             partial.parent.mkdir(parents=True, exist_ok=True)
             partial.write_bytes(b"half")
-            if task["op"] == DUPLICATE_WRITE:
+            if task["op"] in (DUPLICATE_WRITE, JOIN):
                 (work_folder(task["path"]) / "duplicates").mkdir(parents=True)
                 (work_folder(task["path"]) / "duplicates" / "0.parquet").write_bytes(b"half")
             self.writing.set()
