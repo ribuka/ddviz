@@ -1,11 +1,15 @@
 /*
- * The Viewer's page: mounts the large table and its column index, and sends
- * the toolbar's buttons and its menu to the window (pywebview's JS API,
- * which only the window has; they show only there).
+ * The Viewer's page: mounts the large table and its column index, the
+ * Transform menu with its dialogs (which make the table again after a
+ * transform), and sends the toolbar's buttons and its menu to the window
+ * (pywebview's JS API, which only the window has; they show only there).
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
+import { AddedColumnsDialog } from "/static/added_columns_dialog.js";
 import { mountAssociationMenu } from "/static/association_menu.js";
+import { ExpressionDialog } from "/static/expression_dialog.js";
+import { mountTransformMenu } from "/static/transform_menu.js";
 
 // What each toolbar button calls on the window's API (ddviewer.desktop.window._Api).
 const ACTIONS = {
@@ -14,16 +18,53 @@ const ACTIONS = {
   "open-in-ddviz": (api) => api.open_in_ddviz(),
 };
 
-const table = mountLargeTable(document.getElementById("table"), {
-  infoUrl: "/api/table/info",
-  readUrl: "/api/table/read",
-  statsUrl: "/api/table/stats",
-  cancelUrl: "/api/table/cancel",
-});
-// The table always fills its area, so the index always jumps (docs/viewer-spec.md).
-mountColumnIndex(document.getElementById("index"), table, { jumpable: true });
+// Mounts the table and its index; returns their handles.
+function mountTable() {
+  const table = mountLargeTable(document.getElementById("table"), {
+    infoUrl: "/api/table/info",
+    readUrl: "/api/table/read",
+    statsUrl: "/api/table/stats",
+    cancelUrl: "/api/table/cancel",
+  });
+  // The table always fills its area, so the index always jumps (docs/viewer-spec.md).
+  const index = mountColumnIndex(document.getElementById("index"), table, { jumpable: true });
+  return { table, index };
+}
 
-for (const button of document.querySelectorAll("[data-action]")) {
+let shown = mountTable();
+
+// Makes the table and its index again, as the transforms changed its
+// columns: its sort, filters and scroll start over. Returns the new table.
+function remount() {
+  shown.index.destroy();
+  shown.table.destroy();
+  shown = mountTable();
+  return shown.table;
+}
+
+// Makes the table again and moves to the first of the `columns` added,
+// marking its header; returns nothing.
+async function showAdded(columns) {
+  const table = remount();
+  const info = await table.ready;
+  const position = info.columns.map((column) => column.name).lastIndexOf(columns[0]);
+  if (position >= 0) {
+    table.scrollToColumn(position, { highlight: true });
+  }
+}
+
+const menu = mountTransformMenu(document.getElementById("transform"), [
+  { name: "expression", text: "Add column by expression…", open: () => expressionDialog.open() },
+  "separator",
+  { name: "added", text: "Added columns…", open: () => addedDialog.open() },
+]);
+const expressionDialog = new ExpressionDialog({
+  created: ({ columns }) => showAdded(columns),
+  running: (on) => menu.setRunning(on),
+});
+const addedDialog = new AddedColumnsDialog({ changed: () => remount() });
+
+for (const button of document.querySelectorAll(".viewer-toolbar [data-action]")) {
   button.addEventListener("click", () => {
     const api = window.pywebview?.api;
     if (api) {
