@@ -80,7 +80,8 @@ def scatter_path(tmp_path: Path, temporal_frame: pl.DataFrame) -> Path:
     """Serve the temporal rows instead of the scatter fixture's, with zoned every third day at New York's time.
 
     Zoned is only in the file: reading its values back in Python needs the
-    time zone database, which Windows lacks without `tzdata`.
+    IANA time zone data, which Windows has only from the `tzdata` dependency
+    (Issue #567).
     """
     path = tmp_path / "temporal.parquet"
     zoned = pl.Series([START + dt.timedelta(days=3 * i) for i in range(ROWS)])

@@ -229,6 +229,25 @@ def test_a_selection_without_rows_reads_no_row(run_table_task: RunTable, table_i
     assert response["cells"] == [[] for _ in COLUMNS]
 
 
+@pytest.mark.usefixtures("no_os_time_zones")
+def test_a_column_with_a_time_zone_reads_the_time_on_its_zones_clock(
+    run_table_task: RunTable, tmp_path: Path, time_zone_frame: pl.DataFrame
+) -> None:
+    """The table of every row reads columns of times with a time zone (us and ms) as the time on the column's zone's clock, without the offset, and their nulls, with no time zone data of the OS (as on Windows; Issue #567)."""
+    path = tmp_path / "zones.parquet"
+    time_zone_frame.write_parquet(path)
+    schema = tmp_path / "schema"
+    schema.mkdir()
+    run_schema([str(path)], schema, lambda _: None)
+    found = read_manifest(schema)
+    columns = list(time_zone_frame.columns)
+    dtypes = {c["name"]: c["dtype"] for c in found["columns"] if c["name"] in columns}
+    source = SourceFiles([str(path)], found["rows"], str(schema / SCHEMA), dtypes, {})
+    request = {"seq": 1, "rows": [0, 10], "columns": [0, len(columns)], "view": {}}
+    response = run_table_task("read", every_row_spec([], {}), columns, request, source=source, selected="")["response"]
+    assert response["cells"] == [["2026-01-01 09:00:00", None], ["2025-12-31 19:00:00", None]]
+
+
 # Conditions of the local filter of the table of every row: a range of a
 # numeric column, and levels of a categorical one.
 FILTERS = [Filter("x", range=[-1.0, 0.5]), Filter("color", levels=["a", "c"])]

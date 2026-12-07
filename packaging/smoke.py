@@ -19,14 +19,17 @@ the index of a column's levels and search it (the filter card's candidates,
 two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
-box for the selection table (awesome_datatable_large's reader,
-`ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` for
+box for the selection table, a column of times with a time zone among them
+(awesome_datatable_large's reader, `ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` for
 the table's columns, for its cells, for a column by expression written to a
 file and for the cells of the table with that column, and for a flag of
 duplicates (polars-helpers, `ddviewer.compute.duplicates`) and the cells of
 the table with it, and for a join by keys (polars-helpers,
-`ddviewer.compute.join`) and the cells of the table with it, and checks the
-answers (`ddviewer.compute.tasks`). Last, it copies the
+`ddviewer.compute.join`) and the cells of the table with it, and for the cells
+of columns of times with a time zone, and checks the answers
+(`ddviewer.compute.tasks`). The times with a time zone show that the exe has
+the ``tzdata`` package: Windows has no IANA time zone data of its own (Issue
+#567). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -35,6 +38,7 @@ opened: a CI runner has no desktop to show it on.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import subprocess
 import sys
@@ -66,6 +70,8 @@ VIEWER_STATIC = Path("_internal") / "ddviewer" / "static"
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
+#: 2026-01-01 00:00:00 UTC and a null, the values of the times with a time zone.
+UTC_TIMES = [dt.datetime(2026, 1, 1, tzinfo=dt.UTC), None]
 NOTICES = (
     "LICENSE-WebView2-SDK.txt",
     "LICENSE-NETStandard.txt",
@@ -234,6 +240,9 @@ def check_duplicate_flag(exe: Path, tmp: Path) -> None:
 def check_large_table(exe: Path, tmp: Path) -> None:
     """Fail unless a worker reads the rows a box selects for the selection table, with their row numbers and values.
 
+    Its column of times with a time zone needs the ``tzdata`` package in the
+    exe: the reader makes Python's times of them, which look the zone up.
+
     Parameters
     ----------
     exe : pathlib.Path
@@ -242,7 +251,13 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         An empty directory to write into.
     """
     files = {}
-    for column, values in (("x", [0.5, 2.0, 1.5, None, 1.0]), ("y", [1.0, 1.0, 9.0, 1.0, 1.0]), ("g", ["a", "b", "c", "d", None])):
+    tokyo = pa.array(UTC_TIMES * 2 + UTC_TIMES[1:], pa.timestamp("us", tz="Asia/Tokyo"))
+    for column, values in (
+        ("x", [0.5, 2.0, 1.5, None, 1.0]),
+        ("y", [1.0, 1.0, 9.0, 1.0, 1.0]),
+        ("g", ["a", "b", "c", "d", None]),
+        ("t", tokyo),
+    ):
         files[column] = [str(tmp / f"table-{column}.parquet")]
         pq.write_table(pa.table({column: values}), files[column][0])
     spec = ScatterSpec(
@@ -263,19 +278,20 @@ def check_large_table(exe: Path, tmp: Path) -> None:
     task = LargeTableTask(
         op="read",
         spec=spec,
-        columns=["x", "g"],
+        columns=["x", "g", "t"],
         dtypes={},
-        total_columns=2,
-        parts={c: files[c] for c in ("x", "g")},
+        total_columns=3,
+        parts={c: files[c] for c in ("x", "g", "t")},
         source=SourceFiles([], [], "", {}, {}),
         selected="__selected__",
-        request={"seq": 1, "rows": [0, 10], "columns": [0, 2], "view": view},
+        request={"seq": 1, "rows": [0, 10], "columns": [0, 3], "view": view},
         cache_dir=str(cache),
         version=0,
     )
     found = run_task(exe, task_to_dict(task), tmp / "table")
     response = found.get("response", {})
-    if (response.get("row_numbers"), response.get("cells")) != ([0, 4], [["0.5", "1"], ["a", None]]):
+    cells = [["0.5", "1"], ["a", None], ["2026-01-01 09:00:00", None]]
+    if (response.get("row_numbers"), response.get("cells")) != ([0, 4], cells):
         raise RuntimeError(f"unexpected read of the table: {found}")
 
 
@@ -372,6 +388,32 @@ def check_viewer_join(exe: Path, files: tuple[str, ...], cache: Path) -> None:
     read = run_viewer_task(exe, TableTask("read", files, str(cache), request, (join,)))
     if read["cells"] != [["both", "both", "left_only"], ["one", "two", None]]:
         raise RuntimeError(f"unexpected cells of the Viewer's join: {read}")
+
+
+def check_viewer_time_zones(exe: Path, tmp: Path) -> None:
+    """Fail unless the Viewer's child reads columns of times with a time zone as the time on the zone's clock.
+
+    The reader makes Python's times of them, which look the zone up: this
+    needs the ``tzdata`` package in the exe, as Windows has no IANA time
+    zone data of its own (Issue #567).
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The Viewer's exe.
+    tmp : pathlib.Path
+        An empty directory to write into.
+    """
+    data = tmp / "viewer-zones.parquet"
+    tokyo = pa.array(UTC_TIMES, pa.timestamp("us", tz="Asia/Tokyo"))
+    new_york = pa.array(UTC_TIMES, pa.timestamp("ms", tz="America/New_York"))
+    pq.write_table(pa.table({"tokyo": tokyo, "new_york": new_york}), data)
+    cache = tmp / "viewer-zones-cache"
+    cache.mkdir()
+    request = {"seq": 1, "rows": [0, 2], "columns": [0, 2]}
+    read = run_viewer_task(exe, TableTask("read", (str(data),), str(cache), request))
+    if read["cells"] != [["2026-01-01 09:00:00", None], ["2025-12-31 19:00:00", None]]:
+        raise RuntimeError(f"unexpected cells of the Viewer's times with a time zone: {read}")
 
 
 def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:
@@ -495,10 +537,11 @@ def main(argv: list[str]) -> int:
         check_duplicate_flag(exe, Path(tmp))
         check_large_table(exe, Path(tmp))
         check_viewer(exe.parent / VIEWER, Path(tmp))
+        check_viewer_time_zones(exe.parent / VIEWER, Path(tmp))
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
         f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table;"
-        f" {VIEWER} ran the tasks of the table's columns and cells; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
+        f" {VIEWER} ran the tasks of the table's columns and cells, times with a time zone among them; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )
     return 0

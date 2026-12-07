@@ -1,4 +1,4 @@
-"""Shared fixtures: a small scatter dataset as a Parquet file, and the launch arguments of the tests' browser.
+"""Shared fixtures: a small scatter dataset as a Parquet file, columns of times with a time zone and no time zone data of the OS, and the launch arguments of the tests' browser.
 
 The browser of the E2E and JS tests (pytest-playwright's session `browser`)
 draws 2D canvases in software (`CANVAS_ARGUMENT`), as on CI, whose runners
@@ -7,6 +7,9 @@ have no GPU (Issue #392).
 
 from __future__ import annotations
 
+import datetime as dt
+import zoneinfo
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -30,6 +33,38 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
     once, by the first test that asks for it, which may be a JS test.
     """
     return {**browser_type_launch_args, "args": [*browser_type_launch_args.get("args", []), CANVAS_ARGUMENT]}
+
+
+@pytest.fixture
+def no_os_time_zones() -> Iterator[None]:
+    """Hide the OS's IANA time zone data while the test runs; put it back after.
+
+    `zoneinfo` then finds a time zone only in the ``tzdata`` package, as on
+    Windows, which has no such data: a test of a column with a time zone
+    fails without the package on Linux too (Issue #567).
+    """
+    zoneinfo.reset_tzpath(to=[])
+    zoneinfo.ZoneInfo.clear_cache()
+    yield
+    zoneinfo.reset_tzpath()
+    zoneinfo.ZoneInfo.clear_cache()
+
+
+@pytest.fixture
+def time_zone_frame() -> pl.DataFrame:
+    """Return two columns of times with a time zone: ``tokyo`` (us, Asia/Tokyo) and ``new_york`` (ms, America/New_York).
+
+    Each has 2026-01-01 00:00:00 UTC and a null; a table shows the first as
+    the time on the column's zone's clock: 2026-01-01 09:00:00 and
+    2025-12-31 19:00:00.
+    """
+    utc = pl.Series([dt.datetime(2026, 1, 1, tzinfo=dt.UTC), None])
+    return pl.DataFrame(
+        {
+            "tokyo": utc.dt.convert_time_zone("Asia/Tokyo"),
+            "new_york": utc.dt.cast_time_unit("ms").dt.convert_time_zone("America/New_York"),
+        }
+    )
 
 
 @pytest.fixture
