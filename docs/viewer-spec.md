@@ -3,7 +3,7 @@
 Parquet の軽い Viewer（`ddviewer`）に固有の決定とその理由、確かめたことを書く。ddviz と共有するパッケージの構成と名前は [ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」にある。
 
 - 計画は #532 で追跡する。各項目の「5-1」などは #532 の計画の項目の番号で、その項目で実装する。
-- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動く。`ddviewer.exe` のビルド（5-3）と `.parquet` との関連付け（5-4）はまだ（下の「配布」「.parquet との関連付け」）。
+- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。`.parquet` との関連付け（5-4）はまだ（下の「.parquet との関連付け」）。
 - 「ユーザー判断」はユーザーが決めたこと、「決定」はそれに沿って開発の中で決めたこと。
 - ddviz の仕組みの名前（「子の起動」「認証」など）は [ddviz 仕様](spec.md) の同じ名前の項目を指す。
 
@@ -43,7 +43,7 @@ ddviz の仕組みに合わせたところ：
   - 理由：引数のときは窓に戻る先が無い。
   - 引数が 2 つ以上で 1 つ目が開けないときも、2 つ目以降はそれぞれのプロセスで開く（それぞれが自分のパスを確かめる）。
 - 2 つ目以降のパスと、表示中の画面の `Open file…`・`Open folder…` は、`subprocess.Popen` で起動して待たない。exe では環境変数 `PYINSTALLER_RESET_ENVIRONMENT=1` を付ける。「ddviz で開く」も同じ。
-  - 理由：PyInstaller の bootloader が、起動した exe を自分の一部（スプラッシュや一時フォルダを共有するもの）ではなく、別のアプリとして始めるため（PyInstaller 6.9 以降の取り決め）。exe での確かめは 5-3（下の「未確認事項」）。
+  - 理由：PyInstaller の bootloader が、起動した exe を自分の一部（スプラッシュや一時フォルダを共有するもの）ではなく、別のアプリとして始めるため（PyInstaller 6.9 以降の取り決め）。exe の窓からの起動はまだ確かめていない（下の「未確認事項」）。
 
 ## localhost のトークン（2026-12-06 ユーザー判断。5-2）
 
@@ -190,4 +190,4 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ## 未確認事項
 
-- exe での起動（5-3 で `ddviewer.exe` ができてから確かめる）：`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること、`ddviewer.exe --worker` が子として答えること。5-2 の時点では `ddviewer.exe` が無く、開発環境でだけ確かめた。
+- exe の窓からの起動：ビルドした `ddviewer.exe` の窓が開いて表を出すこと、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること。確かめたのは開発環境の窓と、exe の子（`ddviewer.exe --worker` が `info`・`read` に答える。2026-12-07、手元と CI の `packaging/smoke.py`。[ddviz 仕様](spec.md) の「リリースの exe」の「確かめ方」）まで。

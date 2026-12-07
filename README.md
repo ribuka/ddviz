@@ -8,7 +8,7 @@ exe で使う（Python や uv は要りません）：
 
 1. [Releases](https://github.com/ribuka/ddviz/releases) の Assets から `ddviz-<版>-win-x64.zip` を取る
 2. 自分が書き込めるフォルダに展開する
-3. `ddviz\ddviz.exe` を起動する
+3. `ddviz\ddviz.exe` を起動する（Parquet を表で見るだけなら `ddviz\ddviewer.exe`）
 
 ソースから使う（[uv](https://docs.astral.sh/uv/) が要ります）：
 
