@@ -6,9 +6,9 @@ rows of the joined table some row of the input matches
 (`ddviz.compute.join.write_matched`). The rows of either side that match
 none are counted by their set of key values, each side in its own types: a
 set with a null matches no row, as in the join. The counts are made in
-memory (`polars.LazyFrame.group_by`) when both tables have up to
-`ONE_BUCKET_ROWS` rows, and otherwise in `BUCKETS` pieces split on disk by
-the hash of the keys (`ddviz.compute.join.hash_pieces`), as the check of
+memory (`polars.LazyFrame.group_by`) when both tables are small enough for
+one piece, and otherwise in pieces split on disk by the hash of the keys
+(`ddcommon.compute.joinkeys.bucket_count`, `hash_pieces`), as the check of
 duplicate keys does: a set lies in one piece only, so the first sets of all
 are among the first of each piece.
 """
@@ -19,13 +19,8 @@ from pathlib import Path
 
 import polars as pl
 
-from ddviz.compute.join import (
-    BUCKETS,
-    MATCHED,
-    ONE_BUCKET_ROWS,
-    hash_pieces,
-    write_matched,
-)
+from ddcommon.compute.joinkeys import bucket_count, hash_pieces
+from ddviz.compute.join import MATCHED, write_matched
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import MAP_COLUMN
@@ -68,7 +63,7 @@ def unmatched_keys(frame: pl.LazyFrame, keys: list[str], buckets: int, work: Pat
     keys : list of str
         The keys, in the order of the pairs.
     buckets : int
-        The pieces the sets are counted in (`ddviz.compute.join.hash_pieces`).
+        The pieces the sets are counted in (`ddcommon.compute.joinkeys.hash_pieces`).
     work : pathlib.Path
         Directory for the pieces, removed before returning; unused with one
         bucket.
@@ -116,7 +111,7 @@ def run_join_summary(task: JoinSummaryTask, out: Path, emit: Emit) -> None:
         Receives progress messages.
     """
     emit({"type": "progress", "stage": "join_summary"})
-    buckets = 1 if max(task.left_rows, task.right_rows) <= ONE_BUCKET_ROWS else BUCKETS
+    buckets = bucket_count(max(task.left_rows, task.right_rows))
     names = [_key(i) for i in range(len(task.keys))]
     left = pl.concat(
         [

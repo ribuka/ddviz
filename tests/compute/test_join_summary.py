@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from ddviz.compute import joinsummary
+from ddcommon.compute import joinkeys
 from ddviz.compute.join import run_join
 from ddviz.compute.joinsummary import UNMATCHED_EXAMPLES, run_join_summary
 from ddviz.shared.manifest import read_manifest
@@ -110,7 +110,7 @@ def test_the_summary_in_one_piece_and_in_buckets_is_the_same(
     """Counted at once or in pieces split on disk, the summary is the one found apart, and the pieces leave no files."""
     keys = KEYS[case]
     whole = _summary(tmp_path / "one", keys)
-    monkeypatch.setattr(joinsummary, "ONE_BUCKET_ROWS", 0)
+    monkeypatch.setattr(joinkeys, "ONE_BUCKET_ROWS", 0)
     split = _summary(tmp_path / "buckets", keys)
     assert whole == split == _expected(keys)
 

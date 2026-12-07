@@ -26,6 +26,7 @@ from fastapi import HTTPException
 
 from ddcommon.shared.flagexpr import ExpressionError
 from ddcommon.shared.inputs import input_label, parquet_files, unique
+from ddcommon.shared.names import joined_names
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.cancelling import Cancelling
 from ddviz.server.errors import ensure_done
@@ -72,7 +73,6 @@ from ddviz.shared.generated import part_key
 from ddviz.shared.joined import (
     MAP_COLUMN,
     join_id,
-    joined_names,
     joined_part_key,
     map_part_key,
 )
@@ -887,7 +887,7 @@ class Source:
         `ddviz.server.join.choose_columns` are then compared (`_run_equal`),
         still with plots refused.
         Its columns then follow the input's
-        (`ddviz.shared.joined.joined_names`). A refused join adds nothing,
+        (`ddcommon.shared.names.joined_names`). A refused join adds nothing,
         and the table read stays for another try. A join by keys right after
         a dry run of the same keys (`check_join`) takes its map instead of
         running the join task again. A join cancelled (`cancel_running`)

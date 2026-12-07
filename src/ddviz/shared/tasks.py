@@ -159,7 +159,7 @@ class JoinTask:
         Per file of the input, the part of the map to write
         (`ddviz.shared.joined.MAP_COLUMN`).
     indicator : str
-        The name of ``_joined`` in the input (`ddviz.shared.joined.joined_names`).
+        The name of ``_joined`` in the input (`ddcommon.shared.names.joined_names`).
     indicators : list of str
         Per file of the input, the part of ``_joined`` to write.
     """
