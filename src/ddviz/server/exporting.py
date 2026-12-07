@@ -1,26 +1,31 @@
 """The export of the plot's data that the table's pool writes now, if any (Issue #194).
 
 The export runs in the table's pool, and a task given to that pool kills the
-one running (`ddviz.server.broker`): while an export runs, the pages of the
-selection table are refused (``GET /api/table`` answers 409 ``exporting``)
-so that the graph can be used without killing it. The page cancels its
-export by its token (``POST /api/plot-data/cancel``). The export's task goes
-through `Exporting.run`.
+one running (`ddviz.server.broker`): while an export runs, the requests of
+the selection table wait for it to end (`Exporting.ended`,
+`ddviz.server.api_table`) so that the graph can be used without killing
+it. The page cancels its export by its token (``POST /api/plot-data/cancel``).
+The export's task goes through `Exporting.run`.
 """
 
 from __future__ import annotations
+
+import asyncio
 
 from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.shared.tasks import Task
 
 
 class Exporting:
-    """The token of the export running, whether it was cancelled, and whether its task was given to the pool."""
+    """The token of the export running, whether it was cancelled, whether its task was given to the pool, and its end to wait for."""
 
     def __init__(self) -> None:
         self.token: str | None = None
         self.cancelled = False
         self.submitted = False
+        # Set while no export runs.
+        self._idle = asyncio.Event()
+        self._idle.set()
 
     @property
     def active(self) -> bool:
@@ -32,12 +37,18 @@ class Exporting:
         self.token = token
         self.cancelled = False
         self.submitted = False
+        self._idle.clear()
 
     def end(self) -> None:
         """End the export, whatever its end."""
         self.token = None
         self.cancelled = False
         self.submitted = False
+        self._idle.set()
+
+    async def ended(self) -> None:
+        """Return once no export runs: at once without one, else when it ends."""
+        await self._idle.wait()
 
     def cancel(self, token: str) -> bool:
         """Mark the export of `token` cancelled; return whether its task is in the pool to kill.

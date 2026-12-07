@@ -219,7 +219,7 @@ def test_a_box_selects_the_rows_of_its_x_range(app_page: Page, scatter_frame: pl
     page.on("request", lambda r: SELECTION.search(r.url) and selections.append(r.method))
     start = page.evaluate(AT, [edges[3], top])
     end = page.evaluate(AT, [edges[7], top * 0.6])
-    with page.expect_response(SELECTION) as answer, page.expect_response(re.compile(r"/api/table")) as table:
+    with page.expect_response(SELECTION) as answer, page.expect_response(re.compile(r"/api/table/info$")) as table:
         page.mouse.move(*start)
         page.mouse.down()
         page.mouse.move(*end, steps=5)
@@ -229,7 +229,7 @@ def test_a_box_selects_the_rows_of_its_x_range(app_page: Page, scatter_frame: pl
     assert lo == pytest.approx(edges[3], abs=(edges[1] - edges[0]) / 20)
     expected = scatter_frame.filter(pl.col("x").is_between(lo, hi)).height
     assert layer["rows"] == expected > 0
-    assert table.value.json()["rows"] == expected
+    assert table.value.json()["total_rows"] == expected
     expect(page.locator("#table")).to_be_visible()
     expect(page.locator("#status")).to_contain_text(f"選んだ行：{expected:,} 行")
     assert page.evaluate(ALPHAS, points) == pytest.approx([OVER, DIMMED], abs=0.02)

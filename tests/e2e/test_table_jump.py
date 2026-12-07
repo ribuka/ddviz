@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 import pytest
-from playwright.sync_api import Page, Request, expect
+from playwright.sync_api import Page, Request, Route, expect
 
-from tests.e2e.test_saves import draw
-from tests.e2e.test_scatter import box_select, place
+from tests.e2e.test_saves import draw, held_one
+from tests.e2e.test_scatter import box_select, place, wait_idle
 
 pytestmark = pytest.mark.e2e
 
@@ -40,32 +41,66 @@ def search(page: Page, keyword: str) -> None:
     expect(page.locator("#columns .column .column-name")).to_have_text(keyword)
 
 
-# The left edge of the lit header, its text, and the right edge of the row
-# index's header, once a header is lit.
+# The left edge of the lit header and its name, the right edge of the
+# corner over the row numbers, and the vertical scroll, once a header is lit.
 LIT = """() => {
-  const lit = document.querySelectorAll("#table .tc.th.jump");
+  const lit = document.querySelectorAll("#table .dt-large-colhead.dt-large-jump");
   if (lit.length === 0) return null;
-  const index = document.querySelector("#table .tc.th.ti").getBoundingClientRect();
-  return { count: lit.length, left: lit[0].getBoundingClientRect().left, indexRight: index.right };
+  const corner = document.querySelector("#table .dt-large-corner").getBoundingClientRect();
+  return {
+    count: lit.length,
+    name: lit[0].getAttribute("title"),
+    left: lit[0].getBoundingClientRect().left,
+    indexRight: corner.right,
+    scrollTop: document.querySelector("#table .dt-large-scroll").scrollTop,
+  };
+}"""
+
+# Records, in `window.lit`, the times a header of the table starts and stops
+# being lit.
+WATCH_LIT = """() => {
+  window.lit = [];
+  const head = document.querySelector("#table .dt-large-head");
+  let on = false;
+  new MutationObserver(() => {
+    const now = head.querySelector(".dt-large-jump") !== null;
+    if (now !== on) window.lit.push(performance.now());
+    on = now;
+  }).observe(head, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
 }"""
 
 
-def header_left(page: Page, name: str) -> float:
-    """Return the left edge of the header that reads `name`."""
-    header = page.locator("#table .tc.th").filter(has_text=re.compile(f"^{name}$"))
-    expect(header).to_be_visible()
-    return header.bounding_box()["x"]
+def positions_asked(page: Page) -> list[str]:
+    """Record the column names the page asks the table's position of, from now on."""
+    asked: list[str] = []
+
+    def record(request: Request) -> None:
+        if "/api/table/position" in request.url:
+            asked.append(request.url.split("column=", 1)[1])
+
+    page.on("request", record)
+    return asked
 
 
-def index_right(page: Page) -> float:
-    """Return the right edge of the row index's header."""
-    box = page.locator("#table .tc.th.ti").bounding_box()
-    return box["x"] + box["width"]
+def scroll_place(page: Page) -> list[float]:
+    """Return the table's scroll, left and top."""
+    return page.locator("#table .dt-large-scroll").evaluate("(s) => [s.scrollLeft, s.scrollTop]")
 
 
-def test_a_click_in_the_list_jumps_the_maximized_table_only(app_page: Page) -> None:
-    """Maximized, a click scrolls the column right of the row index, lights its header and fetches its chunk; at its own height a click does nothing; a drag still places the column."""
-    page = app_page
+def reads_column(position: int) -> Callable[[Request], bool]:
+    """Return whether a request is a read of the table whose columns hold `position`."""
+
+    def check(request: Request) -> bool:
+        if not request.url.endswith("/api/table/read"):
+            return False
+        start, stop = request.post_data_json["columns"]
+        return start <= position < stop
+
+    return check
+
+
+def maximized(page: Page) -> None:
+    """Draw, select a box, and raise its table to the whole plot area, its first rows drawn."""
     # The list moves up when the count of its non-null rows ends (the line
     # of the count gets shorter): a drag meanwhile takes another column.
     expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
@@ -74,36 +109,87 @@ def test_a_click_in_the_list_jumps_the_maximized_table_only(app_page: Page) -> N
     page.locator("#table-open").click()
     page.locator("#table .table-up").click()
     expect(page.locator("#table")).to_have_class(re.compile(r"\bmaximized\b"))
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+
+
+def test_a_click_in_the_list_jumps_the_maximized_table_only(app_page: Page) -> None:
+    """Maximized, a click scrolls the column right of the row numbers, keeps the rows, lights its header for 1500ms and reads its cells; at its own height or folded, or without a selection, a click asks nothing."""
+    page = app_page
+    maximized(page)
+    expect(page.locator("#columns .column-list")).to_have_class(re.compile(r"\bjumpable\b"))
+    page.locator("#table .dt-large-scroll").evaluate("(s) => { s.scrollTop = 200; }")
+    top = scroll_place(page)[1]
+    page.evaluate(WATCH_LIT)
 
     search(page, "c150")
-    with page.expect_request(
-        lambda r: "/api/table?" in r.url and "col_offset=150" in r.url
-    ):
+    with page.expect_request(reads_column(152)):
         page.locator("#columns .column").click()
-        # The header is lit for 1500ms: measured as soon as it is.
         lit = page.wait_for_function(LIT).json_value()
-    assert lit["count"] == 1
+    assert (lit["count"], lit["name"]) == (1, "c150")
     assert abs(lit["left"] - lit["indexRight"]) <= 1
-    assert abs(header_left(page, "c150") - index_right(page)) <= 1
+    assert lit["scrollTop"] == top
+    # The light goes out 1500ms after it came on.
+    page.wait_for_function("() => window.lit.length === 2")
+    on, off = page.evaluate("() => window.lit")
+    assert 1400 <= off - on <= 2500
 
-    positions: list[str] = []
-
-    def asked(request: Request) -> None:
-        if "/api/table/position" in request.url:
-            positions.append(request.url)
-
-    page.on("request", asked)
+    asked = positions_asked(page)
     page.locator("#table .table-down").click()
-    expect(page.locator("#table")).not_to_have_class(re.compile(r"\bmaximized\b"))
-    scroll = page.locator("#table .table-scroll")
-    left = scroll.evaluate("(element) => element.scrollLeft")
+    expect(page.locator("#table")).not_to_have_class(re.compile(r"\b(maximized|collapsed)\b"))
+    expect(page.locator("#columns .column-list")).not_to_have_class(re.compile(r"\bjumpable\b"))
+    place_before = scroll_place(page)
     search(page, "c010")
     page.locator("#columns .column").click()
-    assert scroll.evaluate("(element) => element.scrollLeft") == left
+    assert scroll_place(page) == place_before
+    page.locator("#table .table-down").click()
+    expect(page.locator("#table-open")).to_be_visible()
+    page.locator("#columns .column").click()
 
-    page.locator("#table .table-up").click()
-    expect(page.locator("#table")).to_have_class(re.compile(r"\bmaximized\b"))
+    # Without a selection: a click beside the box drops it.
+    stage = page.locator("#stage").bounding_box()
+    with page.expect_request(lambda r: "/api/selection" in r.url and r.method == "DELETE"):
+        page.mouse.click(stage["x"] + stage["width"] / 2 - 120, stage["y"] + stage["height"] / 2)
+    expect(page.locator("#table-open")).to_be_hidden()
+    page.locator("#columns .column").click()
+    # Many requests have come and gone since the clicks: one of a position
+    # would have come too.
+    wait_idle(page)
+    assert asked == []
+
+
+def test_the_later_click_wins_and_a_right_click_does_not_jump(app_page: Page) -> None:
+    """Of two clicks whose answers come in the other order, the later click's column is scrolled to; a drag still places a column; a right click opens the column's menu and asks no position."""
+    page = app_page
+    maximized(page)
+    held: list[Route] = []
+
+    def hold_first(route: Route) -> None:
+        if "c150" in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/table/position?*", hold_first)
+    search(page, "c150")
+    page.locator("#columns .column").click()
+    first = held_one(page, held)
+    search(page, "c010")
+    page.locator("#columns .column").click()
+    lit = page.wait_for_function(LIT).json_value()
+    assert lit["name"] == "c010"
+    left = scroll_place(page)[0]
+    with page.expect_response("**/api/table/position?*"):
+        first.continue_()
+    wait_idle(page)
+    assert scroll_place(page)[0] == left
+    page.unroute("**/api/table/position?*")
+
+    asked = positions_asked(page)
+    page.locator("#columns .column").click(button="right")
+    expect(page.locator(".scale-menu")).to_be_visible()
+    page.keyboard.press("Escape")
+    wait_idle(page)
+    assert asked == []
+
+    # A drag still places the column (`place` checks that it landed).
     place(page, "c010", "color")
-    # Many requests have come and gone since the click at the table's own
-    # height: one of its position would have come too.
-    assert positions == []

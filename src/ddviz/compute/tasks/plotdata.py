@@ -6,8 +6,7 @@ filter keeps, or the rows a box selects, as the selection table lists them
 task lists, with the row index first. The rows are in the order of the
 first X column (`ddviz.compute.keyorder`). With the empty band as X, they
 are in row order: found from the column cache, their indices streamed to a
-file (`sink_parquet`, the streaming engine the selection table collects
-its pages with), then read a chunk after another
+file (`sink_parquet`), then read a chunk after another
 (`ddviz.compute.rowsread`) and written as `ddviz.compute.savefile` writes
 a file to save. A file of many columns of large values is written a batch
 of its columns after another instead (`ddviz.compute.batchwrite`), in the
@@ -82,7 +81,7 @@ def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
     """Return the conditions of the rows of the file, on the columns of the column cache, and the columns they read."""
     spec = task.spec
     if task.rows == "selected":
-        # As the selection table reads its pages (`run_table`).
+        # As the selection table picks its rows (`ddviz.compute.tableframe.row_condition`).
         return selection_filter(spec, INDEX), selection_columns(spec)
     if task.rows == "drawn":
         roles = [spec.color, spec.symbol, spec.row, spec.col]

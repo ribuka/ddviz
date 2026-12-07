@@ -15,10 +15,10 @@ from ddviz.compute.joinsummary import run_join_summary
 from ddviz.compute.progress import Emit
 from ddviz.compute.selectionflags import run_selection_flag
 from ddviz.compute.tasks.columns import run_nonnull, run_schema, run_summary
+from ddviz.compute.tasks.largetable import run_large_table
 from ddviz.compute.tasks.levels import run_level_index, run_level_search
 from ddviz.compute.tasks.plot import run_plot, run_selection
 from ddviz.compute.tasks.plotdata import run_plot_data
-from ddviz.compute.tasks.table import run_table
 from ddviz.shared.tasks import (
     ConvertTask,
     DuplicateFlagTask,
@@ -30,6 +30,7 @@ from ddviz.shared.tasks import (
     JoinRowsTask,
     JoinSummaryTask,
     JoinTask,
+    LargeTableTask,
     LevelIndexTask,
     LevelSearchTask,
     NonnullTask,
@@ -39,7 +40,6 @@ from ddviz.shared.tasks import (
     SelectionFlagTask,
     SelectionTask,
     SummaryTask,
-    TableTask,
     Task,
     task_from_dict,
 )
@@ -61,7 +61,7 @@ RUNNERS: dict[type, Callable[[Task, Path, Emit], None]] = {
     JoinSummaryTask: run_join_summary,
     PlotTask: lambda t, out, emit: run_plot(t.spec, out, emit),
     SelectionTask: lambda t, out, emit: run_selection(t.spec, out, emit),
-    TableTask: run_table,
+    LargeTableTask: run_large_table,
     SummaryTask: lambda t, out, emit: run_summary(t.parts, t.column, out, emit),
     LevelIndexTask: lambda t, out, emit: run_level_index(t.parts, t.column, t.index, out, emit),
     LevelSearchTask: lambda t, out, emit: run_level_search(t.index, t.query, t.order, out, emit),

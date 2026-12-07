@@ -1,6 +1,6 @@
 """Read rows of columns a join added to the input, not converted yet, through the map of the join.
 
-The selection table and the plot's data read the columns not in the column
+The plot's data reads the columns not in the column
 cache from the source files (`ddviz.shared.tasks.SourceFiles`); a column a
 join added is read the same way, without converting it: the rows of the
 joined table of the rows asked for are looked up first (the map of a join by

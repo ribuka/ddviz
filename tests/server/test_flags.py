@@ -22,8 +22,9 @@ from ddviz.server.source import Source
 from ddviz.shared.flagexpr import KEYWORDS, METHODS, NAMESPACES, PL_FUNCTIONS, PL_TYPES
 from ddviz.shared.missing import MISSING
 from tests.server.test_source_columns import (
-    first_table_page,
     plot_body,
+    selected_table,
+    shown,
     table_values,
     write_parquet_file,
 )
@@ -257,7 +258,7 @@ def _check_uses(client: TestClient, expected: pl.DataFrame) -> None:
     assert meta["series"] == ["< 10", ">= 10"]
     assert meta["rows"] == 5
     task = plot_body(client, XY)["meta"]["task"]
-    values = table_values(first_table_page(client, task))
+    values = table_values(selected_table(client, task))
     assert values[FLAG] == FLAG_VALUES
     for file_format in ("parquet", "csv"):
         saved = _save(client, task, file_format)
@@ -337,7 +338,7 @@ def test_flags_of_a_date_a_text_and_a_range(serve: Callable[..., AbstractContext
         meta = plot_body(client, {**XY, "color": "n_between_5_10"}, show_null_rows={"color": True})["meta"]
         assert meta["series"] == ["in [5, 10]", "not in [5, 10]", MISSING]
         task = plot_body(client, XY)["meta"]["task"]
-        values = table_values(first_table_page(client, task))
+        values = table_values(selected_table(client, task))
         assert values["label_eq_p"] == ["!= p", "= p", "!= p", "= p", "!= p", "= p", "!= p"]
         assert values[dates][:4] == [outside, outside, inside, inside]
 
@@ -486,7 +487,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
         assert client.get("/api/columns").json()["flags"]["heat"] == {"kind": "expression", "expr": HEAT}
         assert _series(client, "heat") == sorted(set(expected))
         task = plot_body(client, XY)["meta"]["task"]
-        assert table_values(first_table_page(client, task))["heat"] == expected
+        assert table_values(selected_table(client, task))["heat"] == expected
         for part in (tmp_path / "cache").rglob("c*.parquet"):
             part.unlink()
         assert _series(client, "heat") == sorted(set(expected))
@@ -642,10 +643,10 @@ def test_the_numbers_of_a_flag_by_expression_show_in_the_table(
         for expr, name in (('pl.col("n") * 2', "n2"), ('pl.col("t") / 2', "t2")):
             response = client.post("/api/flags/expression", json={"expr": expr, "name": name})
             assert response.status_code == 200, response.text
-        values = table_values(first_table_page(client, plot_body(client, XY)["meta"]["task"]))
-        assert values["n2"] == [10, 20, 30, None, 2, 4, 6]
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["n2"] == shown([10, 20, 30, None, 2, 4, 6])
         # inf as the input's float column shows it; NaN is null.
-        assert values["t2"] == [2.5, 5.0, 7.5, None, None, *values["t"][5:]]
+        assert values["t2"] == [*shown([2.5, 5.0, 7.5, None, None]), *values["t"][5:]]
 
 
 def renamed(body: dict, names: dict[str, str]) -> dict:

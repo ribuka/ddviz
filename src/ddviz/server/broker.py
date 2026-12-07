@@ -1,15 +1,18 @@
 """Runs tasks in the server's worker pools and awaits their ends from the event loop.
 
-The server has five pools, so that one kind of task never kills another:
-``"plot"`` (schema, conversion, plots and selections), ``"table"`` (pages of
-the selection table, and the plot's data to save), ``"summary"`` (the
-filter pane's summaries and the share of non-null values), ``"levels"``
-(the index and the searches of a filter card's levels) and ``"check"`` (the
-check of the types of a flag by expression as it is typed). Submitting a
-task to a pool kills the task running in it.
+The server has six pools, so that one kind of task never kills another:
+``"plot"`` (schema, conversion, plots and selections), ``"table"`` (the
+columns and the reads of the selection table, and the plot's data to
+save), ``"tablestats"`` (the summaries of the selection table's columns,
+which the page asks for while it reads), ``"summary"`` (the filter pane's
+summaries and the share of non-null values), ``"levels"`` (the index and the
+searches of a filter card's levels) and ``"check"`` (the check of the types
+of a flag by expression as it is typed). Submitting a task to a pool kills
+the task running in it.
 
-A task of the plot and table pools is heavy: it waits for a machine-wide slot
-and for free memory first (`ddviz.server.admission.Admission`). A newer task
+A task of the plot, table and tablestats pools is heavy: it waits for a
+machine-wide slot and for free memory first
+(`ddviz.server.admission.Admission`). A newer task
 of the same pool, or a cancel, ends a task still waiting as cancelled.
 """
 
@@ -30,11 +33,12 @@ from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.jobs import WorkerJob
 from ddviz.workers.runner import WorkerPool
 
-Pool = Literal["plot", "table", "summary", "levels", "check"]
+Pool = Literal["plot", "table", "tablestats", "summary", "levels", "check"]
 # Directory of each pool's task outputs under the server's root.
 DIRS: dict[Pool, str] = {
     "plot": "tasks",
     "table": "table",
+    "tablestats": "tablestats",
     "summary": "summary",
     "levels": "levels",
     "check": "check",
@@ -178,7 +182,7 @@ class TaskBroker:
         ----------
         task : Task
             The task (`ddviz.shared.tasks`).
-        pool : {"plot", "table", "summary", "levels", "check"}
+        pool : {"plot", "table", "tablestats", "summary", "levels", "check"}
             The pool to run it in.
 
         Returns

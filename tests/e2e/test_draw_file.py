@@ -36,6 +36,7 @@ from tests.e2e.test_join_dialog import (
 from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
 from tests.e2e.test_selection_flag_columns import select, summary
+from tests.e2e.test_selection_table import table_cells
 from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -586,14 +587,11 @@ def test_a_file_keeps_the_values_and_the_name_of_a_flag(
 
 
 def table_column(page: Page, column: str) -> list:
-    """Return the values of `column` in the first page of the selection table, as the server reads it."""
-    return page.evaluate(
-        """async (c) => {
-          const page = await (await fetch("/api/table")).json();
-          return page.columns.find((column) => column.name === c).values;
-        }""",
-        column,
-    )
+    """Return the cells of `column` in the rows the selection table draws, the table raised to the whole plot area."""
+    table = page.locator("#table")
+    if "maximized" not in (table.get_attribute("class") or ""):
+        page.locator("#table .table-up").click()
+    return table_cells(page, column)
 
 
 def select_all(page: Page) -> None:
@@ -649,7 +647,11 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
         expect(page.locator("#legend .legend-item .legend-name")).to_have_text(legend)
         assert summary(page, "selection") == levels
         select_all(page)
-        assert table_column(page, "selection") == values
+        # The same rows from the top; the window may draw more or fewer.
+        again = table_column(page, "selection")
+        shared = min(len(again), len(values))
+        assert shared > 0
+        assert again[:shared] == values[:shared]
 
 
 def test_a_flag_by_expression_of_numbers_once_categorical_is_left_out(

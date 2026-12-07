@@ -16,7 +16,9 @@ the index of a column's levels and search it (the filter card's candidates,
 `ddviz.compute.levelindex`), and checks what they found, has one join
 two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
-`ddviz.compute.duplicateflags`). Last, it copies the
+`ddviz.compute.duplicateflags`), and has one read the selected rows of a
+box for the selection table (awesome_datatable_large's reader,
+`ddviz.compute.tasks.largetable`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -35,6 +37,9 @@ import desktop_check
 import pyarrow as pa
 import pyarrow.parquet as pq
 from awesome_datatable_large import STATIC_DIR
+
+from ddviz.shared.scatter import ScatterSpec, Selection
+from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
@@ -206,6 +211,54 @@ def check_duplicate_flag(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected flag of duplicates: {found}, {values}")
 
 
+def check_large_table(exe: Path, tmp: Path) -> None:
+    """Fail unless a worker reads the rows a box selects for the selection table, with their row numbers and values.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The ddviz exe.
+    tmp : pathlib.Path
+        An empty directory to write into.
+    """
+    files = {}
+    for column, values in (("x", [0.5, 2.0, 1.5, None, 1.0]), ("y", [1.0, 1.0, 9.0, 1.0, 1.0]), ("g", ["a", "b", "c", "d", None])):
+        files[column] = [str(tmp / f"table-{column}.parquet")]
+        pq.write_table(pa.table({column: values}), files[column][0])
+    spec = ScatterSpec(
+        files=files,
+        x=["x"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=100,
+        height=100,
+        hover=["x", "y"],
+        selection=Selection(x="x", y="y", x_range=[0.0, 1.5], y_range=[0.0, 2.0]),
+    )
+    cache = tmp / "table-cache"
+    cache.mkdir()
+    view = {"filters": {"equals": {"__selected__": ["true"]}}}
+    task = LargeTableTask(
+        op="read",
+        spec=spec,
+        columns=["x", "g"],
+        dtypes={},
+        total_columns=2,
+        parts={c: files[c] for c in ("x", "g")},
+        source=SourceFiles([], [], "", {}, {}),
+        selected="__selected__",
+        request={"seq": 1, "rows": [0, 10], "columns": [0, 2], "view": view},
+        cache_dir=str(cache),
+        version=0,
+    )
+    found = run_task(exe, task_to_dict(task), tmp / "table")
+    response = found.get("response", {})
+    if (response.get("row_numbers"), response.get("cells")) != ([0, 4], [["0.5", "1"], ["a", None]]):
+        raise RuntimeError(f"unexpected read of the table: {found}")
+
+
 def check_layout(folder: Path, netfx: Path = NETFX) -> None:
     """Fail unless the folder has the notices, the .NET Standard support files and no WebView2 Runtime.
 
@@ -300,9 +353,10 @@ def main(argv: list[str]) -> int:
         check_levels(exe, Path(tmp))
         check_join(exe, Path(tmp))
         check_duplicate_flag(exe, Path(tmp))
+        check_large_table(exe, Path(tmp))
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
-        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join and a flag of duplicates; a copy with"
+        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table; a copy with"
         f" {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )

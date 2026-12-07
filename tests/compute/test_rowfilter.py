@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,13 +13,8 @@ import pytest
 from ddviz.compute.aggregate import COUNT, INDEX, KEY, aggregate
 from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.summary import MAX_FILTER_LEVELS, summarize_column
-from ddviz.compute.tasks.table import run_table
-from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import Filter, ScatterSpec, Selection, View
-from ddviz.shared.tasks import SourceFiles, TableTask
 
-# A table task whose columns are all in the cache reads no source file.
-NO_SOURCE = SourceFiles([], [], "", {}, {})
 FILTERS = [Filter("facet", levels=["q"]), Filter("x", range=[-1.0, 0.5])]
 
 
@@ -151,7 +147,9 @@ def test_view_takes_the_facets_it_is_given(
 
 
 def test_selection_and_table_follow_the_filter(
-    tmp_path: Path, filtered: ScatterSpec, scatter_frame: pl.DataFrame
+    filtered: ScatterSpec,
+    scatter_frame: pl.DataFrame,
+    read_selected: Callable[[ScatterSpec, list[str]], dict],
 ) -> None:
     """A box selects only the rows the filter keeps; the table lists them."""
     overview = aggregate(filtered)
@@ -172,13 +170,7 @@ def test_selection_and_table_follow_the_filter(
     assert agg.selected_rows == rows.height
     assert agg.selected[COUNT].sum() == rows.height
 
-    out = tmp_path / "page"
-    out.mkdir()
-    task = TableTask(
-        spec, 0, 1000, ["label"], {"label": spec.files["label"]}, NO_SOURCE
-    )
-    run_table(task, out, lambda _: None)
-    assert read_manifest(out)["index"] == rows[INDEX].to_list()
+    assert read_selected(spec, ["label"])["row_numbers"] == rows[INDEX].to_list()
 
 
 def test_summary_of_a_numeric_column(

@@ -18,6 +18,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.e2e.test_selection_table import table_cells
 from tests.e2e.test_undo import chip_names, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -167,12 +168,11 @@ def test_a_flag_by_expression_of_numbers_is_a_numeric_column(app_page: Page) -> 
     expect(page.locator(".filter-card .filter-range input")).to_have_count(2)
     box_select(page)
     page.locator("#table-open").click()
-    header = page.locator("#table .tc.th", has_text="x2")
-    expect(header).to_have_attribute("title", "x2（Float64）")
-    left = header.evaluate("(h) => h.style.left")
-    cells = page.locator(f'#table .tc:not(.th)[style*="left:{left}"]')
-    expect(cells.first).to_be_visible()
-    assert set(cells.evaluate_all("(cs) => cs.map((c) => c.classList.contains('num'))")) == {True}
+    header = page.locator('#table .dt-large-colhead[title="x2"]')
+    expect(header.locator(".dt-large-type")).to_have_text("f64")
+    cells = table_cells(page, "x2")
+    assert cells
+    assert all(isinstance(float(c), float) for c in cells)
     assert errors == []
 
 

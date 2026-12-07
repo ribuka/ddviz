@@ -93,7 +93,7 @@ def test_a_flag_of_duplicates_colors_filters_and_shows_in_the_table(app_page: Pa
     expect(status).to_contain_text(f"{DUPLICATED:,} 行（フィルタ後）")
     box_select(page)
     page.locator("#table-open").click()
-    expect(page.locator("#table .tc.th", has_text="duplicated")).to_be_visible()
+    expect(page.locator('#table .dt-large-colhead[title="duplicated"]')).to_be_visible()
     assert errors == []
 
 

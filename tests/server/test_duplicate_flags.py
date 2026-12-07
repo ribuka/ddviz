@@ -23,8 +23,8 @@ from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import JoinTask
 from tests.server.test_flags import drawn_and_hovered, renamed
 from tests.server.test_source_columns import (
-    first_table_page,
     plot_body,
+    selected_table,
     table_values,
     write_parquet_file,
 )
@@ -92,7 +92,7 @@ def _names(client: TestClient) -> list[str]:
 def _values(client: TestClient, name: str) -> list[str | None]:
     """Return the values of `name` in every row, from the selection table."""
     task = plot_body(client, XY)["meta"]["task"]
-    return table_values(first_table_page(client, task))[name]
+    return table_values(selected_table(client, task))[name]
 
 
 def _drop_parts(tmp_path: Path) -> None:
@@ -249,7 +249,7 @@ def _check_rows(client: TestClient) -> None:
         found = [client.get("/api/filter-levels", params={"column": c, "query": query}).json() for c in (FLAG, COPY)]
         assert found[0] == found[1], query
     task = plot_body(client, XY)["meta"]["task"]
-    assert table_values(first_table_page(client, task))[FLAG] == want
+    assert table_values(selected_table(client, task))[FLAG] == want
     for file_format in ("parquet", "csv"):
         saved = _save(client, task, file_format)
         assert saved[FLAG].to_list() == saved[COPY].to_list() == want

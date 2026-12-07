@@ -1,0 +1,59 @@
+"""Where the selection table's reader keeps its caches of sorts and filters, and their removal.
+
+The reader (`awesome_datatable_large.reader.LargeTableReader`) writes the
+row numbers of each sort and filter of the table as a Parquet file under the
+directory the application gives, and never removes one. The directory is
+``table`` in the input's folder of the column cache. A selection's files
+are of no use to another selection (the hidden column of the selected rows
+is part of every filter), and on 100M rows take about 300MB each, so the
+server empties the directory when the selection changes, on Load and when
+it stops.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+# Name of the directory in the input's folder of the column cache.
+TABLE_DIR = "table"
+
+
+def table_dir(cache_dir: Path) -> Path:
+    """Return the directory of the table's caches of an input.
+
+    Parameters
+    ----------
+    cache_dir : pathlib.Path
+        The input's folder of the column cache (`ddviz.shared.cache.ColumnCache.dir`).
+
+    Returns
+    -------
+    pathlib.Path
+        The directory, which may not exist yet.
+    """
+    return cache_dir / TABLE_DIR
+
+
+def clear_table_dir(directory: Path) -> None:
+    """Remove what the directory of the table's caches holds.
+
+    A file a running task of the table holds open cannot be removed on
+    Windows: it is left for the next time, as the column cache leaves its
+    parts (`ddviz.shared.cache.evict`).
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        The directory (`table_dir`); nothing when it does not exist.
+    """
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+            continue
+        try:
+            path.unlink()
+        except (FileNotFoundError, PermissionError):
+            continue

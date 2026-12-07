@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>ddviz</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/large/large_table.css">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/titlebar.css">
   <link rel="stylesheet" href="/static/preferences.css">
@@ -80,9 +81,6 @@
           <div class="table-resize" title="ドラッグで高さを変える"></div>
           <header class="table-bar">
             <span class="table-title"></span>
-            <button type="button" class="table-prev" title="前の 100 行">‹</button>
-            <span class="table-pager"></span>
-            <button type="button" class="table-next" title="次の 100 行">›</button>
             <span class="table-note">グラフの列が左。矩形の外をダブルクリックで解除</span>
             <button type="button" class="table-exclude" aria-label="選んだ行を自動範囲から除外する" title="選んだ行を自動範囲から除外する">Ex</button>
             <button type="button" class="table-flag" aria-label="選んだ行からフラグ列を作る" title="選んだ行からフラグ列を作る">F</button>
@@ -90,7 +88,7 @@
             <button type="button" class="table-up" title="描画領域いっぱいに広げる">▲</button>
             <button type="button" class="table-down" title="表を畳む">▼</button>
           </header>
-          <div class="table-scroll"><div class="table-inner"><div class="table-grid"></div></div></div>
+          <div class="table-body" data-dt-theme="light"></div>
           <div class="table-wait" role="status" hidden>データを書き出している間は表を表示できません。書き出しが終わると表示します。</div>
         </section>
       </div>

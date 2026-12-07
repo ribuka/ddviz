@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,8 +11,7 @@ import pytest
 
 from ddviz.compute.aggregate import COUNT, KEY, aggregate
 from ddviz.compute.tasks.plot import run_plot
-from ddviz.compute.tasks.table import run_table
-from ddviz.shared.manifest import PlotManifest, read_manifest
+from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.missing import MISSING, MISSING_COLOR, MISSING_SHAPE
 from ddviz.shared.palette import DEFAULT_COLORS
 from ddviz.shared.scatter import (
@@ -23,7 +23,6 @@ from ddviz.shared.scatter import (
     View,
 )
 from ddviz.shared.shapes import AUTO_SHAPES
-from ddviz.shared.tasks import SourceFiles, TableTask
 
 NAN, INF = float("nan"), float("inf")
 COLUMNS = ["x", "y", "k", "g", "v", "b"]
@@ -272,7 +271,7 @@ def test_boxes_and_smoothing_lines_have_a_missing_series(path: Path) -> None:
 
 
 def test_selection_lists_missing_rows_with_their_null_values(
-    tmp_path: Path, path: Path
+    path: Path, read_selected: Callable[[ScatterSpec, list[str]], dict]
 ) -> None:
     """A box selects the missing rows it covers; the table keeps their nulls and NaN as they are."""
     spec = _spec(path, color="v", gradient=True, null_roles=["color"])
@@ -288,20 +287,12 @@ def test_selection_lists_missing_rows_with_their_null_values(
             color_range=list(overview.color_range),
         ),
     )
-    out = tmp_path / "page"
-    out.mkdir()
-    parts = {c: view.files[c] for c in ["x", "v"]}
-    run_table(
-        TableTask(view, 0, 10, ["x", "v"], parts, SourceFiles([], [], "", {}, {})),
-        out,
-        lambda _: None,
-    )
-    page = read_manifest(out)
+    page = read_selected(view, ["x", "v"])
     # Rows 0..3: 1.0, null, NaN drawn; inf left out.
-    assert page["index"] == [0, 1, 2]
-    values = {c["name"]: c["values"] for c in page["columns"]}["v"]
-    assert values[0] == 1.0 and values[1] is None
-    # The table sends a NaN as its text, apart from the null.
+    assert page["row_numbers"] == [0, 1, 2]
+    values = page["cells"][1]
+    # A null is an empty cell, apart from NaN, shown as its text.
+    assert values[0] == "1" and values[1] is None
     assert values[2] == "nan"
 
 

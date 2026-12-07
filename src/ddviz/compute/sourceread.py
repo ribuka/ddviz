@@ -1,8 +1,9 @@
 """Expressions that read the values of columns not in the column cache from one source file, in the input's types.
 
-Used by what reads rows without converting them: the selection table
-(`ddviz.compute.tasks.table`) and the saved plot data
-(`ddviz.compute.tasks.plotdata`).
+Used by what reads rows without converting them: the saved plot data
+(`ddviz.compute.rowsread`) and the scan of every row
+(`ddviz.compute.rowscan`), which the selection table
+(`ddviz.compute.tableframe`) and the saved plot data in X's order read.
 """
 
 from __future__ import annotations
