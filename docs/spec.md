@@ -476,7 +476,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 #### パッケージ構成（2026-10-30 決定。2026-12-07 に 3 つのパッケージに分けた：Issue #549）
 
-コードは `src/ddcommon`（ddviz と Viewer が共有するアプリの土台）・`src/ddviz`（グラフのアプリ）・`src/ddviewer`（Viewer。中身は #532 の 5-2）の 3 つのパッケージに分ける（「共有部分と Viewer のパッケージ」）。各パッケージの下は、どのプロセスで動くかで同じ名前のサブパッケージに分け、使うものだけを作る。各パッケージの直下は `__init__.py` と、`ddviz`・`ddviewer` の `__main__.py` だけ。
+コードは `src/ddcommon`（ddviz と Viewer が共有するアプリの土台）・`src/ddviz`（グラフのアプリ）・`src/ddviewer`（Viewer。最初の版は #532 の 5-2。2026-12-07。Issue #551）の 3 つのパッケージに分ける（「共有部分と Viewer のパッケージ」）。各パッケージの下は、どのプロセスで動くかで同じ名前のサブパッケージに分け、使うものだけを作る。各パッケージの直下は `__init__.py` と、`ddviz`・`ddviewer` の `__main__.py` だけ。
 
 | サブパッケージ | 中身 | 動くプロセス | import してよいサブパッケージ（自分のほかに） |
 | --- | --- | --- | --- |
@@ -488,7 +488,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 - 理由：「UI のプロセスは polars を import しない」（「プロセス構成」）という一番大事な境界を、ファイルの置き場所で見えるようにする。境界と import の向きは `tests/test_layers.py` で確かめる（3 つのパッケージの UI 側の全モジュールと `ddviz.__main__`・`ddviewer.__main__` を新しいインタプリタで import して polars が読まれないこと、各モジュールが「共有部分と Viewer のパッケージ」のパッケージの向きと上の表のサブパッケージの向きにしか import しないこと）。
 - サブパッケージの `__init__.py` は docstring だけにし、名前を再エクスポートしない。`compute` で再エクスポートすると、`ddviz.compute` を読むだけで polars が入るため。
-- テストの置き場所（2026-12-07 決定。Issue #549）：`ddviz` のテストは `tests/` の下にサブパッケージと同じ名前のディレクトリ（`tests/server/` など）を作って置く。`ddcommon` のテストは `tests/ddcommon/<サブパッケージ>/`、`ddviewer` のテストは `tests/ddviewer/`（5-2 からは `tests/ddviewer/<サブパッケージ>/`）に置く。`tests/` には `tests/js/` を除いて `__init__.py` を置かず、`tests/js/` の外のテストのファイル名は重ねない（pytest の既定の import の方式で動かすため）。
+- テストの置き場所（2026-12-07 決定。Issue #549）：`ddviz` のテストは `tests/` の下にサブパッケージと同じ名前のディレクトリ（`tests/server/` など）を作って置く。`ddcommon` のテストは `tests/ddcommon/<サブパッケージ>/`、`ddviewer` のテストは `tests/ddviewer/<サブパッケージ>/`（`ddviewer.__main__` のテストは `tests/ddviewer/`）に置く（2026-12-07。Issue #551）。`tests/` には `tests/js/` を除いて `__init__.py` を置かず、`tests/js/` の外のテストのファイル名は重ねない（pytest の既定の import の方式で動かすため）。
   - 理由：`ddviz` のテストを `tests/ddviz/` に移すと、E2E の振り分けや文書の参照まで変わり、移動の PR が大きくなる。`tests/` の直下のサブパッケージ名が `ddviz` のものだという非対称は受け入れる。`tests/ddcommon/` に `__init__.py` を置くと、`ddcommon` という名前のテストのパッケージが本物を隠す。
 - JS が写す定数は `tests/js/test_mirrored_constants.py` で Python の値と突き合わせる。写しを足したらこの一覧にも足す（2026-11-19 決定。Issue #307）。理由：片方だけを変えると、色のパネルの 1 行目が古いまま、点の大きさの選択肢がメニューに出ない、サーバーが断る値をメニューが送る、といった食い違いに気付けないため。写しをなくしてサーバーから配る方式は、JS モジュールの読み込みの順序が変わるのでとらない。
 
@@ -574,7 +574,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 - 引数の数（PLR0913、既定 5）と return の数（PLR0911、既定 6）は有効にしない。引数 5 はやりすぎ（ユーザーも同意）で、描画の関数（`ctx, full, meta, colors, alpha, order` など）が自然に超え、違反 40 か所の多くが 6〜7 個だった。上限に合わせて引数を場当たりの dict にまとめると、かえって読みにくくなる。return の数は負債との結びつきが薄い（違反 3 か所）。
 - 有効にした時点の違反（src 17 か所、tests 27 か所）には `# noqa: <コード>` を付けた（`ruff check --add-noqa`）。負債の印として残し、上限を上げたり新しい `noqa` を足したりせず、関数を分ける。分けて上限を下回ったら `noqa` を外す（`.agents/docs/common/python.md`）。外し忘れは ruff の RUF100 が失敗にする（有効にした時点の違反は 0）。有効にしていないルールのコード（`BLE001` など）の `noqa` も、その場所で違反にならなくなれば RUF100 が失敗にする（2026-11-21、ruff 0.16.7 で確かめた。`except ValueError:  # noqa: BLE001` は失敗し、`except Exception:` に付けたものは通る）。
 - 理由：違反の最大値に合わせた上限（循環的複雑度 39、分岐 20、文 156）では、新しい複雑な関数を止められない。既定の値で止め、既存の違反は `noqa` で見えるようにして、定期のリファクタの手がかりにする。
-- JS（`static/js`）にも同じ上限を当てる（`tests/test_js_complexity.py`。既定の `uv run -m pytest` で動く）。上限の値は `pyproject.toml` の ruff の設定から読み、コードも ruff のものを使う。tree-sitter（`tree-sitter`、`tree-sitter-javascript`。dev の依存）で関数ごとに測り、入れ子の関数は別に測って外の関数には数えない（入れ子も外に数えると、有効にした時点の違反は 20 から 40 関数になる。閉包は外の関数と別に読めるので、1 つずつ測る）。循環的複雑度は mccabe と同じく `&&`・`||` を数えない。分岐は ruff が `elif` を 1 つと数えるのに合わせ、`else if` を 1 つと数える（`else` の後が `if` でないときだけ `else` を数える。PR #352 のレビュー）。違反した関数は、始まる行の末尾に `// noqa: <コード>` を付ける。要らなくなった印もテストが失敗にする。有効にした時点の違反は 20 関数（うち `app.js` 4）。
+- JS（`src/ddviz/static/js` と、Viewer の `src/ddviewer/static`（2026-12-07。Issue #551））にも同じ上限を当てる（`tests/test_js_complexity.py`。既定の `uv run -m pytest` で動く）。上限の値は `pyproject.toml` の ruff の設定から読み、コードも ruff のものを使う。tree-sitter（`tree-sitter`、`tree-sitter-javascript`。dev の依存）で関数ごとに測り、入れ子の関数は別に測って外の関数には数えない（入れ子も外に数えると、有効にした時点の違反は 20 から 40 関数になる。閉包は外の関数と別に読めるので、1 つずつ測る）。循環的複雑度は mccabe と同じく `&&`・`||` を数えない。分岐は ruff が `elif` を 1 つと数えるのに合わせ、`else if` を 1 つと数える（`else` の後が `if` でないときだけ `else` を数える。PR #352 のレビュー）。違反した関数は、始まる行の末尾に `// noqa: <コード>` を付ける。要らなくなった印もテストが失敗にする。有効にした時点の違反は 20 関数（うち `app.js` 4）。
   - 理由：node と npm を使わない体制（「JS の単体テスト」）のまま、Python と同じ上限と印の扱いにする。tree-sitter-javascript 0.25.0 は文字列の中の NUL を解析できないので、同じ長さの空白に置き換えてから解析する（`names.js` の `MISSING`）。
 
 ruff のほかのルール（2026-11-21 決定）：
@@ -675,10 +675,11 @@ ddviz は awesome-datatable の大規模用の部品（パッケージ `awesome_
 - 依存の固定：`pyproject.toml` の `[tool.uv.sources]` で git source の `rev = "v0.2.0"`（コミット `76c414e4f7793a23428799655617ba63577b7ca4`）に固定する（polars-helpers と同じ形）。awesome-datatable の依存は `jinja2>=3.1.6`・`polars>=1.44.2` で、ddviz の `polars==2.1.0` と両立し、足したときに新しく入ったのは `jinja2` 3.1.6 と `markupsafe` 3.0.4 だけ（ほかの版は変わらなかった）。
 - 上げ方：`rev` を新しいタグに書き換えてから `uv lock --upgrade-package awesome-datatable`。
 - exe への入れ方は「リリースの exe」。
+- Viewer（`ddviewer`）も同じ表の規則に従う（2026-12-07。Issue #551）：`ddviewer.compute` だけが `reader` を import し、UI のプロセス（`ddviewer.server` など）は `awesome_datatable_large` の `__init__`・`messages`・`assets` だけを使う。検査は同じ `tests/test_layers.py`（3 つのパッケージを走査する）。
 
 ##### 共有部分と Viewer のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1）
 
-Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジトリから出す（計画は #532）。ここには、両方のアプリのコードに関わる構成と名前だけを書く。パッケージの移動（#532 の 5-1。移動だけの PR を 1 本）は 2026-12-07 に実装した（Issue #549。下の「移動の実装」）。Viewer の実装は 5-2〜5-4 で、まだ実装していない。
+Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジトリから出す（計画は #532）。ここには、両方のアプリのコードに関わる構成と名前だけを書く。パッケージの移動（#532 の 5-1。移動だけの PR を 1 本）は 2026-12-07 に実装した（Issue #549。下の「移動の実装」）。Viewer の最初の版（5-2）は 2026-12-07 に実装した（Issue #551。決定と確かめたことは [Viewer の仕様](viewer-spec.md)）。exe（5-3）と `.parquet` との関連付け（5-4）は別の Issue。
 
 - Viewer の仕様の置き場所（2026-12-06 決定。Issue #533）：Viewer に固有の決定（起動の引数、トークン、ログ、子プロセス、最初の版の範囲、配布、関連付け）は [Viewer の仕様](viewer-spec.md) に書く。この文書には Viewer の章を作らない。
   - 理由：この文書はすでに 4,400 行あり、別のアプリの決定を混ぜると ddviz の作業で読む範囲が増える。共有部分の決定は両方のアプリのコードに関わるので、この文書に置く。
@@ -771,6 +772,7 @@ Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジ�
   - 消す対象は `logs` の中の `*.log` 全部。理由：Viewer のフォルダには Viewer のログしか無い。利用者が同じフォルダに置いた `.log` も消えるが、アプリのフォルダなので受け入れる。
 - `ddviewer` の最小の入口（2026-12-07 決定）：`src/ddviewer/__init__.py`（docstring）と、`uv run -m ddviewer` で標準エラーに `ddviewer はまだ実装していません。` を出して終了コード 1 で終わる `__main__.py` だけを作り、サブパッケージは作らない。`ddcommon`・polars を import しない。exe にはしない（`ddviewer.exe` は 5-3）。
   - 理由：上の検査が `ddviewer.__main__` の import を求め、「使うものだけを作る」ため。5-2 までの間 `uv run -m ddviewer` は何もしないが、exe にならず使う人に見えないので受け入れる。
+  - 5-2（2026-12-07。Issue #551）で Viewer の入口に置き換えた。
 - `.github/workflows/exe.yml` の `pull_request.paths`（2026-12-07 決定）：`src/ddcommon/desktop/**` を足し、`src/ddviz/desktop/**` も残す（「リリースの exe」）。理由：起動の処理を変えたときに exe で確かめる、という今の理由が、移した `desktop` のモジュールにもそのまま当てはまる。
 - 移動で exe の中身が変わらないことの確かめ方（2026-12-07 決定）：移動の前（`origin/main`）と後で `packaging/build.py` と `packaging/smoke.py` を動かし、`dist\ddviz` の下の全ファイルの相対パスの一覧と、`build\bundled-files.json`（同梱したファイルの元のパスの一覧）を比べる。理由：Python のモジュールは exe の中の PYZ に入るのでファイルの一覧には出ず、`bundled-files.json` が PYZ の中のモジュールの元のパスを持つ。
   - 確かめたこと（2026-12-07。Windows 11 の手元で、同じ worktree の `origin/main`（a9db86d）と移動の後のそれぞれで `uv run --frozen --group build packaging/build.py` と `uv run --frozen packaging/smoke.py`）：両方でビルドと smoke test が終了コード 0。`dist\ddviz` のファイルは両方 1062 個で、一覧が同じ。`bundled-files.json` は 2940 件と 2946 件で、14 モジュールを `src/ddcommon/<sub>/<name>.py` に読み替えると、差は後だけにある `src/ddcommon/__init__.py`・`src/ddcommon/{desktop,server,workers,shared}/__init__.py`・`src/ddviz/desktop/appdir.py` の 6 件だけ（`ddviewer` は入らない）。

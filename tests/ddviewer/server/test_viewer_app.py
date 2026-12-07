@@ -1,0 +1,197 @@
+"""Tests of the Viewer's UI server through HTTP, with real child processes: the token, the page and the table's routes."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
+
+import polars as pl
+import pytest
+from fastapi.testclient import TestClient
+
+from ddviewer.server.app import create_app
+
+TOKEN = "secret-of-the-run"
+PORT = 8123
+READ = {"seq": 1, "rows": [0, 3], "columns": [0, 2]}
+
+
+@pytest.fixture
+def serve(tmp_path: Path) -> Callable[..., AbstractContextManager[TestClient]]:
+    """Return a function that serves a dataset until its block ends, with the process's cache folder under `tmp_path`."""
+
+    @contextmanager
+    def start(path: Path, *, desktop: bool = False, visit: bool = True) -> Iterator[TestClient]:
+        cache = tmp_path / "cache"
+        cache.mkdir(exist_ok=True)
+        with TestClient(create_app(str(path), cache, TOKEN, PORT, desktop)) as client:
+            if visit:
+                assert client.get("/", params={"token": TOKEN}).status_code == 200
+            yield client
+
+    return start
+
+
+@pytest.mark.parametrize("url", ["/", "/api/table/info", "/static/viewer.js", "/large/large_table.js"])
+def test_requests_without_the_token_are_refused(serve: Callable, table_file: Path, url: str) -> None:
+    """Neither the token nor its cookie: 403, the page and the files too."""
+    with serve(table_file, visit=False) as client:
+        assert client.get(url).status_code == 403
+
+
+def test_the_first_url_moves_the_token_into_a_cookie_named_after_the_port(serve: Callable, table_file: Path) -> None:
+    """``ddviewer-token-<port>``, HttpOnly and SameSite=Strict; later requests pass with it alone."""
+    with serve(table_file, visit=False) as client:
+        first = client.get("/", params={"token": TOKEN}, follow_redirects=False)
+        assert first.status_code == 303
+        cookie = first.headers["set-cookie"]
+        assert cookie.startswith(f"ddviewer-token-{PORT}={TOKEN};")
+        assert "HttpOnly" in cookie
+        assert "samesite=strict" in cookie.lower()
+        assert client.get("/api/table/info").status_code == 200
+
+
+def test_the_cookie_of_another_port_is_refused(serve: Callable, table_file: Path) -> None:
+    """Another Viewer's cookie (another port) does not pass, even with the same value."""
+    with serve(table_file, visit=False) as client:
+        client.cookies.set("ddviewer-token-9999", TOKEN)
+        assert client.get("/api/table/info").status_code == 403
+
+
+def test_info_reads_the_file_s_columns_and_rows(serve: Callable, table_file: Path) -> None:
+    """The columns in the file's order, and its 25 rows."""
+    with serve(table_file) as client:
+        info = client.get("/api/table/info").json()
+    assert info["total_rows"] == 25
+    assert [c["name"] for c in info["columns"]] == ["n", "name", "kind"]
+
+
+def test_a_folder_is_read_with_its_subfolders(serve: Callable, hive_folder: Path) -> None:
+    """The partitions' 5 rows, without the partition columns, and their cells in order."""
+    with serve(hive_folder) as client:
+        info = client.get("/api/table/info").json()
+        read = client.post("/api/table/read", json={"seq": 2, "rows": [0, 5], "columns": [0, 1]}).json()
+    assert (info["total_rows"], [c["name"] for c in info["columns"]]) == (5, ["n"])
+    assert read["cells"] == [["0", "1", "2", "3", "4"]]
+
+
+def test_a_read_returns_the_cells(serve: Callable, table_file: Path) -> None:
+    """The range asked, by column, with the row numbers and the request's seq."""
+    with serve(table_file) as client:
+        read = client.post("/api/table/read", json={"seq": 4, "rows": [9, 12], "columns": [1, 3]}).json()
+    assert read["seq"] == 4
+    assert read["cells"] == [["r9", "r10", "r11"], ["a", "b", "c"]]
+    assert read["row_numbers"] == [9, 10, 11]
+
+
+def test_stats_count_the_column(serve: Callable, table_file: Path) -> None:
+    """The summary of ``n`` over every row."""
+    with serve(table_file) as client:
+        stats = client.post("/api/table/stats", json={"seq": 5, "column": 0}).json()
+    assert (stats["seq"], stats["rows"], stats["nulls"]) == (5, 25, 0)
+    assert sum(b["count"] for b in stats["histogram"]["bins"]) == 25
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "detail"),
+    [
+        ("/api/table/read", b"{not json", "the body is not JSON"),
+        ("/api/table/read", b'{"seq": 1, "rows": [0, 3]}', "read request lacks columns"),
+        ("/api/table/read", b'{"seq": -1, "rows": [0, 3], "columns": [0, 1]}', "seq"),
+        ("/api/table/stats", b'{"seq": 1}', "lacks column"),
+        ("/api/table/cancel", b'{"seq": "1"}', "seq"),
+        ("/api/table/cancel", b"[]", "cancel request"),
+    ],
+)
+def test_a_body_that_is_not_the_request_is_400(serve: Callable, table_file: Path, url: str, body: bytes, detail: str) -> None:
+    """The package's check names what is wrong, in ``detail``."""
+    with serve(table_file) as client:
+        response = client.post(url, content=body)
+    assert response.status_code == 400
+    assert detail in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("url", "body", "detail"),
+    [
+        ("/api/table/read", {**READ, "view": {"sort": {"column": "nope", "descending": False}, "filters": {}}}, "unknown sort column"),
+        ("/api/table/stats", {"seq": 1, "column": 3}, "column must be below 3"),
+    ],
+)
+def test_a_request_that_does_not_fit_the_table_is_400(serve: Callable, table_file: Path, url: str, body: dict, detail: str) -> None:
+    """The child's error for a view or column the table does not have."""
+    with serve(table_file) as client:
+        response = client.post(url, json=body)
+    assert response.status_code == 400
+    assert detail in response.json()["detail"]
+
+
+def test_a_file_that_cannot_be_read_is_500(serve: Callable, tmp_path: Path) -> None:
+    """The child's failure, with its message."""
+    path = tmp_path / "broken.parquet"
+    path.write_bytes(b"not parquet")
+    with serve(path) as client:
+        response = client.get("/api/table/info")
+    assert response.status_code == 500
+    assert response.json()["detail"]
+
+
+def test_a_cancel_of_no_running_request_is_204_and_kills_nothing(serve: Callable, table_file: Path) -> None:
+    """A ``seq`` that ended is left alone, and the next read is answered."""
+    with serve(table_file) as client:
+        assert client.post("/api/table/read", json=READ).status_code == 200
+        cancel = client.post("/api/table/cancel", json={"seq": 1})
+        read = client.post("/api/table/read", json={**READ, "seq": 2})
+    assert (cancel.status_code, cancel.content) == (204, b"")
+    assert read.json()["cells"] == [["0", "1", "2"], ["r0", "r1", "r2"]]
+
+
+@pytest.fixture
+def long_file(tmp_path: Path) -> Path:
+    """Write a Parquet file of 3 million shuffled numbers, whose sort takes a child a while."""
+    path = tmp_path / "long.parquet"
+    pl.DataFrame({"x": pl.int_range(3_000_000, eager=True).shuffle(seed=1)}).write_parquet(path)
+    return path
+
+
+def test_a_cancel_of_a_running_read_answers_it_as_cancelled(serve: Callable, long_file: Path) -> None:
+    """The read of a sort is cancelled by its ``seq`` while its child runs: ``{"seq", "cancelled": true}``.
+
+    The cancel is sent again until the read answers: one that comes before
+    the child has the task kills nothing.
+    """
+    sorted_read = {"seq": 7, "rows": [0, 3], "columns": [0, 1], "view": {"sort": {"column": "x", "descending": True}, "filters": {}}}
+    with serve(long_file) as client:
+        answers: list[dict] = []
+        reading = threading.Thread(target=lambda: answers.append(client.post("/api/table/read", json=sorted_read).json()))
+        reading.start()
+        while reading.is_alive():
+            assert client.post("/api/table/cancel", json={"seq": 7}).status_code == 204
+            reading.join(0.01)
+        after = client.post("/api/table/read", json={"seq": 8, "rows": [0, 1], "columns": [0, 1]})
+    assert answers == [{"seq": 7, "cancelled": True}]
+    assert after.status_code == 200
+
+
+def test_the_window_s_page_has_its_title_and_buttons(serve: Callable, tmp_path: Path, table_file: Path) -> None:
+    """In the window, ``<html class="desktop">`` (the buttons show) and ``ddviewer - <name>``; the path is escaped."""
+    folder = tmp_path / "a&b"
+    folder.mkdir()
+    path = folder / "t.parquet"
+    table_file.rename(path)
+    with serve(path, desktop=True) as client:
+        page = client.get("/").text
+    assert '<html lang="en" class="desktop">' in page
+    assert "<title>ddviewer - t.parquet</title>" in page
+    assert f'title="{str(path).replace("&", "&amp;")}"' in page
+    assert 'data-action="open-in-ddviz"' in page
+
+
+def test_the_browser_s_page_has_no_window_mark(serve: Callable, table_file: Path) -> None:
+    """With ``--port`` the page is not marked for the window, so its buttons stay hidden."""
+    with serve(table_file) as client:
+        page = client.get("/").text
+    assert 'class="desktop"' not in page
+    assert "<title>ddviewer</title>" in page
