@@ -19,6 +19,7 @@ from tests.e2e.test_scatter import (
     drop_at,
     new_result,
     place,
+    wait_idle,
     watch_errors,
 )
 
@@ -329,6 +330,9 @@ def test_long_chips_fit_their_regions_and_chips_without_a_figure(
     )
     expect(x_zone.locator(".chip-name")).to_have_text(["x", LONG])
     page.wait_for_function(f"() => ({EQUAL_DEVIATION})('x') <= 2")
+    # The drop draws X's histograms and first converts the long column, whose
+    # cover takes a press of the next drag before Chrome starts it (Issue #542).
+    wait_idle(page)
 
     # With a figure, the long chip keeps to its axis's region, cut short.
     place(page, "y", "y")
@@ -352,6 +356,7 @@ def test_long_chips_fit_their_regions_and_chips_without_a_figure(
     y_zone.locator(".chip").nth(1).locator(".chip-remove").click()
     expect(y_zone.locator(".chip-name")).to_have_text(["y"])
     new_plot(page, task)
+    wait_idle(page)
     task = drawn_task(page)
     x_chips = x_zone.locator(".chip")
     x_chips.nth(1).drag_to(x_chips.nth(0))
