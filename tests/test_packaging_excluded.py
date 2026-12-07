@@ -26,10 +26,21 @@ def excluded(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return excluded_packages
 
 
-def _top_level(name: str) -> set[str]:
-    """Return the top-level modules of an installed distribution, read from its RECORD."""
-    files = importlib.metadata.distribution(name).files or ()
-    tops = {f.parts[0] for f in files if len(f.parts) > 1 or f.suffix in {".py", ".pyd"}}
+def _installed(names: list[str]) -> dict[str, importlib.metadata.Distribution]:
+    """Return the installed ones of the distributions, by name."""
+    found = {}
+    for name in names:
+        try:
+            found[name] = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return found
+
+
+def _top_level(dist: importlib.metadata.Distribution) -> set[str]:
+    """Return the top-level modules of a distribution, read from its RECORD."""
+    files = dist.files or ()
+    tops = {f.parts[0] for f in files if len(f.parts) > 1 or f.suffix in {".py", ".pyd", ".so"}}
     return {
         top.split(".")[0]
         for top in tops
@@ -37,14 +48,19 @@ def _top_level(name: str) -> set[str]:
     }
 
 
-def test_each_excluded_distribution_lists_all_its_top_level_modules(excluded: ModuleType) -> None:
-    """Each distribution lists every top-level module of its RECORD: one left in still bundles it.
+def test_each_installed_excluded_distribution_lists_all_its_top_level_modules(excluded: ModuleType) -> None:
+    """Each installed distribution lists every top-level module of its RECORD: one left in still bundles it.
 
-    It fails, too, when a distribution is no longer installed: then the build
-    cannot bundle it, and it should leave the list.
+    The environment decides which are installed: colorama only on Windows,
+    setuptools with the build group (PyInstaller's). A distribution that is
+    not installed cannot be bundled; the Exe job's smoke check
+    (``check_excluded``) covers the build's environment. pytest, which runs
+    this, is always installed.
     """
-    found = {name: _top_level(name) for name in excluded.EXCLUDED}
-    assert found == {name: set(modules) for name, modules in excluded.EXCLUDED.items()}
+    installed = _installed(list(excluded.EXCLUDED))
+    assert "pytest" in installed
+    found = {name: _top_level(dist) for name, dist in installed.items()}
+    assert found == {name: set(excluded.EXCLUDED[name]) for name in installed}
 
 
 def test_the_excludes_are_the_modules_of_all_the_distributions(excluded: ModuleType) -> None:
