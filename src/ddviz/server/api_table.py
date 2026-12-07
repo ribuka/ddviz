@@ -217,13 +217,14 @@ class TableAnswers:
 
         A filter `ddviz.server.plan.parse_filters` refuses is 400. The
         caches of the earlier table are of no use to it: they are removed,
-        as a new selection's are.
+        as a new selection's are. The answer is this registration's number,
+        even when another registration comes while the caches are removed.
         """
         filters = await self.source.filters(body.filters)
         self._generation += 1
-        self.all = AllRows(self._generation, filters)
+        registered = self.all = AllRows(self._generation, filters)
         await self.source.clear_table_caches()
-        return {"generation": self._generation}
+        return {"generation": registered.generation}
 
     def selection(self) -> Shown:
         """Return the table of the selected rows, or raise 409 ``no selection``."""
@@ -464,7 +465,14 @@ class TableAnswers:
         return await self.run(lambda: self.task("stats", table, sent, [name], read, len(order)), "tablestats", key, table)
 
     async def cancel(self, request: Request) -> dict | JSONResponse:
-        """Cancel the read or summary of a ``seq`` of the table of the URL: ``{"cancelled": <whether it was in progress>}``."""
+        """Cancel the read or summary of a ``seq`` of the table of the URL: ``{"cancelled": <whether it was in progress>}``.
+
+        With ``mode=all``, 409 as the table's other requests without the
+        registration of its number (``no table``, ``stale``): a cancel of
+        an older table of every row cancels nothing.
+        """
+        if request.query_params.get("mode") == "all":
+            await self.every_row(request.query_params.get("generation"))
         try:
             asked = CancelRequest.from_json(await _json(request))
         except ValueError as error:

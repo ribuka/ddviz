@@ -374,6 +374,7 @@ def test_the_table_of_every_row_refuses_an_old_or_missing_registration(client: T
     for refused in (
         client.get("/api/table/info", params=before),
         client.post("/api/table/read", params=before, json=request),
+        client.post("/api/table/cancel", params={"table": "t", **before}, json={"seq": 1}),
         client.get("/api/table/position", params={"column": "x", **before}),
     ):
         assert refused.status_code == 409
@@ -385,6 +386,7 @@ def test_the_table_of_every_row_refuses_an_old_or_missing_registration(client: T
         client.get("/api/table/info", params=first),
         client.post("/api/table/read", params=first, json=request),
         client.post("/api/table/stats", params=first, json={"seq": 2, "column": 0}),
+        client.post("/api/table/cancel", params={"table": "t", **first}, json={"seq": 1}),
         client.get("/api/table/position", params={"column": "x", **first}),
     ):
         assert refused.status_code == 409
@@ -392,3 +394,35 @@ def test_the_table_of_every_row_refuses_an_old_or_missing_registration(client: T
     for filters in ([{"column": "nowhere", "levels": ["a"]}], [{"column": "x", "levels": ["a"]}]):
         assert client.post("/api/table/all", json={"filters": filters}).status_code == 400
     assert client.post("/api/table/read", params=second, json=request).status_code == 200
+    cancel = client.post("/api/table/cancel", params={"table": "t", **second}, json={"seq": 1})
+    assert cancel.json() == {"cancelled": False}
+
+
+def test_registrations_that_overlap_answer_their_own_numbers(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A registration that comes while an earlier one removes the caches gets its own number, and so does the earlier one: the earlier page's requests are refused as stale."""
+    # The first registration reads the schema, which removes the caches too.
+    _register(client, [])
+    reached, release = threading.Event(), threading.Event()
+    clear = Source.clear_table_caches
+    calls = iter(range(1_000))
+
+    async def held(self: Source) -> None:
+        if next(calls) == 0:
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        await clear(self)
+
+    monkeypatch.setattr(Source, "clear_table_caches", held)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(client.post("/api/table/all", json={"filters": []})))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        second = client.post("/api/table/all", json={"filters": FILTERS}).json()["generation"]
+    finally:
+        release.set()
+        thread.join(30)
+    first = answer[0].json()["generation"]
+    assert first < second
+    stale = client.get("/api/table/info", params={"mode": "all", "generation": first})
+    assert stale.json() == {"detail": "stale"}
