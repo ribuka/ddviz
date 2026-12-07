@@ -1,4 +1,4 @@
-"""Datasets the Viewer's tests open: a Parquet file, and a folder of hive partitions."""
+"""Datasets the Viewer's tests open (a Parquet file, a folder of hive partitions), and the guard that keeps them off the real registry."""
 
 from __future__ import annotations
 
@@ -42,3 +42,22 @@ def hive_folder(tmp_path: Path) -> Path:
     pl.DataFrame({"n": [99]}).write_parquet(hidden / "part-0.parquet")
     (folder / "_SUCCESS").write_text("", encoding="utf-8")
     return folder
+
+
+# The functions of ``winreg`` that change the registry.
+_WINREG_WRITES = ("CreateKey", "CreateKeyEx", "SetValue", "SetValueEx", "DeleteKey", "DeleteKeyEx", "DeleteValue")
+
+
+@pytest.fixture(autouse=True)
+def no_registry_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the real ``winreg``'s writes fail in every Viewer test: no test changes this machine's registry (Issue #553)."""
+    try:
+        import winreg
+    except ImportError:  # off Windows there is no registry to change
+        return
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        pytest.fail(f"a test wrote the real registry: {args}")
+
+    for name in _WINREG_WRITES:
+        monkeypatch.setattr(winreg, name, refuse)

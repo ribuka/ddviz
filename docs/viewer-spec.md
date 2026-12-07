@@ -3,7 +3,7 @@
 Parquet の軽い Viewer（`ddviewer`）に固有の決定とその理由、確かめたことを書く。ddviz と共有するパッケージの構成と名前は [ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」にある。
 
 - 計画は #532 で追跡する。各項目の「5-1」などは #532 の計画の項目の番号で、その項目で実装する。
-- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。`.parquet` との関連付け（5-4）はまだ（下の「.parquet との関連付け」）。
+- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。5-4（Issue #553）で、メニューから `.parquet` を `ddviewer.exe` に関連付けられるようにした（下の「.parquet との関連付け」）。
 - 「ユーザー判断」はユーザーが決めたこと、「決定」はそれに沿って開発の中で決めたこと。
 - ddviz の仕組みの名前（「子の起動」「認証」など）は [ddviz 仕様](spec.md) の同じ名前の項目を指す。
 
@@ -72,14 +72,14 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 窓は pywebview（WinForms + WebView2）。OS のタイトルバーをそのまま使う（ddviz のタイトルバーの段 `ddviz.desktop.titlebar` は使わない。[ddviz 仕様](spec.md) の「移さないもの」で、最初の版の範囲に無いとしている）。
 - 窓のタイトル：スタート画面は `ddviewer`、表の画面は `ddviewer - <ファイル名かフォルダ名>`（ddviz の `ddviz - <入力>` と同じ形）。
 - 窓の起動の処理は ddviz と同じ部品を使う：同梱 DLL の印の解除（`ddcommon.desktop.dll_access`。窓を開く起動のときだけ、pywebview を import する前）、スプラッシュを閉じる（窓が出たとき、メッセージボックスの前、`--worker`・`--port` に分かれた直後）、WebView2 のランタイムの選び方（`ddcommon.desktop.webview2_access.choose_runtime`。ddviz の `_choose_runtime` をこの Issue で移した。[ddviz 仕様](spec.md) の「移動の実装」）、窓が外へ通信しないことと WebView2 のブラウザーの引数（`ddcommon.desktop.offline.OfflineGuard`）、既定の右クリックメニューを出さない、ファイルの URL を許さない。
-- スタート画面：`Open file…`・`Open folder…` の 2 つのボタンと、開けない理由の文。引数なしの起動では、窓が出るとすぐにファイルのダイアログを開く。ダイアログを閉じるとスタート画面のまま。選んだデータはその窓で開く。
+- スタート画面：`Open file…`・`Open folder…` の 2 つのボタンと、開けない理由の文、右上にメニューのボタン `…`（下の「.parquet との関連付け」）。引数なしの起動では、窓が出るとすぐにファイルのダイアログを開く。ダイアログを閉じるとスタート画面のまま。選んだデータはその窓で開く。
 - 表の画面の並び（UI のサーバーが返す `index.html`）：
-  - 上端にツールバー（高さ 40 CSS px）。左から `Open file…`、`Open folder…`、`Open in ddviz`、開いているパス（長ければ末尾を `…` で省き、全体は `title` に出す）。
+  - 上端にツールバー（高さ 40 CSS px）。左から `Open file…`、`Open folder…`、`Open in ddviz`、開いているパス（長ければ末尾を `…` で省き、全体は `title` に出す）、右端にメニューのボタン `…`（下の「.parquet との関連付け」）。
   - その下の左に列の索引の欄（幅 280 CSS px。畳まない）、右の残り全部に表。窓の大きさに合わせて広がる。表のスクロールの箱の高さは部品の `--dt-max-height` を `100%` にして表の欄に合わせる（ddviz の表と同じ）。
-  - 3 つのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。
+  - 3 つのボタンとメニューのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。
   - 理由：ダイアログとプロセスの起動は窓の JS API に閉じ込める（ddviz の「窓への依存の閉じ込め」と同じ）。表と索引は HTTP だけで動き、ブラウザでも使える。索引と表を同時に見られ、表を最大にできる。
 - 見た目の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。
-- ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
+- ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
 
 ## 表の読み出し（2026-12-07 決定。Issue #551。5-2）
 
@@ -121,6 +121,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `desktop/launch.py` | 自分の起動と ddviz の起動のコマンド、ddviz.exe が無いときの文 |
 | `desktop/cache.py` | プロセスごとのキャッシュのフォルダの作成と掃除、プロセスが動いているか |
 | `desktop/appdir.py` | アプリの名前（`ddviewer`）、`%LOCALAPPDATA%\ddviewer`、メッセージボックス |
+| `desktop/association.py` | `.parquet` の関連付け（HKCU）：書く値、外すもの、メニューの状態、レジストリの取り決め（`Registry`）と `winreg` の実装（`WinRegistry`）、エクスプローラーへの知らせ（Issue #553） |
 | `server/app.py` | `create_app`：トークン（Cookie の名前）、ページ、静的ファイル、子の Job（メモリの上限）、終了時に子を止める |
 | `server/api_table.py` | 表の 4 つの経路 |
 | `server/broker.py` | 2 つのプールへの受け渡しと、`seq` での取り消し（`TableBroker`） |
@@ -129,7 +130,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `shared/tasks.py` | 子に渡すタスクの形（`TableTask`） |
 | `compute/table.py` | `LargeTableReader` でタスクに答える（polars を使うのはここだけ） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css` |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う） |
 
 ## 子プロセスとメモリ（5-1・5-2）
 
@@ -182,12 +183,70 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - ビルドの方法、CI と `release.yml`：[ddviz 仕様](spec.md) の「リリースの exe」の「2 つの exe」（1 つの `COLLECT` で `_internal` を共有する）と、`packaging/smoke.py` の確かめ（同じ節の「確かめ方」）。`release.yml` は zip の名前と元のフォルダが変わらないので、手順を変えていない（2026-12-07。Issue #552）。
 - 版は ddviz と同じ（[ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」）。
 
-## .parquet との関連付け（2026-12-06 ユーザー判断。5-4）
+## .parquet との関連付け（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #553。5-4）
 
-- ユーザーごとの設定 HKCU に書く。
-- Viewer のメニューで「関連付ける」「外す」を選んだときだけ書き、起動時に自動では書かない。
-- テストはこのマシンの実際のレジストリを書き換えない（書き込む先を差し替えて確かめる）。
+- ユーザーごとの設定 HKCU に書く。`HKEY_LOCAL_MACHINE` には書かず、管理者の権限は要らない（UAC の昇格もしない）（ユーザー判断）。
+- Viewer のメニューで「関連付ける」「外す」を選んだときだけ書き、起動時（引数あり・なし・`--worker`・`--port`）には書かない。メニューを開いたときに読むだけ（ユーザー判断）。
+- テストはこのマシンの実際のレジストリを書き換えない（書き込む先を差し替えて確かめる）（ユーザー判断）。
+  - 実装：`tests/ddviewer/conftest.py` が、Viewer のすべてのテストで本物の `winreg` の書き込みの関数（`CreateKey`・`CreateKeyEx`・`SetValue`・`SetValueEx`・`DeleteKey`・`DeleteKeyEx`・`DeleteValue`）を、呼ばれたら失敗するものに差し替える。テストは、メモリの上の偽のレジストリ（辞書）と偽の `winreg` で確かめる。
+- ダブルクリックしたときの引数は「起動の引数」の `ddviewer.exe <path>` と同じ（`"%1"` がファイルの絶対パスになる）。複数のファイルを選んで開くと、エクスプローラーがファイルごとに 1 回ずつ起動するので、1 ファイル = 1 プロセスになる。
+
+書く値（ProgID は `ddviewer.parquet`。`<exe>` は関連付けを選んだ `ddviewer.exe` の絶対パス（`sys.executable`）。値はすべて `REG_SZ`）：
+
+| キー（`HKEY_CURRENT_USER` の下） | 値の名前 | 値 |
+| --- | --- | --- |
+| `Software\Classes\ddviewer.parquet` | （既定） | `Parquet file` |
+| `Software\Classes\ddviewer.parquet\DefaultIcon` | （既定） | `"<exe>",0` |
+| `Software\Classes\ddviewer.parquet\shell\open\command` | （既定） | `"<exe>" "%1"` |
+| `Software\Classes\.parquet` | （既定） | `ddviewer.parquet` |
+| `Software\Classes\.parquet\OpenWithProgids` | `ddviewer.parquet` | 空の文字列 |
+
+- 理由：HKCU の `Software\Classes` での普通の関連付けの形。`OpenWithProgids` に入れると「プログラムから開く」の候補にも出る。
+- 書いた後と消した後に `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL)` でエクスプローラーに知らせる。
+- 書けなかったとき（`OSError`）：エラーを知らせ、途中まで書いた値は戻さない。
+  - 理由：もう一度選べば書き直せる。戻す処理の失敗を増やさない。
+
+メニュー：
+
+- 表の画面のツールバーの右端と、スタート画面の右上に、メニューのボタン（`…`、`title` と `aria-label` は `Menu`）を置く。窓のときだけ出し、`--port` のブラウザでは出さない。
+  - 理由：5-2 は OS のタイトルバーを使い、アプリのメニューを持たない。データを開かなくても関連付けられるよう、スタート画面にも置く。
+- 押すと 2 つの項目を縦に出す：`Associate .parquet files with ddviewer`、`Remove .parquet association`。クリックか Enter・Space で選び、Esc と外側の押下で閉じる。開くと、有効な最初の項目にフォーカスを移す。
+  - 理由：5-2 と ddviz のボタンとメニューの文言が英語。
+- 部品は `static/association_menu.js`・`association_menu.css`。表の画面は `/static/` から読み、スタート画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page` が 2 つのファイルの中身を埋めて使う。
+- 項目が有効になる条件（メニューを開くたびに `association_state()` で今の状態を読む。`ddviewer.desktop.association.association_state`）：
+  - `Associate…`：exe のとき、かつ `shell\open\command` の値が今の `"<exe>" "%1"` と違うか、`.parquet` の（既定）が `ddviewer.parquet` でないとき。exe を別の場所に移した後も、選び直せば新しいパスに書き直せる。
+  - `Remove…`：exe のとき、かつ `Software\Classes\ddviewer.parquet` のキーがあるか、`.parquet` の（既定）が `ddviewer.parquet` か、`OpenWithProgids` に `ddviewer.parquet` があるとき。
+- 開発環境（`sys.frozen` が無い）では 2 つとも無効にし、`title` に `Available only in ddviewer.exe` を出す。窓の JS API の `associate()`・`dissociate()` も、開発環境では何も書かずにこの文をエラーとして返す。
+  - 理由：開発環境の `sys.executable` は python.exe なので、関連付けると `.parquet` が python.exe で開かれてしまう。
+- 選んだ後は、ページのダイアログ（`OK` だけ、Esc でも閉じる）で結果を出す：
+  - 関連付けた：`.parquet files now open in ddviewer.`
+  - そのとき `UserChoice` の `ProgId` が `ddviewer.parquet` 以外なら、改行して `Windows still opens them with the app chosen before. To change it, right-click a .parquet file, choose "Open with", pick ddviewer and check "Always".` を足す。
+  - 外した：`The .parquet association of ddviewer was removed.`
+  - 書けなかった：`Could not change the .parquet association: <OS のエラー>`
+
+`UserChoice`（`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.parquet\UserChoice`）：
+
+- 読むだけで、書かない・消さない。Windows の「既定のアプリ」の画面も開かない。
+  - 理由：Windows がハッシュで守っていて、アプリが書くと無効にされる。利用者が以前に別のアプリを「常にこのアプリを使う」で選んでいれば、その選択がこちらの値より勝つ。そのときはダブルクリックで開かないままだが、手順を知らせることで受け入れる。
+
+外すときに消すもの（`ddviewer.desktop.association.dissociate`）：
+
+- `Software\Classes\ddviewer.parquet` のキーを、下のキーごと消す（`winreg.DeleteKey` は下のキーのあるキーを消せないので、深いキーから順に消す）。
+- `Software\Classes\.parquet\OpenWithProgids` の値 `ddviewer.parquet` を消す。
+- `Software\Classes\.parquet` の（既定）は、`ddviewer.parquet` のときだけ消す（ほかのアプリの値なら触らない）。
+- その後、`OpenWithProgids` と `.parquet` のキーが空（値も下のキーも無い）なら、そのキーも消す。
+- 無いキーや値を消そうとしたとき（`FileNotFoundError`）は何もしない（何度選んでもよい）。
+- 理由：ほかのアプリの値を消さない。以前の（既定）を覚えて戻すことはしない。HKCU の（既定）を別のアプリが使っていた場合に、それが戻らないのは受け入れる（そのアプリは多くは `OpenWithProgids` に残る）。
+- zip を展開して使う配布のままで、インストーラーとアンインストーラーは無い。exe のフォルダを消す前に `Remove…` を選ぶのは利用者に任せる。
+
+コードの形（`ddviewer.desktop.association`）：
+
+- `Registry`（Protocol）：HKCU の下の相対パスで、値を読む・書く・消す、キーを下ごと消す、キーがあるか、キーが空か。
+- `WinRegistry`：`winreg` で HKCU を読み書きする実装。`winreg` はこのクラスの中で import する（CI の Linux でもモジュールを import できる）。`winreg` に当たるモジュールを引数で受け取り、テストでは偽物を渡す。
+- `associate(registry, exe)`、`dissociate(registry)`、`association_state(registry, exe)`（開発環境では `exe` が None）、`notify()`（`SHChangeNotify` を ctypes で呼ぶ。Windows 以外では何もしない）。
+- 窓の JS API（`ddviewer.desktop.window._Api`）は、呼ばれるたびに `WinRegistry()` を作って使う。テストでは偽のレジストリを返すものを渡す。
 
 ## 未確認事項
 
 - exe の窓からの起動：ビルドした `ddviewer.exe` の窓が開いて表を出すこと、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること。確かめたのは開発環境の窓と、exe の子（`ddviewer.exe --worker` が `info`・`read` に答える。2026-12-07、手元と CI の `packaging/smoke.py`。[ddviz 仕様](spec.md) の「リリースの exe」の「確かめ方」）まで。
+- 実際のレジストリへの関連付け（Issue #553）：ビルドした `ddviewer.exe` でメニューを選び、エクスプローラーで `.parquet` をダブルクリックすると Viewer の窓で開くこと、`Remove…` で開かなくなること。このマシンのレジストリを書き換えないというユーザー判断のため、実装では確かめていない。マージの後にユーザーが確かめる。

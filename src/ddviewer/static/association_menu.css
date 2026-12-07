@@ -1,0 +1,61 @@
+/*
+ * The menu of the .parquet association (association_menu.js): the "…"
+ * button, its items below its right end, and the result dialog. The table's
+ * page links it; the start screen inlines it.
+ */
+.viewer-menu {
+  position: relative;
+  flex: none;
+}
+
+.viewer-menu-button {
+  min-width: 28px;
+  font: inherit;
+}
+
+.viewer-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  background: #fff;
+  border: 1px solid #c8c8c8;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+}
+
+.viewer-menu-list[hidden] {
+  display: none;
+}
+
+.viewer-menu-list button {
+  padding: 6px 14px;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+}
+
+.viewer-menu-list button:not(:disabled):hover,
+.viewer-menu-list button:focus-visible {
+  background: #e8f0fe;
+  outline: none;
+}
+
+.viewer-menu-list button:disabled {
+  color: #999;
+}
+
+/* The message keeps its line break (the note on the app chosen before). */
+.viewer-menu-message {
+  max-width: 440px;
+  margin: 0 0 12px;
+  white-space: pre-line;
+}
+
+.viewer-menu-dialog form {
+  text-align: right;
+}

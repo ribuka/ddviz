@@ -5,7 +5,9 @@ screen (`Open file…`, `Open folder…`) and opens the file dialog at once; the
 dataset picked there opens in this window. On the table's page, the
 toolbar's `Open file…` and `Open folder…` open the dataset picked in a new
 Viewer process, and `Open in ddviz` opens the shown one in ddviz
-(`ddviewer.desktop.launch`). The pages call the window only through `_Api`.
+(`ddviewer.desktop.launch`). Both screens have the menu of the ``.parquet``
+association (``static/association_menu.js``; `ddviewer.desktop.association`).
+The pages call the window only through `_Api`.
 
 The window starts as ddviz's does (`ddviz.desktop.window`): the WebView2
 runtime picked by the same rule (`ddcommon.desktop.webview2_access`), nothing
@@ -17,6 +19,7 @@ splash closed once the window shows, and the run's log
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -34,7 +37,7 @@ from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
 from ddcommon.desktop.splash import close_splash
 from ddcommon.desktop.webview2_access import choose_runtime
-from ddviewer.desktop import launch
+from ddviewer.desktop import association, launch
 from ddviewer.desktop.appdir import APP_NAME, app_dir, show_warning
 
 _log = logging.getLogger(__name__)
@@ -45,18 +48,23 @@ TITLE = "ddviewer"
 FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
 #: How many of the logs of the Viewer's processes are kept, this run's among them.
 KEPT_LOGS = 20
+#: The Viewer's static files; the start screen inlines the association menu's.
+STATIC = Path(__file__).parents[1] / "static"
 
 _STYLE = """html,body{height:100%}body{margin:0;display:flex;align-items:center;
 justify-content:center;font-family:system-ui,sans-serif;color:#333}
 main{display:flex;flex-direction:column;align-items:center;gap:12px}
 .buttons{display:flex;gap:12px}button{font:inherit;padding:8px 16px}
-#message{margin:0;min-height:1.2em;color:#b3261e}"""
+#message{margin:0;min-height:1.2em;color:#b3261e}#menu{position:fixed;top:8px;right:8px}"""
+_MENU_CSS = "__MENU_CSS__"
+_MENU_JS = "__MENU_JS__"
 
 # The start screen: the buttons ask `_Api.choose` for the dialog of a file
 # or a folder; `window.ddviewerMessage` shows why a folder picked cannot be
-# opened (`_App.choose`).
+# opened (`_App.choose`); the menu at the top right is the table page's.
 _START = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{TITLE}</title><style>{_STYLE}</style></head><body><main>
+<title>{TITLE}</title><style>{_STYLE}</style><style>{_MENU_CSS}</style></head><body>
+<div id="menu"></div><main>
 <div class="buttons"><button type="button" data-kind="file">Open file…</button>
 <button type="button" data-kind="folder">Open folder…</button></div>
 <p id="message" role="alert"></p></main><script>
@@ -64,6 +72,9 @@ for (const button of document.querySelectorAll("[data-kind]")) {{
   button.addEventListener("click", () => window.pywebview?.api.choose(button.dataset.kind));
 }}
 window.ddviewerMessage = (text) => {{ document.getElementById("message").textContent = text; }};
+</script><script type="module">
+{_MENU_JS}
+mountAssociationMenu(document.getElementById("menu"));
 </script></body></html>"""
 
 # Shown while the server of a dataset given on the command line starts.
@@ -101,6 +112,19 @@ class WithoutQuery(logging.Filter):
         if isinstance(args, tuple) and len(args) > 2 and isinstance(args[2], str):
             record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
         return True
+
+
+def start_page() -> str:
+    """Return the start screen, with the association menu's script and style inlined (the page has no server).
+
+    Returns
+    -------
+    str
+        The HTML.
+    """
+    css = (STATIC / "association_menu.css").read_text(encoding="utf-8")
+    js = (STATIC / "association_menu.js").read_text(encoding="utf-8")
+    return _START.replace(_MENU_CSS, css, 1).replace(_MENU_JS, js, 1)
 
 
 def _dialog(window: webview.Window, kind: str) -> str | None:
@@ -280,16 +304,24 @@ class _Api:
     """What the window's pages may call through pywebview's JS API, and nothing else of `_App`.
 
     The start screen calls `choose`; the table's page (``static/viewer.js``)
-    calls `open_new` and `open_in_ddviz` from its toolbar.
+    calls `open_new` and `open_in_ddviz` from its toolbar. The menu of both
+    (``static/association_menu.js``) calls `association_state`, `associate`
+    and `dissociate`, which write the registry only in ``ddviewer.exe``.
 
     Parameters
     ----------
     app : _App
         The window's app.
+    registry : callable
+        Returns the user's registry (`ddviewer.desktop.association.Registry`)
+        for each call of the menu; a fake in the tests.
     """
 
-    def __init__(self, app: _App) -> None:
+    def __init__(
+        self, app: _App, registry: Callable[[], association.Registry] = association.WinRegistry
+    ) -> None:
         self._app = app
+        self._registry = registry
 
     def choose(self, kind: str) -> None:
         """Open the dialog of the start screen and the dataset picked (`_App.choose`)."""
@@ -302,6 +334,55 @@ class _Api:
     def open_in_ddviz(self) -> None:
         """Open the shown dataset in ddviz (`_App.open_in_ddviz`)."""
         self._app.open_in_ddviz()
+
+    def association_state(self) -> dict[str, object]:
+        """Return which items of the menu are on (`ddviewer.desktop.association.AssociationState`); reads only.
+
+        Returns
+        -------
+        dict
+            ``unavailable``, ``can_associate``, ``can_remove`` and
+            ``other_choice``.
+        """
+        state = association.association_state(self._registry(), association.associable_exe())
+        return dataclasses.asdict(state)
+
+    def associate(self) -> dict[str, str | None]:
+        """Associate ``.parquet`` with this exe; in development write nothing.
+
+        Returns
+        -------
+        dict
+            ``error``: the OS's error, or None; ``other_choice``: the app
+            ``UserChoice`` still opens ``.parquet`` with, or None.
+        """
+        exe = association.associable_exe()
+        if exe is None:
+            return {"error": association.UNAVAILABLE, "other_choice": None}
+        registry = self._registry()
+        try:
+            association.associate(registry, exe)
+        except OSError as error:
+            _log.warning("cannot associate .parquet: %s", error)
+            return {"error": str(error), "other_choice": None}
+        return {"error": None, "other_choice": association.other_choice(registry)}
+
+    def dissociate(self) -> dict[str, str | None]:
+        """Remove the Viewer's association of ``.parquet``; in development write nothing.
+
+        Returns
+        -------
+        dict
+            ``error``: the OS's error, or None.
+        """
+        if association.associable_exe() is None:
+            return {"error": association.UNAVAILABLE}
+        try:
+            association.dissociate(self._registry())
+        except OSError as error:
+            _log.warning("cannot remove the .parquet association: %s", error)
+            return {"error": str(error)}
+        return {"error": None}
 
 
 def run_window(
@@ -354,7 +435,7 @@ def _run(app: _App) -> bool:
     webview.settings["ALLOW_FILE_URLS"] = False
     window = webview.create_window(
         TITLE,
-        html=_START if app.path is None else _LOADING,
+        html=start_page() if app.path is None else _LOADING,
         js_api=_Api(app),
         width=1280,
         height=860,
