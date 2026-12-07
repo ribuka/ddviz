@@ -1,6 +1,8 @@
 /*
- * The Transform menu (transform_menu.js) and the dialogs of the transforms
- * (expression_dialog.js, added_columns_dialog.js).
+ * The Transform menu (transform_menu.js), the dialogs of the transforms
+ * (expression_dialog.js, duplicate_dialog.js with its column fields
+ * column_field.js, added_columns_dialog.js) and the message shown once
+ * above the table (transform_notice.js).
  */
 .viewer-transform {
   position: relative;
@@ -163,4 +165,106 @@
 .viewer-added-none {
   padding: 6px 0;
   color: #666;
+}
+
+/* The rows of the columns of a flag of duplicates: a column field and its ×. */
+.viewer-duplicate-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.viewer-duplicate-row {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.viewer-duplicate-dialog [data-action="add"] {
+  margin-bottom: 10px;
+  font: inherit;
+}
+
+.viewer-duplicate-labels {
+  display: flex;
+  gap: 12px;
+}
+
+.viewer-duplicate-labels label {
+  flex: 1;
+}
+
+.viewer-column-field {
+  position: relative;
+  flex: 1;
+}
+
+.viewer-column-field input {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+}
+
+/* The columns offered: over the fields below, scrolling within itself. */
+.viewer-column-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  z-index: 10;
+  max-height: 220px;
+  margin: 0;
+  padding: 2px 0;
+  overflow: auto;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #c8c8c8;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+}
+
+.viewer-column-list[hidden] {
+  display: none;
+}
+
+.viewer-column-list [role="option"] {
+  padding: 3px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.viewer-column-list [role="option"]:hover,
+.viewer-column-list [aria-selected="true"] {
+  background: #e8f0fe;
+}
+
+/* The message shown once above the table, with its close button. */
+.viewer-notice {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  background: #fef7e0;
+  border-bottom: 1px solid #f0d78c;
+}
+
+.viewer-notice[hidden] {
+  display: none;
+}
+
+.viewer-notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.viewer-notice-close {
+  flex: none;
+  padding: 0 6px;
+  font: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
 }
