@@ -1,4 +1,4 @@
-"""Routes of the selection table: `awesome_datatable_large`'s requests, answered by a worker each.
+"""Routes of the table of the selected rows and of every row: `awesome_datatable_large`'s requests, answered by a worker each.
 
 The page's large table (`static/js/table.js`, `mountLargeTable`) reads the
 table's columns, ranges of cells, and a column's summary, and cancels a
@@ -9,18 +9,25 @@ runs one task
 (`ddviz.shared.tasks.LargeTableTask`): the columns and the reads in the
 ``table`` pool, the summaries in the ``tablestats`` pool, since the page
 asks for both at once and a task kills the one running in its pool. The
-selected rows are a hidden column of the worker's input: a read gets the
+rows shown are a hidden column of the worker's input: a read gets the
 filter ``equals`` of that column to ``["true"]`` here, so that the page
 never sees it. While the plot's data is exported in the ``table`` pool, the
 requests wait for it to end, and an export waits for the requests' work in
 that pool that began before it (`Exporting.table_work`).
+
+The table shows the selected rows, its columns the plot's first; or, with
+``?mode=all&generation=<n>`` in the URLs, every row that passes the local
+filter the page registered last (``POST /api/table/all``, which answers
+``n``), its columns in the input's order. A registration's number tells a
+request of the table of an older one: it is refused with 409 ``stale``.
+Without a condition, the table of every row has no hidden column.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from awesome_datatable_large import (
     CancelRequest,
@@ -35,36 +42,77 @@ from fastapi.responses import JSONResponse
 from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
-from ddviz.server.results import Layer, Results
+from ddviz.server.models import TableAllRequest
+from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.server.tablerequests import Key, TableRequests
-from ddviz.shared.scatter import PSEUDO_COLUMNS, Selection
-from ddviz.shared.tasks import LargeTableTask
+from ddviz.shared.scatter import PSEUDO_COLUMNS, Filter, ScatterSpec
+from ddviz.shared.tasks import LargeTableTask, every_row_spec
 
 # Name of the hidden column of the selected rows; ``_`` is added in front
 # while a column of the table has it.
 SELECTED = "__selected__"
 
 
-def table_order(layer: Layer, schema: list[dict]) -> tuple[list[str], list[str]]:
-    """Return the plot's columns, and every column in the table's order.
+@dataclass(frozen=True)
+class AllRows:
+    """The table of every row the page registered last (``POST /api/table/all``).
 
-    The table shows the plot's columns first, then the others in the
-    source's order.
+    Parameters
+    ----------
+    generation : int
+        Its number, raised by every registration.
+    filters : list of Filter
+        The local filter its rows pass (`ddviz.server.plan.parse_filters`).
     """
-    first = list(dict.fromkeys(layer.spec.hover))
-    return first, first + [c["name"] for c in schema if c["name"] not in first]
+
+    generation: int
+    filters: list[Filter]
 
 
-def table_position(layer: Layer | None, schema: list[dict], column: str) -> dict:
-    """Return the table's index of `column` and its count of columns.
+@dataclass(frozen=True)
+class Shown:
+    """The table a request reads: its rows and its order of columns.
 
-    Raises 409 ``no selection`` without a selection, and 404 ``unknown
-    column`` for a name the table does not show.
+    Parameters
+    ----------
+    spec : ScatterSpec
+        Whose condition picks the rows (`LargeTableTask.spec`): the
+        selection layer's, or the table of every row's without the parts of
+        its columns (`every_row_spec`, given them by `TableAnswers.task`).
+    first : list of str
+        The columns shown first, before the others in the input's order:
+        the plot's for the selected rows, none for every row.
+    shown : object
+        What the table shows: the selection, or the `AllRows`; a request is
+        stale once the server shows another (`TableAnswers.current`).
+    rows : int or None
+        The table's rows when known without reading the data: the selected
+        rows, or every row without a condition; None otherwise.
+    kept : object
+        What the table's columns and rows are kept for (`TableAnswers.info`):
+        the selection's layer, made again when the filter changes the
+        selected rows; the `AllRows`.
     """
-    if layer is None:
-        raise HTTPException(409, "no selection")
-    _, order = table_order(layer, schema)
+
+    spec: ScatterSpec
+    first: list[str]
+    shown: object
+    rows: int | None
+    kept: object
+
+    def every_row(self) -> bool:
+        """Whether this is the table of every row."""
+        return isinstance(self.shown, AllRows)
+
+
+def table_order(first: list[str], schema: list[dict]) -> list[str]:
+    """Return every column in the table's order: `first`, then the others in the input's order."""
+    return first + [c["name"] for c in schema if c["name"] not in first]
+
+
+def table_position(order: list[str], column: str) -> dict:
+    """Return the table's index of `column` and its count of columns, or raise 404 ``unknown column`` for a name the table does not show."""
     if column not in order:
         raise HTTPException(404, "unknown column")
     return {"position": order.index(column), "total_columns": len(order)}
@@ -77,6 +125,11 @@ def hidden_name(names: list[str]) -> str:
     while name in taken:
         name = f"_{name}"
     return name
+
+
+def with_hidden(view: View, name: str) -> View:
+    """Return `view` keeping only the rows whose hidden column `name` is true; `view` itself when `name` is empty (no hidden column)."""
+    return with_selected(view, name) if name else view
 
 
 def view_columns(view: View) -> list[str]:
@@ -131,7 +184,7 @@ def _check_view(view: View, order: list[str]) -> None:
 
 
 class TableAnswers:
-    """Answers the table's requests, each with one task.
+    """Answers the table's requests, each with one task, and keeps the table of every row the page registered.
 
     Parameters
     ----------
@@ -152,15 +205,74 @@ class TableAnswers:
         self.broker = broker
         self.exporting = exporting
         self.requests = TableRequests()
-        # The columns answered last: (layer, version of the columns, answer).
-        self._kept: tuple[Layer, int, dict] | None = None
+        # The table of every row registered last, and the number of the next.
+        self.all: AllRows | None = None
+        self._generation = 0
+        # The columns answered last: (what the table shows, version of the
+        # columns, answer).
+        self._kept: tuple[object, int, dict] | None = None
 
-    def selection(self) -> tuple[Layer, Selection]:
-        """Return the selection's layer and the selection, or raise 409 ``no selection``."""
+    async def register(self, body: TableAllRequest) -> dict:
+        """Register the table of every row that passes the local filter `body.filters`, and return its number: ``{"generation"}``.
+
+        A filter `ddviz.server.plan.parse_filters` refuses is 400. The
+        caches of the earlier table are of no use to it: they are removed,
+        as a new selection's are. The answer is this registration's number,
+        even when another registration comes while the caches are removed.
+        """
+        filters = await self.source.filters(body.filters)
+        self._generation += 1
+        registered = self.all = AllRows(self._generation, filters)
+        await self.source.clear_table_caches()
+        return {"generation": registered.generation}
+
+    def selection(self) -> Shown:
+        """Return the table of the selected rows, or raise 409 ``no selection``."""
         layer, chosen = self.results.layer, self.results.selection
         if layer is None or chosen is None:
             raise HTTPException(409, "no selection")
-        return layer, chosen
+        return Shown(layer.spec, list(dict.fromkeys(layer.spec.hover)), chosen, layer.rows, layer)
+
+    async def every_row(self, generation: str | None) -> Shown:
+        """Return the table of every row of number `generation`.
+
+        Raises 409 ``no table`` before a registration, and 409 ``stale``
+        for another number than the last registration's.
+        """
+        registered = self.all
+        if registered is None:
+            raise HTTPException(409, "no table")
+        if generation != str(registered.generation):
+            raise HTTPException(409, "stale")
+        await self.source.schema()
+        rows = None if registered.filters else sum(self.source.rows)
+        return Shown(every_row_spec(registered.filters, {}), [], registered, rows, registered)
+
+    async def shown(self, request: Request) -> Shown:
+        """Return the table a request reads: of every row with ``mode=all`` in its URL (and its ``generation``), else of the selected rows."""
+        params = request.query_params
+        if params.get("mode") == "all":
+            return await self.every_row(params.get("generation"))
+        return self.selection()
+
+    def current(self, shown: Shown) -> bool:
+        """Whether the server still shows what `shown` shows."""
+        now = self.all if shown.every_row() else self.results.selection
+        return now is shown.shown
+
+    async def order(self, shown: Shown) -> list[str]:
+        """Return every column of the table in its order."""
+        return table_order(shown.first, await self.source.schema())
+
+    async def hidden(self, shown: Shown) -> str:
+        """Return the name of the hidden column of the rows shown, empty for the table of every row without a condition."""
+        if shown.every_row() and not shown.spec.filters:
+            return ""
+        return hidden_name([c["name"] for c in await self.source.schema()])
+
+    async def position(self, request: Request, column: str) -> dict:
+        """Return where the table shows a column, from its position 0 on without the row numbers, and its count of columns (`table_position`)."""
+        return table_position(await self.order(await self.shown(request)), column)
 
     async def ended_export(self, mark: asyncio.Event) -> bool:
         """Wait for the export running to end; return False when the request is cancelled first."""
@@ -170,31 +282,37 @@ class TableAnswers:
             wait.cancel()
         return not mark.is_set()
 
-    async def task(self, op: str, layer: Layer, request: dict, shown: list[str], read: list[str], total: int) -> LargeTableTask:
+    async def task(self, op: str, table: Shown, request: dict, shown: list[str], read: list[str], total: int) -> LargeTableTask:
         """Return a task of the table reading the columns `read` (`shown` is its ``columns``).
 
         The flag columns and the columns a join added among them are read
         from the column cache: they are converted first, with the columns
-        the selection reads from the cache, which the conversion's
-        eviction keeps then.
+        the rows' condition reads from the cache, which the conversion's
+        eviction keeps then. The columns of the local filter of the table
+        of every row are converted every time, since no plot converted
+        them.
         """
         source = self.source
         added = source.joined.names if source.joined is not None else {}
         flags = set(source.flag_columns(read))
         cached = [c for c in read if c in added or c in flags]
-        if cached:
-            kept = [c for c in layer.spec.files if c not in PSEUDO_COLUMNS]
-            await source.convert(list(dict.fromkeys([*cached, *kept])), "table")
+        spec = table.spec
+        condition = list(dict.fromkeys(f.column for f in spec.filters)) if table.every_row() else []
+        if cached or condition:
+            kept = [c for c in spec.files if c not in PSEUDO_COLUMNS]
+            await source.convert(list(dict.fromkeys([*cached, *condition, *kept])), "table")
+        if condition:
+            spec = replace(spec, files={c: source.parts(c) for c in condition})
         directory = source.table_cache_dir()
         return LargeTableTask(
             op=op,
-            spec=layer.spec,
+            spec=spec,
             columns=shown,
             dtypes={},
             total_columns=total,
             parts={c: source.parts(c) for c in cached},
             source=source.source_files([c for c in read if c not in cached]),
-            selected=hidden_name([c["name"] for c in await source.schema()]),
+            selected=await self.hidden(table),
             request=request,
             cache_dir=str(directory),
             version=source.columns_version,
@@ -237,16 +355,17 @@ class TableAnswers:
             return None
         return end
 
-    async def run(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, chosen: Selection) -> dict | JSONResponse:
+    async def run(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, table: Shown) -> dict | JSONResponse:
         """Make and run a task of the table (`make`) once no export runs, and return its answer.
 
         A task killed by a newer task of its pool, or by a cancel of its
         `key` (None for a request that cannot be cancelled), answers
         ``{"seq", "cancelled": true}``. So does a read or a summary whose
-        selection changed meanwhile (a new box, a new plot, the selection
-        ended): the page shows another table, or none, at once, and the
-        large table drops a cancelled answer without an error. The
-        table's columns (`key` None) raise 409 ``stale`` then.
+        table changed meanwhile (a new box, a new plot, the selection
+        ended, the table of every row registered again): the page shows
+        another table, or none, at once, and the large table drops a
+        cancelled answer without an error. The table's columns (`key`
+        None) raise 409 ``stale`` then.
         """
         seq = None if key is None else key[1]
         mark = asyncio.Event() if key is None else self.requests.begin(key)
@@ -261,7 +380,7 @@ class TableAnswers:
             return _cancelled(seq)
         ensure_done(end)
         answer = end.take()
-        if self.results.selection is not chosen:
+        if not self.current(table):
             if key is None:
                 raise HTTPException(409, "stale")
             return _cancelled(seq)
@@ -269,35 +388,44 @@ class TableAnswers:
             return _bad_request(answer["error"])
         return answer["response"]
 
-    async def info(self) -> dict:
-        """Return the table's rows and columns (``TableInfo``): the selected rows, every column in the table's order.
+    async def info(self, request: Request) -> dict:
+        """Return the table's rows and columns (``TableInfo``): the rows shown, every column in the table's order.
 
-        The answer is kept for the same layer and version of the columns.
+        The answer is kept for the same table and version of the columns.
         """
-        layer, chosen = self.selection()
+        table = await self.shown(request)
         schema = await self.source.schema()
         version = self.source.columns_version
-        if self._kept is not None and self._kept[0] is layer and self._kept[1] == version:
+        if self._kept is not None and self._kept[0] is table.kept and self._kept[1] == version:
             return self._kept[2]
-        _, order = table_order(layer, schema)
+        order = table_order(table.first, schema)
         dtypes = {c["name"]: c["dtype"] for c in schema}
 
         async def make() -> LargeTableTask:
-            made = await self.task("info", layer, {}, order, [], len(order))
+            made = await self.task("info", table, {}, order, [], len(order))
             return replace(made, dtypes={c: dtypes[c] for c in order})
 
-        answer = await self.run(make, "table", None, chosen)
+        answer = await self.run(make, "table", None, table)
         if not isinstance(answer, dict) or answer.get("cancelled"):
             raise HTTPException(409, "cancelled")
-        answer = {**answer, "total_rows": layer.rows}
-        self._kept = (layer, version, answer)
+        rows = table.rows if table.rows is not None else await self.counted(table, len(order))
+        answer = {**answer, "total_rows": rows}
+        self._kept = (table.kept, version, answer)
         return answer
 
+    async def counted(self, table: Shown, total: int) -> int:
+        """Return the rows of a table whose rows are not known: a read of no cell through the hidden column makes the cache of their row numbers, and counts them."""
+        view = with_selected(View(), await self.hidden(table))
+        sent = {"seq": 0, "rows": [0, 0], "columns": [0, 0], "view": view.to_json()}
+        answer = await self.run(lambda: self.task("read", table, sent, [], [], total), "table", None, table)
+        if not isinstance(answer, dict) or answer.get("cancelled"):
+            raise HTTPException(409, "cancelled")
+        return answer["total_rows"]
+
     async def read(self, request: Request) -> dict | JSONResponse:
-        """Return a range of cells of the selected rows (``ReadResponse``), or ``{"seq", "cancelled": true}``."""
-        layer, chosen = self.selection()
-        schema = await self.source.schema()
-        _, order = table_order(layer, schema)
+        """Return a range of cells of the rows shown (``ReadResponse``), or ``{"seq", "cancelled": true}``."""
+        table = await self.shown(request)
+        order = await self.order(table)
         try:
             asked = ReadRequest.from_json(await _json(request))
             _check_view(asked.view, order)
@@ -309,17 +437,16 @@ class TableAnswers:
             "seq": asked.seq,
             "rows": list(asked.rows),
             "columns": list(asked.columns),
-            "view": with_selected(asked.view, hidden_name([c["name"] for c in schema])).to_json(),
+            "view": with_hidden(asked.view, await self.hidden(table)).to_json(),
         }
         read = list(dict.fromkeys([*shown, *view_columns(asked.view)]))
         key = (_table_id(request), asked.seq)
-        return await self.run(lambda: self.task("read", layer, sent, shown, read, len(order)), "table", key, chosen)
+        return await self.run(lambda: self.task("read", table, sent, shown, read, len(order)), "table", key, table)
 
     async def stats(self, request: Request) -> dict | JSONResponse:
-        """Return the summary of a column over the selected rows (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
-        layer, chosen = self.selection()
-        schema = await self.source.schema()
-        _, order = table_order(layer, schema)
+        """Return the summary of a column over the rows shown (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
+        table = await self.shown(request)
+        order = await self.order(table)
         try:
             asked = ColumnStatsRequest.from_json(await _json(request))
             _check_view(asked.view, order)
@@ -331,14 +458,21 @@ class TableAnswers:
         sent = {
             "seq": asked.seq,
             "column": asked.column,
-            "view": with_selected(asked.view, hidden_name([c["name"] for c in schema])).to_json(),
+            "view": with_hidden(asked.view, await self.hidden(table)).to_json(),
         }
         read = list(dict.fromkeys([name, *view_columns(asked.view)]))
         key = (_table_id(request), asked.seq)
-        return await self.run(lambda: self.task("stats", layer, sent, [name], read, len(order)), "tablestats", key, chosen)
+        return await self.run(lambda: self.task("stats", table, sent, [name], read, len(order)), "tablestats", key, table)
 
     async def cancel(self, request: Request) -> dict | JSONResponse:
-        """Cancel the read or summary of a ``seq`` of the table of the URL: ``{"cancelled": <whether it was in progress>}``."""
+        """Cancel the read or summary of a ``seq`` of the table of the URL: ``{"cancelled": <whether it was in progress>}``.
+
+        With ``mode=all``, 409 as the table's other requests without the
+        registration of its number (``no table``, ``stale``): a cancel of
+        an older table of every row cancels nothing.
+        """
+        if request.query_params.get("mode") == "all":
+            await self.every_row(request.query_params.get("generation"))
         try:
             asked = CancelRequest.from_json(await _json(request))
         except ValueError as error:
@@ -347,7 +481,7 @@ class TableAnswers:
 
 
 def table_router(source: Source, results: Results, broker: TaskBroker, exporting: Exporting) -> APIRouter:
-    """Return the routes of the selection table.
+    """Return the routes of the table of the selected rows and of every row.
 
     Parameters
     ----------
@@ -372,15 +506,18 @@ def table_router(source: Source, results: Results, broker: TaskBroker, exporting
     router.add_api_route("/api/table/read", answers.read, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/stats", answers.stats, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/cancel", answers.cancel, methods=["POST"], response_model=None)
+    router.add_api_route("/api/table/all", answers.register, methods=["POST"], response_model=None)
 
     @router.get("/api/table/position")
-    async def position(column: str) -> dict:
+    async def position(request: Request, column: str) -> dict:
         """Return where the table shows a column (its position from 0, without the row numbers), and its count of columns.
 
         The column list orders the columns otherwise, and the page jumps to
         a column clicked there by its position. The schema answers it,
-        without a worker, even during an export.
+        without a worker, even during an export. 409 as the table's other
+        requests without the table (``no selection``, ``no table``,
+        ``stale``), 404 ``unknown column`` for a name it does not show.
         """
-        return table_position(results.layer, await source.schema(), column)
+        return await answers.position(request, column)
 
     return router

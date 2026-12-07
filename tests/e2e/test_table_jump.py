@@ -1,4 +1,4 @@
-"""E2E: while the table covers the plot area, a click in the column list jumps the table to that column (Issue #509)."""
+"""E2E: while the table covers the plot area, a click in the column list jumps the table to that column (Issue #509), the table of the selected rows or of every row (Issue #545)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ from tests.e2e.test_scatter import box_select, place, wait_idle
 from tests.e2e.test_selection_table import is_read
 
 pytestmark = pytest.mark.e2e
+
+JUMPABLE = re.compile(r"\bjumpable\b")
+MAXIMIZED = re.compile(r"\bmaximized\b")
 
 
 @pytest.fixture
@@ -194,3 +197,27 @@ def test_the_later_click_wins_and_a_right_click_does_not_jump(app_page: Page) ->
 
     # A drag still places the column (`place` checks that it landed).
     place(page, "c010", "color")
+
+
+def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> None:
+    """The table of every row, opened by the activity bar before any graph, jumps the same way: maximized, a click scrolls the column right of the row numbers and lights its header, asking its position with the table's registration; at its own height a click asks nothing."""
+    page = app_page
+    expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
+    page.locator(".activity-table").click()
+    expect(page.locator("#table .table-title")).to_have_text("全行：2,000 行")
+    asked = positions_asked(page)
+    search(page, "c150")
+    page.locator("#columns .column").click()
+    expect(page.locator("#columns .column-list")).not_to_have_class(JUMPABLE)
+
+    page.locator("#table .table-up").click()
+    expect(page.locator("#table")).to_have_class(MAXIMIZED)
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+    expect(page.locator("#columns .column-list")).to_have_class(JUMPABLE)
+    with page.expect_request(reads_column(152)), page.expect_request("**/api/table/position?*") as position:
+        page.locator("#columns .column").click()
+        lit = page.wait_for_function(LIT).json_value()
+    assert (lit["count"], lit["name"]) == (1, "c150")
+    assert abs(lit["left"] - lit["indexRight"]) <= 1
+    assert "mode=all" in position.value.url
+    assert asked == ["c150&mode=all&generation=1"]

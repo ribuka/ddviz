@@ -315,3 +315,114 @@ def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
         body = read.json()
         assert body["columns"][-1]["name"] == "x2"
         assert len(body["row_numbers"]) == selected["rows"]
+
+
+# The input's order of columns, the table of every row's.
+SOURCE_ORDER = ["x", "y", "label", "color", "facet"]
+# A local filter on a range of x and levels of color, as the filter pane sends it.
+FILTERS = [{"column": "x", "range": [-1, 0.5]}, {"column": "color", "levels": ["a", "c"]}]
+
+
+def _register(client: TestClient, filters: list[dict]) -> dict:
+    """Register the table of every row passing `filters` and return the URL's parameters of its requests."""
+    response = client.post("/api/table/all", json={"filters": filters})
+    assert response.status_code == 200, response.text
+    return {"mode": "all", "generation": response.json()["generation"]}
+
+
+def _passing(frame: pl.DataFrame) -> pl.DataFrame:
+    """Return the rows of `frame` passing `FILTERS`, with their row number ``index``, found apart from the server."""
+    return frame.with_row_index("index").filter(
+        pl.col("x").is_between(-1, 0.5) & pl.col("x").is_finite(),
+        pl.col("color").is_in(["a", "c"]),
+    )
+
+
+def test_the_table_of_every_row_is_told_apart_from_the_selection(client: TestClient, scatter_frame: pl.DataFrame) -> None:
+    """With ``mode=all``, the table reads the rows passing the registered local filter, its columns in the input's order, while a selection is shown too; without it, the selected rows; positions follow each order."""
+    selected = _select(client)
+    every = _register(client, FILTERS)
+    rows = _passing(scatter_frame)
+    info = client.get("/api/table/info", params=every)
+    assert info.status_code == 200, info.text
+    assert [c["name"] for c in info.json()["columns"]] == SOURCE_ORDER
+    assert info.json()["total_rows"] == rows.height
+    read = client.post("/api/table/read", params={"table": "t", **every}, json={"seq": 1, "rows": [0, 10**6], "columns": [0, 5]})
+    assert read.status_code == 200, read.text
+    assert read.json()["row_numbers"] == rows["index"].to_list()
+    assert read.json()["cells"][2] == rows["label"].to_list()
+    stats = client.post("/api/table/stats", params=every, json={"seq": 2, "column": 0})
+    assert stats.json()["rows"] == rows.height
+    position = client.get("/api/table/position", params={"column": "label", **every})
+    assert position.json() == {"position": 2, "total_columns": 5}
+
+    assert client.get("/api/table/info").json()["total_rows"] == selected["rows"]
+    assert _read(client).json()["total_rows"] == selected["rows"]
+    assert client.get("/api/table/position", params={"column": "label"}).json()["position"] == ORDER.index("label")
+
+    whole = _register(client, [])
+    info = client.get("/api/table/info", params=whole).json()
+    assert (info["total_rows"], info["total_columns"]) == (scatter_frame.height, 5)
+    read = client.post("/api/table/read", params=whole, json={"seq": 1, "rows": [0, 10**6], "columns": [0, 1]}).json()
+    assert read["row_numbers"] == list(range(scatter_frame.height))
+
+
+def test_the_table_of_every_row_refuses_an_old_or_missing_registration(client: TestClient) -> None:
+    """Before a registration, ``mode=all`` is 409 ``no table``; a number of an earlier registration is 409 ``stale``; a filter `parse_filters` refuses is 400 and keeps the registration."""
+    request = {"seq": 1, "rows": [0, 5], "columns": [0, 5]}
+    before = {"mode": "all", "generation": 1}
+    for refused in (
+        client.get("/api/table/info", params=before),
+        client.post("/api/table/read", params=before, json=request),
+        client.post("/api/table/cancel", params={"table": "t", **before}, json={"seq": 1}),
+        client.get("/api/table/position", params={"column": "x", **before}),
+    ):
+        assert refused.status_code == 409
+        assert refused.json() == {"detail": "no table"}
+    first = _register(client, [])
+    second = _register(client, FILTERS)
+    assert second["generation"] > first["generation"]
+    for refused in (
+        client.get("/api/table/info", params=first),
+        client.post("/api/table/read", params=first, json=request),
+        client.post("/api/table/stats", params=first, json={"seq": 2, "column": 0}),
+        client.post("/api/table/cancel", params={"table": "t", **first}, json={"seq": 1}),
+        client.get("/api/table/position", params={"column": "x", **first}),
+    ):
+        assert refused.status_code == 409
+        assert refused.json() == {"detail": "stale"}
+    for filters in ([{"column": "nowhere", "levels": ["a"]}], [{"column": "x", "levels": ["a"]}]):
+        assert client.post("/api/table/all", json={"filters": filters}).status_code == 400
+    assert client.post("/api/table/read", params=second, json=request).status_code == 200
+    cancel = client.post("/api/table/cancel", params={"table": "t", **second}, json={"seq": 1})
+    assert cancel.json() == {"cancelled": False}
+
+
+def test_registrations_that_overlap_answer_their_own_numbers(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A registration that comes while an earlier one removes the caches gets its own number, and so does the earlier one: the earlier page's requests are refused as stale."""
+    # The first registration reads the schema, which removes the caches too.
+    _register(client, [])
+    reached, release = threading.Event(), threading.Event()
+    clear = Source.clear_table_caches
+    calls = iter(range(1_000))
+
+    async def held(self: Source) -> None:
+        if next(calls) == 0:
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        await clear(self)
+
+    monkeypatch.setattr(Source, "clear_table_caches", held)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(client.post("/api/table/all", json={"filters": []})))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        second = client.post("/api/table/all", json={"filters": FILTERS}).json()["generation"]
+    finally:
+        release.set()
+        thread.join(30)
+    first = answer[0].json()["generation"]
+    assert first < second
+    stale = client.get("/api/table/info", params={"mode": "all", "generation": first})
+    assert stale.json() == {"detail": "stale"}

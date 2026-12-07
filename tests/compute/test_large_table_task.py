@@ -1,4 +1,4 @@
-"""Tests of the large table's task of the selected rows (`ddviz.compute.tasks.largetable`, `ddviz.compute.tableframe`)."""
+"""Tests of the large table's task of the selected rows and of every row (`ddviz.compute.tasks.largetable`, `ddviz.compute.tableframe`)."""
 
 from __future__ import annotations
 
@@ -9,12 +9,13 @@ import polars as pl
 import pytest
 from awesome_datatable.formatting import format_value
 
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.tableframe import parse_dtype
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import Filter, ScatterSpec, Selection
-from ddviz.shared.tasks import SourceFiles
+from ddviz.shared.tasks import SourceFiles, every_row_spec
 from tests.compute.conftest import KEEP_SELECTED, SELECTED, RunTable
 
 # Rows of the first file of the input; the second holds the others.
@@ -226,6 +227,74 @@ def test_a_selection_without_rows_reads_no_row(run_table_task: RunTable, table_i
     assert response["total_rows"] == 0
     assert response["row_numbers"] == []
     assert response["cells"] == [[] for _ in COLUMNS]
+
+
+# Conditions of the local filter of the table of every row: a range of a
+# numeric column, and levels of a categorical one.
+FILTERS = [Filter("x", range=[-1.0, 0.5]), Filter("color", levels=["a", "c"])]
+
+
+def _every_row(run: RunTable, table: tuple, filters: list[Filter], view: dict) -> dict:
+    """Read every row of `COLUMNS` of `table_input` in the table of every row passing `filters`; return the response."""
+    spec, source, parts = table
+    files = {f.column: spec.files[f.column] for f in filters}
+    plain = [c for c in COLUMNS if c not in parts]
+    request = {"seq": 2, "rows": [0, 10**6], "columns": [0, len(COLUMNS)], "view": view}
+    found = run(
+        "read",
+        every_row_spec(filters, files),
+        COLUMNS,
+        request,
+        parts=parts,
+        source=replace(source, dtypes={c: source.dtypes[c] for c in plain if c != "filename"}),
+        selected=SELECTED if filters else "",
+    )
+    return found["response"]
+
+
+def _expected(response: dict, rows: pl.DataFrame) -> None:
+    """Check that `response` lists `rows` (with their row number ``i``), every column's values the input's."""
+    assert response["total_rows"] == rows.height
+    assert response["row_numbers"] == rows["i"].to_list()
+    names = ["part-1" if i < FIRST else "part-2" for i in rows["i"]]
+    expected = {**{c: _cells(rows[c]) for c in COLUMNS if c != "filename"}, "filename": names}
+    assert dict(zip(COLUMNS, response["cells"], strict=True)) == expected
+
+
+def test_the_table_of_every_row_lists_the_rows_that_pass_the_local_filter(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """With a range and levels of the local filter, the rows are those that pass it, found apart with polars (`filter_conditions`), numbered by their row in the input, from both files; no plot is needed and the missing colors of the plot's role stay out only by the condition."""
+    response = _every_row(run_table_task, table_input, FILTERS, KEEP_SELECTED)
+    rows = frame.with_row_index("i").filter(*filter_conditions(FILTERS))
+    assert {r < FIRST for r in rows["i"]} == {True, False}
+    _expected(response, rows)
+
+
+def test_the_table_of_every_row_without_a_condition_lists_every_row(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """Without a condition, the table has no hidden column: its rows are every row of the input, a row of a missing color among them, and a sort of the table orders them all."""
+    response = _every_row(run_table_task, table_input, [], {})
+    _expected(response, frame.with_row_index("i"))
+    view = {"sort": {"column": "n", "descending": True}}
+    response = _every_row(run_table_task, table_input, [], view)
+    assert response["row_numbers"] == list(range(frame.height))[::-1]
+
+
+def test_the_summary_of_the_table_of_every_row_counts_its_rows(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """A summary of the table of every row counts the rows that pass the local filter, and every row without a condition."""
+    spec, source, _ = table_input
+    n = replace(source, dtypes={"n": "Int64"})
+    files = {f.column: spec.files[f.column] for f in FILTERS}
+    request = {"seq": 4, "column": 0, "view": KEEP_SELECTED}
+    found = run_table_task("stats", every_row_spec(FILTERS, files), ["n"], request, source=n)
+    assert found["response"]["rows"] == frame.filter(*filter_conditions(FILTERS)).height
+    request = {"seq": 5, "column": 0, "view": {}}
+    found = run_table_task("stats", every_row_spec([], {}), ["n"], request, source=n, selected="")
+    assert found["response"]["rows"] == frame.height
 
 
 def test_the_information_lists_the_columns_with_their_types_and_filters(

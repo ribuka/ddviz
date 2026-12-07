@@ -1,10 +1,12 @@
-"""Task that answers one request of the large table of the selected rows with `awesome_datatable_large`'s reader.
+"""Task that answers one request of the large table of the selected rows or of every row with `awesome_datatable_large`'s reader.
 
 The reader reads a lazy frame over every row of the input
 (`ddviz.compute.tableframe`), so its row numbers are the input's. The
-selected rows are a hidden boolean column, which the server's filter
-``equals`` keeps: the reader makes the cache of their row numbers once, and
-the later reads read rows through it. The frame holds the columns the
+rows shown (the selected rows, or the rows that pass the local filter) are
+a hidden boolean column, which the server's filter ``equals`` keeps: the
+reader makes the cache of their row numbers once, and the later reads read
+rows through it. The table of every row without a condition has no hidden
+column: its reads are the reader's own. The frame holds the columns the
 request reads only; the task moves the request's range of columns of the
 table to those of the frame, and the response's back.
 """
@@ -64,26 +66,36 @@ def _info(task: LargeTableTask, key: str) -> dict:
     return reader.info().to_json()
 
 
+def _every_row(task: LargeTableTask) -> pl.LazyFrame:
+    """Return a frame of no column of the table over every row of the input, to count its rows."""
+    return pl.LazyFrame().select(pl.int_range(sum(task.source.rows)).alias("row"))
+
+
+def _shown(task: LargeTableTask, data: pl.LazyFrame | None) -> pl.LazyFrame:
+    """Return the frame a read reads: `data` and the hidden column's stand-in (`stand_in`), or `data` alone without one."""
+    if not task.selected:
+        return _every_row(task) if data is None else data
+    if data is None:
+        return pl.LazyFrame(schema={task.selected: pl.Boolean})
+    return data.with_columns(stand_in(task.selected))
+
+
 def _read(task: LargeTableTask, key: str) -> dict:
     """Return the cells of the request, through the cache of the view's row numbers (made first when missing)."""
     request = ReadRequest.from_json(task.request)
     view = request.view
     used = [c for c in _view_columns(view) if c != task.selected]
     data = table_frame(task, list(dict.fromkeys([*task.columns, *used])))
-    frame = (
-        pl.LazyFrame(schema={task.selected: pl.Boolean})
-        if data is None
-        else data.with_columns(stand_in(task.selected))
-    )
+    frame = _shown(task, data)
     reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
     try:
         reader.table_state(view)
     except ValueError as error:
         return {"error": str(error)}
     if view and not reader.cache_path(view).exists():
-        selected = selected_frame(task.spec, task.selected)
+        columns = table_frame(task, used)
         making = LargeTableReader(
-            with_selected(table_frame(task, used), selected),
+            with_selected(columns, selected_frame(task.spec, task.selected)) if task.selected else columns,
             cache_dir=task.cache_dir,
             cache_key=key,
         )
@@ -95,17 +107,18 @@ def _read(task: LargeTableTask, key: str) -> dict:
 
 
 def _stats(task: LargeTableTask) -> dict:
-    """Return the summary of the request's column over the selected rows (a frame of those alone, with caches of its own)."""
+    """Return the summary of the request's column over the rows shown (a frame of those alone, with caches of its own)."""
     request = ColumnStatsRequest.from_json(task.request)
-    view = _without(request.view, task.selected)
+    view = _without(request.view, task.selected) if task.selected else request.view
     used = list(dict.fromkeys([*task.columns, *_view_columns(view)]))
-    selected = selected_frame(task.spec, task.selected)
-    frame = (
-        with_selected(table_frame(task, used), selected)
-        .filter(pl.col(task.selected))
-        .drop(task.selected)
-    )
-    key = cache_key(task, task.spec, selected_only=True)
+    frame = table_frame(task, used)
+    if task.selected:
+        frame = (
+            with_selected(frame, selected_frame(task.spec, task.selected))
+            .filter(pl.col(task.selected))
+            .drop(task.selected)
+        )
+    key = cache_key(task, task.spec, selected_only=bool(task.selected))
     reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
     try:
         reader.table_state(view)

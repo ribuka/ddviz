@@ -1,4 +1,4 @@
-"""The inputs of the large table of the selected rows: lazy frames over every row of the input, in row order (`ddviz.compute.tasks.largetable`).
+"""The inputs of the large table of the selected rows or of every row: lazy frames over every row of the input, in row order (`ddviz.compute.tasks.largetable`).
 
 The row of a frame at position ``i`` is row ``i`` of the input (the files
 of a folder one after another), so that the reader's row numbers are the
@@ -10,8 +10,10 @@ footers. A frame of several scans side by side
 (``pl.concat(how="horizontal")``) is read whole to count its rows, so
 columns of the cache are scanned only where the source files lack them.
 
-The selected rows are a hidden boolean column (`selected_frame`), true on
-the rows the condition of the task keeps (`row_condition`).
+The rows shown are a hidden boolean column (`selected_frame`), true on
+the rows the condition of the task keeps (`row_condition`): the selected
+rows, or the rows that pass the local filter. The table of every row
+without a condition has no hidden column.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import os
 import polars as pl
 
 from ddviz.compute.aggregate import INDEX
+from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.compute.rowscan import scan_source
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
@@ -39,7 +42,11 @@ def row_condition(spec: ScatterSpec) -> tuple[list[pl.Expr], list[str]]:
     spec : ScatterSpec
         A spec with a selection: the rows are the selected ones, as the
         selection layer and the saved selected rows have them
-        (`ddviz.compute.selection.selection_filter`).
+        (`ddviz.compute.selection.selection_filter`). A spec without one
+        (`ddviz.shared.tasks.every_row_spec`): the rows that pass its local
+        filter, as the saved filtered rows have them
+        (`ddviz.compute.rowfilter.filter_conditions`); none without a
+        condition.
 
     Returns
     -------
@@ -48,6 +55,8 @@ def row_condition(spec: ScatterSpec) -> tuple[list[pl.Expr], list[str]]:
         index `ddviz.compute.aggregate.INDEX` (temporal columns as
         numbers, `ddviz.compute.scan.scan_columns`), and those columns.
     """
+    if spec.selection is None:
+        return filter_conditions(spec.filters), filter_columns(spec.filters)
     return selection_filter(spec, INDEX), selection_columns(spec)
 
 
@@ -57,7 +66,7 @@ def selected_frame(spec: ScatterSpec, name: str) -> pl.LazyFrame:
     Parameters
     ----------
     spec : ScatterSpec
-        The spec whose condition picks the rows.
+        The spec whose condition picks the rows, with one at least.
     name : str
         Name of the column, which no column of the table has.
 

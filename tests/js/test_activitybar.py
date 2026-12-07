@@ -1,4 +1,4 @@
-"""JS: activitybar.js moves the left pane among its three states, follows the filter pane's state and shows the cards (Issue #522)."""
+"""JS: activitybar.js moves the left pane among its three states, follows the filter pane's state and shows the cards (Issue #522), and its table button opens the table (Issue #545)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ BAR = """async () => {
   root.innerHTML = `
     <button class="activity-columns"></button>
     <button class="activity-filters"><span class="activity-badge" hidden></span></button>
+    <button class="activity-table"></button>
     <button class="activity-summary" hidden></button>
     <button class="activity-preferences" hidden></button>`;
   document.body.append(root);
@@ -221,3 +222,34 @@ def test_a_browser_shows_no_gear(js_page: Page) -> None:
         }}"""
     )
     assert hidden is True
+
+
+def test_the_table_button_calls_the_app_and_shows_the_tables_state(js_page: Page) -> None:
+    """A click calls `onTable` and leaves the left pane as it is; `setTable` presses the button while the table is open, and labels it by the selection."""
+    shown = js_page.evaluate(
+        f"""async () => {{
+          const {{ bar, root, left, filters }} = await ({BAR})();
+          const button = root.querySelector(".activity-table");
+          const seen = [];
+          const look = () => seen.push([button.getAttribute("aria-pressed"), button.title, button.getAttribute("aria-label")]);
+          look();
+          let calls = 0;
+          bar.onTable = () => calls++;
+          button.click();
+          bar.setTable(true, false);
+          look();
+          bar.setTable(false, true);
+          look();
+          const pane = [left.collapsed(), filters.state, ({SHOWN})(root).columns];
+          root.remove();
+          return {{ seen, calls, pane }};
+        }}"""
+    )
+    unselected, selected = "表を開く（フィルタ後の全行）", "選んだ行の表を開く"
+    assert shown["seen"] == [
+        ["false", unselected, unselected],
+        ["true", unselected, unselected],
+        ["false", selected, selected],
+    ]
+    assert shown["calls"] == 1
+    assert shown["pane"] == [False, "open", "true"]

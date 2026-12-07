@@ -26,7 +26,8 @@ def run_table_task(tmp_path: Path) -> RunTable:
     """Return a function that runs the large table's task and returns its manifest.
 
     It takes the op, the spec, the columns, the request, and optionally the
-    parts, the source files, the types and the version; the cache of the
+    parts, the source files, the types, the version and the hidden
+    column's name (empty for a table of every row); the cache of the
     sorts and filters is a directory of the test's own, kept across calls.
     """
     cache = tmp_path / "table-cache"
@@ -44,6 +45,7 @@ def run_table_task(tmp_path: Path) -> RunTable:
         dtypes: dict[str, str] | None = None,
         total: int | None = None,
         version: int = 0,
+        selected: str = SELECTED,
     ) -> dict:
         out = tmp_path / f"run-{next(runs)}"
         out.mkdir()
@@ -55,7 +57,7 @@ def run_table_task(tmp_path: Path) -> RunTable:
             total_columns=len(columns) if total is None else total,
             parts=parts or {},
             source=source,
-            selected=SELECTED,
+            selected=selected,
             request=request,
             cache_dir=str(cache),
             version=version,

@@ -1556,6 +1556,12 @@ body.filter-reordering * {
   color: var(--text-table-muted);
 }
 
+/* Hidden in the table of every row, it still keeps the buttons right. */
+.table-note[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
 .table-bar button {
   border: 1px solid var(--border-table);
   border-radius: 6px;
