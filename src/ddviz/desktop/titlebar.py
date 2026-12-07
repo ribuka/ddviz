@@ -17,7 +17,7 @@ import logging
 import sys
 from ctypes import wintypes
 
-from ddviz.desktop.webview2 import on_ui, when_ready
+from ddcommon.desktop.webview2 import on_ui, when_ready
 
 _log = logging.getLogger(__name__)
 

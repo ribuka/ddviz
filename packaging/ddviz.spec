@@ -46,7 +46,7 @@ sources = {src for toc in (a.scripts, a.pure, a.binaries, a.datas) for _, src, _
 bundled.write_text(json.dumps(sorted(sources)), encoding="utf-8")
 pyz = PYZ(a.pure)
 # Shown by the bootloader before Python loads, until the window shows
-# (ddviz.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100
+# (ddcommon.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100
 # px, that build.py writes at this fixed path before running PyInstaller.
 # The text is in Tk's default font (Segoe UI on Windows): a family with a
 # space would need Tcl braces, as PyInstaller does not quote it. Its origin is

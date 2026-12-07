@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
+from ddcommon.desktop import dll_access, messages, runlog
 from ddviz import __main__ as entry
-from ddviz.desktop import dll_access, messages, runlog, runtime_check
+from ddviz.desktop import appdir, runtime_check
 
 _WINDOW = "ddviz.desktop.window"
 
@@ -67,7 +68,7 @@ def test_the_exe_unblocks_its_bundle_before_the_window(
     with open(f"{dll}:Zone.Identifier", "wb") as f:
         f.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
     _exe(monkeypatch, tmp_path)
-    monkeypatch.setattr(messages, "show_warning", lambda text: pytest.fail(text))
+    monkeypatch.setattr(messages, "show_warning", lambda text, title: pytest.fail(text))
     _argv(monkeypatch)
     assert entry.main() == 0
     assert steps == ["import window", "run"]
@@ -85,7 +86,7 @@ def test_a_failure_warns_once_and_stops_before_the_window(
     _exe(monkeypatch, tmp_path)
     monkeypatch.setattr(dll_access, "_scan", scan)
     warned: list[str] = []
-    monkeypatch.setattr(messages, "show_warning", warned.append)
+    monkeypatch.setattr(appdir, "show_warning", warned.append)
     _argv(monkeypatch)
     assert entry.main() == 1
     assert len(warned) == 1
@@ -202,7 +203,7 @@ def test_settings_that_cannot_be_read_warn_and_stop_before_the_window(
     monkeypatch.setattr(SettingsStore, "load", classmethod(broken))
     monkeypatch.setattr(dll_access, "unblock_or_warn", lambda warn: True)
     warned: list[str] = []
-    monkeypatch.setattr(messages, "show_warning", warned.append)
+    monkeypatch.setattr(appdir, "show_warning", warned.append)
     _argv(monkeypatch)
     assert entry.main() == 1
     assert warned == [
@@ -214,7 +215,7 @@ def test_settings_that_cannot_be_read_warn_and_stop_before_the_window(
 @pytest.fixture
 def splash_closes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Record the closes of the exe's splash screen."""
-    from ddviz.desktop import splash
+    from ddcommon.desktop import splash
 
     closes: list[str] = []
     monkeypatch.setattr(splash, "close_splash", lambda: closes.append("close"))

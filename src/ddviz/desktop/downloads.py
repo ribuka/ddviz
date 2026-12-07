@@ -43,8 +43,8 @@ from email.message import Message
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from ddcommon.desktop.webview2 import on_ui, when_ready
 from ddviz.desktop.fileshell import open_file, show_in_folder
-from ddviz.desktop.webview2 import on_ui, when_ready
 
 _log = logging.getLogger(__name__)
 

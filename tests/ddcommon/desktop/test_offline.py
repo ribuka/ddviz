@@ -9,7 +9,7 @@ from typing import Self
 
 import pytest
 
-from ddviz.desktop.offline import (
+from ddcommon.desktop.offline import (
     ARGUMENTS_VARIABLE,
     OfflineGuard,
     add_arguments,

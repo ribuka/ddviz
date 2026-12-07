@@ -6,12 +6,12 @@ from dataclasses import dataclass, replace
 
 import polars as pl
 
+from ddcommon.shared.natural import natural_key
 from ddviz.compute.cuts import cut_index, cut_labels, find_cuts
 from ddviz.compute.missing import is_missing, numeric_columns, numeric_roles
 from ddviz.compute.plotscan import plot_scan, range_query
 from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.shared.missing import MISSING
-from ddviz.shared.natural import natural_key
 from ddviz.shared.scatter import (
     ONE_BAND,
     FilteredLevelsError,

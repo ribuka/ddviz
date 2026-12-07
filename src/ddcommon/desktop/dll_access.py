@@ -238,7 +238,7 @@ def unblock_or_warn(warn: Callable[[str], None]) -> bool:
     Parameters
     ----------
     warn : callable
-        Shows the failure's message once (`ddviz.desktop.messages.show_warning`).
+        Shows the failure's message once (`ddcommon.desktop.messages.show_warning`).
 
     Returns
     -------

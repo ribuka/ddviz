@@ -6,8 +6,8 @@ import socket
 
 import pytest
 
-from ddviz.desktop import ports
-from ddviz.desktop.ports import RESTRICTED_PORTS, browsable, browsable_socket
+from ddcommon.desktop import ports
+from ddcommon.desktop.ports import RESTRICTED_PORTS, browsable, browsable_socket
 
 
 def _record_sockets(monkeypatch: pytest.MonkeyPatch) -> list[socket.socket]:

@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from ddviz.desktop.webview2 import on_ui, when_ready
+from ddcommon.desktop.webview2 import on_ui, when_ready
 
 _log = logging.getLogger(__name__)
 

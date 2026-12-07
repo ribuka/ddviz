@@ -16,8 +16,6 @@ from starlette.requests import HTTPConnection
 from starlette.responses import PlainTextResponse, RedirectResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-COOKIE = "ddviz-token"
-
 
 def _same(given: str | None, token: str) -> bool:
     """Compare in constant time; bytes, since `compare_digest` refuses non-ASCII str."""
@@ -33,11 +31,14 @@ class TokenAuth:
         The application to protect.
     token : str
         The secret of this run.
+    cookie : str
+        Name of the cookie that carries the token.
     """
 
-    def __init__(self, app: ASGIApp, token: str) -> None:
+    def __init__(self, app: ASGIApp, token: str, cookie: str) -> None:
         self._app = app
         self._token = token
+        self._cookie = cookie
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass on a request with the token, set the cookie from the first URL, refuse the rest."""
@@ -45,7 +46,7 @@ class TokenAuth:
             await self._app(scope, receive, send)
             return
         connection = HTTPConnection(scope)
-        if _same(connection.cookies.get(COOKIE), self._token):
+        if _same(connection.cookies.get(self._cookie), self._token):
             await self._app(scope, receive, send)
             return
         if scope["path"] == "/" and _same(
@@ -53,7 +54,7 @@ class TokenAuth:
         ):
             # 303 drops the token from the address, so a reload uses the cookie.
             response = RedirectResponse("/", status_code=303)
-            response.set_cookie(COOKIE, self._token, httponly=True, samesite="strict")
+            response.set_cookie(self._cookie, self._token, httponly=True, samesite="strict")
         else:
             response = PlainTextResponse("forbidden", status_code=403)
         await response(scope, receive, send)

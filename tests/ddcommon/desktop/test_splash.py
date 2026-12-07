@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from ddviz.desktop import messages, splash
+from ddcommon.desktop import messages, splash
 
 
 @pytest.fixture
@@ -57,11 +57,11 @@ def test_a_failure_to_close_is_not_raised(
 
 
 def test_a_message_box_closes_the_splash_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The splash is closed before the message box, so that it does not cover it."""
+    """The splash is closed before the message box, so that it does not cover it; the box has the title given."""
     steps: list[str] = []
     monkeypatch.setattr(messages, "close_splash", lambda: steps.append("close"))
     monkeypatch.setattr(sys, "platform", "win32")
-    user32 = types.SimpleNamespace(MessageBoxW=lambda *a: steps.append("box"))
+    user32 = types.SimpleNamespace(MessageBoxW=lambda *a: steps.append(f"box {a[2]}"))
     monkeypatch.setattr(messages.ctypes, "windll", types.SimpleNamespace(user32=user32), raising=False)
-    messages.show_warning("text")
-    assert steps == ["close", "box"]
+    messages.show_warning("text", "app")
+    assert steps == ["close", "box app"]

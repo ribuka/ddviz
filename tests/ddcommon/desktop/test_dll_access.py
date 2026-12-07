@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from ddviz.desktop import dll_access
-from ddviz.desktop.dll_access import (
+from ddcommon.desktop import dll_access
+from ddcommon.desktop.dll_access import (
     UnblockError,
     bundle_dir,
     bundled_dlls,

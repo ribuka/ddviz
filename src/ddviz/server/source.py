@@ -3,7 +3,7 @@
 The schema is read on the first request (Load) and kept in the column cache
 until a source file is added, removed or changed. The files of a folder are
 read one after another as one table, and so are several files
-(`ddviz.shared.inputs`). Columns a plot
+(`ddcommon.shared.inputs`). Columns a plot
 uses for the first time are converted into the column cache before the plot
 task, and the plot reads them from there. The share of non-null values of
 each column is measured once after Load and kept in the cache; the filter
@@ -24,6 +24,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from ddcommon.shared.inputs import input_label, parquet_files, unique
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.cancelling import Cancelling
 from ddviz.server.errors import ensure_done
@@ -68,7 +69,6 @@ from ddviz.shared.flags import (
     selection_part_key,
 )
 from ddviz.shared.generated import part_key
-from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
     MAP_COLUMN,
     join_id,
@@ -1211,7 +1211,7 @@ class Source:
         """Return the join for ``GET /api/source``, or None without one.
 
         ``"label"`` names the joined table as the window's title names an
-        input (`ddviz.shared.inputs.input_label`); the column list shows it
+        input (`ddcommon.shared.inputs.input_label`); the column list shows it
         on the mark of the joined columns.
         """
         join = self.joined

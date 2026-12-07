@@ -12,11 +12,11 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from ddcommon.workers.jobs import WorkerJob
+from ddcommon.workers.runner import WorkerPool
 from ddviz.server import memory
-from ddviz.server.auth import COOKIE
+from ddviz.server.app import COOKIE
 from ddviz.server.memory import MemoryMeter
-from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 

@@ -5,7 +5,7 @@ columns to convert, hands them to a worker (`ddviz.compute.convert`), and evicts
 files. A column file's modification time is the time it was last used.
 
 An input (one Parquet file, a folder of them or several files,
-`ddviz.shared.inputs`) has a directory named by its path (several files: by
+`ddcommon.shared.inputs`) has a directory named by its path (several files: by
 their paths). In it, each source file has a directory named by its path
 relative to the input (several files: to their common folder), holding a
 part of each converted column: the column's values in that file, cast to
@@ -24,7 +24,7 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from ddviz.shared.inputs import input_base, relative_name
+from ddcommon.shared.inputs import input_base, relative_name
 
 SOURCE = "source.json"
 PARTIAL = ".tmp"
@@ -74,12 +74,12 @@ class ColumnCache:
     root : pathlib.Path
         Directory holding the caches of all inputs.
     source : list of pathlib.Path
-        The input (`ddviz.shared.inputs.unique`): a Parquet file, a folder,
+        The input (`ddcommon.shared.inputs.unique`): a Parquet file, a folder,
         or several Parquet files. Several files are one input by the set of
         their paths: another choice of files is another input, even in the
         same folder, so that it keeps the parts of neither.
     files : list of pathlib.Path
-        Its Parquet files in reading order (`ddviz.shared.inputs.parquet_files`).
+        Its Parquet files in reading order (`ddcommon.shared.inputs.parquet_files`).
     """
 
     def __init__(self, root: Path, source: list[Path], files: list[Path]) -> None:

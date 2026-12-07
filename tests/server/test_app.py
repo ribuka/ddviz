@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from ddviz.compute import batchwrite
 from ddviz.compute.tasks.plotdata import run_plot_data
-from ddviz.server.auth import COOKIE
+from ddviz.server.app import COOKIE
 from ddviz.server.broker import DIRS, TaskBroker, TaskEnd
 from ddviz.server.settings import (
     CacheSettings,

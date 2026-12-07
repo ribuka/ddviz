@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 
-from ddviz.workers.jobs import WorkerJob
+from ddcommon.workers.jobs import WorkerJob
 from ddviz.workers.workingset import total_working_set
 
 #: Returns the ids of the window's WebView2 processes, or None when unknown.

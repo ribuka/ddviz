@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from ddviz.desktop import single_instance, window
+from ddviz.desktop.appdir import app_dir
 from ddviz.desktop.single_instance import (
     ACCOUNT_MUTEX_PREFIX,
     SAME_ACCOUNT_MESSAGE,
@@ -295,11 +296,13 @@ def test_off_windows_nothing_is_checked(monkeypatch: pytest.MonkeyPatch) -> None
 @pytest.fixture
 def no_window(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     """Replace what `run_window` opens, and record what it would show."""
-    calls: dict[str, list] = {"runs": [], "warnings": [], "claims": []}
+    calls: dict[str, list] = {"runs": [], "warnings": [], "claims": [], "logs": []}
     monkeypatch.setattr(window, "_choose_runtime", lambda: "a runtime")
     monkeypatch.setattr(window, "_run", lambda *a: calls["runs"].append(a) or True)
     monkeypatch.setattr(window, "show_warning", calls["warnings"].append)
-    monkeypatch.setattr(window, "RunLog", _NoLog)
+    monkeypatch.setattr(
+        window, "RunLog", lambda *a, **k: calls["logs"].append((a, k)) or _NoLog()
+    )
     return calls
 
 
@@ -336,12 +339,15 @@ def _claiming(calls: dict[str, list], result: Claim) -> object:
 def test_the_first_run_opens_the_window(
     monkeypatch: pytest.MonkeyPatch, no_window: dict[str, list]
 ) -> None:
-    """The run that holds its mutexes opens the window; the claim gets ``server.max_users``."""
+    """The run that holds its mutexes opens the window; the claim gets ``server.max_users``; the run log keeps every log and marks the run."""
     monkeypatch.setattr(window, "claim", _claiming(no_window, Claim(Outcome.FIRST, (42, 43))))
     assert _run_window(["a.parquet"], max_users=4) == 0
     assert len(no_window["runs"]) == 1
     assert no_window["warnings"] == []
     assert no_window["claims"] == [4]
+    assert no_window["logs"] == [
+        ((app_dir(), "ddviz.log"), {"keep": None, "marker": True})
+    ]
 
 
 @pytest.mark.parametrize("message", [limit_message(2), SAME_ACCOUNT_MESSAGE])

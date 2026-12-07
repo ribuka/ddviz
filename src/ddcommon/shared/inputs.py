@@ -13,7 +13,7 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from ddviz.shared.natural import natural_key
+from ddcommon.shared.natural import natural_key
 
 SUFFIX = ".parquet"
 # Names other tools write next to the data and readers skip: Spark's
@@ -32,7 +32,7 @@ def path_key(relative: str) -> tuple:
     Returns
     -------
     tuple
-        Per part, its natural key (`ddviz.shared.natural.natural_key`); the
+        Per part, its natural key (`ddcommon.shared.natural.natural_key`); the
         path itself last, so that the order is total.
     """
     return (tuple(natural_key(part) for part in relative.split("/")), relative)

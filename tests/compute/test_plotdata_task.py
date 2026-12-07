@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import pytest
 from polars.testing import assert_frame_equal
 
+from ddcommon.shared.inputs import parquet_files
 from ddviz.compute import keyorder, rowsread, savefile
 from ddviz.compute.savefile import index_name
 from ddviz.compute.tasks.columns import run_schema
@@ -22,7 +23,6 @@ from ddviz.compute.tasks.plot import run_plot
 from ddviz.compute.tasks.plotdata import run_plot_data
 from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.cache import SCHEMA
-from ddviz.shared.inputs import parquet_files
 from ddviz.shared.joined import BOTH, LEFT_ONLY, MAP_COLUMN
 from ddviz.shared.manifest import PlotManifest, read_manifest
 from ddviz.shared.scatter import (

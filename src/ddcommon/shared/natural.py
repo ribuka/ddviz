@@ -1,6 +1,6 @@
 """Natural order of text: runs of digits compare by value (``2`` before ``10``).
 
-Used for the files of a folder (`ddviz.shared.inputs`) and for the levels of
+Used for the files of a folder (`ddcommon.shared.inputs`) and for the levels of
 a categorical column (legend, bands, panels, filter cards).
 """
 

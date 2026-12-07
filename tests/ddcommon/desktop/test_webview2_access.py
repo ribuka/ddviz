@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 import webview
 
-from ddviz.desktop import webview2_access, window
-from ddviz.desktop.webview2_access import (
+from ddcommon.desktop import webview2_access
+from ddcommon.desktop.webview2_access import (
     SIDS,
     Ace,
     command_line,
@@ -21,6 +21,7 @@ from ddviz.desktop.webview2_access import (
     needs_access,
     read_aces,
 )
+from ddviz.desktop import window
 
 _ALL = "S-1-15-2-1"
 _RESTRICTED = "S-1-15-2-2"
@@ -81,7 +82,8 @@ def test_the_command_for_the_administrator_is_microsofts_with_the_real_path() ->
         r'icacls "C:\Program Files\ddviz\webview2" /grant '
         '"*S-1-15-2-2:(OI)(CI)(RX)" "*S-1-15-2-1:(OI)(CI)(RX)"'
     )
-    assert line in denied_message(folder)
+    assert line in denied_message(folder, "app")
+    assert "app からは付けられませんでした" in denied_message(folder, "app")
     assert grant_command(folder) == [
         "icacls",
         str(folder),
@@ -277,7 +279,7 @@ def test_the_exe_stops_with_the_command_when_the_access_is_denied(
     monkeypatch.setattr(window, "ensure_access", lambda folder, build: False)
     _installed(monkeypatch, "156.0.4314.58")
     assert window._choose_runtime() is None
-    assert warnings == [denied_message(runtime)]
+    assert warnings == [denied_message(runtime, "ddviz")]
     assert "WEBVIEW2_RUNTIME_PATH" not in webview.settings
 
 

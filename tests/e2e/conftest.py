@@ -20,7 +20,7 @@ import uvicorn
 from fastapi import FastAPI
 from playwright.sync_api import APIResponse, BrowserContext, Page, Route
 
-from ddviz.desktop.ports import browsable_socket
+from ddcommon.desktop.ports import browsable_socket
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore

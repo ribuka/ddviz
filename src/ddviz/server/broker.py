@@ -27,13 +27,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Literal
 
+from ddcommon.workers.jobs import WorkerJob
+from ddcommon.workers.runner import WorkerPool, worker_command
 from ddviz.server.admission import HEAVY_POOLS, Admission
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
-from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool
 
 Pool = Literal["plot", "table", "tablestats", "summary", "levels", "check"]
+# The workers' entry point, run with ``-m`` outside the exe (`worker_command`).
+WORKER_MODULE = "ddviz.workers.worker"
 # Directory of each pool's task outputs under the server's root.
 DIRS: dict[Pool, str] = {
     "plot": "tasks",
@@ -128,14 +130,15 @@ class TaskBroker:
         log : file object
             Where the workers' stderr goes.
         make_pool : callable, optional
-            Builds a pool like `WorkerPool`; replaced in tests.
+            Builds a pool like `WorkerPool`, given the command of its workers.
         admission : Admission, optional
             Lets the heavy tasks in; None lets every task in at once.
         """
         self._loop = asyncio.get_running_loop()
         self._admission = admission
+        command = worker_command(WORKER_MODULE)
         self._pools = {
-            pool: make_pool(self._root / name, self._on_event(pool), job, log)
+            pool: make_pool(self._root / name, self._on_event(pool), job, log, command)
             for pool, name in DIRS.items()
         }
 

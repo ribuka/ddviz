@@ -10,7 +10,7 @@ plot's data), `ddviz.server.api_events` (the progress events),
 `ddviz.server.api_drawfile` (the file of the drawing settings) and, in the
 window, `ddviz.server.api_saves` (the saved files). Every request needs the
 token of the run
-(`ddviz.server.auth`).
+(`ddcommon.server.auth`).
 """
 
 from __future__ import annotations
@@ -25,6 +25,10 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
+from ddcommon.server.auth import TokenAuth
+from ddcommon.shared.inputs import input_label
+from ddcommon.workers.jobs import WorkerJob
+from ddcommon.workers.system_memory import physical_memory
 from ddviz.server.admission import Admission
 from ddviz.server.api_drawfile import drawfile_router
 from ddviz.server.api_events import events_router
@@ -38,7 +42,6 @@ from ddviz.server.api_saves import SaveActions, saves_router
 from ddviz.server.api_selection import selection_router
 from ddviz.server.api_source import source_router
 from ddviz.server.api_table import table_router
-from ddviz.server.auth import TokenAuth
 from ddviz.server.broker import TaskBroker
 from ddviz.server.exporting import Exporting
 from ddviz.server.history import SearchHistory, history_file
@@ -47,12 +50,11 @@ from ddviz.server.page import index_page
 from ddviz.server.results import Results
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
-from ddviz.shared.inputs import input_label
-from ddviz.workers.jobs import WorkerJob
 from ddviz.workers.slots import HeavySlots
-from ddviz.workers.system_memory import physical_memory
 
 STATIC = Path(__file__).parents[1] / "static"
+#: The cookie that carries the token (`ddcommon.server.auth.TokenAuth`).
+COOKIE = "ddviz-token"
 
 
 def create_app(
@@ -148,7 +150,7 @@ def create_app(
             shutil.rmtree(root, ignore_errors=True)
 
     app = FastAPI(lifespan=lifespan)
-    app.add_middleware(TokenAuth, token=token)
+    app.add_middleware(TokenAuth, token=token, cookie=COOKIE)
     # The large table's script and stylesheet (`ddviz.server.api_table`);
     # mounted first, since the first mount whose path matches answers.
     app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
