@@ -476,7 +476,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 #### パッケージ構成（2026-10-30 決定。2026-12-07 に 3 つのパッケージに分けた：Issue #549）
 
-コードは `src/ddcommon`（ddviz と Viewer が共有するアプリの土台）・`src/ddviz`（グラフのアプリ）・`src/ddviewer`（Viewer。中身は #532 の 5-2）の 3 つのパッケージに分ける（「共有部分と Viewer のパッケージ」）。各パッケージの下は、どのプロセスで動くかで同じ名前のサブパッケージに分け、使うものだけを作る。各パッケージの直下は `__init__.py` と、`ddviz`・`ddviewer` の `__main__.py` だけ。
+コードは `src/ddcommon`（ddviz と Viewer が共有するアプリの土台）・`src/ddviz`（グラフのアプリ）・`src/ddviewer`（Viewer。最初の版は #532 の 5-2。2026-12-07。Issue #551）の 3 つのパッケージに分ける（「共有部分と Viewer のパッケージ」）。各パッケージの下は、どのプロセスで動くかで同じ名前のサブパッケージに分け、使うものだけを作る。各パッケージの直下は `__init__.py` と、`ddviz`・`ddviewer` の `__main__.py` だけ。
 
 | サブパッケージ | 中身 | 動くプロセス | import してよいサブパッケージ（自分のほかに） |
 | --- | --- | --- | --- |
@@ -488,7 +488,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 - 理由：「UI のプロセスは polars を import しない」（「プロセス構成」）という一番大事な境界を、ファイルの置き場所で見えるようにする。境界と import の向きは `tests/test_layers.py` で確かめる（3 つのパッケージの UI 側の全モジュールと `ddviz.__main__`・`ddviewer.__main__` を新しいインタプリタで import して polars が読まれないこと、各モジュールが「共有部分と Viewer のパッケージ」のパッケージの向きと上の表のサブパッケージの向きにしか import しないこと）。
 - サブパッケージの `__init__.py` は docstring だけにし、名前を再エクスポートしない。`compute` で再エクスポートすると、`ddviz.compute` を読むだけで polars が入るため。
-- テストの置き場所（2026-12-07 決定。Issue #549）：`ddviz` のテストは `tests/` の下にサブパッケージと同じ名前のディレクトリ（`tests/server/` など）を作って置く。`ddcommon` のテストは `tests/ddcommon/<サブパッケージ>/`、`ddviewer` のテストは `tests/ddviewer/`（5-2 からは `tests/ddviewer/<サブパッケージ>/`）に置く。`tests/` には `tests/js/` を除いて `__init__.py` を置かず、`tests/js/` の外のテストのファイル名は重ねない（pytest の既定の import の方式で動かすため）。
+- テストの置き場所（2026-12-07 決定。Issue #549）：`ddviz` のテストは `tests/` の下にサブパッケージと同じ名前のディレクトリ（`tests/server/` など）を作って置く。`ddcommon` のテストは `tests/ddcommon/<サブパッケージ>/`、`ddviewer` のテストは `tests/ddviewer/<サブパッケージ>/`（`ddviewer.__main__` のテストは `tests/ddviewer/`）に置く（2026-12-07。Issue #551）。`tests/` には `tests/js/` を除いて `__init__.py` を置かず、`tests/js/` の外のテストのファイル名は重ねない（pytest の既定の import の方式で動かすため）。
   - 理由：`ddviz` のテストを `tests/ddviz/` に移すと、E2E の振り分けや文書の参照まで変わり、移動の PR が大きくなる。`tests/` の直下のサブパッケージ名が `ddviz` のものだという非対称は受け入れる。`tests/ddcommon/` に `__init__.py` を置くと、`ddcommon` という名前のテストのパッケージが本物を隠す。
 - JS が写す定数は `tests/js/test_mirrored_constants.py` で Python の値と突き合わせる。写しを足したらこの一覧にも足す（2026-11-19 決定。Issue #307）。理由：片方だけを変えると、色のパネルの 1 行目が古いまま、点の大きさの選択肢がメニューに出ない、サーバーが断る値をメニューが送る、といった食い違いに気付けないため。写しをなくしてサーバーから配る方式は、JS モジュールの読み込みの順序が変わるのでとらない。
 
@@ -503,7 +503,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `desktop` | `splash.py` | exe のスプラッシュを閉じる（`close_splash`。Issue #267） |
 | `desktop` | `webview2.py` | WebView2 の UI スレッドでの操作 |
 | `desktop` | `offline.py` | 窓が外へ通信しないこと（`OfflineGuard`。Issue #377） |
-| `desktop` | `webview2_access.py` | WebView2 の固定版の場所と、Windows 10 系での固定版のフォルダの権限の確認 |
+| `desktop` | `webview2_access.py` | WebView2 の固定版の場所と、Windows 10 系での固定版のフォルダの権限の確認、固定版かインストール済みかのランタイムの選び方（`choose_runtime`。2026-12-07。Issue #551） |
 | `server` | `auth.py` | localhost のトークンと Cookie での認証（`TokenAuth`） |
 | `workers` | `runner.py` | 子の待機プロセス、タスクの受け渡し、古い子の kill（`WorkerPool`、`worker_command`） |
 | `workers` | `jobs.py` | Job Object（UI が落ちたら子も終わる。子の合計のメモリの上限。`WorkerJob`） |
@@ -574,7 +574,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 - 引数の数（PLR0913、既定 5）と return の数（PLR0911、既定 6）は有効にしない。引数 5 はやりすぎ（ユーザーも同意）で、描画の関数（`ctx, full, meta, colors, alpha, order` など）が自然に超え、違反 40 か所の多くが 6〜7 個だった。上限に合わせて引数を場当たりの dict にまとめると、かえって読みにくくなる。return の数は負債との結びつきが薄い（違反 3 か所）。
 - 有効にした時点の違反（src 17 か所、tests 27 か所）には `# noqa: <コード>` を付けた（`ruff check --add-noqa`）。負債の印として残し、上限を上げたり新しい `noqa` を足したりせず、関数を分ける。分けて上限を下回ったら `noqa` を外す（`.agents/docs/common/python.md`）。外し忘れは ruff の RUF100 が失敗にする（有効にした時点の違反は 0）。有効にしていないルールのコード（`BLE001` など）の `noqa` も、その場所で違反にならなくなれば RUF100 が失敗にする（2026-11-21、ruff 0.16.7 で確かめた。`except ValueError:  # noqa: BLE001` は失敗し、`except Exception:` に付けたものは通る）。
 - 理由：違反の最大値に合わせた上限（循環的複雑度 39、分岐 20、文 156）では、新しい複雑な関数を止められない。既定の値で止め、既存の違反は `noqa` で見えるようにして、定期のリファクタの手がかりにする。
-- JS（`static/js`）にも同じ上限を当てる（`tests/test_js_complexity.py`。既定の `uv run -m pytest` で動く）。上限の値は `pyproject.toml` の ruff の設定から読み、コードも ruff のものを使う。tree-sitter（`tree-sitter`、`tree-sitter-javascript`。dev の依存）で関数ごとに測り、入れ子の関数は別に測って外の関数には数えない（入れ子も外に数えると、有効にした時点の違反は 20 から 40 関数になる。閉包は外の関数と別に読めるので、1 つずつ測る）。循環的複雑度は mccabe と同じく `&&`・`||` を数えない。分岐は ruff が `elif` を 1 つと数えるのに合わせ、`else if` を 1 つと数える（`else` の後が `if` でないときだけ `else` を数える。PR #352 のレビュー）。違反した関数は、始まる行の末尾に `// noqa: <コード>` を付ける。要らなくなった印もテストが失敗にする。有効にした時点の違反は 20 関数（うち `app.js` 4）。
+- JS（`src/ddviz/static/js` と、Viewer の `src/ddviewer/static`（2026-12-07。Issue #551））にも同じ上限を当てる（`tests/test_js_complexity.py`。既定の `uv run -m pytest` で動く）。上限の値は `pyproject.toml` の ruff の設定から読み、コードも ruff のものを使う。tree-sitter（`tree-sitter`、`tree-sitter-javascript`。dev の依存）で関数ごとに測り、入れ子の関数は別に測って外の関数には数えない（入れ子も外に数えると、有効にした時点の違反は 20 から 40 関数になる。閉包は外の関数と別に読めるので、1 つずつ測る）。循環的複雑度は mccabe と同じく `&&`・`||` を数えない。分岐は ruff が `elif` を 1 つと数えるのに合わせ、`else if` を 1 つと数える（`else` の後が `if` でないときだけ `else` を数える。PR #352 のレビュー）。違反した関数は、始まる行の末尾に `// noqa: <コード>` を付ける。要らなくなった印もテストが失敗にする。有効にした時点の違反は 20 関数（うち `app.js` 4）。
   - 理由：node と npm を使わない体制（「JS の単体テスト」）のまま、Python と同じ上限と印の扱いにする。tree-sitter-javascript 0.25.0 は文字列の中の NUL を解析できないので、同じ長さの空白に置き換えてから解析する（`names.js` の `MISSING`）。
 
 ruff のほかのルール（2026-11-21 決定）：
@@ -675,10 +675,11 @@ ddviz は awesome-datatable の大規模用の部品（パッケージ `awesome_
 - 依存の固定：`pyproject.toml` の `[tool.uv.sources]` で git source の `rev = "v0.2.0"`（コミット `76c414e4f7793a23428799655617ba63577b7ca4`）に固定する（polars-helpers と同じ形）。awesome-datatable の依存は `jinja2>=3.1.6`・`polars>=1.44.2` で、ddviz の `polars==2.1.0` と両立し、足したときに新しく入ったのは `jinja2` 3.1.6 と `markupsafe` 3.0.4 だけ（ほかの版は変わらなかった）。
 - 上げ方：`rev` を新しいタグに書き換えてから `uv lock --upgrade-package awesome-datatable`。
 - exe への入れ方は「リリースの exe」。
+- Viewer（`ddviewer`）も同じ表の規則に従う（2026-12-07。Issue #551）：`ddviewer.compute` だけが `reader` を import し、UI のプロセス（`ddviewer.server` など）は `awesome_datatable_large` の `__init__`・`messages`・`assets` だけを使う。検査は同じ `tests/test_layers.py`（3 つのパッケージを走査する）。
 
 ##### 共有部分と Viewer のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1）
 
-Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジトリから出す（計画は #532）。ここには、両方のアプリのコードに関わる構成と名前だけを書く。パッケージの移動（#532 の 5-1。移動だけの PR を 1 本）は 2026-12-07 に実装した（Issue #549。下の「移動の実装」）。Viewer の実装は 5-2〜5-4 で、まだ実装していない。
+Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジトリから出す（計画は #532）。ここには、両方のアプリのコードに関わる構成と名前だけを書く。パッケージの移動（#532 の 5-1。移動だけの PR を 1 本）は 2026-12-07 に実装した（Issue #549。下の「移動の実装」）。Viewer の最初の版（5-2）は 2026-12-07 に実装した（Issue #551。決定と確かめたことは [Viewer の仕様](viewer-spec.md)）。exe（5-3）と `.parquet` との関連付け（5-4）は別の Issue。
 
 - Viewer の仕様の置き場所（2026-12-06 決定。Issue #533）：Viewer に固有の決定（起動の引数、トークン、ログ、子プロセス、最初の版の範囲、配布、関連付け）は [Viewer の仕様](viewer-spec.md) に書く。この文書には Viewer の章を作らない。
   - 理由：この文書はすでに 4,400 行あり、別のアプリの決定を混ぜると ddviz の作業で読む範囲が増える。共有部分の決定は両方のアプリのコードに関わるので、この文書に置く。
@@ -758,6 +759,7 @@ Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジ�
 | `denied_message` | `denied_message(folder, app)`：文の中の「`<app>` からは付けられませんでした」 | `"ddviz"`（`ddviz.desktop.window`） |
 | `worker_command` | `worker_command(module)`：exe では `[sys.executable, "--worker"]`、開発環境では `[sys.executable, "-m", module]` | `"ddviz.workers.worker"`（`ddviz.server.broker.WORKER_MODULE`） |
 | `WorkerPool` | `command` を必須にした（`worker_command()` の既定をやめた） | `worker_command("ddviz.workers.worker")`（`ddviz.server.broker.TaskBroker.start` が `make_pool` に渡す） |
+| `choose_runtime`（2026-12-07。Issue #551 で `ddviz.desktop.window` の `_choose_runtime`・`fixed_runtime`・`NO_RUNTIME_MESSAGE` から移した） | `choose_runtime(app, warn, settings)`：`app` はメッセージの中のアプリの名前（ランタイムが無いときの文の `<app>.exe`、`denied_message`）、`warn` はメッセージボックス、`settings` は pywebview の `webview.settings`（`webview2_access` は pywebview を import しない）。ランタイムが無いときの文は `no_runtime_message(app)` | `choose_runtime(APP_NAME, show_warning, webview.settings)`（`ddviz.desktop.window.run_window`） |
 
 - `dll_access.py` の文には今アプリの名前が無いので、引数を足していない。移したモジュールの docstring とコメントの `ddviz` は「the app」などに言い換えた（`ddcommon` に ddviz の名前を書かない）。
 - ddviz のアプリの名前の置き場所（2026-12-07 決定）：`src/ddviz/desktop/appdir.py` の `APP_NAME = "ddviz"` と、`app_dir()`（`app_data_dir(APP_NAME)`）、`show_warning(text)`（`ddcommon` の `show_warning(text, APP_NAME)`）。`window.py`・`single_instance.py`・`__main__.py` がこれを使う。`ddviz.server` が要る値（Cookie の名前、子のモジュール）は `server` の中の使う場所（`app.py`・`broker.py`）に置く。
@@ -770,6 +772,7 @@ Parquet の軽い Viewer を、ddviz と別のアプリとして同じリポジ�
   - 消す対象は `logs` の中の `*.log` 全部。理由：Viewer のフォルダには Viewer のログしか無い。利用者が同じフォルダに置いた `.log` も消えるが、アプリのフォルダなので受け入れる。
 - `ddviewer` の最小の入口（2026-12-07 決定）：`src/ddviewer/__init__.py`（docstring）と、`uv run -m ddviewer` で標準エラーに `ddviewer はまだ実装していません。` を出して終了コード 1 で終わる `__main__.py` だけを作り、サブパッケージは作らない。`ddcommon`・polars を import しない。exe にはしない（`ddviewer.exe` は 5-3）。
   - 理由：上の検査が `ddviewer.__main__` の import を求め、「使うものだけを作る」ため。5-2 までの間 `uv run -m ddviewer` は何もしないが、exe にならず使う人に見えないので受け入れる。
+  - 5-2（2026-12-07。Issue #551）で Viewer の入口に置き換えた。
 - `.github/workflows/exe.yml` の `pull_request.paths`（2026-12-07 決定）：`src/ddcommon/desktop/**` を足し、`src/ddviz/desktop/**` も残す（「リリースの exe」）。理由：起動の処理を変えたときに exe で確かめる、という今の理由が、移した `desktop` のモジュールにもそのまま当てはまる。
 - 移動で exe の中身が変わらないことの確かめ方（2026-12-07 決定）：移動の前（`origin/main`）と後で `packaging/build.py` と `packaging/smoke.py` を動かし、`dist\ddviz` の下の全ファイルの相対パスの一覧と、`build\bundled-files.json`（同梱したファイルの元のパスの一覧）を比べる。理由：Python のモジュールは exe の中の PYZ に入るのでファイルの一覧には出ず、`bundled-files.json` が PYZ の中のモジュールの元のパスを持つ。
   - 確かめたこと（2026-12-07。Windows 11 の手元で、同じ worktree の `origin/main`（a9db86d）と移動の後のそれぞれで `uv run --frozen --group build packaging/build.py` と `uv run --frozen packaging/smoke.py`）：両方でビルドと smoke test が終了コード 0。`dist\ddviz` のファイルは両方 1062 個で、一覧が同じ。`bundled-files.json` は 2940 件と 2946 件で、14 モジュールを `src/ddcommon/<sub>/<name>.py` に読み替えると、差は後だけにある `src/ddcommon/__init__.py`・`src/ddcommon/{desktop,server,workers,shared}/__init__.py`・`src/ddviz/desktop/appdir.py` の 6 件だけ（`ddviewer` は入らない）。
@@ -861,7 +864,7 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
   - 残すもの：`src/`、`config/`、`packaging/`、`scripts/`、`pyproject.toml`、`uv.lock`、`.python-version`、`VERSION`、`README.md`、`docs/install.md`、`docs/build.md`、`docs/shared-install.md`、`.gitignore`。理由：ソースのアーカイブを展開して `scripts\build.bat`（`uv run --group build packaging/build.py`）で exe を作れるようにする。`docs/install.md`・`docs/build.md`・`docs/shared-install.md` は README が参照する、使う人向けの手順（`.gitattributes` で外していないので、そのまま入る）。`docs/spec.md`（設計の決定と理由）と `docs/benchmarks/`（開発中の計測の記録）は開発者向けで、使う人には要らない（flat-pca は `docs/` を残すが、ddviz では外す）。
 - 2 つのリリースの実行が重ならないよう、`release.yml` に `concurrency: release`（取り消さない）を付ける。
 - 確かめ方（`packaging/smoke.py`）：小さな Parquet を書き、`ddviz.exe --worker` に nonnull のタスクを渡して、`ready` から `done` までのメッセージと結果の件数を確かめる。polars と pyarrow を exe の中で動かす。窓は開かない（CI の runner に画面が無い）。`uv run packaging/smoke.py <exe>` で、展開した zip の exe も確かめられる。
-  - 配布フォルダの形と `ddviewer.exe`（2026-12-07。Issue #552）：`check_layout` が、`ddviz.exe` の隣に `ddviewer.exe` があること（無ければ `missing: <パス>`）と、`_internal` で始まるフォルダが `_internal` の 1 つだけであること（`_internal` が無いか、ほかにあれば `not one _internal in ...`）を確かめる。worker のタスクの後、引数なしの `ddviewer.exe` を、環境変数 `PYINSTALLER_SUPPRESS_SPLASH_SCREEN=1` を足して 60 秒の制限で動かし（`check_viewer`）、終了コード 1（`ddviewer.__main__` の「まだ実装していません」）で終わることを確かめる。時間切れとほかの終了コードは失敗。これで、ブートローダーが共有の `_internal` から Python を起動し、`ddviewer.__main__` まで動くことを確かめる。ブートローダーやインポートの失敗は、ほかの終了コード（`-1` や `0xC0000135` など）か時間切れになる。窓の無い exe なので、標準エラーの文は確かめに使わない。Viewer の中身（#551。#532 の 5-2）が入ったら、`ddviewer.exe --worker` のタスクの確かめに置き換える。単体テストは `tests/test_packaging_smoke.py`（`ddviewer.exe` が無い、`_internal` 以外の `_internal*` がある、`_internal` が無い、終了コードが違う、時間切れのそれぞれで失敗する）。
+  - 配布フォルダの形と `ddviewer.exe`（2026-12-07。Issue #552・#551）：`check_layout` が、`ddviz.exe` の隣に `ddviewer.exe` があること（無ければ `missing: <パス>`）と、`_internal` で始まるフォルダが `_internal` の 1 つだけであること（`_internal` が無いか、ほかにあれば `not one _internal in ...`）を確かめる。`check_viewer_assets` が、`_internal\ddviewer\static\` のファイルが `src/ddviewer/static` とバイト列で同じことを確かめる。worker のタスクに続けて、`ddviewer.exe --worker` に小さな Parquet の `info` と `read` のタスクを 1 つずつ渡し（`check_viewer`。子は 1 つのタスクで終わる）、どちらも終了コード 0 で `ready`・`done` の順に返り、列名・行数とセルが書いた値のとおりであることを確かめる。これで、ブートローダーが共有の `_internal` から Python を起動し、`ddviewer.__main__` の子の入口が動き、polars と大規模な表の部品の `reader` が exe の中でファイルを読めることを確かめる。窓は開かない。単体テストは `tests/test_packaging_smoke.py`（`ddviewer.exe` が無い、`_internal` 以外の `_internal*` がある、`_internal` が無い、子の終了コードが違う、答えが無い・違う、時間切れ、静的ファイルが無い・違う、のそれぞれで失敗する）。
   - 続いて、印を付けた DLL の解除と .NET の読み込みを確かめる（2026-11-15。Issue #207。`packaging/desktop_check.py`・`packaging/zone_mark.py`）。配布フォルダを、リポジトリの `tmp\exe-smoke\` の下に実行ごとに作るフォルダへコピーし（元の `dist\ddviz` は変えない）、コピーの `_internal` の DLL すべて（今は 130 個。.NET Standard の互換用の 96 個を含む。2026-12-03。`Python.Runtime.dll`・`Microsoft.Web.WebView2.Core.dll`・`Microsoft.Web.WebView2.WinForms.dll` が無ければ失敗）に `[ZoneTransfer]\r\nZoneId=3\r\n` の `Zone.Identifier` を書いて読み戻し、コピーの `ddviz.exe --check-desktop-runtime` を 120 秒の制限で動かす。終了コード 0 と、標準出力が `{"type":"desktop_runtime_ok"}` の 1 行だけであることを確かめ、印がすべて消え、DLL の SHA-256 が印を付ける前と同じことを確かめ、印の無い状態でもう一度動かす。印を付けられない・時間切れ（`subprocess.run` が子を kill する）・非ゼロ・成功の行が無いときは失敗。最後に、その実行のフォルダだけを消す。単体テストは `tests/test_packaging_smoke.py`（`subprocess.run` を差し替える）。
   - `--check-desktop-runtime`（`src/ddviz/desktop/runtime_check.py`。`--help` に出さない。パスや `--recursive`・`--port` と併用すると argparse のエラー）は、通常の起動と同じ解除をしてから `webview.platforms.winforms`、`webview.platforms.edgechromium` の順に import し、.NET の AppDomain に `Microsoft.Web.WebView2.Core` と `Microsoft.Web.WebView2.WinForms` のアセンブリが読み込まれたことを確かめる。窓・UI サーバー・worker・実行中の目印・単一起動の確認は使わない。失敗は標準エラーにパスと例外を出して終了コード 1 で、メッセージボックスは出さない（CI が待たない）。
   - この確かめが保証するのは、手で印を付けた同梱 DLL を exe が解除することと、実際の exe の中で pythonnet と WebView2 の SDK が読み込めることまで。ブラウザでの zip のダウンロード、Explorer による印の引き継ぎ、WebView2 の窓の生成と画面の表示は含まない。
@@ -871,11 +874,11 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 - 2 つの exe（2026-12-07 決定・実装。Issue #552。計測は「CI での exe のビルド」の「2 つの exe にしたとき」）：
   - `packaging/ddviz.spec` 1 つに、ddviz と Viewer の 2 つの `Analysis`・2 つの `PYZ`・2 つの `EXE` を書き、1 つの `COLLECT`（名前は `ddviz`）に両方の exe と両方の `binaries`・`datas`・スプラッシュの `binaries` を渡す。2 つの exe は 1 つの `_internal`（Python の DLL、拡張モジュール、ライブラリの DLL とデータ）を共有する（方式 A）。Python のモジュール（PYZ）は exe ごとに持つ（PyInstaller の onedir は PYZ を exe に入れる）。
   - 理由：同じ配布フォルダ・同じ zip に並べる（ユーザー判断。[Viewer の仕様](viewer-spec.md) の「配布」）とき、A なら zip は `ddviewer.exe` の分しか増えない。代案の B（`contents_directory="_internal-ddviewer"` の別の onedir を写す）は、実行環境とライブラリを重ねて持ち、zip がほぼ倍になりうる。A が動いたので B にしなかった。
-  - A で確かめたこと（2026-12-07、手元の Windows 11 Pro 26200、PyInstaller 6.22.3、`uv run --frozen --group build packaging/build.py`）：(1) `dist\ddviz\` に `_internal` が 1 つだけあり、直下に `ddviz.exe` と `ddviewer.exe` が並んだ。(2) `uv run --frozen packaging/smoke.py` が、今までの確かめ（`ddviz.exe --worker` のタスク、130 個の DLL の印の解除と `--check-desktop-runtime`）と `ddviewer.exe` の確かめを含めて終了コード 0 で通った。(3) 引数なしの `ddviewer.exe` は、スプラッシュを抑えても抑えなくても終了コード 1 で終わった。(4) 2 つの exe の中の CArchive に、それぞれ自分のスプラッシュの資源（`Splash-00.res` と `Splash-01.res`）があり、文が `Starting ddviz…` と `Starting ddviewer…` だった。1 つの `COLLECT` に 2 つの `Splash` を入れても、ビルドは警告もエラーも出さなかった。
-  - `ddviewer.exe` の作り：`Analysis` の入口は `src/ddviewer/__main__.py`、`pathex` は ddviz と同じ `src`。`hiddenimports` と `datas` は、今の入口（`ddviewer.__main__` だけ）には要らないので足さない（Viewer の中身を足す #551 が足す）。`EXE(name="ddviewer", console=False, upx=False)`。アイコンは ddviz と同じ `src/ddviz/static/ddviz.ico`（Viewer のアイコンは作っていない。同じフォルダで見分けにくいのは受け入れる）。
+  - A で確かめたこと（2026-12-07、手元の Windows 11 Pro 26200、PyInstaller 6.22.3、`uv run --frozen --group build packaging/build.py`）：(1) `dist\ddviz\` に `_internal` が 1 つだけあり、直下に `ddviz.exe` と `ddviewer.exe` が並んだ。(2) `uv run --frozen packaging/smoke.py` が、今までの確かめ（`ddviz.exe --worker` のタスク、130 個の DLL の印の解除と `--check-desktop-runtime`）と `ddviewer.exe` の確かめを含めて終了コード 0 で通った。(3) 引数なしの `ddviewer.exe` は、スプラッシュを抑えても抑えなくても終了コード 1 で終わった（このときの入口は「まだ実装していません」を出すだけの最小のもの）。(4) 2 つの exe の中の CArchive に、それぞれ自分のスプラッシュの資源（`Splash-00.res` と `Splash-01.res`）があり、文が `Starting ddviz…` と `Starting ddviewer…` だった。1 つの `COLLECT` に 2 つの `Splash` を入れても、ビルドは警告もエラーも出さなかった。
+  - `ddviewer.exe` の作り：`Analysis` の入口は `src/ddviewer/__main__.py`、`pathex` は ddviz と同じ `src`。`datas` は `src/ddviewer/static`（`ddviewer/static` に置く。UI のサーバーが `ddviewer` パッケージの隣の `static` を読む）と、2 つの `Analysis` に渡す定数 `SHARED_DATAS`（.NET Standard の互換用の DLL と、大規模な表の部品の `.py` 以外のファイル。Viewer の窓と表も使うので、ddviz の一覧に頼らない）。`hiddenimports` は `ddviewer.workers.worker`・`ddviewer.compute.table`・`awesome_datatable_large.reader`（子が関数の中で import する）（2026-12-07。Issue #551）。`EXE(name="ddviewer", console=False, upx=False)`。アイコンは ddviz と同じ `src/ddviz/static/ddviz.ico`（Viewer のアイコンは作っていない。同じフォルダで見分けにくいのは受け入れる）。
   - `excludes`：spec の 1 つの定数 `EXCLUDES`（今は空）を 2 つの `Analysis` に渡す。理由：共有の `_internal` に入るものを片方の `Analysis` だけで外しても、もう片方が入れてしまう。
-  - スプラッシュ：ddviz と同じ画像（`build\splash.png`）と見た目で、文だけ `Starting ddviewer…`（末尾は U+2026）。今の `ddviewer.__main__` はスプラッシュを閉じないが、すぐ終わるのでプロセスの終了で消える。
-  - `build\bundled-files.json`（ライセンスの収集が読む）は、2 つの `Analysis` の同梱するファイルの和にする（2026-12-07 のビルドで 2,947 個。PyInstaller の 2 つの `Analysis` の結果（`build\ddviz\Analysis-00.toc`・`Analysis-01.toc`）を比べると、Viewer の `Analysis` だけが同梱するファイルは `src/ddviewer/__main__.py` の 1 つで、ほかはすべて ddviz の `Analysis` も同梱していた）。
+  - スプラッシュ：ddviz と同じ画像（`build\splash.png`）と見た目で、文だけ `Starting ddviewer…`（末尾は U+2026）。閉じる時期は ddviz と同じ（[Viewer の仕様](viewer-spec.md) の「窓と画面」）。
+  - `build\bundled-files.json`（ライセンスの収集が読む）は、2 つの `Analysis` の同梱するファイルの和にする（2026-12-07。Issue #551 のビルドで 2,968 個。PyInstaller の 2 つの `Analysis` の結果（`build\ddviz\Analysis-00.toc`・`Analysis-01.toc`）を比べると、Viewer の `Analysis` だけが同梱するファイルは `src/ddviewer` の下の 22 個で、他者のパッケージのファイルはすべて ddviz の `Analysis` も同梱していた）。
 - awesome-datatable の大規模用の部品（2026-12-07 決定・実装。Issue #543。「awesome-datatable の大規模用の部品」）：
   - `packaging/ddviz.spec` の `datas` に、`collect_data_files` で `awesome_datatable_large` と `awesome_datatable` の `.py` 以外のファイル（`awesome_datatable_large/static/` の `large_table.js`・`large_table.css`・`column_index.js`、`awesome_datatable/static/`・`awesome_datatable/templates/`）を入れる。置き場所は PyInstaller の既定の `_internal\<パッケージ名>\...` で、`STATIC_DIR`（`__init__.py` の隣の `static`）が exe でもそのまま指す。`awesome_datatable` の分も入れる理由：`reader` が `awesome_datatable` を import するので、その静的ファイルとテンプレートが無いことで将来落ちる経路を作らない（使わない分だけ zip が数十 KB 大きくなるのは受け入れる）。
   - `hiddenimports` に `awesome_datatable_large` と `awesome_datatable_large.reader` を入れる。理由：子のタスクは関数の中で `reader` を import する（`polars_helpers` と同じ扱い）。どこからも import されないうちから入れ、exe に入ることとライセンスの扱いを先に確かめる。`reader` が読む `awesome_datatable` と `jinja2`・`markupsafe` も入る。
@@ -3768,6 +3771,17 @@ CI の Exe ジョブ（windows-latest）。基準は、この PR（#554）を作
 
 - 1 回ずつの比べで、差は runner のばらつきの内と見ている（2 つ目の exe で長くはならなかった）。
 - 後の artifact の `ddviz-0.4.0-win-x64.zip` は 120,618,989 バイト・1,108 ファイルで、`tar -tf` で `ddviz/ddviz.exe` と `ddviz/ddviewer.exe` が並び、`_internal` で始まるフォルダは `ddviz/_internal/` だけだった。CI のファイル数と大きさが手元と違うのは、runner の環境で同梱するものが違うため（印を付けた DLL も手元の 130 個に対し、前の run 47742989290 と後の run のどちらも 175 個）。
+
+Viewer の中身を入れたとき（2026-12-07。Issue #551）。上の表と同じ手元で、`packaging/build.py` と `packaging/smoke.py` を 1 回ずつ動かした（どちらも終了コード 0）。前は上の表の「後」の値（最小の入口の `ddviewer.exe`。#552 のマージ後の main）：
+
+| | 前 | 後 | 差 |
+| --- | --- | --- | --- |
+| zip の大きさ | 119,505,324 バイト | 131,578,840 バイト | +12,073,516 バイト（+10.1%） |
+| `dist\ddviz` のファイル数 | 1,063 | 1,066 | +3（Viewer の静的ファイル） |
+| `dist\ddviz` の大きさ（展開後） | 337,694,832 バイト | 349,826,880 バイト | +12,132,048 バイト |
+| `ddviewer.exe` の大きさ | 1,725,504 バイト | 13,853,774 バイト | +12,128,270 バイト |
+
+- 増えた分はほぼ `ddviewer.exe` の PYZ（polars・FastAPI などの Python のモジュール。`build\ddviz\PYZ-01.toc` は 1,824 個）で、`_internal` に増えたのは静的ファイルの 3 つだけ。PYZ を exe ごとに持つ決定（「リリースの exe」の「2 つの exe」）のとおりで、受け入れる（`ddviz.exe` は 14,754,029 バイトで、同じ大きさの程度）。
 
 ### 画像の層の持ち方の比較（2026-10-28）
 

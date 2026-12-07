@@ -30,7 +30,7 @@ ALLOWED = {
 }
 # Modules that may import more subpackages of their own package: the worker's
 # entry point imports the tasks once the worker has started.
-EXCEPTIONS = {"ddviz.workers.worker": {"compute"}}
+EXCEPTIONS = {"ddviz.workers.worker": {"compute"}, "ddviewer.workers.worker": {"compute"}}
 # The awesome-datatable modules (and the modules under them) a package must not
 # import. The reading side and awesome_datatable import polars, which the UI
 # process never loads; the worker's entry point counts as `workers` here.
@@ -139,6 +139,9 @@ def test_package_imports_only_lower_layers(module: str, path: Path) -> None:
         ("ddviz.workers.worker", "from ddviz.compute.tasks import run", False),
         ("ddviz.desktop.x", "from ddcommon.desktop import messages", False),
         ("ddviewer.server.x", "from ddcommon.server.auth import TokenAuth", False),
+        ("ddviewer.workers.worker", "from ddviewer.compute.table import answer", False),
+        ("ddviewer.workers.worker", "from ddviewer.shared.tasks import TableTask", True),
+        ("ddviewer.workers.worker", "from ddviz.compute.tasks import run", True),
     ],
 )
 def test_import_violations(module: str, source: str, violates: bool) -> None:

@@ -13,24 +13,28 @@ src = root / "src"
 # The modules left out of both exes. One list for both: the shared _internal
 # would still get a module that one Analysis leaves out and the other bundles.
 EXCLUDES = []
+# What the windows and the large tables of both exes need in _internal. The
+# .NET Standard 2.0 support files for .NET Framework 4.6.1-4.7.0 go next to
+# pythonnet's Python.Runtime.dll, which loads them from its own folder: without
+# them, .NET Framework 4.6.2 (Windows Server 2016) cannot load it. The large
+# table's script and stylesheet, and awesome_datatable's static files and
+# templates (the reader imports it), go in their packages' folders, where their
+# STATIC_DIR (next to __init__.py) points.
+SHARED_DATAS = [
+    (str(root / "packaging" / "netfx" / "*.dll"), "pythonnet/runtime"),
+    *collect_data_files("awesome_datatable_large"),
+    *collect_data_files("awesome_datatable"),
+]
 
 a = Analysis(
     [str(src / "ddviz" / "__main__.py")],
     pathex=[str(src)],
     excludes=EXCLUDES,
-    # The package's metadata: the app menu's Version reads it. The .NET
-    # Standard 2.0 support files for .NET Framework 4.6.1-4.7.0 go next to
-    # pythonnet's Python.Runtime.dll, which loads them from its own folder:
-    # without them, .NET Framework 4.6.2 (Windows Server 2016) cannot load it.
-    # The large table's script and stylesheet, and awesome_datatable's static
-    # files and templates (the reader imports it), go in their packages'
-    # folders, where their STATIC_DIR (next to __init__.py) points.
+    # The package's metadata: the app menu's Version reads it.
     datas=[
         (str(src / "ddviz" / "static"), "ddviz/static"),
         *copy_metadata("ddviz"),
-        (str(root / "packaging" / "netfx" / "*.dll"), "pythonnet/runtime"),
-        *collect_data_files("awesome_datatable_large"),
-        *collect_data_files("awesome_datatable"),
+        *SHARED_DATAS,
     ],
     # The worker imports these inside functions, after the protocol starts;
     # polars_helpers is the join's (ddviz.compute.join) and the schema's
@@ -44,12 +48,18 @@ a = Analysis(
         "awesome_datatable_large.reader",
     ],
 )
-# The Viewer: its own entry point; it needs nothing that its imports do not
-# bring yet.
+# The Viewer: its own entry point, its page's static files, and the modules
+# that its child process imports inside functions.
 viewer = Analysis(
     [str(src / "ddviewer" / "__main__.py")],
     pathex=[str(src)],
     excludes=EXCLUDES,
+    datas=[(str(src / "ddviewer" / "static"), "ddviewer/static"), *SHARED_DATAS],
+    hiddenimports=[
+        "ddviewer.workers.worker",
+        "ddviewer.compute.table",
+        "awesome_datatable_large.reader",
+    ],
 )
 # The source paths of every bundled file of both exes, for build.py to find the
 # distributions they come from and copy their licenses

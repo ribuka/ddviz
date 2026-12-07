@@ -18,7 +18,8 @@ import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
 ROOT = Path(__file__).resolve().parents[1]
-JS = ROOT / "src" / "ddviz" / "static" / "js"
+# The JS of both apps: ddviz's modules and the Viewer's page.
+JS_DIRS = (ROOT / "src" / "ddviz" / "static" / "js", ROOT / "src" / "ddviewer" / "static")
 
 FUNCTIONS = {
     "function_declaration",
@@ -81,7 +82,7 @@ class Measured:
     Attributes
     ----------
     file : str
-        The file's name under `static/js`.
+        The file's name in one of `JS_DIRS`.
     line : int
         The line the function starts on (1-based).
     name : str
@@ -156,7 +157,7 @@ def _measure() -> tuple[list[Measured], dict[tuple[str, int], frozenset[str]]]:
     parser = _parser()
     limits = _limits()
     over, marks = [], {}
-    for path in sorted(JS.glob("*.js")):
+    for path in sorted(p for folder in JS_DIRS for p in folder.glob("*.js")):
         source = path.read_bytes()
         # tree-sitter does not parse a NUL in a string literal; a space keeps
         # the positions.

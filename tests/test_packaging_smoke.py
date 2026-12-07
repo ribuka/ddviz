@@ -6,6 +6,7 @@ off Windows too (the mark is then a file named ``<dll>:Zone.Identifier``).
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -147,35 +148,111 @@ def test_check_layout_fails_without_internal(smoke: ModuleType, layout: tuple, t
 # --- running the Viewer's exe
 
 
-def test_check_viewer_passes_on_the_entry_points_exit_code(smoke: ModuleType) -> None:
-    """Exit code 1 passes; the exe runs without arguments or splash, with a 60 s limit."""
-    seen = {}
+def _viewer_child(smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list) -> None:
+    """Stand in for ``ddviewer.exe --worker``: answer each task with the Viewer's own code."""
+    from ddviewer.compute.table import answer
 
     def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        seen.update(args=args, **kwargs)
-        return subprocess.CompletedProcess(args, 1, b"", b"")
+        seen.append((args, kwargs))
+        task = json.loads(kwargs["input"])
+        messages = [{"type": "ready"}, {"type": "done", "answer": answer(task)}]
+        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
 
-    smoke.check_viewer(Path("ddviewer.exe"), run)
-    assert seen["args"] == ["ddviewer.exe"]
-    assert seen["timeout"] == 60
-    assert seen["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
-
-
-@pytest.mark.parametrize("returncode", [0, 2, -1, 3221225781], ids=["0", "2", "-1", "dll not found"])
-def test_check_viewer_fails_on_another_exit_code(smoke: ModuleType, returncode: int) -> None:
-    """Any exit code but 1 (a bootloader or import failure, or an exe that did something else) fails."""
-    with pytest.raises(RuntimeError, match=f"exited {returncode}, not 1"):
-        smoke.check_viewer(Path("ddviewer.exe"), _proc(returncode, b"", b""))
+    monkeypatch.setattr(smoke.subprocess, "run", run)
 
 
-def test_check_viewer_fails_on_a_timeout(smoke: ModuleType) -> None:
-    """An exe that does not end in 60 s fails."""
+def test_check_viewer_passes_on_the_tables_answers(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The child gets the columns' task and then the cells' one, without a splash screen and with a limit."""
+    seen: list = []
+    _viewer_child(smoke, monkeypatch, seen)
+    smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+    assert [args for args, _ in seen] == [["ddviewer.exe", "--worker"]] * 2
+    assert [json.loads(kwargs["input"])["op"] for _, kwargs in seen] == ["info", "read"]
+    assert all(kwargs["timeout"] == 120 for _, kwargs in seen)
+    assert all(kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1" for _, kwargs in seen)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "messages", "error"),
+    [
+        (1, [], "worker exited 1"),
+        (3221225781, [], "worker exited 3221225781"),
+        (0, [], "unexpected messages"),
+        (0, [{"type": "ready"}], "unexpected messages"),
+        (0, [{"type": "ready"}, {"type": "error", "message": "x"}], "unexpected messages"),
+        (0, [{"type": "ready"}, {"type": "done", "answer": {"error": "x"}}], "unexpected messages"),
+        (0, [{"type": "ready"}, {"type": "done", "answer": {"response": {"total_rows": 0, "columns": []}}}], "columns"),
+    ],
+    ids=["exit 1", "dll not found", "no output", "no answer", "error", "refused", "other columns"],
+)
+def test_check_viewer_fails_on_a_child_that_does_not_answer(
+    smoke: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    returncode: int,
+    messages: list[dict],
+    error: str,
+) -> None:
+    """A child that fails, says nothing or answers something else fails the check."""
+    stdout = "".join(json.dumps(m) + "\n" for m in messages)
+    monkeypatch.setattr(smoke.subprocess, "run", _proc(returncode, stdout, ""))
+    with pytest.raises(RuntimeError, match=error):
+        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
+def test_check_viewer_fails_on_other_cells(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A read whose cells are not the file's fails."""
+    columns = {"total_rows": 3, "columns": [{"name": "n"}, {"name": "g"}]}
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        response = columns if json.loads(kwargs["input"])["op"] == "info" else {"cells": []}
+        messages = [{"type": "ready"}, {"type": "done", "answer": {"response": response}}]
+        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
+
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="unexpected cells"):
+        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
+def test_check_viewer_fails_on_a_timeout(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A child that does not end in time fails."""
 
     def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         raise subprocess.TimeoutExpired(args, kwargs["timeout"])
 
-    with pytest.raises(RuntimeError, match="took over 60 s"):
-        smoke.check_viewer(Path("ddviewer.exe"), run)
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    with pytest.raises(subprocess.TimeoutExpired):
+        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
+@pytest.mark.parametrize("change", ["none", "missing", "changed"])
+def test_check_viewer_assets(smoke: ModuleType, tmp_path: Path, change: str) -> None:
+    """The exe must have each of the Viewer's static files, with the source's bytes."""
+    copies = tmp_path / "ddviz" / "_internal" / "ddviewer" / "static"
+    copies.mkdir(parents=True)
+    for source in smoke.VIEWER_SOURCES.iterdir():
+        (copies / source.name).write_bytes(source.read_bytes())
+    if change == "none":
+        smoke.check_viewer_assets(tmp_path / "ddviz")
+        return
+    if change == "missing":
+        (copies / "index.html").unlink()
+    else:
+        (copies / "index.html").write_bytes(b"old")
+    with pytest.raises(RuntimeError, match="missing or changed"):
+        smoke.check_viewer_assets(tmp_path / "ddviz")
+
+
+def test_check_viewer_assets_fails_without_sources(smoke: ModuleType, tmp_path: Path) -> None:
+    """No source files to compare fails rather than passes."""
+    with pytest.raises(RuntimeError, match="no static files"):
+        smoke.check_viewer_assets(tmp_path, tmp_path / "nothing")
 
 
 # --- running the exe's check

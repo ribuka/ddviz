@@ -1,4 +1,5 @@
 """ddviewer: the Parquet Viewer, an app separate from the graph builder.
 
-Its contents come with step 5-2 of the plan in #532; for now only the entry point exists.
+One run opens one Parquet file or folder in one window, as a large table
+with a column index (``docs/viewer-spec.md``).
 """

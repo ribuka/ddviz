@@ -4,6 +4,8 @@ ddviz の zip には、WebView2 のランタイムは入っていません。`dd
 
 Windows Server 2016 など、WebView2 の入っていない PC では、管理者が WebView2 の固定版ランタイムを取り、`ddviz.exe` の横に置きます。`ddviz.exe` は、横に `webview2` のフォルダがあれば、インストール済みのランタイムより先にそれを使います。どちらも無いときは、起動時に入手方法をメッセージボックスで示して終了します。
 
+同じフォルダの Parquet の Viewer（`ddviewer.exe`）も、同じ `webview2` のフォルダと `_internal` を使います。この文書の `ddviz.exe` の置き方と手順は、`ddviewer.exe` にも当てはまります。
+
 ## .NET Framework の版
 
 `ddviz.exe` は、窓を開くのに .NET Framework（pythonnet）を使います。

@@ -297,7 +297,7 @@ def test_off_windows_nothing_is_checked(monkeypatch: pytest.MonkeyPatch) -> None
 def no_window(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     """Replace what `run_window` opens, and record what it would show."""
     calls: dict[str, list] = {"runs": [], "warnings": [], "claims": [], "logs": []}
-    monkeypatch.setattr(window, "_choose_runtime", lambda: "a runtime")
+    monkeypatch.setattr(window, "choose_runtime", lambda *a: "a runtime")
     monkeypatch.setattr(window, "_run", lambda *a: calls["runs"].append(a) or True)
     monkeypatch.setattr(window, "show_warning", calls["warnings"].append)
     monkeypatch.setattr(

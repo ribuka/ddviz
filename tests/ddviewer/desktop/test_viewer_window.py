@@ -1,0 +1,223 @@
+"""Tests of the Viewer's window without opening one: the run's log, the start screen's dialogs and the toolbar's calls."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import threading
+import urllib.request
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+import webview
+from fastapi import FastAPI
+
+from ddcommon.desktop.runlog import app_data_dir
+from ddviewer.desktop import launch, window
+
+
+class _FakeWindow:
+    """A window whose dialogs return `chosen` and which records the scripts run in its page."""
+
+    def __init__(self, chosen: list[str] | None) -> None:
+        self.chosen = chosen
+        self.dialogs: list[tuple] = []
+        self.scripts: list[str] = []
+        self.title = ""
+        self.urls: list[str] = []
+
+    def create_file_dialog(self, kind: object, allow_multiple: bool = False, file_types: tuple = ()) -> list[str] | None:
+        self.dialogs.append((kind, allow_multiple, file_types))
+        return self.chosen
+
+    def evaluate_js(self, script: str) -> None:
+        self.scripts.append(script)
+
+    def load_url(self, url: str) -> None:
+        self.urls.append(url)
+
+    def destroy(self) -> None:
+        raise AssertionError("the server stopped while the window was open")
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record the datasets the window would open, instead of starting their servers."""
+    paths: list[str] = []
+    monkeypatch.setattr(window._App, "_open", lambda self, path: paths.append(path))
+    return paths
+
+
+def _app(chosen: list[str] | None, path: str | None = None, problem: str | None = None) -> window._App:
+    """Return the window's app over a fake window, whose datasets have `problem`."""
+    app = window._App(path, lambda *a: None, lambda p: problem, lambda p: Path(p).name, 1.0)
+    app.window = _FakeWindow(chosen)
+    return app
+
+
+def test_without_a_dataset_the_start_screen_opens_the_file_dialog(opened: list[str]) -> None:
+    """At once one Parquet file is asked for, and the one picked opens in this window."""
+    app = _app(["D:/data/a.parquet"])
+    app.start()
+    assert app.window.dialogs == [(webview.FileDialog.OPEN, False, window.FILE_TYPES)]
+    assert opened == ["D:/data/a.parquet"]
+
+
+def test_a_closed_dialog_stays_on_the_start_screen(opened: list[str]) -> None:
+    """Nothing opens and nothing is told."""
+    app = _app(None)
+    app.start()
+    assert (opened, app.window.scripts) == ([], [])
+
+
+def test_a_folder_that_cannot_be_opened_is_told_on_the_start_screen(opened: list[str]) -> None:
+    """The folder dialog's pick without Parquet stays on the start screen with the message."""
+    message = 'No .parquet files in "D:/empty" or its subfolders.'
+    app = _app(["D:/empty"], problem=message)
+    app.choose("folder")
+    assert app.window.dialogs == [(webview.FileDialog.FOLDER, False, ())]
+    assert opened == []
+    assert app.window.scripts == [f"window.ddviewerMessage({json.dumps(message)})"]
+
+
+def test_a_dataset_given_opens_without_a_dialog(opened: list[str]) -> None:
+    """The command line's dataset opens at the start."""
+    app = _app(["D:/other.parquet"], path="D:/data/a.parquet")
+    app.start()
+    assert (opened, app.window.dialogs) == (["D:/data/a.parquet"], [])
+
+
+def test_the_toolbar_opens_the_pick_in_a_new_viewer(monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    """``Open folder…`` on the table's page starts another Viewer and keeps this one."""
+    started: list[str] = []
+    monkeypatch.setattr(launch, "open_viewer", started.append)
+    app = _app(["D:/data/b"], path="D:/data/a.parquet")
+    app.open_new("folder")
+    assert started == ["D:/data/b"]
+    assert opened == []
+
+
+def test_a_closed_dialog_of_the_toolbar_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the dialog opens no Viewer."""
+    monkeypatch.setattr(launch, "open_viewer", lambda path: pytest.fail("started"))
+    _app(None, path="D:/data/a.parquet").open_new("file")
+
+
+def test_open_in_ddviz_opens_the_shown_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The dataset the window shows goes to ddviz, with the Viewer's message box for its failure."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(launch, "open_in_ddviz", lambda path, warn: calls.append((path, warn)))
+    _app(None, path="D:/data/a.parquet").open_in_ddviz()
+    assert calls == [("D:/data/a.parquet", window.show_warning)]
+
+
+class _Log:
+    """A run log that writes nothing and records its making."""
+
+    made: ClassVar[list[tuple]] = []
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        _Log.made.append((args, kwargs))
+
+    def start(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.fixture
+def no_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[window._App]:
+    """Replace the runtime's choice, the run log and the window; return the apps the window would show."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(window, "choose_runtime", lambda *a: "a runtime")
+    monkeypatch.setattr(window, "RunLog", _Log)
+    _Log.made = []
+    shown: list[window._App] = []
+    monkeypatch.setattr(window, "_run", lambda app: shown.append(app) or True)
+    return shown
+
+
+def test_the_log_is_named_after_the_process_and_keeps_20(no_window: list) -> None:
+    r"""``%LOCALAPPDATA%\ddviewer\logs\ddviewer-<pid>.log``, 20 logs kept, no running marker."""
+    assert window.run_window("D:/a.parquet", lambda *a: None, lambda p: None, str, 1.0) == 0
+    assert _Log.made == [((app_data_dir("ddviewer"), f"ddviewer-{os.getpid()}.log"), {"keep": 20, "marker": False})]
+    assert [app.path for app in no_window] == ["D:/a.parquet"]
+
+
+def test_no_runtime_ends_with_1_before_the_log(monkeypatch: pytest.MonkeyPatch, no_window: list) -> None:
+    """Without a WebView2 runtime (the user was told), neither the log nor the window."""
+    monkeypatch.setattr(window, "choose_runtime", lambda *a: None)
+    assert window.run_window(None, lambda *a: None, lambda p: None, str, 1.0) == 1
+    assert (_Log.made, no_window) == ([], [])
+
+
+def test_a_failed_window_ends_with_1(monkeypatch: pytest.MonkeyPatch, no_window: list) -> None:
+    """A server that failed makes the exit code 1."""
+    monkeypatch.setattr(window, "_run", lambda app: False)
+    assert window.run_window(None, lambda *a: None, lambda p: None, str, 1.0) == 1
+
+
+def test_the_access_log_drops_the_token_of_the_first_url() -> None:
+    """The query of a path goes, the rest of the record stays."""
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "GET", "/?token=secret", "1.1", 303), None,
+    )
+    assert window.WithoutQuery().filter(record) is True
+    assert record.getMessage() == '127.0.0.1:5000 - "GET / HTTP/1.1" 303'
+
+
+def test_the_access_log_keeps_a_path_without_query() -> None:
+    """A request of the table is logged as it is."""
+    record = logging.LogRecord(
+        "uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:5000", "POST", "/api/table/read", "1.1", 200), None,
+    )
+    window.WithoutQuery().filter(record)
+    assert record.getMessage() == '127.0.0.1:5000 - "POST /api/table/read HTTP/1.1" 200'
+
+
+def _hanging_app(started: threading.Event, shut_down: list[str]) -> FastAPI:
+    """Return an app whose ``/slow`` never answers, as a request whose child computes; its shutdown is recorded."""
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        shut_down.append("app")
+
+    app = FastAPI(lifespan=lifespan)
+
+    @app.get("/slow")
+    async def slow() -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    return app
+
+
+def _get(url: str) -> None:
+    """Send a request whose answer does not matter: the cancelled one is a 500."""
+    with contextlib.suppress(OSError):
+        urllib.request.urlopen(url, timeout=30)
+
+
+def test_closing_the_window_does_not_wait_for_a_running_request(tmp_path: Path) -> None:
+    """The request is cancelled after the grace time and the app shuts down, which kills the children (``create_app``)."""
+    started, shut_down = threading.Event(), []
+    app = window._App(None, lambda *a: _hanging_app(started, shut_down), lambda p: None, str, 0.2)
+    app.window = _FakeWindow(None)
+    app._open(str(tmp_path / "a.parquet"))
+    threading.Thread(target=_get, args=(f"http://127.0.0.1:{app.port}/slow",), daemon=True).start()
+    assert started.wait(10)
+    stopping = threading.Thread(target=app.stop, daemon=True)
+    stopping.start()
+    stopping.join(10)
+    assert not stopping.is_alive()
+    assert shut_down == ["app"]

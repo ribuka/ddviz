@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ddviewer</title>
+<link rel="stylesheet" href="/large/large_table.css">
+<link rel="stylesheet" href="/static/viewer.css">
+</head>
+<body>
+<header class="viewer-toolbar">
+  <button type="button" class="viewer-window-only" data-action="open-file">Open file…</button>
+  <button type="button" class="viewer-window-only" data-action="open-folder">Open folder…</button>
+  <button type="button" class="viewer-window-only" data-action="open-in-ddviz">Open in ddviz</button>
+  <span class="viewer-path" title="__PATH__">__PATH__</span>
+</header>
+<main class="viewer-main">
+  <nav class="viewer-index" id="index" aria-label="Columns"></nav>
+  <div class="viewer-table" id="table"></div>
+</main>
+<script type="module" src="/static/viewer.js"></script>
+</body>
+</html>

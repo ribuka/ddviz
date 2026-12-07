@@ -14,7 +14,6 @@ import json
 import logging
 import secrets
 import socket
-import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -28,12 +27,7 @@ from ddcommon.desktop.offline import OfflineGuard
 from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
 from ddcommon.desktop.splash import close_splash
-from ddcommon.desktop.webview2_access import (
-    denied_message,
-    ensure_access,
-    installed_runtime_version,
-    windows_build,
-)
+from ddcommon.desktop.webview2_access import choose_runtime
 from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
 from ddviz.desktop.downloads import Downloads
 from ddviz.desktop.single_instance import Outcome, claim, record_window
@@ -316,30 +310,6 @@ def dropped_paths(event: dict) -> tuple[list[str], str | None]:
     if unknown:
         return [], DROP_UNREADABLE
     return paths, None
-
-
-NO_RUNTIME_MESSAGE = (
-    "WebView2 のランタイムが見つかりません。\n\n"
-    "次のどちらかを行ってから、もう一度起動してください。\n"
-    "- Microsoft Edge WebView2 Runtime（Evergreen 版）をインストールする。\n"
-    "- WebView2 の固定版ランタイムを Microsoft のページから取り、展開したフォルダを"
-    "「webview2」という名前で ddviz.exe と同じフォルダに置く。\n\n"
-    "https://developer.microsoft.com/microsoft-edge/webview2/"
-)
-
-
-def fixed_runtime() -> Path | None:
-    """Return where an administrator may place a WebView2 fixed-version runtime.
-
-    Returns
-    -------
-    pathlib.Path or None
-        The ``webview2`` folder next to the exe, which may not exist; None in
-        development, where the installed (Evergreen) runtime is used.
-    """
-    if not getattr(sys, "frozen", False):
-        return None
-    return Path(sys.executable).parent / "webview2"
 
 
 def _with_join(content: dict, paths: list[str], recursive: bool) -> dict:
@@ -896,7 +866,7 @@ def run_window(
         show_warning(instance.message)
         return 1
     # Before the run log: a run that stops here did not end abnormally.
-    runtime = _choose_runtime()
+    runtime = choose_runtime(APP_NAME, show_warning, webview.settings)
     if runtime is None:
         return 1
     log = RunLog(app_dir(), "ddviz.log", keep=None, marker=True)
@@ -914,34 +884,6 @@ def run_window(
         return 0
     finally:
         log.close()
-
-
-def _choose_runtime() -> str | None:
-    """Pick the WebView2 runtime: the fixed version next to the exe, else the installed one.
-
-    Returns
-    -------
-    str or None
-        The runtime picked, for the run log (which opens only later), e.g.
-        ``"the installed WebView2 Runtime 156.0.4314.58"``. None when neither
-        is there, or the fixed version lacks the access that the Windows 10
-        line needs and the user cannot grant it; the user has been told why.
-        In development pywebview finds the installed runtime by itself.
-    """
-    runtime = fixed_runtime()
-    if runtime is None:
-        return "the WebView2 Runtime that pywebview finds"
-    if runtime.is_dir():
-        if not ensure_access(runtime, windows_build()):
-            show_warning(denied_message(runtime, APP_NAME))
-            return None
-        webview.settings["WEBVIEW2_RUNTIME_PATH"] = str(runtime)
-        return f"the WebView2 Runtime in {runtime}"
-    version = installed_runtime_version()
-    if version is None:
-        show_warning(NO_RUNTIME_MESSAGE)
-        return None
-    return f"the installed WebView2 Runtime {version}"
 
 
 def _record(window: webview.Window) -> None:

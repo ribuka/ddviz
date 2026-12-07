@@ -1,0 +1,376 @@
+"""The Viewer as a window: pywebview shows the UI server of one dataset, running in a thread of the same process.
+
+One run shows one dataset. Without one given, the window shows the start
+screen (`Open file…`, `Open folder…`) and opens the file dialog at once; the
+dataset picked there opens in this window. On the table's page, the
+toolbar's `Open file…` and `Open folder…` open the dataset picked in a new
+Viewer process, and `Open in ddviz` opens the shown one in ddviz
+(`ddviewer.desktop.launch`). The pages call the window only through `_Api`.
+
+The window starts as ddviz's does (`ddviz.desktop.window`): the WebView2
+runtime picked by the same rule (`ddcommon.desktop.webview2_access`), nothing
+reaching outside the app (`ddcommon.desktop.offline.OfflineGuard`, which also
+gives WebView2 the app's browser arguments), no default context menu, the
+splash closed once the window shows, and the run's log
+(`ddcommon.desktop.runlog.RunLog`, one file per process).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import secrets
+import socket
+import threading
+from collections.abc import Callable
+from pathlib import Path
+
+import uvicorn
+import webview
+
+from ddcommon.desktop.offline import OfflineGuard
+from ddcommon.desktop.ports import browsable_socket
+from ddcommon.desktop.runlog import RunLog
+from ddcommon.desktop.splash import close_splash
+from ddcommon.desktop.webview2_access import choose_runtime
+from ddviewer.desktop import launch
+from ddviewer.desktop.appdir import APP_NAME, app_dir, show_warning
+
+_log = logging.getLogger(__name__)
+
+#: The window's title on the start screen; with a dataset, ``ddviewer - <name>``.
+TITLE = "ddviewer"
+#: The kinds of files of the file dialogs.
+FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
+#: How many of the logs of the Viewer's processes are kept, this run's among them.
+KEPT_LOGS = 20
+
+_STYLE = """html,body{height:100%}body{margin:0;display:flex;align-items:center;
+justify-content:center;font-family:system-ui,sans-serif;color:#333}
+main{display:flex;flex-direction:column;align-items:center;gap:12px}
+.buttons{display:flex;gap:12px}button{font:inherit;padding:8px 16px}
+#message{margin:0;min-height:1.2em;color:#b3261e}"""
+
+# The start screen: the buttons ask `_Api.choose` for the dialog of a file
+# or a folder; `window.ddviewerMessage` shows why a folder picked cannot be
+# opened (`_App.choose`).
+_START = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>{TITLE}</title><style>{_STYLE}</style></head><body><main>
+<div class="buttons"><button type="button" data-kind="file">Open file…</button>
+<button type="button" data-kind="folder">Open folder…</button></div>
+<p id="message" role="alert"></p></main><script>
+for (const button of document.querySelectorAll("[data-kind]")) {{
+  button.addEventListener("click", () => window.pywebview?.api.choose(button.dataset.kind));
+}}
+window.ddviewerMessage = (text) => {{ document.getElementById("message").textContent = text; }};
+</script></body></html>"""
+
+# Shown while the server of a dataset given on the command line starts.
+_LOADING = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>{TITLE}</title><style>{_STYLE}</style></head><body><main>Opening…</main></body></html>"""
+
+#: The server's access log, which the run's log records: the table's requests and their status.
+ACCESS_LOGGER = "uvicorn.access"
+
+#: Builds the UI server's app for a dataset, the token and the port.
+MakeApp = Callable[[str, str, int], object]
+
+
+class WithoutQuery(logging.Filter):
+    """Drops the query from the paths of the server's access log: the first URL's query holds the run's token.
+
+    uvicorn logs a request with the arguments ``(client, method, path with
+    its query, HTTP version, status)``; the Viewer's routes take no query.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Cut the query off the record's path; keep every record.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            A record of the access log.
+
+        Returns
+        -------
+        bool
+            True.
+        """
+        args = record.args
+        if isinstance(args, tuple) and len(args) > 2 and isinstance(args[2], str):
+            record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+        return True
+
+
+def _dialog(window: webview.Window, kind: str) -> str | None:
+    """Ask for one Parquet file (``kind`` ``"file"``) or a folder with the OS dialog; return it, or None when closed."""
+    if kind == "folder":
+        chosen = window.create_file_dialog(webview.FileDialog.FOLDER)
+    else:
+        chosen = window.create_file_dialog(
+            webview.FileDialog.OPEN, allow_multiple=False, file_types=FILE_TYPES
+        )
+    return str(chosen[0]) if chosen else None
+
+
+class _App:
+    """Runs the UI server of the dataset in a thread and points the window at it.
+
+    Parameters
+    ----------
+    path : str or None
+        The dataset given on the command line, which can be opened; None for
+        the start screen.
+    make_app : callable
+        Builds the UI server's app (`MakeApp`).
+    check : callable
+        Why a dataset cannot be opened, or None
+        (`ddviewer.shared.dataset.open_problem`; the window does not import it).
+    label : callable
+        Names a dataset in the window's title
+        (`ddviewer.shared.dataset.dataset_label`).
+    """
+
+    def __init__(
+        self,
+        path: str | None,
+        make_app: MakeApp,
+        check: Callable[[str], str | None],
+        label: Callable[[str], str],
+        shutdown_seconds: float,
+    ) -> None:
+        self.window: webview.Window | None = None
+        self._path = path
+        self._make_app = make_app
+        self._check = check
+        self._label = label
+        self._shutdown_seconds = shutdown_seconds
+        self._server: uvicorn.Server | None = None
+        self._thread: threading.Thread | None = None
+        self._closing = False
+        # Held once a dataset opens: the window shows one dataset.
+        self._opened = threading.Lock()
+        # One dialog at a time.
+        self._choosing = threading.Lock()
+        # The port of the dataset's server; the only one the window may
+        # navigate to (`OfflineGuard`).
+        self.port: int | None = None
+        self.failed = False
+
+    @property
+    def path(self) -> str | None:
+        """Return the dataset given or opened; None on the start screen until one opens."""
+        return self._path
+
+    def start(self) -> None:
+        """Open the dataset given; without one, open the file dialog of the start screen.
+
+        Runs in pywebview's thread once the window is shown.
+        """
+        if self._path is not None:
+            self._open(self._path)
+        else:
+            self.choose("file")
+
+    def choose(self, kind: str) -> None:
+        """Ask for a dataset on the start screen and open it in this window.
+
+        Parameters
+        ----------
+        kind : str
+            ``"file"`` (one Parquet file) or ``"folder"``.
+
+        A closed dialog leaves the start screen as it is; a dataset that
+        cannot be opened tells why there and stays on it.
+        """
+        if self._opened.locked() or not self._choosing.acquire(blocking=False):
+            return
+        try:
+            path = _dialog(self.window, kind)
+            if path is None:
+                return
+            problem = self._check(path)
+            if problem is not None:
+                self.window.evaluate_js(f"window.ddviewerMessage({json.dumps(problem)})")
+                return
+            self._open(path)
+        finally:
+            self._choosing.release()
+
+    def open_new(self, kind: str) -> None:
+        """Ask for a dataset on the table's page and open it in a new Viewer process.
+
+        Parameters
+        ----------
+        kind : str
+            ``"file"`` or ``"folder"``.
+        """
+        if not self._choosing.acquire(blocking=False):
+            return
+        try:
+            path = _dialog(self.window, kind)
+        finally:
+            self._choosing.release()
+        if path is not None:
+            launch.open_viewer(path)
+
+    def open_in_ddviz(self) -> None:
+        """Open the shown dataset in ddviz, in a new process (`ddviewer.desktop.launch.open_in_ddviz`)."""
+        if self._path is not None:
+            launch.open_in_ddviz(self._path, show_warning)
+
+    def _open(self, path: str) -> None:
+        """Start the server for a dataset and show it in the window; only the first call does."""
+        if not self._opened.acquire(blocking=False):
+            return
+        try:
+            path = str(Path(path).resolve())
+            self._path = path
+            self.window.title = f"{TITLE} - {self._label(path)}"
+            sock = browsable_socket()
+            port = sock.getsockname()[1]
+            token = secrets.token_urlsafe(32)
+            # The access log records the table's requests and their status.
+            # On close, requests still running are cancelled after
+            # `shutdown_seconds`, so the app's shutdown kills their children.
+            config = uvicorn.Config(
+                self._make_app(path, token, port),
+                log_config=None,
+                access_log=True,
+                timeout_graceful_shutdown=self._shutdown_seconds,
+            )
+            server = uvicorn.Server(config)
+            thread = threading.Thread(target=self._serve, args=(server, sock), name="server", daemon=True)
+            self._server, self._thread = server, thread
+            thread.start()
+            while not server.started and thread.is_alive():
+                thread.join(0.02)
+            if server.started:
+                _log.info("serving %s on port %d", path, port)
+                self.port = port
+                self.window.load_url(f"http://127.0.0.1:{port}/?token={token}")
+        except Exception:  # noqa: BLE001 - logged; the run fails and the window closes
+            _log.exception("failed to start")
+            self.failed = True
+            self.window.destroy()
+
+    def _serve(self, server: uvicorn.Server, sock: socket.socket) -> None:
+        """Run the server; when it ends without the window closing, close the window."""
+        try:
+            server.run(sockets=[sock])
+        except BaseException:  # noqa: BLE001 - logged; the window closes below
+            _log.exception("the server failed")
+        finally:
+            if not self._closing:
+                _log.error("the server stopped by itself")
+                self.failed = True
+                self.window.destroy()
+
+    def stop(self) -> None:
+        """Stop the server after the window has closed."""
+        self._closing = True
+        if self._server is not None:
+            self._server.should_exit = True
+        if self._thread is not None:
+            self._thread.join()
+
+
+class _Api:
+    """What the window's pages may call through pywebview's JS API, and nothing else of `_App`.
+
+    The start screen calls `choose`; the table's page (``static/viewer.js``)
+    calls `open_new` and `open_in_ddviz` from its toolbar.
+
+    Parameters
+    ----------
+    app : _App
+        The window's app.
+    """
+
+    def __init__(self, app: _App) -> None:
+        self._app = app
+
+    def choose(self, kind: str) -> None:
+        """Open the dialog of the start screen and the dataset picked (`_App.choose`)."""
+        self._app.choose(str(kind))
+
+    def open_new(self, kind: str) -> None:
+        """Open the dialog of the table's page and the dataset picked in a new process (`_App.open_new`)."""
+        self._app.open_new(str(kind))
+
+    def open_in_ddviz(self) -> None:
+        """Open the shown dataset in ddviz (`_App.open_in_ddviz`)."""
+        self._app.open_in_ddviz()
+
+
+def run_window(
+    path: str | None,
+    make_app: MakeApp,
+    check: Callable[[str], str | None],
+    label: Callable[[str], str],
+    shutdown_seconds: float,
+) -> int:
+    """Run the Viewer in its own window until the window closes.
+
+    Parameters
+    ----------
+    path : str or None
+        The dataset to show, which can be opened; None shows the start
+        screen and the file dialog.
+    make_app : callable
+        Builds the UI server's app for a dataset, the token that requests
+        must carry and the server's port.
+    check : callable
+        Why a dataset picked on the start screen cannot be opened, or None.
+    label : callable
+        Names a dataset in the window's title.
+    shutdown_seconds : float
+        How long the server waits for running requests once the window has
+        closed, before it cancels them and shuts the app down.
+
+    Returns
+    -------
+    int
+        Exit code: 0 when the run ended normally, 1 when no WebView2
+        runtime can be used or the server failed.
+    """
+    runtime = choose_runtime(APP_NAME, show_warning, webview.settings)
+    if runtime is None:
+        return 1
+    log = RunLog(app_dir(), f"{APP_NAME}-{os.getpid()}.log", keep=KEPT_LOGS, marker=False)
+    try:
+        log.start()
+        logging.getLogger(ACCESS_LOGGER).addFilter(WithoutQuery())
+        _log.info("using %s", runtime)
+        return 0 if _run(_App(path, make_app, check, label, shutdown_seconds)) else 1
+    finally:
+        log.close()
+
+
+def _run(app: _App) -> bool:
+    """Show the window until it closes; return whether everything went well."""
+    webview.settings["SHOW_DEFAULT_MENUS"] = False
+    webview.settings["ALLOW_FILE_URLS"] = False
+    window = webview.create_window(
+        TITLE,
+        html=_START if app.path is None else _LOADING,
+        js_api=_Api(app),
+        width=1280,
+        height=860,
+        min_size=(800, 600),
+    )
+    app.window = window
+    # The window itself now shows that the Viewer is starting.
+    window.events.shown += close_splash
+    # Before the window shows: nothing it shows reaches outside the app.
+    OfflineGuard(lambda: app.port).attach(window)
+    # Not private: private mode deletes the WebView2 user data on every exit.
+    webview.start(
+        app.start,
+        gui="edgechromium",
+        private_mode=False,
+        storage_path=str(app_dir() / "webview2"),
+    )
+    app.stop()
+    return not app.failed

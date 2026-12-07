@@ -9,7 +9,8 @@ elsewhere (an unzipped release). It checks that the notices and
 ``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
 byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
-``awesome_datatable``'s templates beside them. It then
+``awesome_datatable``'s templates beside them, and the Viewer's static files
+byte for byte as in ``src/ddviewer/static``. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -19,9 +20,9 @@ two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
 box for the selection table (awesome_datatable_large's reader,
-`ddviz.compute.tasks.largetable`). It runs ``ddviewer.exe`` without
-arguments, which must end with exit code 1: the Viewer's entry point, not
-implemented yet, says so (`ddviewer.__main__`). Last, it copies the
+`ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` once
+for the table's columns and once for its cells, and checks both answers
+(`ddviewer.compute.table`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -34,7 +35,6 @@ import json
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
 
 import desktop_check
@@ -42,6 +42,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from awesome_datatable_large import STATIC_DIR
 
+from ddviewer.shared.tasks import TableTask
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
 
@@ -49,9 +50,9 @@ ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
 #: The Viewer's exe, next to EXE.
 VIEWER = "ddviewer.exe"
-#: The exit code of the Viewer's entry point, not implemented yet.
-VIEWER_EXIT = 1
-VIEWER_TIMEOUT_S = 60
+#: The Viewer's static files, and where they are in the exe.
+VIEWER_SOURCES = ROOT / "src" / "ddviewer" / "static"
+VIEWER_STATIC = Path("_internal") / "ddviewer" / "static"
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
@@ -77,9 +78,9 @@ def run_worker(exe: Path, task: dict) -> list[dict]:
     Parameters
     ----------
     exe : pathlib.Path
-        The ddviz exe.
+        The ddviz or the Viewer's exe.
     task : dict
-        The task with its ``"kind"`` and ``"out"``.
+        The task, as the exe's child takes it.
 
     Returns
     -------
@@ -268,33 +269,73 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected read of the table: {found}")
 
 
-def check_viewer(exe: Path, run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> None:
-    """Fail unless the Viewer's exe, run without arguments, ends in time with the exit code of its entry point.
-
-    The exit code shows that the bootloader started Python from the shared
-    ``_internal`` and ran ``ddviewer.__main__``: a failure of the bootloader or
-    of an import ends with another code. The exe has no console, so what it
-    writes is not read.
+def run_viewer_task(exe: Path, task: TableTask) -> dict:
+    """Run one task of the table in the Viewer's ``exe --worker`` and return the reader's answer.
 
     Parameters
     ----------
     exe : pathlib.Path
         The Viewer's exe.
-    run : callable
-        `subprocess.run`, or a stand-in in tests.
+    task : ddviewer.shared.tasks.TableTask
+        The task.
+
+    Returns
+    -------
+    dict
+        The answer's ``response``.
     """
-    try:
-        proc = run(
-            [str(exe)],
-            env=desktop_check.no_splash_env(),
-            capture_output=True,
-            timeout=VIEWER_TIMEOUT_S,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"{exe} took over {VIEWER_TIMEOUT_S} s") from error
-    if proc.returncode != VIEWER_EXIT:
-        raise RuntimeError(f"{exe} exited {proc.returncode}, not {VIEWER_EXIT}")
+    messages = run_worker(exe, task.to_dict())
+    if [m["type"] for m in messages] != ["ready", "done"] or "response" not in messages[-1]["answer"]:
+        raise RuntimeError(f"unexpected messages of {exe}: {messages}")
+    return messages[-1]["answer"]["response"]
+
+
+def check_viewer(exe: Path, tmp: Path) -> None:
+    """Fail unless the Viewer's child answers the columns and the cells of a small file.
+
+    The answers show that the bootloader started Python from the shared
+    ``_internal``, that ``ddviewer.__main__`` ran its child entry point, and
+    that polars and the large table's reader read a file inside the exe. The
+    window is not opened.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The Viewer's exe.
+    tmp : pathlib.Path
+        An empty directory to write into.
+    """
+    data = tmp / "viewer.parquet"
+    pq.write_table(pa.table({"n": pa.array([1, 2, None], pa.int64()), "g": ["a", None, "c"]}), data)
+    cache = tmp / "viewer-cache"
+    cache.mkdir()
+    info = run_viewer_task(exe, TableTask("info", (str(data),), str(cache)))
+    names = [column["name"] for column in info["columns"]]
+    if (info["total_rows"], names) != (3, ["n", "g"]):
+        raise RuntimeError(f"unexpected columns of the Viewer: {info}")
+    request = {"seq": 1, "rows": [0, 3], "columns": [0, 2]}
+    read = run_viewer_task(exe, TableTask("read", (str(data),), str(cache), request))
+    if read["cells"] != [["1", "2", None], ["a", None, "c"]]:
+        raise RuntimeError(f"unexpected cells of the Viewer: {read}")
+
+
+def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:
+    """Fail unless the Viewer's static files are in the exe, byte for byte.
+
+    Parameters
+    ----------
+    folder : pathlib.Path
+        The folder of the exes.
+    static : pathlib.Path
+        The folder of the files' sources.
+    """
+    sources = sorted(p for p in static.rglob("*") if p.is_file())
+    if not sources:
+        raise RuntimeError(f"no static files of the Viewer in {static}")
+    for source in sources:
+        copy = folder / VIEWER_STATIC / source.relative_to(static)
+        if not copy.is_file() or copy.read_bytes() != source.read_bytes():
+            raise RuntimeError(f"missing or changed: {copy}")
 
 
 def check_layout(folder: Path, netfx: Path = NETFX) -> None:
@@ -380,6 +421,7 @@ def main(argv: list[str]) -> int:
     exe = Path(argv[0]).resolve() if argv else EXE
     check_layout(exe.parent)
     check_large_table_assets(exe.parent)
+    check_viewer_assets(exe.parent)
     check_licenses(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:
         data = Path(tmp) / "data.parquet"
@@ -397,11 +439,11 @@ def main(argv: list[str]) -> int:
         check_join(exe, Path(tmp))
         check_duplicate_flag(exe, Path(tmp))
         check_large_table(exe, Path(tmp))
-    check_viewer(exe.parent / VIEWER)
+        check_viewer(exe.parent / VIEWER, Path(tmp))
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
         f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table;"
-        f" {VIEWER} ran its entry point; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
+        f" {VIEWER} ran the tasks of the table's columns and cells; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )
     return 0
