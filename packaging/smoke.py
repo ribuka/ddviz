@@ -24,7 +24,9 @@ box for the selection table (awesome_datatable_large's reader,
 the table's columns, for its cells, for a column by expression written to a
 file and for the cells of the table with that column, and for a flag of
 duplicates (polars-helpers, `ddviewer.compute.duplicates`) and the cells of
-the table with it, and checks the answers (`ddviewer.compute.tasks`). Last, it copies the
+the table with it, and for a join by keys (polars-helpers,
+`ddviewer.compute.join`) and the cells of the table with it, and checks the
+answers (`ddviewer.compute.tasks`). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -44,7 +46,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from awesome_datatable_large import STATIC_DIR
 
-from ddviewer.shared.tasks import DuplicateWriteTask, ExpressionWriteTask, TableTask
+from ddviewer.shared.tasks import (
+    DuplicateWriteTask,
+    ExpressionWriteTask,
+    JoinTask,
+    TableTask,
+)
 from ddviewer.shared.transforms import Transform, transform_file
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
@@ -272,14 +279,14 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected read of the table: {found}")
 
 
-def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask | DuplicateWriteTask) -> dict:
+def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask | DuplicateWriteTask | JoinTask) -> dict:
     """Run one task in the Viewer's ``exe --worker`` and return its answer's ``response``.
 
     Parameters
     ----------
     exe : pathlib.Path
         The Viewer's exe.
-    task : TableTask, ExpressionWriteTask or DuplicateWriteTask
+    task : TableTask, ExpressionWriteTask, DuplicateWriteTask or JoinTask
         The task (`ddviewer.shared.tasks`).
 
     Returns
@@ -294,7 +301,7 @@ def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask | Duplicate
 
 
 def check_viewer(exe: Path, tmp: Path) -> None:
-    """Fail unless the Viewer's child answers the columns and the cells of a small file, adds a column by expression to it, and flags the duplicates of the file read twice.
+    """Fail unless the Viewer's child answers the columns and the cells of a small file, adds a column by expression to it, flags the duplicates of the file read twice, and joins another file to it by keys.
 
     The answers show that the bootloader started Python from the shared
     ``_internal``, that ``ddviewer.__main__`` ran its child entry point, and
@@ -338,6 +345,33 @@ def check_viewer(exe: Path, tmp: Path) -> None:
     read = run_viewer_task(exe, TableTask("read", twice, str(cache), request, (flag,)))
     if read["cells"] != [["duplicated"] * 6]:
         raise RuntimeError(f"unexpected cells of the Viewer's flag of duplicates: {read}")
+    check_viewer_join(exe, files, cache)
+
+
+def check_viewer_join(exe: Path, files: tuple[str, ...], cache: Path) -> None:
+    """Fail unless the Viewer's child joins a file by keys to the small file of `check_viewer`, and the table reads the columns it added.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The Viewer's exe.
+    files : tuple of str
+        The small file (``n`` 1, 2, null and ``g``).
+    cache : pathlib.Path
+        The process's cache folder.
+    """
+    joined = cache.parent / "viewer-joined.parquet"
+    pq.write_table(pa.table({"k": pa.array([2, 1, 5], pa.int32()), "v": ["two", "one", "five"]}), joined)
+    path, keys = transform_file(cache, 3), ({"left": "n", "right": "k"},)
+    made = run_viewer_task(exe, JoinTask(files, (), "key", keys, (str(joined),), 3, ("n", "g"), str(path)))
+    if (made["names"], made["matched"]) != ({"_joined": None, "v": "v"}, 2):
+        raise RuntimeError(f"unexpected join of the Viewer: {made}")
+    definition = {"path": str(joined), "by": "key", "keys": list(keys)}
+    join = Transform(3, "join", definition, ("_joined", "v"), ("n",), str(path), True)
+    request = {"seq": 4, "rows": [0, 3], "columns": [2, 4]}
+    read = run_viewer_task(exe, TableTask("read", files, str(cache), request, (join,)))
+    if read["cells"] != [["both", "both", "left_only"], ["one", "two", None]]:
+        raise RuntimeError(f"unexpected cells of the Viewer's join: {read}")
 
 
 def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:

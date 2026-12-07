@@ -59,6 +59,7 @@ viewer = Analysis(
         "ddviewer.workers.worker",
         "ddviewer.compute.tasks",
         "ddviewer.compute.duplicates",
+        "ddviewer.compute.join",
         "polars_helpers",
         "awesome_datatable_large.reader",
     ],

@@ -1,7 +1,8 @@
 /*
  * The Viewer's page: mounts the large table and its column index, the
  * Transform menu with its dialogs (which make the table again after a
- * transform) and the message shown once above the table, and sends the toolbar's buttons and its menu to the window
+ * transform; its Join… is off while a join is in the list) and the message
+ * shown once above the table, and sends the toolbar's buttons and its menu to the window
  * (pywebview's JS API, which only the window has; they show only there).
  */
 import { mountColumnIndex } from "/large/column_index.js";
@@ -10,8 +11,10 @@ import { AddedColumnsDialog } from "/static/added_columns_dialog.js";
 import { mountAssociationMenu } from "/static/association_menu.js";
 import { DuplicateDialog, noticeText } from "/static/duplicate_dialog.js";
 import { ExpressionDialog } from "/static/expression_dialog.js";
+import { JoinDialog, joinNoticeText, joinOff } from "/static/join_dialog.js";
 import { mountTransformMenu } from "/static/transform_menu.js";
 import { mountTransformNotice } from "/static/transform_notice.js";
+import { send } from "/static/transform_send.js";
 
 // What each toolbar button calls on the window's API (ddviewer.desktop.window._Api).
 const ACTIONS = {
@@ -58,6 +61,7 @@ async function showAdded(columns) {
 const menu = mountTransformMenu(document.getElementById("transform"), [
   { name: "expression", text: "Add column by expression…", open: () => expressionDialog.open() },
   { name: "duplicate", text: "Flag duplicates…", open: () => duplicateDialog.open() },
+  { name: "join", text: "Join…", open: () => joinDialog.open() },
   "separator",
   { name: "added", text: "Added columns…", open: () => addedDialog.open() },
 ]);
@@ -82,12 +86,36 @@ const duplicateDialog = new DuplicateDialog({
   },
   running,
 });
+const joinDialog = new JoinDialog({
+  created: (made) => {
+    notice.show(joinNoticeText(made));
+    showAdded(made.columns);
+    refreshJoin();
+  },
+  running,
+});
 const addedDialog = new AddedColumnsDialog({
   changed: () => {
     notice.clear();
     remount();
+    refreshJoin();
   },
 });
+
+// Turns Join… off while the list has a join (one at a time), as the
+// server lists the transforms; returns nothing.
+async function refreshJoin() {
+  try {
+    const answer = await send("GET", "/api/transforms");
+    if (answer.status === 200) {
+      menu.setOff("join", joinOff(answer.data.transforms));
+    }
+  } catch {
+    // The join's refusal tells it.
+  }
+}
+
+refreshJoin();
 
 for (const button of document.querySelectorAll(".viewer-toolbar [data-action]")) {
   button.addEventListener("click", () => {

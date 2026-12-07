@@ -111,6 +111,31 @@ def test_a_closed_dialog_of_the_toolbar_starts_nothing(monkeypatch: pytest.Monke
     _app(None, path="D:/data/a.parquet").open_new("file")
 
 
+@pytest.mark.parametrize(
+    ("kind", "dialog"),
+    [("file", (webview.FileDialog.OPEN, False, window.FILE_TYPES)), ("folder", (webview.FileDialog.FOLDER, False, ()))],
+)
+def test_the_join_dialog_gets_the_one_path_picked(opened: list[str], kind: str, dialog: tuple) -> None:
+    """``Browse file…`` asks for one Parquet file, ``Browse folder…`` for a folder; the path picked comes back to the page and opens nothing (Issue #560)."""
+    app = _app(["D:/data/joined"], path="D:/data/a.parquet")
+    assert window._Api(app).choose_join(kind) == "D:/data/joined"
+    assert app.window.dialogs == [dialog]
+    assert opened == []
+
+
+def test_a_closed_join_dialog_gives_none() -> None:
+    """Closing the dialog gives the page no path."""
+    assert window._Api(_app(None, path="D:/data/a.parquet")).choose_join("file") is None
+
+
+def test_a_join_dialog_while_another_dialog_is_open_gives_none() -> None:
+    """One dialog at a time: while another is open, none is shown and no path comes back."""
+    app = _app(["D:/data/joined"], path="D:/data/a.parquet")
+    app._choosing.acquire()
+    assert window._Api(app).choose_join("file") is None
+    assert app.window.dialogs == []
+
+
 def test_open_in_ddviz_opens_the_shown_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
     """The dataset the window shows goes to ddviz, with the Viewer's message box for its failure."""
     calls: list[tuple] = []
