@@ -59,6 +59,7 @@ def check_columns(columns: Sequence[str], taken: Collection[str], readable: Coll
     for column in columns:
         if column not in taken:
             raise ValueError(f"Column not found: {column}")
+    for column in columns:
         if column not in readable:
             raise ValueError(f'"{column}" is a column added by an expression or a flag of duplicates and cannot be read.')
     return tuple(columns)

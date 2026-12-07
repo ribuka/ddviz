@@ -413,6 +413,8 @@ def test_the_columns_a_transform_may_read_leave_out_the_unreadable_ones(table: t
         ({"columns": ["n", "s", "n"]}, '"n" is chosen twice.'),
         ({"columns": ["n", "q"]}, "Column not found: q"),
         ({"columns": ["m"]}, '"m" is a column added by an expression or a flag of duplicates and cannot be read.'),
+        ({"columns": ["m", "q", "m"]}, '"m" is chosen twice.'),
+        ({"columns": ["m", "q"]}, "Column not found: q"),
         ({"columns": ["duplicated"]}, '"duplicated" is a column added by an expression or a flag of duplicates and cannot be read.'),
         ({"columns": ["x"], "labels": ["  ", "u"]}, "The values must not be empty."),
         ({"columns": ["x"], "labels": [" a ", "a"]}, "The two values must differ."),
@@ -421,7 +423,7 @@ def test_the_columns_a_transform_may_read_leave_out_the_unreadable_ones(table: t
         ({"columns": ["x"], "name": "s"}, 'A column named "s" already exists.'),
         ({"columns": ["x"], "name": "duplicated"}, 'A column named "duplicated" already exists.'),
     ],
-    ids=["no column", "twice", "no such column", "expression", "flag", "empty value", "same values", "same flag", "NUL", "column of the file", "added name"],
+    ids=["no column", "twice", "no such column", "expression", "twice before not found", "not found before unreadable", "flag", "empty value", "same values", "same flag", "NUL", "column of the file", "added name"],
 )
 def test_a_wrong_flag_of_duplicates_is_refused_leaving_the_table_as_it_was(
     table: tuple[str, ...], tmp_path: Path, body: dict, message: str
