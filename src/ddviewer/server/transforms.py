@@ -1,4 +1,4 @@
-"""The transforms of the Viewer's table: their list, making a column by expression, a flag of duplicates or a join, and removing one.
+"""The transforms of the Viewer's table: their list, making a column by expression, a flag of duplicates or a join, removing one, and saving the table.
 
 The UI server keeps the list for the life of the process, in the order made
 (`ddviewer.shared.transforms.Transform`); each table task carries it, so
@@ -16,18 +16,25 @@ readable, so that a transform depends on another one step at most (as
 ddviz's flags by expression do not read the flag columns); a join is, and
 its keys are columns of the files. The checks of a flag of duplicates are
 in `ddviewer.server.duplicates`, those of a join in `ddviewer.server.join`.
+
+A save (Issue #561) writes the table to a file chosen, in a child of the
+``transform`` pool too: it is one of the "one at a time". The child writes
+a temporary name; this server renames it to the file chosen only when no
+cancel came, so that a cancel or a failure leaves the file that was there.
+The checks of the file chosen are in `ddviewer.server.save`.
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
-from ddviewer.server import duplicates, join
+from ddviewer.server import duplicates, join, save
 from ddviewer.server.broker import TableBroker
 from ddviewer.server.join import JoinSource
 from ddviewer.shared.dataset import dataset_files, open_problem
@@ -37,12 +44,14 @@ from ddviewer.shared.tasks import (
     ExpressionWriteTask,
     JoinSourceTask,
     JoinTask,
+    SaveTask,
 )
 from ddviewer.shared.transforms import (
     JoinedFiles,
     Kind,
     Transform,
     partial_file,
+    read_files,
     transform_file,
     work_folder,
 )
@@ -51,6 +60,8 @@ from ddviewer.shared.transforms import (
 BUSY = "Another transform is running."
 #: The refusal of a transform or a check that was cancelled.
 CANCELLED = "cancelled"
+#: The refusal of a save without ``overwrite`` to a file that exists (409).
+EXISTS = "exists"
 
 
 @dataclass(frozen=True)
@@ -92,6 +103,9 @@ class Plan:
         Returns what the task made, given the child's answer.
     readable : bool
         Whether other transforms may read its columns.
+    sources : tuple of str
+        The files besides the table's that its columns are made from
+        (`Transform.sources`).
     """
 
     kind: Kind
@@ -100,6 +114,7 @@ class Plan:
     task: Callable[[str], dict]
     made: Callable[[dict], Made]
     readable: bool = False
+    sources: tuple[str, ...] = ()
 
 
 class TransformError(Exception):
@@ -360,7 +375,15 @@ class Transforms:
         result = made.made(answer)
         file = None if result.joined is not None else str(path)
         transform = Transform(
-            transform_id, made.kind, made.definition, result.columns, made.reads, file, made.readable, result.joined
+            transform_id,
+            made.kind,
+            made.definition,
+            result.columns,
+            made.reads,
+            file,
+            made.readable,
+            result.joined,
+            made.sources,
         )
         self._list.append(transform)
         self._changed()
@@ -544,6 +567,7 @@ class Transforms:
             lambda path: JoinTask(self._files, current, kind, pairs, source.files, source.rows, taken, path).to_dict(),
             made,
             readable=True,
+            sources=source.files,
         )
 
     async def create_join(self, kind: str, keys: list[dict]) -> dict:
@@ -580,8 +604,72 @@ class Transforms:
         """
         return await self._make(lambda: self._join_plan(kind, keys))
 
+    async def save(self, path: str, overwrite: bool) -> dict:
+        """Write the table, every row and column in its order, to a Parquet file (``POST /api/transforms/save``).
+
+        The child of the ``transform`` pool writes the temporary name
+        (`ddviewer.server.save.temporary_file`), then this server renames it
+        to `path` (`ddviewer.server.save.move_into`). A cancel or a failure
+        removes the temporary file and leaves the file that was at `path`;
+        without `overwrite`, so does a file made at `path` meanwhile.
+
+        Parameters
+        ----------
+        path : str
+            Absolute path of the file to write, as sent.
+        overwrite : bool
+            Whether a file at `path` may be replaced.
+
+        Returns
+        -------
+        dict
+            ``{"path", "rows", "columns"}``: the file written and its rows
+            and columns.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while a transform is made or saved; 400 as
+            `ddviewer.server.save.check_target` tells; 409 `EXISTS` when a
+            file is at `path` and `overwrite` is false, before or after the
+            file is written; 400 ``Could not
+            save: <the message>``; 409 `CANCELLED` after a cancel; 500 when
+            the child failed.
+        """
+        if self._making:
+            raise TransformError(409, BUSY)
+        try:
+            save.check_target(path, read_files(self._files, self._list))
+        except ValueError as error:
+            raise TransformError(400, str(error)) from error
+        if not overwrite and os.path.isfile(path):
+            raise TransformError(409, EXISTS)
+        temporary = save.temporary_file(path)
+        self._making, self._cancelled = True, False
+        try:
+            written = await self._run(SaveTask(self._files, self.current(), str(temporary)).to_dict())
+            # A cancel that came while the task was handed to the pool
+            # killed nothing: the file written is dropped.
+            if self._cancelled:
+                raise TransformError(409, CANCELLED)
+            try:
+                save.move_into(temporary, path, overwrite)
+            except FileExistsError as error:
+                # Another save made the file while this one was written.
+                if os.path.isfile(path):
+                    raise TransformError(409, EXISTS) from error
+                raise TransformError(400, f"Could not save: {error}") from error
+            except OSError as error:
+                raise TransformError(400, f"Could not save: {error}") from error
+        finally:
+            self._making = False
+            # A cancel kills the child before it could remove its file.
+            with contextlib.suppress(OSError):
+                temporary.unlink(missing_ok=True)
+        return {"path": path, "rows": written["rows"], "columns": written["columns"]}
+
     async def cancel(self) -> None:
-        """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.
+        """Kill the transform being made or the save, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.
 
         The request is refused even when its task was not running yet (still
         being handed to the pool) or ended before the kill: the column it

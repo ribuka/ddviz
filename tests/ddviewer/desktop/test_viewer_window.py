@@ -30,12 +30,16 @@ class _FakeWindow:
     def __init__(self, chosen: list[str] | None) -> None:
         self.chosen = chosen
         self.dialogs: list[tuple] = []
+        self.options: list[dict] = []
         self.scripts: list[str] = []
         self.title = ""
         self.urls: list[str] = []
 
-    def create_file_dialog(self, kind: object, allow_multiple: bool = False, file_types: tuple = ()) -> list[str] | None:
+    def create_file_dialog(
+        self, kind: object, allow_multiple: bool = False, file_types: tuple = (), **options: str
+    ) -> list[str] | None:
         self.dialogs.append((kind, allow_multiple, file_types))
+        self.options.append(options)
         return self.chosen
 
     def evaluate_js(self, script: str) -> None:
@@ -133,6 +137,28 @@ def test_a_join_dialog_while_another_dialog_is_open_gives_none() -> None:
     app = _app(["D:/data/joined"], path="D:/data/a.parquet")
     app._choosing.acquire()
     assert window._Api(app).choose_join("file") is None
+    assert app.window.dialogs == []
+
+
+def test_the_save_dialog_starts_at_the_field_s_path_and_gives_the_path_picked(opened: list[str]) -> None:
+    """``Browse…`` of a save asks for one Parquet file in the OS's save dialog, starting at the folder and name of the field; the path picked comes back to the page and opens nothing (Issue #561)."""
+    app = _app(["D:/out/b.parquet"], path="D:/data/a.parquet")
+    assert window._Api(app).choose_save("D:/data/a_transformed.parquet") == "D:/out/b.parquet"
+    assert app.window.dialogs == [(webview.FileDialog.SAVE, False, ("Parquet (*.parquet)",))]
+    assert app.window.options == [{"directory": "D:/data", "save_filename": "a_transformed.parquet"}]
+    assert opened == []
+
+
+def test_a_closed_save_dialog_gives_none() -> None:
+    """Closing the dialog gives the page no path."""
+    assert window._Api(_app(None, path="D:/data/a.parquet")).choose_save("D:/data/a.parquet") is None
+
+
+def test_a_save_dialog_while_another_dialog_is_open_gives_none() -> None:
+    """One dialog at a time: while another is open, none is shown and no path comes back."""
+    app = _app(["D:/out/b.parquet"], path="D:/data/a.parquet")
+    app._choosing.acquire()
+    assert window._Api(app).choose_save("D:/data/a.parquet") is None
     assert app.window.dialogs == []
 
 

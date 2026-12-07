@@ -117,33 +117,34 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | モジュール | 中身 |
 | --- | --- |
 | `__main__.py` | 引数、`--port`、`--worker`、2 つ目以降のパスの起動、開けないパスのメッセージ |
-| `desktop/window.py` | 窓、スタート画面、ダイアログ、窓の JS API（`_Api`。join の結合する表を選ぶ `choose_join` は Issue #560）、ログ（`RunLog`）、アクセスログからトークンを落とす |
+| `desktop/window.py` | 窓、スタート画面、ダイアログ、窓の JS API（`_Api`。join の結合する表を選ぶ `choose_join` は Issue #560、保存の書く先を選ぶ `choose_save` は Issue #561）、ログ（`RunLog`）、アクセスログからトークンを落とす |
 | `desktop/launch.py` | 自分の起動と ddviz の起動のコマンド、ddviz.exe が無いときの文 |
 | `desktop/cache.py` | プロセスごとのキャッシュのフォルダの作成と掃除、プロセスが動いているか |
 | `desktop/appdir.py` | アプリの名前（`ddviewer`）、`%LOCALAPPDATA%\ddviewer`、メッセージボックス |
 | `desktop/association.py` | `.parquet` の関連付け（HKCU）：書く値、外すもの、メニューの状態、レジストリの取り決め（`Registry`）と `winreg` の実装（`WinRegistry`）、エクスプローラーへの知らせ（Issue #553） |
 | `server/app.py` | `create_app`：トークン（Cookie の名前）、ページ、静的ファイル、子の Job（メモリの上限）、終了時に子を止める |
 | `server/api_table.py` | 表の 4 つの経路（`TableAnswers`。表の列を持ち、加工が変わったら捨てる） |
-| `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558。重複のフラグと加工が読める列の経路は Issue #559、join の経路は Issue #560） |
-| `server/transforms.py` | 加工の一覧、1 度に 1 つ、加工を作る流れ（`_make`。検査、子での書き出し、取り消しと後始末）、式の列・重複のフラグ・join の作成、結合する表の読み込み、外すときの依存（`Transforms`。Issue #558・#559・#560） |
+| `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558。重複のフラグと加工が読める列の経路は Issue #559、join の経路は Issue #560、保存の経路は Issue #561） |
+| `server/transforms.py` | 加工の一覧、1 度に 1 つ、加工を作る流れ（`_make`。検査、子での書き出し、取り消しと後始末）、式の列・重複のフラグ・join の作成、結合する表の読み込み、外すときの依存、保存（`Transforms`。Issue #558・#559・#560・#561） |
 | `server/duplicates.py` | 重複のフラグの検査（列、値の文字、同じ定義、行数の上限）と既定の名前・値の文字（Issue #559） |
 | `server/join.py` | join の検査（種類とキー、1 つまで、キーの列、行の数）と、読んだ結合する表（`JoinSource`）（Issue #560） |
+| `server/save.py` | 保存の書く先の検査（絶対パス、フォルダ、表の読むファイル）、既定の書く先、一時の名前（Issue #561） |
 | `server/broker.py` | 3 つのプールへの受け渡しと、`seq` での取り消しとプールの取り消し（`TableBroker`） |
 | `server/page.py` | ページ（開いているパス、窓のときの印とタイトル） |
 | `shared/dataset.py` | 開くパスが開けるか、Parquet ファイルの一覧、名前 |
-| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`、重複のフラグの `DuplicateWriteTask`（Issue #559）、join の `JoinSourceTask`・`JoinTask`（Issue #560）） |
-| `shared/transforms.py` | 加工の 1 件の形（`Transform`。ファイルを持たない行の順の join の列は `JoinedFiles`。Issue #560）、足した列のファイルとその作業フォルダ（`work_folder`。Issue #559）の名前、`cache_key`（Issue #558） |
+| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`、重複のフラグの `DuplicateWriteTask`（Issue #559）、join の `JoinSourceTask`・`JoinTask`（Issue #560）、保存の `SaveTask`（Issue #561）） |
+| `shared/transforms.py` | 加工の 1 件の形（`Transform`。ファイルを持たない行の順の join の列は `JoinedFiles`。Issue #560）、足した列のファイルとその作業フォルダ（`work_folder`。Issue #559）の名前、`cache_key`（Issue #558）、表の読むファイルの一覧（`read_files`。Issue #561） |
 | `compute/tasks.py` | 子のタスクを `op` で振り分ける（子の入口が `ddviewer.shared` を import できないため。Issue #558） |
 | `compute/table.py` | `LargeTableReader` で表のタスクに答える（加工があれば加工した表で） |
-| `compute/transforms.py` | 加工した表の LazyFrame（`table_frame`）、式の列の型の検査と書き出し（Issue #558） |
+| `compute/transforms.py` | 加工した表の LazyFrame（`table_frame`）、式の列の型の検査と書き出し（Issue #558）、保存の書き出し（Issue #561） |
 | `compute/duplicates.py` | 重複のフラグの書き出し（`polars_helpers.flag_duplicates_on_disk`。Issue #559） |
 | `compute/join.py` | 結合する表を読む（`LargeTableReader` の `info`）、キーと型と重複の確かめ、キーの join の書き出し（`polars_helpers.merge_on_disk`）、同じ名前の列を比べる、行の順の join の足す列（Issue #560） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
 
 ## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
 
-5-5 は、表の画面に加工（式の列を足す・別のファイルと join する・任意の列の組で重複を抽出する）と結果の保存を足す項目で、4 つの Issue に分けた。Issue #558 は、3 つの加工が共通に使う土台（加工の一覧、加工した結果を表で読む経路、`Transform` のメニュー、足した列を外す）と、最初の加工の式の列。重複の抽出（#559）・join（#560）・結果の保存（#561）は、この土台に加工の種類を足す。
+5-5 は、表の画面に加工（式の列を足す・別のファイルと join する・任意の列の組で重複を抽出する）と結果の保存を足す項目で、4 つの Issue に分けた。Issue #558 は、3 つの加工が共通に使う土台（加工の一覧、加工した結果を表で読む経路、`Transform` のメニュー、足した列を外す）と、最初の加工の式の列。重複の抽出（#559）・join（#560）は、この土台に加工の種類を足す。結果の保存（#561）は、加工した表を新しい Parquet ファイルに書き出す（下の「保存」）。
 
 前提（ユーザー判断）：
 
@@ -153,7 +154,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ### 加工の一覧（2026-12-07 決定。Issue #558）
 
-- 加工は、UI のサーバーがプロセスの間だけメモリに持つ、作った順の一覧（`ddviewer.server.transforms.Transforms`）。1 件（`ddviewer.shared.transforms.Transform`）は、識別子（作った順の整数。1 から。作れなかった加工は番号を使わず、外した加工の番号はもう使わない）、種類（`"expression"`、`"duplicate"`（Issue #559）、`"join"`（Issue #560））、定義（式の列なら `{"name", "expr"}`、重複のフラグなら `{"name", "subset", "labels"}`、join なら `{"path", "by", "keys"}`）、足した列の名前、読む列、足した列のファイル（行の順の join は持たない）、ほかの加工から読めるか（`readable`）、ファイルを持たない加工の列の読み方（`joined`。行の順の join の結合する表のファイルと名前の対応）を持つ。
+- 加工は、UI のサーバーがプロセスの間だけメモリに持つ、作った順の一覧（`ddviewer.server.transforms.Transforms`）。1 件（`ddviewer.shared.transforms.Transform`）は、識別子（作った順の整数。1 から。作れなかった加工は番号を使わず、外した加工の番号はもう使わない）、種類（`"expression"`、`"duplicate"`（Issue #559）、`"join"`（Issue #560））、定義（式の列なら `{"name", "expr"}`、重複のフラグなら `{"name", "subset", "labels"}`、join なら `{"path", "by", "keys"}`）、足した列の名前、読む列、足した列のファイル（行の順の join は持たない）、ほかの加工から読めるか（`readable`）、ファイルを持たない加工の列の読み方（`joined`。行の順の join の結合する表のファイルと名前の対応）、足した列を作るときに読んだ表のほかのファイル（`sources`。join の結合する表のファイル。保存が上書きを断るのに使う。Issue #561）を持つ。
   - 窓を閉じると消える。同じファイルを開き直しても加工は戻らない。描画設定のような保存のファイルは作らない。
   - 理由：1 プロセス = 1 データセットで、残すと保存のファイルの形と作り直しの規則が増える。
 - 足した列の作り方：加工を作るとき、子が足した列の値を全行について求め、プロセスのキャッシュのフォルダ（`cache\<プロセス ID>\`。下の「キャッシュの置き場所」）の下の `transforms\<識別子>.parquet` に書く。行は元の表と同じ行数・同じ順（polars の `sink_parquet` の既定の `maintain_order=True`）。`<識別子>.parquet.part` に書いてから改名する（書きかけのファイルを読まない）。
@@ -168,8 +169,8 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ### transform のプールと 1 度に 1 つ（2026-12-07 決定。Issue #558）
 
-- `TableBroker` に 3 つ目のプール `transform` を足した。加工を作るタスクと、式の型を確かめるタスク（ダイアログの検査と、作るときの検査し直し）、join の結合する表を読むタスク（Issue #560）はこのプールで動かす。待機プロセスが 1 つ増える（約 50MB）のは受け入れる。
-- 加工は 1 度に 1 つ：加工を作る要求の間に、別の加工を作る要求・外す要求・式の検査（`POST /api/transforms/expression/check`）・結合する表を読む要求（`POST /api/transforms/join/source`。Issue #560）が来たら、409 `{"detail": "Another transform is running."}` で断る。
+- `TableBroker` に 3 つ目のプール `transform` を足した。加工を作るタスクと、式の型を確かめるタスク（ダイアログの検査と、作るときの検査し直し）、join の結合する表を読むタスク（Issue #560）、保存のタスク（Issue #561）はこのプールで動かす。待機プロセスが 1 つ増える（約 50MB）のは受け入れる。
+- 加工は 1 度に 1 つ：加工を作る要求（と保存の要求。Issue #561）の間に、別の加工を作る要求・保存の要求・外す要求・式の検査（`POST /api/transforms/expression/check`）・結合する表を読む要求（`POST /api/transforms/join/source`。Issue #560）が来たら、409 `{"detail": "Another transform is running."}` で断る。
   - 理由：プールにタスクを渡すと、そのプールで走っているタスクを kill する（上の「表の読み出し」）。式の検査を作る間に `transform` のプールへ渡すと、作る子を kill する。式の検査を別のプールにする案は、待機プロセスがもう 1 つ増え、Issue の「3 つ目のプール」と食い違うので採らない（検査はダイアログからしか来ず、作る間はダイアログの欄が無効なので、断っても困らない）。
   - 検査が作る要求の前に始まっていても、子に渡す直前にもう一度確かめて断る（作る子を kill しない）。
   - 新しい検査に kill された古い検査（と、作る要求の検査に kill された検査）は 409 `{"detail": "cancelled"}`（ddviz の `POST /api/flags/check` と同じ）。ページは最新の検査の答えしか使わない。
@@ -203,7 +204,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ### 画面（2026-12-07 決定。Issue #558）
 
 - 表の画面のツールバーの `Open in ddviz` の右に `Transform` のボタン（押すとメニュー。`static/transform_menu.js`）を置く。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
-- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、区切り線、`Added columns…`。後の Issue が `Save as…` を足す（`mountTransformMenu(container, items)` の `items` に `{name, text, open}` を足す）。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
+- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、区切り線、`Save as…`（Issue #561）、`Added columns…`。項目は `mountTransformMenu(container, items)` の `items` の `{name, text, open}`。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
 - `Add column by expression…` のダイアログ（modal。`static/expression_dialog.js`）：上から `Name` の欄、式の欄（`<textarea>`、等幅、6 行、`wrap="off"`、`spellcheck="false"`、例を `placeholder` に）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。
   - 打つたびに（300ms 待ってから）`POST /api/transforms/expression/check` を送り、`ok: false` なら誤りの欄に文を出す。`ok: true` のときだけ `Create` を有効にする。打つとすぐ `Create` を無効にする。古い答えは捨てる。
   - 誤りの位置（2026-12-07 ユーザー判断。Issue #558）：答えが来たときには式の欄の範囲を選ばない。位置のある誤りの文をクリックしたときだけ、式の欄のその範囲を選ぶ（ddviz の式のフラグのダイアログと同じ。PR #406 のレビュー）。
@@ -215,7 +216,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 断られたら開いたまま、誤りの欄に `detail` を出す（`Create` は打ち直すまで無効）。
 - `Added columns…` のダイアログ（`static/added_columns_dialog.js`）：加工の一覧を作った順に 1 行ずつ（足した列の名前と種類 `Expression`、式）、行ごとに `Remove`。外したら一覧を読み直し、表と列の索引を作り直す。409・404 の文は誤りの欄に出す。加工が無ければ `No columns added.` と出す。種類ごとの見せ方は `KINDS` の表（後の Issue が種類を足す）。重複のフラグは種類 `Duplicates`、説明は `<選んだ列（, で区切る）> (<重複の値> / <一意の値>)`（Issue #559）。join は種類 `Join`、説明は `<結合する表のパス> (by keys: <表の列> = <結合する表の列>, …)` か `<結合する表のパス> (by rows)`（Issue #560）。
 - 加工が走っている間（どのダイアログからでも）、メニューの加工の項目を無効にする（`setRunning`）。
-- 表の上の 1 度だけの案内（2026-12-07 決定。Issue #559）：ツールバーと表の間の 1 行（`#notice`。`static/transform_notice.js` の `mountTransformNotice(container)` が `{show(text), clear()}` を返す）。文と閉じるボタン `×`（`Close`）。次の加工を作り始めたとき（どのダイアログからでも）、加工を外したとき、`×` で消える。重複のフラグ（下の「重複のフラグ」）と join（下の「join」）が出す。保存（#561）も同じ部品を使う。
+- 表の上の 1 度だけの案内（2026-12-07 決定。Issue #559）：ツールバーと表の間の 1 行（`#notice`。`static/transform_notice.js` の `mountTransformNotice(container)` が `{show(text), clear()}` を返す）。文と閉じるボタン `×`（`Close`）。次の加工を作り始めたとき（どのダイアログからでも）、加工を外したとき、`×` で消える。重複のフラグ（下の「重複のフラグ」）と join（下の「join」）が出す。保存（下の「保存」）も同じ部品を使う。
   - 外したときも消す理由：外した列の絞り方を案内し続けないため。
 - 列の索引に、足した列の印は付けない（部品に印の API が無い）。「ddviz で開く」には加工を渡さない（今と同じく開いたパスだけを渡す）。
 
@@ -340,9 +341,61 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 - ピークメモリは Viewer の子のメモリの上限（物理メモリの 0.5。このマシンで約 15.5GiB）の 25% 以下。ddviz の `JoinTask` の 1 億行どうし（[ddviz 仕様](spec.md) の「キーの結合のメモリ（v0.3.2）」の 21.09 秒・3.70GiB）と同じ程度。
 
+### 保存（2026-12-07 決定。Issue #561。5-5 の 4）
+
+加工した表（元の表の全行・全列と足した列）を、使う人が選んだ新しい Parquet ファイルに書き出す。加工はプロセスの間だけなので、ddviz のグラフや別の窓で使うには保存が要る。元のファイルは書き換えない。
+
+- 書くもの：加工した表の LazyFrame（`table_frame`。加工の一覧が空なら元のファイルを `scan_parquet` したもの）そのもの。全行を元の表の順に、全列を表の順に書く。表の並べ替え・フィルタ・列の幅は反映しない。
+  - 理由：部品に、今の並べ替えとフィルタを外から読む API が無い。重複の行だけを残したいときも全行が書かれ、保存したファイルを開いてから絞る手間は受け入れる。
+- 形：Parquet のファイル 1 つ。polars の `sink_parquet` の既定（zstd、既定の行グループ）で streaming で書く。列の型は表の型のまま。CSV などほかの形・選んだ列だけ・加工の定義の保存は作らない。
+- 書く先：
+  - 本文のパスは絶対パス。空は 400 `Path is required.`、絶対パスでなければ 400 `Path must be absolute: <path>`（相対パスはサーバーの作業フォルダで決まり、使う人に分からないため。Issue の「本文は絶対パス」を断りにした）。
+  - 書く先のフォルダが無ければ 400 `Folder not found: <folder>`（フォルダは作らない）。
+  - 書く先が表の読むファイルなら、書く前に 400 `Cannot overwrite a file the table reads: <path>`。比べるファイルは加工の一覧から集める（`ddviewer.shared.transforms.read_files`）：元のファイル、加工ごとの足した列のファイル、行の順の join の結合する表のファイル、加工を作るときに読んだ結合する表のファイル（`Transform.sources`。キーの join も）。同じファイルかは `os.path.samefile`、どちらかが無ければ正規化した絶対パス（`os.path.normcase(os.path.abspath(...))`）の比較。
+    - キーの join の結合する表は作った後は読まないが、断る（Issue #561 で決めた。まとめ役が決めるよう指示した点）。理由：Issue の仕様は join の種類を分けずに「結合する表のファイル」を断る。結合する表をそこから作った表で上書きすると、`Added columns…` に出る join の定義（結合する表のパス）が、足した列を作ったファイルと違うものを指す。そのため、キーの join の加工も結合する表のファイルの一覧（`sources`）を持つ。
+    - 足した列のファイル（キャッシュのフォルダの下）も比べる理由：表が読むファイルで、書き換えると開いている表の読み出しが壊れる（Issue の「元のファイルの保護」の理由と同じ）。
+  - 拡張子は使う人が選んだまま（足さない・変えない）。
+  - 子が同じフォルダの一時の名前（`<書く先>.<UI のサーバーのプロセス ID>.tmp`。`ddviewer.server.save.temporary_file`）に書き、書き終えたら UI のサーバーが書く先の名前にする（`ddviewer.server.save.move_into`。`overwrite` なら `os.replace`）。失敗・取り消しでは一時のファイルを消し、書く先に前からあったファイルは残す。
+    - `overwrite` が false なら、書いている間に書く先に作られたファイル（同じ書く先への別の窓の保存）も置き換えない：あれば失敗する改名（Windows は `os.rename`、ほかは `os.link` してから一時の名前を消す）で名前を付け、あれば一時のファイルを消して 409 `exists`（PR #565 のレビュー）。
+    - 改名を子でなく UI のサーバーでする理由：保存のタスクをプールに渡している間（まだ走っていないので kill できない）に来た取り消しは、子が書き終えた後でしか分からない。子が改名すると前からのファイルが消えた後になる。サーバーは取り消しの印を見てから改名する（印があれば一時のファイルを消して 409 `cancelled`）。
+- すでにあるファイル（2026-12-07 決定。Issue #561）：本文に `overwrite`（省くと false）を足した。`overwrite` が false で、書く先にファイルがあれば 409 `{"detail": "exists"}`。画面はこの答えで `"<path>" exists. Replace it?` を出し、`Replace` で `overwrite: true` を付けて送り直す。
+  - 理由：Issue の経路（本文 `{"path"}`）だけでは、画面が「すでにある」を知れない。存在を答える経路を別に足す案より、書く直前にサーバーが確かめるので確かめと書き出しの間のずれが小さく、往復も 1 回で済む。`detail` を `cancelled` と同じく決まった文字にして、ほかの 409（`Another transform is running.`、`cancelled`）と分ける。
+- 経路：
+  - `GET /api/transforms/save` → 200 `{"path": <既定の書く先>}`。既定の書く先は `<開いたパスの名前（拡張子を除く）>_transformed.parquet` を、開いたファイルと同じフォルダ（フォルダを開いたならその親）に置いた絶対パス（`ddviewer.server.save.default_path`。フォルダの名前も拡張子を除く：`data.parquet\` は `data_transformed.parquet`）。
+    - サーバーが作る理由：ページは開いたパスの文字列しか持たず、ファイルかフォルダかを知らない。
+  - `POST /api/transforms/save`、本文 `{"path": str, "overwrite": bool}` → 成功は 200 `{"path", "rows", "columns"}`（行と列の数は書いたファイルのメタデータから）。検査の順は、ほかの加工が走っている（409 `Another transform is running.`）→ 上の書く先の断り（400）→ すでにある（409 `exists`）→ 子（`SaveTask`、`op` は `save`。`ddviewer.compute.transforms.save_table`）。書き終えたときに書く先にファイルができていれば（`overwrite` が false のとき）409 `exists`。書けなかった（ディスクの空き、権限、書く先がフォルダで改名できない）は 400 `Could not save: <例外の文の最初の段落>`。取り消しは `POST /api/transforms/cancel`（式の列と同じ。409 `cancelled`）。
+  - 保存は「1 度に 1 つ」に入る：保存の間はほかの加工を作る要求・外す要求・式の検査・結合する表の読み込み・もう 1 つの保存を 409 `Another transform is running.` で断る。
+- 画面：
+  - `Transform` のメニューの区切り線の後、`Added columns…` の上に `Save as…`。加工が無くても選べる（元の表を別の場所に 1 つのファイルとして書き出せる）。
+  - ダイアログ（modal。`static/save_dialog.js`）：上から `File`（書く先のパスの欄。開くと `GET /api/transforms/save` の既定の書く先を入れて選択する）と、窓では横に `Browse…`、誤りの欄、ボタンの行（待ちの表示、`Save`、`Cancel`）。欄の Enter は `Save`。
+  - `Browse…`：窓の JS API の `choose_save(default)`（`ddviewer.desktop.window._Api`）が、OS の保存のダイアログ（種類は `Parquet (*.parquet)`、始めるフォルダと既定の名前は欄のパスから）を開く。5-2 のダイアログと同じく、ほかのダイアログが開いていれば何もしない。選んだパスを欄に入れる。上書きの確かめは OS のダイアログに任せ、欄を書き換えていなければ `overwrite: true` で送る（聞き直さない）。
+  - 欄に打ったパスがすでにあるファイルなら（409 `exists`）、ボタンの行の代わりに `"<path>" exists. Replace it?` と `Replace`・`Cancel` を出す（その間は欄と `Browse…` を無効）。`Replace` で上書きして書き、`Cancel` と Escape は書かずにボタンの行に戻る（ダイアログは開いたまま）。
+  - 待つ間・`Abort`・断りの扱いは式の列のダイアログと同じ（断られたら、欄を変えるまで `Save` は無効）。成功したら閉じ、表の上に `Saved <rows> rows to <path>.`（数は 3 桁区切り）を 1 度だけ出す（上の「画面」の「表の上の 1 度だけの案内」）。表は作り直さない（列は変わらない）。
+  - 保存したファイルは開かない（1 プロセス = 1 データセットで、今の窓は加工した表のまま残す。開くときは `Open file…` で新しい窓に開く）。
+  - `--port` のブラウザでも `Save as…` は出す（`Browse…` は出さない）。
+- ddviz の保存の仕組み（[ddviz 仕様](spec.md) の「データの保存の書き出し」。範囲選択の行、CSV、`/api/plot-data/*`、ダウンロードの受け渡し）は使わない。
+
+確かめたこと（2026-12-07。Issue #561）：
+
+- `tests/ddviewer/compute/test_viewer_save_task.py`：2 ファイル・行グループ 3 行の元の表に、join（なし、キー、行の順）・式の列・重複のフラグを足した加工の一覧で保存し、`pl.read_parquet(<保存したファイル>)` が `table_frame(...).collect()` と `assert_frame_equal` で一致すること（行の順と型を含む）。加工の一覧が空の場合も一致すること。読めない表は `Could not save: …` でファイルを残さないこと。
+- `tests/ddviewer/server/test_viewer_save_api.py`：既定の書く先、保存の答えと中身、`exists` と `overwrite`、開いたパスの Parquet（そのまま・大文字・`..`）を書く先にすると 400 で開いたパスの下の全ファイルの一覧・大きさ・更新日時・SHA-256 が同じこと、足した列のファイルとキーの join・行の順の join の結合する表のファイルを断ること、空・相対パス・無いフォルダの断り、保存の間の 409、書いている間の取り消しとプールに渡している間の取り消しで前からのファイルが同じで `*.tmp` が残らないこと、子の失敗（差し替えた書き出し）と改名の失敗で 400 `Could not save: …` と前からのファイル・`*.tmp` が残らないこと。
+- `tests/e2e/test_viewer_save.py`（`desktop=False` のサーバー）：式の列を足した後、`Save as…` に既定の書く先が入り、`Browse…` は出ず、`tmp_path` の下のパスを打って `Save` すると結果の文が出て、そのファイルに足した列があること。同じパスでもう一度 `Save` すると `Replace it?` が出て、`Cancel` では書かないこと。ダイアログの細かい分岐は `tests/js/test_viewer_save_dialog.py`、`_Api.choose_save` は `tests/ddviewer/desktop/test_viewer_window.py`（偽のダイアログ）。窓の中のボタンからの呼び出しは確かめていない。
+
+計測（2026-12-07。Issue #561）：
+
+- 条件：Issue #558 の計測と同じ縦長（1 億行 × 60 列、30.1GB、awesome-datatable の `benchmarks/large_table/generate.py` の作り方。`tmp/` の下に作り、git に入れない）に、式の列 `pl.col("f00") * 2` を 1 つ足した表。同じマシン（Windows 11 Pro 10.0.26200、Ryzen 5 7600X3D、メモリ 31GB）、polars 2.1.0。CI では判定しない。
+- 測ったもの：Viewer の子と同じ処理（`SaveTask` を `ddviewer.compute.tasks.answer` に渡し、UI のサーバーと同じく一時の名前から `os.replace`）を 1 つのプロセスで動かした。時間は保存のタスクの答えの時間（polars の import と子の起動を除く）、メモリは `uv run` のランチャーから下のプロセスツリーの、プロセスごとの `peak_wset` の和。3 回とも同じ書く先で、2 回目と 3 回目は前の回のファイルを置き換えた。
+- 3 回とも成功した。時間は中央値、メモリは最大で、括弧の中は最小〜最大。
+
+| 表 | 時間 | ピークメモリ | 書いたファイル |
+| --- | --- | --- | --- |
+| 1 億行 × 61 列 | 39.43 秒（29.71〜49.83） | 3.54GiB（3.46〜3.54） | 30.9GB（zstd、行グループ 131,072 行 × 764） |
+
+- ピークメモリは Viewer の子のメモリの上限（物理メモリの 0.5。このマシンで約 15.5GiB）の 23%。合否の基準は置かない（Issue の決定）。
+
 ### 元のファイル（2026-12-07 決定。Issue #558）
 
-- どの加工も、開いたパスの下のファイルを書き換えず、そこに新しいファイルを作らない。書くのはプロセスのキャッシュのフォルダの下だけ。
+- どの加工も、開いたパスの下のファイルを書き換えず、そこに新しいファイルを作らない。書くのはプロセスのキャッシュのフォルダの下だけ。保存（Issue #561）だけは使う人が選んだファイル（とその一時の名前）に書くが、表の読むファイルは書く先にできない（上の「保存」）。
   - 確かめ方：`tests/ddviewer/server/test_viewer_app.py` で、式の列（Issue #558）と重複のフラグ（Issue #559）をそれぞれ作って外す前後の、開いたパスの下の全ファイルの一覧・大きさ・更新日時・中身の SHA-256 を比べる。join（Issue #560）は、キーと行の順のそれぞれで、開いたパスと結合する表のパスの両方の下を比べる。
 
 ### 計測（2026-12-07。Issue #558）

@@ -17,6 +17,7 @@ from ddviewer.shared.tasks import (
     JOIN,
     JOIN_SOURCE,
     OPS,
+    SAVE,
 )
 
 #: What answers each ``op`` other than the table's.
@@ -26,6 +27,7 @@ _ANSWERS: dict[str, Callable[[dict], dict]] = {
     DUPLICATE_WRITE: duplicates.write_duplicate_flag,
     JOIN_SOURCE: join.read_joined_table,
     JOIN: join.join_table,
+    SAVE: transforms.save_table,
 }
 
 

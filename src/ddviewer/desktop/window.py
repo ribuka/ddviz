@@ -46,6 +46,8 @@ _log = logging.getLogger(__name__)
 TITLE = "ddviewer"
 #: The kinds of files of the file dialogs.
 FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
+#: The kind of file of the dialog of a save (Issue #561).
+SAVE_TYPES = ("Parquet (*.parquet)",)
 #: How many of the logs of the Viewer's processes are kept, this run's among them.
 KEPT_LOGS = 20
 #: The Viewer's static files; the start screen inlines the association menu's.
@@ -260,6 +262,34 @@ class _App:
         finally:
             self._choosing.release()
 
+    def choose_save(self, default: str) -> str | None:
+        """Ask for the file a save writes on the table's page (Issue #561).
+
+        The OS dialog asks before replacing a file that exists.
+
+        Parameters
+        ----------
+        default : str
+            The path in the dialog's field: its folder is where the dialog
+            starts (when it exists) and its name the name offered.
+
+        Returns
+        -------
+        str or None
+            The path picked; None when the dialog was closed, or another
+            dialog is open.
+        """
+        if not self._choosing.acquire(blocking=False):
+            return None
+        try:
+            folder, name = os.path.split(default)
+            chosen = self.window.create_file_dialog(
+                webview.FileDialog.SAVE, directory=folder, save_filename=name, file_types=SAVE_TYPES
+            )
+        finally:
+            self._choosing.release()
+        return str(chosen[0]) if chosen else None
+
     def open_in_ddviz(self) -> None:
         """Open the shown dataset in ddviz, in a new process (`ddviewer.desktop.launch.open_in_ddviz`)."""
         if self._path is not None:
@@ -326,7 +356,8 @@ class _Api:
 
     The start screen calls `choose`; the table's page (``static/viewer.js``)
     calls `open_new` and `open_in_ddviz` from its toolbar, and the dialog of
-    a join (``static/join_dialog.js``) `choose_join`. The menu of both
+    a join (``static/join_dialog.js``) `choose_join`, and that of a save
+    (``static/save_dialog.js``) `choose_save`. The menu of both
     (``static/association_menu.js``) calls `association_state`, `associate`
     and `dissociate`, which write the registry only in ``ddviewer.exe``.
 
@@ -356,6 +387,10 @@ class _Api:
     def choose_join(self, kind: str) -> str | None:
         """Open the dialog of the joined table and return the path picked, or None (`_App.choose_join`)."""
         return self._app.choose_join(str(kind))
+
+    def choose_save(self, default: str) -> str | None:
+        """Open the dialog of the file a save writes and return the path picked, or None (`_App.choose_save`)."""
+        return self._app.choose_save(str(default))
 
     def open_in_ddviz(self) -> None:
         """Open the shown dataset in ddviz (`_App.open_in_ddviz`)."""

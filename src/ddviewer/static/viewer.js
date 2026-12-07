@@ -1,8 +1,8 @@
 /*
  * The Viewer's page: mounts the large table and its column index, the
  * Transform menu with its dialogs (which make the table again after a
- * transform; its Join… is off while a join is in the list) and the message
- * shown once above the table, and sends the toolbar's buttons and its menu to the window
+ * transform; its Join… is off while a join is in the list; its Save as…
+ * writes the table to a file) and the message shown once above the table, and sends the toolbar's buttons and its menu to the window
  * (pywebview's JS API, which only the window has; they show only there).
  */
 import { mountColumnIndex } from "/large/column_index.js";
@@ -12,6 +12,7 @@ import { mountAssociationMenu } from "/static/association_menu.js";
 import { DuplicateDialog, noticeText } from "/static/duplicate_dialog.js";
 import { ExpressionDialog } from "/static/expression_dialog.js";
 import { JoinDialog, joinNoticeText, joinOff } from "/static/join_dialog.js";
+import { SaveDialog, savedText } from "/static/save_dialog.js";
 import { mountTransformMenu } from "/static/transform_menu.js";
 import { mountTransformNotice } from "/static/transform_notice.js";
 import { send } from "/static/transform_send.js";
@@ -63,6 +64,7 @@ const menu = mountTransformMenu(document.getElementById("transform"), [
   { name: "duplicate", text: "Flag duplicates…", open: () => duplicateDialog.open() },
   { name: "join", text: "Join…", open: () => joinDialog.open() },
   "separator",
+  { name: "save", text: "Save as…", open: () => saveDialog.open() },
   { name: "added", text: "Added columns…", open: () => addedDialog.open() },
 ]);
 // The message shown once: the next transform, or a removal, clears it.
@@ -92,6 +94,10 @@ const joinDialog = new JoinDialog({
     showAdded(made.columns);
     refreshJoin();
   },
+  running,
+});
+const saveDialog = new SaveDialog({
+  saved: (written) => notice.show(savedText(written)),
   running,
 });
 const addedDialog = new AddedColumnsDialog({

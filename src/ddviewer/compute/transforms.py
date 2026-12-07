@@ -1,4 +1,4 @@
-"""The table with its transforms' columns, and the tasks of a column by expression.
+"""The table with its transforms' columns, the tasks of a column by expression, and the save of the table.
 
 The table with transforms is the dataset's files with each transform's
 columns beside them, in the order made (`table_frame`): a transform's file,
@@ -8,7 +8,8 @@ columns from that table, so that it may read the columns a readable
 transform added. Its values are those of ddviz's flags by expression
 (`ddcommon.compute.flagexpr`): a float column read takes NaN for null, and
 the result keeps its type when it is a number or temporal and is a string
-otherwise.
+otherwise. A save writes that table, every row and column in its order, to
+a Parquet file (Issue #561).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from pathlib import Path
 import polars as pl
 
 from ddcommon.compute.flagexpr import first_paragraph, flag_expression, typed
-from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask
+from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask, SaveTask
 from ddviewer.shared.transforms import Transform, partial_file
 
 
@@ -113,3 +114,35 @@ def write_expression_column(data: dict) -> dict:
         return {"error": f"Could not make the column: {first_paragraph(error)}"}
     partial.replace(Path(task.path))
     return {"response": {}}
+
+
+def save_table(data: dict) -> dict:
+    """Answer a save: stream the table, every row and column in its order, to the task's file.
+
+    The file is written with polars' defaults (zstd, its row groups) under
+    the temporary name the UI server gave, which the server renames to the
+    file chosen. A save that fails leaves no file.
+
+    Parameters
+    ----------
+    data : dict
+        The task as JSON (`SaveTask.to_dict`).
+
+    Returns
+    -------
+    dict
+        ``{"response": {"rows", "columns"}}``, read from the file written,
+        or ``{"error": "Could not save: <the first paragraph of the
+        message>"}``.
+    """
+    task = SaveTask.from_dict(data)
+    path = Path(task.path)
+    try:
+        table_frame(task.files, task.transforms).sink_parquet(path)
+        written = pl.scan_parquet(path)
+        rows = written.select(pl.len()).collect().item()
+        columns = written.collect_schema().len()
+    except Exception as error:  # noqa: BLE001 - the error of any kind is the answer
+        path.unlink(missing_ok=True)
+        return {"error": f"Could not save: {first_paragraph(error)}"}
+    return {"response": {"rows": int(rows), "columns": columns}}

@@ -7,9 +7,11 @@ make a column by expression; ``POST /api/transforms/duplicate``
 /api/transforms/columns`` lists the columns a transform may read (``{"columns"}``,
 in the table's order); ``POST /api/transforms/join/source`` (``{"path"}``)
 reads the joined table and ``POST /api/transforms/join`` (``{"kind",
-"keys"}``) joins it; ``POST /api/transforms/cancel`` kills the
-transform being made (204); ``DELETE /api/transforms/{id}`` removes one
-(204). A refusal is ``{"detail": <what is wrong>}`` with its status, and
+"keys"}``) joins it; ``GET /api/transforms/save`` tells the file a save
+offers first (``{"path"}``) and ``POST /api/transforms/save`` (``{"path",
+"overwrite"}``) writes the table to a file; ``POST /api/transforms/cancel``
+kills the transform being made or the save (204); ``DELETE
+/api/transforms/{id}`` removes one (204). A refusal is ``{"detail": <what is wrong>}`` with its status, and
 for a column by expression also ``"start"`` and ``"end"``.
 """
 
@@ -19,6 +21,7 @@ from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from ddviewer.server import save
 from ddviewer.server.transforms import TransformError, Transforms
 
 
@@ -55,6 +58,13 @@ class JoinRequest(BaseModel):
 
     kind: str
     keys: list[JoinKey] = []
+
+
+class SaveRequest(BaseModel):
+    """Body of the route of a save: the file to write, an absolute path, and whether a file there may be replaced."""
+
+    path: str
+    overwrite: bool = False
 
 
 def _refusal(error: TransformError, expression: bool = False) -> JSONResponse:
@@ -118,13 +128,31 @@ def _add_join_routes(router: APIRouter, transforms: Transforms) -> None:
             return _refusal(error)
 
 
-def transforms_router(transforms: Transforms) -> APIRouter:
+def _add_save_routes(router: APIRouter, transforms: Transforms, opened: str) -> None:
+    """Add the routes of a save to `router`: the file it offers first, and the save."""
+
+    @router.get("/api/transforms/save")
+    async def offered() -> dict:
+        return {"path": save.default_path(opened)}
+
+    @router.post("/api/transforms/save", response_model=None)
+    async def write(request: SaveRequest) -> dict | JSONResponse:
+        try:
+            return await transforms.save(request.path, request.overwrite)
+        except TransformError as error:
+            return _refusal(error)
+
+
+def transforms_router(transforms: Transforms, opened: str) -> APIRouter:
     """Return the routes of the transforms.
 
     Parameters
     ----------
     transforms : Transforms
         The list and its requests.
+    opened : str
+        The opened Parquet file or folder, which names the file a save
+        offers first.
 
     Returns
     -------
@@ -140,6 +168,7 @@ def transforms_router(transforms: Transforms) -> APIRouter:
     _add_expression_routes(router, transforms)
     _add_duplicate_routes(router, transforms)
     _add_join_routes(router, transforms)
+    _add_save_routes(router, transforms, opened)
 
     @router.post("/api/transforms/cancel", status_code=204)
     async def cancel() -> Response:

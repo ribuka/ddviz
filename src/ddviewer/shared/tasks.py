@@ -6,15 +6,16 @@ A task of the table (`TableTask`) answers one request of the large table
 expression checks its types (`ExpressionCheckTask`) or writes its values
 (`ExpressionWriteTask`); that of a flag of duplicates writes its values
 (`DuplicateWriteTask`); those of a join read the joined table
-(`JoinSourceTask`) and join it (`JoinTask`). Each task's ``op`` names it;
+(`JoinSourceTask`) and join it (`JoinTask`); that of a save writes the
+table to a file (`SaveTask`). Each task's ``op`` names it;
 the child picks what answers it by its ``op`` (`ddviewer.compute.tasks`).
 
 The child sends the answer back in its ``done`` message
 (`ddviewer.workers.worker`), as ``{"response": <the answer as JSON>}``, or
 ``{"error": <message>}`` for a request that does not fit the table (a view
 of an unknown column, a filter the column's kind does not take), an
-expression that fails on it, a flag of duplicates that cannot be made, or a
-join that is refused or fails.
+expression that fails on it, a flag of duplicates that cannot be made, a
+join that is refused or fails, or a save that fails.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ DUPLICATE_WRITE = "duplicate-write"
 #: The ``op`` of the tasks of a join.
 JOIN_SOURCE = "join-source"
 JOIN = "join"
+#: The ``op`` of the task of a save.
+SAVE = "save"
 
 
 @dataclass(frozen=True)
@@ -343,5 +346,45 @@ class JoinTask:
             right_files=tuple(data["right_files"]),
             right_rows=data["right_rows"],
             taken=tuple(data["taken"]),
+            path=data["path"],
+        )
+
+
+@dataclass(frozen=True)
+class SaveTask:
+    """Write the table, every row and column in its order, to a Parquet file (Issue #561).
+
+    Parameters
+    ----------
+    files : tuple of str
+        Absolute paths of the dataset's Parquet files, in their order.
+    transforms : tuple of Transform
+        The transforms of the table, whose columns are written after the
+        files'.
+    path : str
+        Absolute path of the file to write: the temporary name the UI
+        server gives (`ddviewer.server.save.temporary_file`), which the
+        server renames to the file chosen.
+    """
+
+    files: tuple[str, ...]
+    transforms: tuple[Transform, ...]
+    path: str
+
+    def to_dict(self) -> dict:
+        """Return the task as a JSON object, with ``op`` `SAVE`."""
+        return {
+            "op": SAVE,
+            "files": list(self.files),
+            "transforms": [t.to_dict() for t in self.transforms],
+            "path": self.path,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> SaveTask:
+        """Return the task of a JSON object from `to_dict`; other keys are ignored."""
+        return cls(
+            files=tuple(data["files"]),
+            transforms=tuple(Transform.from_dict(t) for t in data["transforms"]),
             path=data["path"],
         )

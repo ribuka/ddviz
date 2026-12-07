@@ -1,7 +1,7 @@
 /*
  * The Transform menu (transform_menu.js), the dialogs of the transforms
  * (expression_dialog.js, duplicate_dialog.js and join_dialog.js with their
- * column fields column_field.js, added_columns_dialog.js) and the message shown once
+ * column fields column_field.js, save_dialog.js, added_columns_dialog.js) and the message shown once
  * above the table (transform_notice.js).
  */
 .viewer-transform {
@@ -280,6 +280,40 @@
 
 .viewer-join-equals {
   padding-top: 2px;
+}
+
+/* The path of a save with its Browse…, and the question before a replace. */
+.viewer-save-path {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.viewer-save-path label {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.viewer-save-dialog button {
+  font: inherit;
+}
+
+.viewer-save-confirm {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.viewer-save-confirm[hidden],
+.viewer-save-dialog .viewer-transform-buttons[hidden] {
+  display: none;
+}
+
+.viewer-save-question {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The message shown once above the table, with its close button. */
