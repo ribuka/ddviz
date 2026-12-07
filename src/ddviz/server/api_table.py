@@ -12,7 +12,8 @@ asks for both at once and a task kills the one running in its pool. The
 selected rows are a hidden column of the worker's input: a read gets the
 filter ``equals`` of that column to ``["true"]`` here, so that the page
 never sees it. While the plot's data is exported in the ``table`` pool, the
-requests wait for it to end.
+requests wait for it to end, and an export waits for the requests' work in
+that pool that began before it (`Exporting.table_work`).
 """
 
 from __future__ import annotations
@@ -162,9 +163,7 @@ class TableAnswers:
         return layer, chosen
 
     async def ended_export(self, mark: asyncio.Event) -> bool:
-        """Wait for the export to end; return False when the request is cancelled first."""
-        if not self.exporting.active:
-            return not mark.is_set()
+        """Wait for the export running to end; return False when the request is cancelled first."""
         waits = [asyncio.ensure_future(self.exporting.ended()), asyncio.ensure_future(mark.wait())]
         _, pending = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
         for wait in pending:
@@ -202,35 +201,41 @@ class TableAnswers:
         )
 
     async def _ended(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
-        """Make and run a task once no export runs, again when an export starting killed it; None when the request is cancelled.
+        """Make and run a task once no export runs; None when the request is cancelled.
 
         The task is made after the export's end, since making it converts
-        columns in the export's pool, and goes to its pool only while no
-        export runs, with no wait between the check and the pool: an export
-        that started while it was made is waited for again, and one that
-        starts later kills it, never the other way round. A cancel that
-        comes before the pool has the task kills nothing: its end is
-        dropped all the same.
+        columns in the export's pool. Its work in the table's pool (the
+        conversion, and the task when `pool` is that pool) is counted
+        from a check that no export runs, with no wait between
+        (`Exporting.table_work`): an export that starts meanwhile waits
+        for it, so neither kills the other. A cancel that comes before
+        the pool has the task kills nothing: its end is dropped all the
+        same.
         """
-        while True:
+        while self.exporting.active:
             if not await self.ended_export(mark):
                 return None
+        if mark.is_set():
+            return None
+        with self.exporting.table_work():
             made = await make()
-            if self.exporting.active:
-                continue
+            if pool == "table":
+                return await self._submitted(made, pool, key, mark)
+        return await self._submitted(made, pool, key, mark)
+
+    async def _submitted(self, made: LargeTableTask, pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
+        """Run a task in its pool, cancelled by `key`; None when the request is cancelled."""
+        if key is not None:
+            self.requests.submitted(pool, key)
+        try:
+            end = await self.broker.run(made, pool)
+        finally:
             if key is not None:
-                self.requests.submitted(pool, key)
-            try:
-                end = await self.broker.run(made, pool)
-            finally:
-                if key is not None:
-                    self.requests.ended(pool, key)
-            if mark.is_set():
-                end.discard()
-                return None
-            if end.type != "cancelled" or not self.exporting.active:
-                return end
+                self.requests.ended(pool, key)
+        if mark.is_set():
             end.discard()
+            return None
+        return end
 
     async def run(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, chosen: Selection) -> dict | JSONResponse:
         """Make and run a task of the table (`make`) once no export runs, and return its answer.

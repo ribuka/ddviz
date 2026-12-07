@@ -104,6 +104,9 @@ def export_router(  # noqa: C901, PLR0915
         """
         exporting.begin(request.export)
         try:
+            # The table's requests that began before it end first: making
+            # the task converts columns in the table's pool too.
+            await exporting.tables_ended()
             data = await make()
             for end, _ in exports.values():
                 end.discard()

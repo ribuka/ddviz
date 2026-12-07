@@ -17,7 +17,7 @@ from ddviz.server.broker import TaskBroker, TaskEnd
 from ddviz.server.exporting import Exporting
 from ddviz.server.settings import CacheSettings, Settings
 from ddviz.server.source import Source
-from ddviz.shared.tasks import LargeTableTask
+from ddviz.shared.tasks import LargeTableTask, PlotDataTask
 from tests.server.test_app import _hold_exports
 
 if TYPE_CHECKING:
@@ -220,62 +220,86 @@ def test_a_read_whose_selection_ends_meanwhile_answers_cancelled(
     assert client.get("/api/table/info").status_code == 409
 
 
-def test_a_read_waits_for_an_export_that_starts_while_it_converts(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def _hold_read(monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[threading.Event, threading.Event, list[str]]:
+    """Hold the first read of the flag ``x2`` until released, while it converts the flag (`at` ``"convert"``) or just before its task goes to the pool (``"submit"``).
+
+    Returns (reached, release, order): `order` gets ``"<read|export> given"``
+    and ``"<read|export> ended <type>"`` as the tasks of reads and exports go
+    to their pools and end.
+    """
+    reached, release = threading.Event(), threading.Event()
+    order: list[str] = []
+
+    async def hold() -> None:
+        if not reached.is_set():
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+
+    convert = Source.convert
+
+    async def held_convert(self: Source, columns: list[str], pool: str = "plot") -> None:
+        if at == "convert" and "x2" in columns:
+            await hold()
+        await convert(self, columns, pool)
+
+    run = TaskBroker.run
+
+    async def noted(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        name = {LargeTableTask: "read", PlotDataTask: "export"}.get(type(task))
+        if name == "read" and at == "submit":
+            await hold()
+        if name is not None:
+            order.append(f"{name} given")
+        end = await run(self, task, pool)
+        if name is not None:
+            order.append(f"{name} ended {end.type}")
+        return end
+
+    monkeypatch.setattr(Source, "convert", held_convert)
+    monkeypatch.setattr(TaskBroker, "run", noted)
+    return reached, release, order
+
+
+@pytest.mark.parametrize("at", ["convert", "submit"])
+def test_an_export_that_starts_while_a_read_works_waits_for_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str
 ) -> None:
-    """An export that starts while a read converts its flag is waited for: the read's task goes to the table's pool only once the export has ended, so that it never kills the export."""
+    """An export that starts while a read converts its flag, or once the read has seen no export and is about to give its task to the table's pool, waits for the read to end before it converts or gives its own task: neither kills the other."""
     made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
     assert made.status_code == 200, made.text
     plot = client.post("/api/plot", json=PLOT).json()
     box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
     assert client.post("/api/selection", json=box).status_code == 200
-    reached, release = _hold_exports(monkeypatch)
-    exportings: list[Exporting] = []
-    begin = Exporting.begin
+    reached, release, order = _hold_read(monkeypatch, at)
+    waiting = threading.Event()
+    tables_ended = Exporting.tables_ended
 
-    def kept(self: Exporting, token: str) -> None:
-        exportings.append(self)
-        begin(self, token)
+    async def noted_wait(self: Exporting) -> None:
+        waiting.set()
+        await tables_ended(self)
 
-    monkeypatch.setattr(Exporting, "begin", kept)
-    held_run = TaskBroker.run
-    tasks: list[bool] = []
-
-    async def noted(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
-        if isinstance(task, LargeTableTask):
-            tasks.append(exportings[0].active)
-        return await held_run(self, task, pool)
-
-    monkeypatch.setattr(TaskBroker, "run", noted)
+    monkeypatch.setattr(Exporting, "tables_ended", noted_wait)
+    tables: list[Response] = []
+    reading = threading.Thread(target=lambda: tables.append(_read(client, columns=[0, len(ORDER) + 1])))
     body = {"format": "csv", "columns": "drawn", "export": "mine", "rows": "drawn", "filters": []}
     exported: list[Response] = []
     export = threading.Thread(
         target=lambda: exported.append(client.post(f"/api/plot-data/{plot['meta']['task']}", json=body))
     )
-    convert = Source.convert
-
-    async def export_meanwhile(self: Source, columns: list[str], pool: str = "plot") -> None:
-        if "x2" in columns and not export.is_alive():
-            # The export starts, and reaches its pool, while the read converts.
-            export.start()
-            await asyncio.to_thread(reached.wait, 30)
-        await convert(self, columns, pool)
-
-    monkeypatch.setattr(Source, "convert", export_meanwhile)
-    tables: list[Response] = []
-    reading = threading.Thread(target=lambda: tables.append(_read(client, columns=[0, len(ORDER) + 1])))
     reading.start()
     try:
         assert reached.wait(30)
-        reading.join(1)
-        assert reading.is_alive()
+        export.start()
+        assert waiting.wait(30)
     finally:
         release.set()
-        export.join(30)
         reading.join(30)
-    assert exported[0].status_code == 200, exported[0].text
+        if export.ident is not None:
+            export.join(30)
     assert tables[0].status_code == 200, tables[0].text
-    assert tasks == [False]
+    assert tables[0].json()["columns"][-1]["name"] == "x2"
+    assert exported[0].status_code == 200, exported[0].text
+    assert order == ["read given", "read ended done", "export given", "export ended done"]
 
 
 def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
