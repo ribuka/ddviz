@@ -1,15 +1,17 @@
 /*
  * The Viewer's page: mounts the large table and its column index, the
  * Transform menu with its dialogs (which make the table again after a
- * transform), and sends the toolbar's buttons and its menu to the window
+ * transform) and the message shown once above the table, and sends the toolbar's buttons and its menu to the window
  * (pywebview's JS API, which only the window has; they show only there).
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
 import { AddedColumnsDialog } from "/static/added_columns_dialog.js";
 import { mountAssociationMenu } from "/static/association_menu.js";
+import { DuplicateDialog, noticeText } from "/static/duplicate_dialog.js";
 import { ExpressionDialog } from "/static/expression_dialog.js";
 import { mountTransformMenu } from "/static/transform_menu.js";
+import { mountTransformNotice } from "/static/transform_notice.js";
 
 // What each toolbar button calls on the window's API (ddviewer.desktop.window._Api).
 const ACTIONS = {
@@ -55,14 +57,37 @@ async function showAdded(columns) {
 
 const menu = mountTransformMenu(document.getElementById("transform"), [
   { name: "expression", text: "Add column by expression…", open: () => expressionDialog.open() },
+  { name: "duplicate", text: "Flag duplicates…", open: () => duplicateDialog.open() },
   "separator",
   { name: "added", text: "Added columns…", open: () => addedDialog.open() },
 ]);
+// The message shown once: the next transform, or a removal, clears it.
+const notice = mountTransformNotice(document.getElementById("notice"));
+
+// Turns the menu's items off while a transform runs, and clears the
+// message when one starts; returns nothing.
+function running(on) {
+  menu.setRunning(on);
+  if (on) notice.clear();
+}
+
 const expressionDialog = new ExpressionDialog({
   created: ({ columns }) => showAdded(columns),
-  running: (on) => menu.setRunning(on),
+  running,
 });
-const addedDialog = new AddedColumnsDialog({ changed: () => remount() });
+const duplicateDialog = new DuplicateDialog({
+  created: ({ columns, duplicated }) => {
+    notice.show(noticeText(columns[0], duplicated));
+    showAdded(columns);
+  },
+  running,
+});
+const addedDialog = new AddedColumnsDialog({
+  changed: () => {
+    notice.clear();
+    remount();
+  },
+});
 
 for (const button of document.querySelectorAll(".viewer-toolbar [data-action]")) {
   button.addEventListener("click", () => {

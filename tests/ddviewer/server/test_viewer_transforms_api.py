@@ -1,8 +1,8 @@
-"""Tests of the transforms' routes (Issue #558), with a broker that answers the tasks with the children's code in this process.
+"""Tests of the transforms' routes (Issue #558; the flags of duplicates, Issue #559), with a broker that answers the tasks with the children's code in this process.
 
 A test may hold the writing of a column until it lets it go, to send other
 requests meanwhile, and may put a transform in the server's list itself (a
-readable one: no transform of this Issue is).
+readable one, as a join's will be).
 """
 
 from __future__ import annotations
@@ -20,11 +20,17 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ddviewer.compute.tasks import answer
+from ddviewer.server import duplicates
 from ddviewer.server.api_table import TableAnswers, table_router
 from ddviewer.server.api_transforms import transforms_router
 from ddviewer.server.transforms import Transforms
-from ddviewer.shared.tasks import EXPRESSION_WRITE, TableTask
-from ddviewer.shared.transforms import Transform, partial_file, transform_file
+from ddviewer.shared.tasks import DUPLICATE_WRITE, EXPRESSION_WRITE, TableTask
+from ddviewer.shared.transforms import (
+    Transform,
+    partial_file,
+    transform_file,
+    work_folder,
+)
 
 #: Runs a request while the test sends others.
 THREADS = ThreadPoolExecutor(1)
@@ -44,11 +50,15 @@ class _InProcess:
 
     async def run(self, pool: str, task: dict, seq: int | None) -> dict:
         self.ops.append((pool, task["op"]))
-        if task["op"] == EXPRESSION_WRITE and self.hold:
-            # A child half way: its partial file is there.
+        if task["op"] in (EXPRESSION_WRITE, DUPLICATE_WRITE) and self.hold:
+            # A child half way: its partial file is there, and a flag of
+            # duplicates' working folder.
             partial = partial_file(task["path"])
             partial.parent.mkdir(parents=True, exist_ok=True)
             partial.write_bytes(b"half")
+            if task["op"] == DUPLICATE_WRITE:
+                (work_folder(task["path"]) / "duplicates").mkdir(parents=True)
+                (work_folder(task["path"]) / "duplicates" / "0.parquet").write_bytes(b"half")
             self.writing.set()
             while not self.release.is_set() and not self._cancelled.is_set():
                 await asyncio.sleep(0.01)
@@ -108,7 +118,7 @@ def _run(files: tuple[str, ...], cache: Path, test: Callable) -> object:
 
 
 def _no_files(cache: Path) -> bool:
-    """Return whether the transforms' folder holds no file."""
+    """Return whether the transforms' folder holds no file and no folder."""
     folder = cache / "transforms"
     return not folder.exists() or not any(folder.iterdir())
 
@@ -352,3 +362,145 @@ def test_a_column_another_transform_reads_is_removed_after_it(table: tuple[str, 
     assert columns == ["n", "x", "s", "j", "k"]
     assert (later, first) == (204, 204)
     assert after == ({"transforms": []}, ["n", "x", "s"])
+
+
+def test_a_flag_of_duplicates_is_made_listed_and_read(table: tuple[str, ...], tmp_path: Path) -> None:
+    """200 with its id and column; the list shows its columns and values; the table has it last; a blank name takes the next free one."""
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> None:
+        made = client.post("/api/transforms/duplicate", json={"columns": ["x"], "labels": None, "name": None})
+        assert (made.status_code, made.json()) == (200, {"id": 1, "columns": ["duplicated"]})
+        again = client.post("/api/transforms/duplicate", json={"columns": ["x", "n"], "labels": [" twice ", "once"], "name": "  "})
+        assert again.json() == {"id": 2, "columns": ["duplicated_2"]}
+        named = client.post("/api/transforms/duplicate", json={"columns": ["s"], "name": " d "})
+        assert named.json() == {"id": 3, "columns": [" d "]}
+        listed, columns = _state(client)
+        assert listed["transforms"][:2] == [
+            {"id": 1, "kind": "duplicate", "columns": ["duplicated"], "name": "duplicated", "subset": ["x"], "labels": ["duplicated", "unique"]},
+            {"id": 2, "kind": "duplicate", "columns": ["duplicated_2"], "name": "duplicated_2", "subset": ["x", "n"], "labels": ["twice", "once"]},
+        ]
+        assert columns == ["n", "x", "s", "duplicated", "duplicated_2", " d "]
+        read = (client.post("/api/table/read", json={"seq": 1, "rows": [3, 6], "columns": [3, 6]})).json()
+        # x is NaN in rows 0, 4 and 8 only, and NaN equals NaN.
+        assert read["cells"] == [["unique", "duplicated", "unique"], ["once", "once", "once"], ["unique"] * 3]
+        assert ("transform", DUPLICATE_WRITE) in broker.ops
+
+    _run(table, tmp_path / "cache", test)
+    assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet", "2.parquet", "3.parquet"]
+
+
+def test_the_columns_a_transform_may_read_leave_out_the_unreadable_ones(table: tuple[str, ...], tmp_path: Path) -> None:
+    """``GET /api/transforms/columns`` lists the files' columns and a readable transform's, in the table's order, without a column by expression or a flag of duplicates."""
+    cache = tmp_path / "cache"
+    joined_path = transform_file(cache, 1)
+    joined_path.parent.mkdir(parents=True)
+    pl.DataFrame({"j": list(range(12))}).write_parquet(joined_path)
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> dict:
+        transforms._list.append(Transform(1, "expression", {"name": "j", "expr": "-"}, ("j",), (), str(joined_path), readable=True))
+        transforms._last_id = 1
+        client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 1', "name": "m"})
+        client.post("/api/transforms/duplicate", json={"columns": ["j"]})
+        return client.get("/api/transforms/columns").json()
+
+    assert _run(table, cache, test) == {"columns": ["n", "x", "s", "j"]}
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"columns": []}, "Choose one column or more."),
+        ({"columns": ["n", "s", "n"]}, '"n" is chosen twice.'),
+        ({"columns": ["n", "q"]}, "Column not found: q"),
+        ({"columns": ["m"]}, '"m" is a column added by an expression or a flag of duplicates and cannot be read.'),
+        ({"columns": ["m", "q", "m"]}, '"m" is chosen twice.'),
+        ({"columns": ["m", "q"]}, "Column not found: q"),
+        ({"columns": ["duplicated"]}, '"duplicated" is a column added by an expression or a flag of duplicates and cannot be read.'),
+        ({"columns": ["x"], "labels": ["  ", "u"]}, "The values must not be empty."),
+        ({"columns": ["x"], "labels": [" a ", "a"]}, "The two values must differ."),
+        ({"columns": ["s", "n"]}, "The same flag of duplicates already exists: duplicated"),
+        ({"columns": ["x"], "name": "\0y"}, "This name cannot be a column name: \0y"),
+        ({"columns": ["x"], "name": "s"}, 'A column named "s" already exists.'),
+        ({"columns": ["x"], "name": "duplicated"}, 'A column named "duplicated" already exists.'),
+    ],
+    ids=["no column", "twice", "no such column", "expression", "twice before not found", "not found before unreadable", "flag", "empty value", "same values", "same flag", "NUL", "column of the file", "added name"],
+)
+def test_a_wrong_flag_of_duplicates_is_refused_leaving_the_table_as_it_was(
+    table: tuple[str, ...], tmp_path: Path, body: dict, message: str
+) -> None:
+    """400 with what is wrong; the list, the table and the transforms' files do not change."""
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 10', "name": "m"})
+        client.post("/api/transforms/duplicate", json={"columns": ["n", "s"]})
+        before = _state(client)
+        made = client.post("/api/transforms/duplicate", json=body)
+        return made.status_code, made.json(), before, _state(client)
+
+    status, answered, before, after = _run(table, tmp_path / "cache", test)
+    assert (status, answered) == (400, {"detail": message})
+    assert after == before
+    assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet", "2.parquet"]
+
+
+def test_a_flag_over_more_rows_than_the_limit_is_refused(table: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the limit at 11 rows, the table's 12 are refused before any task, and nothing changes; at 12 rows it is made."""
+    monkeypatch.setattr(duplicates, "MAX_ROWS", 11)
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        before = _state(client)
+        refused = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
+        after = _state(client)
+        monkeypatch.setattr(duplicates, "MAX_ROWS", 12)
+        made = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
+        return refused.status_code, refused.json(), before, after, made.status_code, broker.ops
+
+    status, answered, before, after, made, ops = _run(table, tmp_path / "cache", test)
+    assert (status, answered) == (400, {"detail": "A flag of duplicates takes at most 11 rows (12 rows)."})
+    assert after == before
+    assert ops.count(("transform", DUPLICATE_WRITE)) == 1
+    assert made == 200
+
+
+def test_a_flag_the_child_cannot_make_is_refused_leaving_no_file(
+    table: tuple[str, ...], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A full disk (the flagging raises) is 400 ``Could not make the flag of duplicates: <first paragraph>``; no transform, no file, no working folder."""
+
+    def full(*args: object, **kwargs: object) -> None:
+        raise OSError("No space left on device\n\nThe rest of the message.")
+
+    monkeypatch.setattr("ddviewer.compute.duplicates.plh.flag_duplicates_on_disk", full)
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        before = _state(client)
+        made = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
+        return made.status_code, made.json(), before, _state(client)
+
+    status, answered, before, after = _run(table, tmp_path / "cache", test)
+    assert (status, answered) == (400, {"detail": "Could not make the flag of duplicates: No space left on device"})
+    assert after == before
+    assert _no_files(tmp_path / "cache")
+
+
+def test_a_cancel_refuses_the_flag_and_leaves_no_file_and_no_working_folder(table: tuple[str, ...], tmp_path: Path) -> None:
+    """While the flag is written (its partial file and working folder there), another transform is 409 busy; a cancel makes it 409 ``cancelled`` and leaves nothing under ``transforms``."""
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        before = _state(client)
+        broker.hold = True
+        made = THREADS.submit(client.post, "/api/transforms/duplicate", json={"columns": ["n", "x"]})
+        assert broker.writing.wait(WAIT)
+        path = transform_file(tmp_path / "cache", 1)
+        assert partial_file(path).exists()
+        assert (work_folder(path) / "duplicates").is_dir()
+        busy = client.post("/api/transforms/duplicate", json={"columns": ["s"]})
+        cancel = client.post("/api/transforms/cancel")
+        refused = made.result(WAIT)
+        return busy, cancel, refused, before, _state(client)
+
+    busy, cancel, refused, before, after = _run(table, tmp_path / "cache", test)
+    assert (busy.status_code, busy.json()) == (409, {"detail": "Another transform is running."})
+    assert (cancel.status_code, refused.status_code, refused.json()) == (204, 409, {"detail": "cancelled"})
+    assert after == before
+    assert _no_files(tmp_path / "cache")

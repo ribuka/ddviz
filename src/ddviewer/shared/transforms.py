@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-Kind = Literal["expression"]
+Kind = Literal["expression", "duplicate"]
 #: The folder of the transforms' files under the process's cache folder.
 FOLDER = "transforms"
 
@@ -32,11 +32,13 @@ class Transform:
     ----------
     id : int
         Its number in the order made, from 1; never given again in the process.
-    kind : {"expression"}
+    kind : {"expression", "duplicate"}
         What it is.
     definition : dict
         What made it, as the page wrote it: ``{"name", "expr"}`` for a
-        column by expression.
+        column by expression; ``{"name", "subset", "labels"}`` for a flag
+        of duplicates (the columns chosen, and the values of the rows
+        duplicated and of the others).
     columns : tuple of str
         The columns it adds, in their order in its file.
     reads : tuple of str
@@ -45,7 +47,7 @@ class Transform:
         Absolute path of the Parquet file of its columns.
     readable : bool
         Whether other transforms may read its columns. A column by
-        expression is not.
+        expression and a flag of duplicates are not.
     """
 
     id: int
@@ -88,7 +90,8 @@ class Transform:
         -------
         dict
             ``{"id", "kind", "columns"}`` and the keys of its definition
-            (``name`` and ``expr`` for a column by expression).
+            (``name`` and ``expr`` for a column by expression; ``name``,
+            ``subset`` and ``labels`` for a flag of duplicates).
         """
         return {"id": self.id, "kind": self.kind, "columns": list(self.columns), **self.definition}
 
@@ -125,6 +128,24 @@ def partial_file(path: str | Path) -> Path:
         ``<path>.part``: a reader of the table never opens a file half written.
     """
     return Path(f"{path}.part")
+
+
+def work_folder(path: str | Path) -> Path:
+    """Return the working folder of the task that writes a transform's file at `path`.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The transform's file.
+
+    Returns
+    -------
+    pathlib.Path
+        ``<path>.work``: the task keeps its intermediate files there (a flag
+        of duplicates), and the UI server removes it once the task ended,
+        whether made, refused, failed or cancelled.
+    """
+    return Path(f"{path}.work")
 
 
 def cache_key(files: Sequence[str], transforms: Sequence[Transform]) -> str:

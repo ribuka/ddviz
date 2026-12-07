@@ -164,14 +164,14 @@ def _viewer_child(smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list
 def test_check_viewer_passes_on_the_tables_answers(
     smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The child gets the columns' task, the cells', a column by expression's and the cells' with it, without a splash screen and with a limit."""
+    """The child gets the columns' task, the cells', a column by expression's and the cells' with it, a flag of duplicates' and the cells' with it, without a splash screen and with a limit."""
     seen: list = []
     _viewer_child(smoke, monkeypatch, seen)
     smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-    assert [args for args, _ in seen] == [["ddviewer.exe", "--worker"]] * 4
+    assert [args for args, _ in seen] == [["ddviewer.exe", "--worker"]] * 6
     tasks = [json.loads(kwargs["input"]) for _, kwargs in seen]
-    assert [task["op"] for task in tasks] == ["info", "read", "expression-write", "read"]
-    assert [len(task.get("transforms", [])) for task in tasks] == [0, 0, 0, 1]
+    assert [task["op"] for task in tasks] == ["info", "read", "expression-write", "read", "duplicate-write", "read"]
+    assert [len(task.get("transforms", [])) for task in tasks] == [0, 0, 0, 1, 0, 1]
     assert all(kwargs["timeout"] == 120 for _, kwargs in seen)
     assert all(kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1" for _, kwargs in seen)
 
@@ -234,6 +234,23 @@ def test_check_viewer_fails_on_other_cells_of_the_column_by_expression(
 
     monkeypatch.setattr(smoke.subprocess, "run", run)
     with pytest.raises(RuntimeError, match="column by expression"):
+        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
+def test_check_viewer_fails_on_other_cells_of_the_flag_of_duplicates(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A flag of duplicates whose rows are not all duplicated (a child that swaps the two values) fails."""
+    from ddviewer.compute.tasks import answer
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        task = json.loads(kwargs["input"])
+        found = answer({**task, "labels": ["unique", "duplicated"]} if task["op"] == "duplicate-write" else task)
+        messages = [{"type": "ready"}, {"type": "done", "answer": found}]
+        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
+
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="flag of duplicates"):
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
 
 

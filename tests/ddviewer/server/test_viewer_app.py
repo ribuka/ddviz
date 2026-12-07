@@ -227,3 +227,22 @@ def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_
     assert not any((tmp_path / "cache" / "transforms").iterdir())
     assert _snapshot(hive_folder) == before
 
+
+
+def test_a_flag_of_duplicates_is_made_and_removed_by_the_children_leaving_the_opened_files_as_they_were(
+    serve: Callable, hive_folder: Path, tmp_path: Path
+) -> None:
+    """A child flags the duplicates with polars-helpers, the table reads the flag, removing it gives the files' columns back, and no file under the opened path changes (Issue #559)."""
+    before = _snapshot(hive_folder)
+    with serve(hive_folder) as client:
+        made = client.post("/api/transforms/duplicate", json={"columns": ["n"], "labels": ["d", "u"]}).json()
+        info = client.get("/api/table/info").json()
+        read = client.post("/api/table/read", json={"seq": 1, "rows": [0, 5], "columns": [0, 2]}).json()
+        assert client.delete(f"/api/transforms/{made['id']}").status_code == 204
+        after = client.get("/api/table/info").json()
+    assert made == {"id": 1, "columns": ["duplicated"]}
+    assert [c["name"] for c in info["columns"]] == ["n", "duplicated"]
+    assert read["cells"] == [["0", "1", "2", "3", "4"], ["u"] * 5]
+    assert [c["name"] for c in after["columns"]] == ["n"]
+    assert not any((tmp_path / "cache" / "transforms").iterdir())
+    assert _snapshot(hive_folder) == before

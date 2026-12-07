@@ -1,4 +1,4 @@
-"""The transforms of the Viewer's table: their list, making a column by expression, and removing one.
+"""The transforms of the Viewer's table: their list, making a column by expression or a flag of duplicates, and removing one.
 
 The UI server keeps the list for the life of the process, in the order made
 (`ddviewer.shared.transforms.Transform`); each table task carries it, so
@@ -11,26 +11,66 @@ refused with 409 `CANCELLED`; the page uses the answer of its latest check
 only.
 
 A transform reads the columns of the files and the columns of the readable
-transforms. A column by expression is not readable, so that a transform
-depends on another one step at most (as ddviz's flags by expression do not
-read the flag columns).
+transforms. A column by expression and a flag of duplicates are not
+readable, so that a transform depends on another one step at most (as
+ddviz's flags by expression do not read the flag columns). The checks of a
+flag of duplicates are in `ddviewer.server.duplicates`.
 """
 
 from __future__ import annotations
 
 import contextlib
+import shutil
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
+from ddviewer.server import duplicates
 from ddviewer.server.broker import TableBroker
-from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask
-from ddviewer.shared.transforms import Transform, partial_file, transform_file
+from ddviewer.shared.tasks import (
+    DuplicateWriteTask,
+    ExpressionCheckTask,
+    ExpressionWriteTask,
+)
+from ddviewer.shared.transforms import (
+    Kind,
+    Transform,
+    partial_file,
+    transform_file,
+    work_folder,
+)
 
 #: The refusal of a transform while another one is made.
 BUSY = "Another transform is running."
 #: The refusal of a transform or a check that was cancelled.
 CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a request checked makes (`Transforms._make`).
+
+    Parameters
+    ----------
+    kind : str
+        The transform's kind.
+    definition : dict
+        What made it, as the page wrote it.
+    columns : tuple of str
+        The columns it adds.
+    reads : tuple of str
+        The columns of the table it reads.
+    task : callable
+        Returns the task that writes its columns to a file (an absolute
+        path), as JSON.
+    """
+
+    kind: Kind
+    definition: dict
+    columns: tuple[str, ...]
+    reads: tuple[str, ...]
+    task: Callable[[str], dict]
 
 
 class TransformError(Exception):
@@ -139,6 +179,11 @@ class Transforms:
         unreadable = {c for t in self._list if not t.readable for c in t.columns}
         return taken, {c for c in taken if c not in unreadable}
 
+    async def readable_columns(self) -> list[str]:
+        """Return the columns a transform may read, in the table's order (``GET /api/transforms/columns``)."""
+        taken, readable = await self._columns()
+        return [c for c in taken if c in readable]
+
     async def _expression_problem(self, expr: str, name: str, *, making: bool) -> list[str]:
         """Check a column by expression and return the columns it reads.
 
@@ -227,12 +272,69 @@ class Transforms:
             return {"ok": False, "message": error.detail, "start": error.start, "end": error.end}
         return {"ok": True}
 
+    async def _make(self, plan: Callable[[], Awaitable[Plan]]) -> dict:
+        """Make a transform: check it, write its columns in a child of the ``transform`` pool, and add it to the list.
+
+        A cancel, or a child that fails, leaves no file, no working folder
+        and no transform.
+
+        Parameters
+        ----------
+        plan : callable
+            Checks the request (refusing it with `TransformError`) and
+            returns what to make.
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns"}``: the transform's id and its columns.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while another transform is made; as `plan` refuses;
+            400 with the child's refusal; 409 `CANCELLED` after a cancel;
+            500 when the child failed.
+        """
+        if self._making:
+            raise TransformError(409, BUSY)
+        self._making, self._cancelled = True, False
+        try:
+            made = await plan()
+            if self._cancelled:
+                raise TransformError(409, CANCELLED)
+            transform_id = self._last_id + 1
+            path = transform_file(self._cache_dir, transform_id)
+            try:
+                await self._run(made.task(str(path)))
+                # A cancel that came while the task was handed to the pool
+                # killed nothing: the column made is dropped.
+                if self._cancelled:
+                    raise TransformError(409, CANCELLED)
+            except TransformError:
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+                raise
+            finally:
+                # A cancel kills the child before its file is renamed, and
+                # before it removes its working folder.
+                with contextlib.suppress(OSError):
+                    partial_file(path).unlink(missing_ok=True)
+                shutil.rmtree(work_folder(path), ignore_errors=True)
+        finally:
+            self._making = False
+        self._last_id = transform_id
+        transform = Transform(transform_id, made.kind, made.definition, made.columns, made.reads, str(path))
+        self._list.append(transform)
+        self._changed()
+        return {"id": transform_id, "columns": list(made.columns)}
+
     async def create_expression(self, expr: str, name: str) -> dict:
         """Add a column by expression after the table's columns (``POST /api/transforms/expression``).
 
         The expression is checked again, then its values written over every
-        row in a child of the ``transform`` pool. A cancel, or an expression
-        that fails on a value, leaves no file and no transform.
+        row in a child of the ``transform`` pool (`_make`). A cancel, or an
+        expression that fails on a value, leaves no file and no transform.
 
         Returns
         -------
@@ -247,38 +349,85 @@ class Transforms:
             <polars' message>``; 409 `CANCELLED` after a cancel; 500 when
             the child failed.
         """
-        if self._making:
-            raise TransformError(409, BUSY)
-        self._making, self._cancelled = True, False
-        try:
+
+        async def plan() -> Plan:
             reads = await self._expression_problem(expr, name, making=True)
-            if self._cancelled:
-                raise TransformError(409, CANCELLED)
-            transform_id = self._last_id + 1
-            path = transform_file(self._cache_dir, transform_id)
-            try:
-                await self._run(ExpressionWriteTask(self._files, self.current(), expr, name, str(path)).to_dict())
-                # A cancel that came while the task was handed to the pool
-                # killed nothing: the column made is dropped.
-                if self._cancelled:
-                    raise TransformError(409, CANCELLED)
-            except TransformError:
-                with contextlib.suppress(OSError):
-                    path.unlink(missing_ok=True)
-                raise
-            finally:
-                # A cancel kills the child before its file is renamed.
-                with contextlib.suppress(OSError):
-                    partial_file(path).unlink(missing_ok=True)
-        finally:
-            self._making = False
-        self._last_id = transform_id
-        transform = Transform(
-            transform_id, "expression", {"name": name, "expr": expr}, (name,), tuple(reads), str(path)
+            current = self.current()
+            return Plan(
+                "expression",
+                {"name": name, "expr": expr},
+                (name,),
+                tuple(reads),
+                lambda path: ExpressionWriteTask(self._files, current, expr, name, path).to_dict(),
+            )
+
+        return await self._make(plan)
+
+    async def _duplicate_plan(self, columns: list[str], labels: list[str] | None, name: str | None) -> Plan:
+        """Check a flag of duplicates and return what it makes.
+
+        In turn: the columns, the values, another flag of the same
+        definition, the name, and the rows (`ddviewer.server.duplicates`).
+
+        Raises
+        ------
+        TransformError
+            400 with what is wrong.
+        """
+        taken, readable = await self._columns()
+        try:
+            subset = duplicates.check_columns(columns, taken, readable)
+            pair = duplicates.check_labels(labels)
+            duplicates.check_new(subset, pair, self._list)
+            named = duplicates.flag_name(name, taken)
+            problem = name_problem(named, taken)
+            if problem is not None:
+                raise ValueError(problem)
+            duplicates.check_rows((await self._info())["total_rows"])
+        except ValueError as error:
+            raise TransformError(400, str(error)) from error
+        current = self.current()
+        return Plan(
+            "duplicate",
+            {"name": named, "subset": list(subset), "labels": list(pair)},
+            (named,),
+            subset,
+            lambda path: DuplicateWriteTask(self._files, current, subset, pair, named, path).to_dict(),
         )
-        self._list.append(transform)
-        self._changed()
-        return {"id": transform_id, "columns": [name]}
+
+    async def create_duplicate(self, columns: list[str], labels: list[str] | None, name: str | None) -> dict:
+        """Add a flag of duplicates after the table's columns (``POST /api/transforms/duplicate``).
+
+        Its values are written over every row in a child of the
+        ``transform`` pool (`_make`), which keeps its intermediate files in
+        the file's working folder. A cancel, or a flag that cannot be made,
+        leaves no file, no working folder and no transform.
+
+        Parameters
+        ----------
+        columns : list of str
+            The columns chosen.
+        labels : list of str or None
+            The values of the rows duplicated and of the others, as sent;
+            None for ``duplicated`` and ``unique``.
+        name : str or None
+            The column's name, as sent; None or blank for the first free
+            one of ``duplicated``, ``duplicated_2``, ...
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns": [<name>]}``.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while another transform is made; 400 as
+            `_duplicate_plan` tells, or ``Could not make the flag of
+            duplicates: <the message>``; 409 `CANCELLED` after a cancel;
+            500 when the child failed.
+        """
+        return await self._make(lambda: self._duplicate_plan(columns, labels, name))
 
     async def cancel(self) -> None:
         """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.

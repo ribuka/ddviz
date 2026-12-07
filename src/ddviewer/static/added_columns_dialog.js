@@ -13,6 +13,10 @@ const NONE = "No columns added.";
 // it from its listing (`GET /api/transforms`).
 export const KINDS = {
   expression: { label: "Expression", text: (transform) => transform.expr },
+  duplicate: {
+    label: "Duplicates",
+    text: (transform) => `${transform.subset.join(", ")} (${transform.labels.join(" / ")})`,
+  },
 };
 
 // Returns a new element of `tag` with `attributes` and `text`.

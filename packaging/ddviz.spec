@@ -58,6 +58,8 @@ viewer = Analysis(
     hiddenimports=[
         "ddviewer.workers.worker",
         "ddviewer.compute.tasks",
+        "ddviewer.compute.duplicates",
+        "polars_helpers",
         "awesome_datatable_large.reader",
     ],
 )

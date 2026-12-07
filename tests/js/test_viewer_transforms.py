@@ -1,4 +1,4 @@
-"""JS: the Viewer's Transform menu and the dialogs of a column by expression and of the added columns (Issue #558): older checks dropped, the keys, the dialog while a column is made, Abort, and Remove."""
+"""JS: the Viewer's Transform menu and the dialogs of a column by expression and of the added columns (Issue #558): older checks dropped, the keys, the dialog while a column is made, Abort, and Remove; the dialog of a flag of duplicates, its column fields and the message shown once (Issue #559)."""
 
 from __future__ import annotations
 
@@ -240,3 +240,200 @@ def test_the_added_columns_are_listed_and_removed(viewer_js_page: Page) -> None:
     _answer(page, 3, 200, {"transforms": []})
     expect(page.locator(".viewer-added-none")).to_have_text("No columns added.")
     assert page.evaluate("() => window.__changed") == 1
+
+
+# --- the flag of duplicates (Issue #559)
+
+#: The columns a transform may read, as ``GET /api/transforms/columns`` answers.
+READABLE = {"columns": ["price", "Prize", "quantity", "lot"]}
+
+
+@pytest.fixture
+def duplicates(viewer_js_page: Page) -> Page:
+    """Open the dialog of a flag of duplicates with the columns of `READABLE`, its `created` and `running` calls noted in `window.__created` and `window.__running`."""
+    page = viewer_js_page
+    page.evaluate(STUB)
+    page.evaluate(
+        """async () => {
+          const { DuplicateDialog } = await import("/static/duplicate_dialog.js");
+          window.__created = [];
+          window.__running = [];
+          window.__dialog = new DuplicateDialog({
+            created: (made) => window.__created.push(made),
+            running: (on) => window.__running.push(on),
+          });
+          window.__dialog.open();
+        }"""
+    )
+    assert _requests(page, 1)[0]["url"] == "/api/transforms/columns"
+    _answer(page, 0, 200, READABLE)
+    return page
+
+
+def _pick(page: Page, row: int, text: str, column: str) -> None:
+    """Type `text` in the column field of `row` (from 0) and click `column` in its list."""
+    field = page.locator("[data-field='column']").nth(row)
+    field.fill(text)
+    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
+    expect(field).to_have_value(column)
+
+
+def test_the_columns_offered_hold_the_text_typed_and_are_100_at_most(viewer_js_page: Page) -> None:
+    """Case is ignored, the table's order kept, and of 100,000 columns the first 100 that match are offered."""
+    found = viewer_js_page.evaluate(
+        """async () => {
+          const { matchingColumns, MAX_SUGGESTIONS } = await import("/static/column_field.js");
+          const many = Array.from({ length: 100000 }, (_, i) => `c${i}`);
+          return [
+            matchingColumns(["price", "Prize", "quantity"], "PRI"),
+            matchingColumns(many, "").length,
+            matchingColumns(many, "9").slice(0, 3),
+            matchingColumns(many, "9").length,
+            MAX_SUGGESTIONS,
+          ];
+        }"""
+    )
+    assert found == [["price", "Prize"], 100, ["c9", "c19", "c29"], 100, 100]
+
+
+def test_a_column_is_picked_from_the_list_and_create_turns_on(duplicates: Page) -> None:
+    """Typing offers the columns that hold the text; Create is on once every row has a column picked; a column not offered (not readable) is not one."""
+    page = duplicates
+    create = page.get_by_role("button", name="Create")
+    expect(create).to_be_disabled()
+    field = page.locator("[data-field='column']")
+    field.fill("pri")
+    options = page.locator(".viewer-column-list:not([hidden]) [role='option']")
+    expect(options).to_have_text(["price", "Prize"])
+    field.fill("m")
+    expect(create).to_be_disabled()
+    _pick(page, 0, "pri", "Prize")
+    expect(create).to_be_enabled()
+    field.fill("added")
+    expect(options).to_have_count(0)
+    expect(create).to_be_disabled()
+
+
+def test_rows_are_added_and_removed_and_a_column_twice_keeps_create_off(duplicates: Page) -> None:
+    """``+ Add column`` adds a row; × is off with one row; the same column twice keeps Create off; removing a row puts it back on."""
+    page = duplicates
+    remove = page.get_by_role("button", name="Remove column")
+    expect(remove).to_be_disabled()
+    _pick(page, 0, "lot", "lot")
+    page.get_by_role("button", name="+ Add column").click()
+    expect(page.locator("[data-field='column']").nth(1)).to_be_focused()
+    expect(remove).to_have_count(2)
+    expect(remove.first).to_be_enabled()
+    create = page.get_by_role("button", name="Create")
+    expect(create).to_be_disabled()
+    _pick(page, 1, "LO", "lot")
+    expect(create).to_be_disabled()
+    _pick(page, 1, "quan", "quantity")
+    expect(create).to_be_enabled()
+    remove.first.click()
+    expect(page.locator("[data-field='column']")).to_have_count(1)
+    expect(page.locator("[data-field='column']")).to_have_value("quantity")
+    expect(remove).to_be_disabled()
+    expect(create).to_be_enabled()
+
+
+@pytest.mark.parametrize(
+    ("duplicated", "unique"), [("", "unique"), ("   ", "unique"), ("same", " same ")], ids=["empty", "blank", "alike"]
+)
+def test_empty_or_alike_values_keep_create_off(duplicates: Page, duplicated: str, unique: str) -> None:
+    """A value empty or white space only, or two values alike but for their ends' white space, keep Create off."""
+    page = duplicates
+    _pick(page, 0, "lot", "lot")
+    page.locator("[data-field='duplicated']").fill(duplicated)
+    page.locator("[data-field='unique']").fill(unique)
+    expect(page.get_by_role("button", name="Create")).to_be_disabled()
+
+
+def test_enter_creates_unless_a_list_is_open_and_escape_closes_the_list_first(duplicates: Page) -> None:
+    """With a list open, Enter picks and Escape closes the list (the dialog stays); then Enter sends Create, and Escape closes the dialog."""
+    page = duplicates
+    field = page.locator("[data-field='column']")
+    field.fill("lo")
+    expect(page.locator(".viewer-column-list:not([hidden])")).to_have_count(1)
+    field.press("Escape")
+    expect(page.locator(".viewer-column-list:not([hidden])")).to_have_count(0)
+    expect(page.locator(".viewer-duplicate-dialog")).to_be_visible()
+    field.press("ArrowDown")
+    field.press("Enter")
+    expect(field).to_have_value("lot")
+    assert len(page.evaluate("() => window.__requests")) == 1
+    page.locator("[data-field='name']").fill(" twice ")
+    page.locator("[data-field='name']").press("Enter")
+    sent = _requests(page, 2)[1]
+    assert (sent["url"], sent["body"]) == (
+        "/api/transforms/duplicate",
+        {"columns": ["lot"], "labels": ["duplicated", "unique"], "name": " twice "},
+    )
+    _answer(page, 1, 409, {"detail": "cancelled"})
+    expect(page.locator(".viewer-transform-problem")).to_have_text("Cancelled.")
+    page.keyboard.press("Escape")
+    expect(page.locator(".viewer-duplicate-dialog")).to_be_hidden()
+
+
+def test_while_creating_escape_stays_abort_cancels_and_a_refusal_keeps_create_off(duplicates: Page) -> None:
+    """The fields are off and Abort sends the cancel; a 400 tells its detail and keeps Create off until a field changes; a 200 closes it and gives the flag with its value of the rows duplicated."""
+    page = duplicates
+    _pick(page, 0, "price", "price")
+    page.locator("[data-field='duplicated']").fill(" again ")
+    create = page.get_by_role("button", name="Create")
+    create.click()
+    _requests(page, 2)
+    for field in ("[data-field='column']", "[data-field='duplicated']", "[data-field='name']"):
+        expect(page.locator(field)).to_be_disabled()
+    expect(page.get_by_role("button", name="+ Add column")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator(".viewer-duplicate-dialog")).to_be_visible()
+    page.get_by_role("button", name="Abort").click()
+    assert _requests(page, 3)[2]["url"] == "/api/transforms/cancel"
+    _answer(page, 2, 204, None)
+    _answer(page, 1, 400, {"detail": "The same flag of duplicates already exists: duplicated"})
+    expect(page.locator(".viewer-transform-problem")).to_have_text("The same flag of duplicates already exists: duplicated")
+    expect(create).to_be_disabled()
+    page.locator("[data-field='unique']").fill("once")
+    expect(create).to_be_enabled()
+    create.click()
+    _answer(page, len(_requests(page, 4)) - 1, 200, {"id": 2, "columns": ["duplicated_2"]})
+    expect(page.locator(".viewer-duplicate-dialog")).to_be_hidden()
+    assert page.evaluate("() => window.__created") == [{"id": 2, "columns": ["duplicated_2"], "duplicated": "again"}]
+    assert page.evaluate("() => window.__running") == [True, False, True, False]
+
+
+def test_the_message_shows_once_and_its_button_closes_it(viewer_js_page: Page) -> None:
+    """Hidden until shown; the text of a flag tells how to filter it; × hides it."""
+    page = viewer_js_page
+    page.evaluate(
+        """async () => {
+          const { mountTransformNotice } = await import("/static/transform_notice.js");
+          const { noticeText } = await import("/static/duplicate_dialog.js");
+          const container = document.createElement("div");
+          container.id = "notice";
+          document.body.append(container);
+          window.__notice = mountTransformNotice(container);
+          window.__text = noticeText("duplicated", "again");
+        }"""
+    )
+    notice = page.locator("#notice")
+    expect(notice).to_be_hidden()
+    page.evaluate("() => window.__notice.show(window.__text)")
+    expect(notice).to_have_text('To see only the duplicated rows, filter "duplicated" by "again" in its column menu.×')
+    page.get_by_role("button", name="Close").click()
+    expect(notice).to_be_hidden()
+
+
+def test_a_flag_of_duplicates_is_listed_with_its_columns_and_values(viewer_js_page: Page) -> None:
+    """Its kind is ``Duplicates`` and its text the columns chosen and the two values."""
+    page = viewer_js_page
+    text = page.evaluate(
+        """async () => {
+          const { transformRow } = await import("/static/added_columns_dialog.js");
+          const row = transformRow({ id: 1, kind: "duplicate", columns: ["duplicated"], name: "duplicated",
+            subset: ["n", "s"], labels: ["duplicated", "unique"] });
+          return [row.querySelector(".viewer-added-kind").textContent, row.querySelector(".viewer-added-text").textContent];
+        }"""
+    )
+    assert text == ["Duplicates", "n, s (duplicated / unique)"]

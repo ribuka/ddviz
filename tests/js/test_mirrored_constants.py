@@ -2,7 +2,8 @@
 
 Each case imports one module and returns one constant (or the part of it the
 Python value mirrors); a change on one side only fails the case named
-`<file>:<name>` after the JS constant.
+`<file>:<name>` after the JS constant. The Viewer's modules are checked on
+the Viewer's page (`VIEWER_PAIRS`).
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page
 
+from ddviewer.server import duplicates as viewer_duplicates
 from ddviz.compute import boxes, joinsummary, levelindex
 from ddviz.server import encoding, figure, plotoptions
 from ddviz.server import flags as server_flags
@@ -108,12 +110,22 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "names.js:MISSING_COLOR": ("names.js", "m.MISSING_COLOR", missing.MISSING_COLOR),
 }
 
+# The same for the Viewer's modules, under its `/static/`.
+VIEWER_PAIRS: dict[str, tuple[str, str, Value]] = {
+    "duplicate_dialog.js:DEFAULT_LABELS": (
+        "duplicate_dialog.js",
+        "m.DEFAULT_LABELS",
+        list(viewer_duplicates.DUPLICATE_LABELS),
+    ),
+    "duplicate_dialog.js:DEFAULT_NAME": ("duplicate_dialog.js", "m.DEFAULT_NAME", viewer_duplicates.DUPLICATE_NAME),
+}
 
-def _js_value(page: Page, file: str, expression: str) -> Value:
-    """Return `expression` over the module `/static/js/<file>`."""
+
+def _js_value(page: Page, path: str, expression: str) -> Value:
+    """Return `expression` over the module at `path`."""
     return page.evaluate(
         f"""async () => {{
-          const m = await import("/static/js/{file}");
+          const m = await import("{path}");
           return {expression};
         }}"""
     )
@@ -126,4 +138,14 @@ def test_the_js_constant_holds_the_python_value(
     js_page: Page, file: str, expression: str, expected: Value
 ) -> None:
     """The JS constant (or the part of it Python's value mirrors) equals Python's value."""
-    assert _js_value(js_page, file, expression) == expected
+    assert _js_value(js_page, f"/static/js/{file}", expression) == expected
+
+
+@pytest.mark.parametrize(
+    ("file", "expression", "expected"), VIEWER_PAIRS.values(), ids=VIEWER_PAIRS.keys()
+)
+def test_the_viewer_s_js_constant_holds_the_python_value(
+    viewer_js_page: Page, file: str, expression: str, expected: Value
+) -> None:
+    """The Viewer's JS constant equals Python's value."""
+    assert _js_value(viewer_js_page, f"/static/{file}", expression) == expected

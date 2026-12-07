@@ -3,7 +3,7 @@
 Parquet の軽い Viewer（`ddviewer`）に固有の決定とその理由、確かめたことを書く。ddviz と共有するパッケージの構成と名前は [ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」にある。
 
 - 計画は #532 で追跡する。各項目の「5-1」などは #532 の計画の項目の番号で、その項目で実装する。
-- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。5-4（Issue #553）で、メニューから `.parquet` を `ddviewer.exe` に関連付けられるようにした（下の「.parquet との関連付け」）。5-5 の 1 つ目（Issue #558）で、加工の土台と式の列を足した（下の「加工」）。重複の抽出・join・結果の保存は 5-5 の残り（#559・#560・#561）。
+- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。5-4（Issue #553）で、メニューから `.parquet` を `ddviewer.exe` に関連付けられるようにした（下の「.parquet との関連付け」）。5-5 の 1 つ目（Issue #558）で、加工の土台と式の列を足し（下の「加工」）、2 つ目（Issue #559）で重複のフラグを足した（下の「重複のフラグ」）。join・結果の保存は 5-5 の残り（#560・#561）。
 - 「ユーザー判断」はユーザーが決めたこと、「決定」はそれに沿って開発の中で決めたこと。
 - ddviz の仕組みの名前（「子の起動」「認証」など）は [ddviz 仕様](spec.md) の同じ名前の項目を指す。
 
@@ -98,7 +98,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 確かめたこと（2026-12-07、Windows 11 Pro 10.0.26200）：9000 万行のファイルの文字列の列の並べ替え（そのままなら約 2.0 秒で 200）を読み出し、0.4 秒後に窓の終了処理（`_App.stop`）を呼んだ。終了は 1.17 秒で返り、読み出しは 500（取り消し）、子のプロセスもプロセスのキャッシュのフォルダも残らなかった。
 - 子への受け渡しは `ddviewer.server.broker.TableBroker`。ddviz の `TaskBroker` は移さない。
   - 理由：ddviz の `TaskBroker` は 6 つのプール・進捗のイベント・重い処理の枠を持ち、Viewer に要らない。
-- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。タスクは `ddviewer.compute.tasks.answer` が `op` で振り分ける（表の `info`・`read`・`stats` と、式の列の `expression-check`・`expression-write`。2026-12-07。Issue #558。入口は `ddviewer.shared` を import できない：`tests/test_layers.py`）。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。
+- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。タスクは `ddviewer.compute.tasks.answer` が `op` で振り分ける（表の `info`・`read`・`stats` と、式の列の `expression-check`・`expression-write`、重複のフラグの `duplicate-write`（Issue #559）。2026-12-07。Issue #558。入口は `ddviewer.shared` を import できない：`tests/test_layers.py`）。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。
   - 理由：答えは 1 つの JSON で、ddviz のように結果のファイルを書いて読む手間が要らない。
 - 子は、開くパスの Parquet ファイルの一覧（`ddcommon.shared.inputs` で求めた絶対パス。UI のサーバーが起動時に 1 回求めてタスクに入れる）を `LargeTableReader` に渡して答える。子はタスクごとに新しく起動するので、読み手もタスクごとに作る（スキーマと行数をファイルのメタデータから読み直す）。並べ替えとフィルタのキャッシュはプロセスのフォルダ（下の「キャッシュの置き場所」）に残り、後のタスクが使う。
 - ddviz の「同時利用の制限」と「重い処理の枠」は使わない（下の「子プロセスとメモリ」）。
@@ -124,18 +124,20 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `desktop/association.py` | `.parquet` の関連付け（HKCU）：書く値、外すもの、メニューの状態、レジストリの取り決め（`Registry`）と `winreg` の実装（`WinRegistry`）、エクスプローラーへの知らせ（Issue #553） |
 | `server/app.py` | `create_app`：トークン（Cookie の名前）、ページ、静的ファイル、子の Job（メモリの上限）、終了時に子を止める |
 | `server/api_table.py` | 表の 4 つの経路（`TableAnswers`。表の列を持ち、加工が変わったら捨てる） |
-| `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558） |
-| `server/transforms.py` | 加工の一覧、1 度に 1 つ、式の列の検査と作成、外すときの依存（`Transforms`。Issue #558） |
+| `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558。重複のフラグと加工が読める列の経路は Issue #559） |
+| `server/transforms.py` | 加工の一覧、1 度に 1 つ、加工を作る流れ（`_make`。検査、子での書き出し、取り消しと後始末）、式の列と重複のフラグの作成、外すときの依存（`Transforms`。Issue #558・#559） |
+| `server/duplicates.py` | 重複のフラグの検査（列、値の文字、同じ定義、行数の上限）と既定の名前・値の文字（Issue #559） |
 | `server/broker.py` | 3 つのプールへの受け渡しと、`seq` での取り消しとプールの取り消し（`TableBroker`） |
 | `server/page.py` | ページ（開いているパス、窓のときの印とタイトル） |
 | `shared/dataset.py` | 開くパスが開けるか、Parquet ファイルの一覧、名前 |
-| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`） |
-| `shared/transforms.py` | 加工の 1 件の形（`Transform`）、足した列のファイルの名前、`cache_key`（Issue #558） |
+| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`、重複のフラグの `DuplicateWriteTask`（Issue #559）） |
+| `shared/transforms.py` | 加工の 1 件の形（`Transform`）、足した列のファイルとその作業フォルダ（`work_folder`。Issue #559）の名前、`cache_key`（Issue #558） |
 | `compute/tasks.py` | 子のタスクを `op` で振り分ける（子の入口が `ddviewer.shared` を import できないため。Issue #558） |
 | `compute/table.py` | `LargeTableReader` で表のタスクに答える（加工があれば加工した表で） |
 | `compute/transforms.py` | 加工した表の LazyFrame（`table_frame`）、式の列の型の検査と書き出し（Issue #558） |
+| `compute/duplicates.py` | 重複のフラグの書き出し（`polars_helpers.flag_duplicates_on_disk`。Issue #559） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559） |
 
 ## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
 
@@ -149,7 +151,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ### 加工の一覧（2026-12-07 決定。Issue #558）
 
-- 加工は、UI のサーバーがプロセスの間だけメモリに持つ、作った順の一覧（`ddviewer.server.transforms.Transforms`）。1 件（`ddviewer.shared.transforms.Transform`）は、識別子（作った順の整数。1 から。作れなかった加工は番号を使わず、外した加工の番号はもう使わない）、種類（`"expression"`）、定義（式の列なら `{"name", "expr"}`）、足した列の名前、読む列、足した列のファイル、ほかの加工から読めるか（`readable`）を持つ。
+- 加工は、UI のサーバーがプロセスの間だけメモリに持つ、作った順の一覧（`ddviewer.server.transforms.Transforms`）。1 件（`ddviewer.shared.transforms.Transform`）は、識別子（作った順の整数。1 から。作れなかった加工は番号を使わず、外した加工の番号はもう使わない）、種類（`"expression"`、`"duplicate"`（Issue #559））、定義（式の列なら `{"name", "expr"}`、重複のフラグなら `{"name", "subset", "labels"}`）、足した列の名前、読む列、足した列のファイル、ほかの加工から読めるか（`readable`）を持つ。
   - 窓を閉じると消える。同じファイルを開き直しても加工は戻らない。描画設定のような保存のファイルは作らない。
   - 理由：1 プロセス = 1 データセットで、残すと保存のファイルの形と作り直しの規則が増える。
 - 足した列の作り方：加工を作るとき、子が足した列の値を全行について求め、プロセスのキャッシュのフォルダ（`cache\<プロセス ID>\`。下の「キャッシュの置き場所」）の下の `transforms\<識別子>.parquet` に書く。行は元の表と同じ行数・同じ順（polars の `sink_parquet` の既定の `maintain_order=True`）。`<識別子>.parquet.part` に書いてから改名する（書きかけのファイルを読まない）。
@@ -176,7 +178,8 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 外す：`DELETE /api/transforms/{id}`。その加工を一覧から外し、足した列のファイルを消す（消せなければ飛ばす。窓を閉じるときのフォルダの掃除で消える）。204。
   - ほかの加工が、その加工の足した列を読んでいれば 409 `{"detail": "\"<他の加工の列>\" reads \"<この加工の列>\". Remove it first."}`。
   - 無い識別子は 404 `{"detail": "Transform <id> was not found."}`。
-- 加工が読める列：元の表の列と、`readable` な加工の足した列（Issue #558 には無い。join（#560）の足した列が当たる）。式の列は `readable` でない。
+- 加工が読める列：元の表の列と、`readable` な加工の足した列（Issue #558 には無い。join（#560）の足した列が当たる）。式の列と重複のフラグ（Issue #559）は `readable` でない。
+  - `GET /api/transforms/columns`：`{"columns": [加工が読める列]}`（表の列の順）。重複のフラグのダイアログが候補に使う（2026-12-07 決定。Issue #559。join のダイアログも使える）。
   - 理由：ddviz の式のフラグがフラグ列を読めないのと同じく、加工どうしの依存を 1 段に留め、外す順の制約を小さくする。
   - 足した列は、ファイルの一覧ではなく加工の一覧から作った LazyFrame（`table_frame`）から読む（join の足した列を読めるようにする）。
 
@@ -198,7 +201,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ### 画面（2026-12-07 決定。Issue #558）
 
 - 表の画面のツールバーの `Open in ddviz` の右に `Transform` のボタン（押すとメニュー。`static/transform_menu.js`）を置く。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
-- メニューの項目：`Add column by expression…`、区切り線、`Added columns…`。後の Issue が `Flag duplicates…`・`Join…`・`Save as…` を足す（`mountTransformMenu(container, items)` の `items` に `{name, text, open}` を足す）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
+- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、区切り線、`Added columns…`。後の Issue が `Join…`・`Save as…` を足す（`mountTransformMenu(container, items)` の `items` に `{name, text, open}` を足す）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
 - `Add column by expression…` のダイアログ（modal。`static/expression_dialog.js`）：上から `Name` の欄、式の欄（`<textarea>`、等幅、6 行、`wrap="off"`、`spellcheck="false"`、例を `placeholder` に）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。
   - 打つたびに（300ms 待ってから）`POST /api/transforms/expression/check` を送り、`ok: false` なら誤りの欄に文を出す。`ok: true` のときだけ `Create` を有効にする。打つとすぐ `Create` を無効にする。古い答えは捨てる。
   - 誤りの位置（2026-12-07 ユーザー判断。Issue #558）：答えが来たときには式の欄の範囲を選ばない。位置のある誤りの文をクリックしたときだけ、式の欄のその範囲を選ぶ（ddviz の式のフラグのダイアログと同じ。PR #406 のレビュー）。
@@ -208,14 +211,60 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 成功したら閉じ、表と列の索引を作り直し（`destroy` してから `mountLargeTable`・`mountColumnIndex`）、表の情報が届いたら足した列へ `scrollToColumn(<位置>, { highlight: true })` で移る。並べ替え・フィルタ・スクロールの位置は初期に戻る。
     - 理由：部品に、並べ替えとフィルタを外から入れる API が無い。
   - 断られたら開いたまま、誤りの欄に `detail` を出す（`Create` は打ち直すまで無効）。
-- `Added columns…` のダイアログ（`static/added_columns_dialog.js`）：加工の一覧を作った順に 1 行ずつ（足した列の名前と種類 `Expression`、式）、行ごとに `Remove`。外したら一覧を読み直し、表と列の索引を作り直す。409・404 の文は誤りの欄に出す。加工が無ければ `No columns added.` と出す。種類ごとの見せ方は `KINDS` の表（後の Issue が種類を足す）。
+- `Added columns…` のダイアログ（`static/added_columns_dialog.js`）：加工の一覧を作った順に 1 行ずつ（足した列の名前と種類 `Expression`、式）、行ごとに `Remove`。外したら一覧を読み直し、表と列の索引を作り直す。409・404 の文は誤りの欄に出す。加工が無ければ `No columns added.` と出す。種類ごとの見せ方は `KINDS` の表（後の Issue が種類を足す）。重複のフラグは種類 `Duplicates`、説明は `<選んだ列（, で区切る）> (<重複の値> / <一意の値>)`（Issue #559）。
 - 加工が走っている間（どのダイアログからでも）、メニューの加工の項目を無効にする（`setRunning`）。
+- 表の上の 1 度だけの案内（2026-12-07 決定。Issue #559）：ツールバーと表の間の 1 行（`#notice`。`static/transform_notice.js` の `mountTransformNotice(container)` が `{show(text), clear()}` を返す）。文と閉じるボタン `×`（`Close`）。次の加工を作り始めたとき（どのダイアログからでも）、加工を外したとき、`×` で消える。今は重複のフラグだけが出す（下の「重複のフラグ」）。join・保存（#560・#561）も同じ部品を使う。
+  - 外したときも消す理由：外した列の絞り方を案内し続けないため。
 - 列の索引に、足した列の印は付けない（部品に印の API が無い）。「ddviz で開く」には加工を渡さない（今と同じく開いたパスだけを渡す）。
+
+### 重複のフラグ（2026-12-07 決定。Issue #559。5-5 の 2）
+
+選んだ列の組（1 列以上）について、表全体に同じ値の組の行が別にあるかを「重複 / 一意」の列として足す。表のフィルタでその列を絞ると重複の行だけを見られる。行の数と順は変えない（[ddviz 仕様](spec.md) の「重複のフラグ」と同じ形。重複の行だけの表示は、部品にフィルタを外から入れる API が無いので作らない）。
+
+- 値：選んだ列の組の値が表の別の行と同じなら重複の値の文字、ほかは一意の値の文字。既定は `duplicated`・`unique`。同じ値の組の行はすべて重複（最初の行も。polars の `is_duplicated` と同じ）。null の値は作らない。列の型は String。
+  - 比べる範囲は元の表（開いたパスのすべての Parquet ファイルをつないだもの）と、加工が読める足した列の全行。表のフィルタ・並べ替えには関係しない。
+  - null・NaN・`-0.0` は `polars_helpers.flag_duplicates_on_disk` の比べ方のまま（null は値の 1 つ、NaN は NaN と等しい、`0.0` と `-0.0` は等しい）。
+  - 理由：ddviz の重複のフラグと同じ値・比べ方で、2 つのアプリで同じ列の組が同じ結果になる。
+- 選べる列：加工が読める列（上の「transform のプールと 1 度に 1 つ」）。1 列以上、同じ列は 1 回まで、上限なし。式の列・重複のフラグは選べない。
+- 値の文字：前後の空白を除いて持つ（ddviz の `check_labels` と同じ）。空なら `The values must not be empty.`、2 つが同じなら `The two values must differ.`。`labels` が null なら既定。
+- 同じ定義：列の集合（順を問わない）と値の文字 2 つが同じ重複のフラグがあれば `The same flag of duplicates already exists: <列名>`。
+- 名前：`name` が null か空白だけなら、`duplicated` が空いていればそれ、無ければ `duplicated_2`、`duplicated_3` …の最初の空き（表のすべての列の名前と比べる。大文字小文字を区別。`ddcommon.shared.names.free_name`。ddviz から移した：[ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」の「後で移したもの」）。書いた名前は前後の空白も残してそのまま。名前の検査は式の列と同じ文（NUL で始まる、既にある名前）。
+- 行数の上限：表の全行数が 4,294,967,295（`2**32 - 1`。`ddviewer.server.duplicates.MAX_ROWS`）を超えたら、子に渡す前に `A flag of duplicates takes at most 4,294,967,295 rows (<全行数> rows).` で断る（ddviz と同じ。Viewer の polars は 32 ビットの行番号の runtime で、超えると polars の中で panic することがある）。
+- 子のタスク（`DuplicateWriteTask`、`op` は `duplicate-write`。`ddviewer.compute.duplicates.write_duplicate_flag`）：
+  - 選んだ列を、加工した表の LazyFrame（`table_frame`。元のファイルと加工の足した列のファイル）から選んで読む。
+    - 理由：join（#560）の行の順の結合は足した列のファイルを持たないことがあるので、元のファイルや足した列のファイルを直に読まず、表と同じ LazyFrame から読む（まとめ役の指示。Issue #559）。
+  - `polars_helpers.flag_duplicates_on_disk(frame, subset=<選んだ列>, name=<選んだ列のどれとも違う内部の名前>, directory=<作業フォルダ>/duplicates, delete_on_exit=False)` の印を `pl.when(印).then(重複の値).otherwise(一意の値)` にして、足した列のファイルに streaming（`sink_parquet(..., engine="streaming")`）で書く。`.part` に書いてから改名するのは式の列と同じ。
+  - 作業フォルダ：足した列のファイルの横の `transforms\<識別子>.parquet.work\`（`ddviewer.shared.transforms.work_folder`。プロセスのキャッシュのフォルダの下。OS の一時フォルダと polars-helpers の既定の場所は使わない）。子は書き終えても失敗しても消す。UI のサーバーも、タスクが終わったら（作れた、断った、取り消した、子が落ちた）消す。ディスクの空きは先に調べない（キャッシュのドライブに、選んだ列の大きさの 3 倍程度の空きが要る。ddviz の計測）。
+    - 理由：プールがタスクごとに作るフォルダ（`tasks\transform\<n>\`）は、取り消しでは消えるが、子が落ちたとき（メモリの上限など）は残る。サーバーが名前を決めて渡せば、どの終わり方でもサーバーが消せる。
+  - 失敗（ハッシュできない型、ディスクの空きが無いなど）は `Could not make the flag of duplicates: <例外の文の最初の段落>`。
+- 経路：`POST /api/transforms/duplicate`、本文 `{"columns": [str, ...], "labels": [str, str] | null, "name": str | null}`（`labels`・`name` は省ける）。成功は 200 `{"id", "columns": [<名前>]}`。400 は検査の順に、`Choose one column or more.`・`"<列>" is chosen twice.`・`Column not found: <列>`・`"<列>" is a column added by an expression or a flag of duplicates and cannot be read.`・値の文字・同じ定義・名前・行数の上限、子の失敗。409 は式の列と同じ（ほかの加工が走っている、取り消した）。断ったときは加工の一覧も表の列も変わらず、`transforms\` の下にファイルも作業フォルダも残らない。
+- 画面：
+  - `Transform` のメニューの `Add column by expression…` の下に `Flag duplicates…`。
+  - ダイアログ（modal。`static/duplicate_dialog.js`）：上から、列の行（行ごとに列を選ぶ欄と、行を外す `×`（行が 1 つなら無効））と行を足す `+ Add column`、`Duplicated rows`（既定 `duplicated`）と `Unique rows`（既定 `unique`）、`Name`（空で開き、placeholder は `duplicated`）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。開くと `GET /api/transforms/columns` で選べる列を読む。
+  - 列を選ぶ欄（`static/column_field.js`。join のダイアログでも使う）：打った文字を含む列名（大文字小文字を区別しない）を、表の列の順で最初の 100 件まで候補の一覧に出す（10 万列の表でも打つたびに固まらない）。選べない列は候補に出さない。クリックか、↑↓で印を付けて Enter で選ぶ（印が無く候補が 1 つならそれ）。Escape は一覧だけを閉じる（ダイアログは閉じない）。欄の文字が選べる列の名前と同じなら、その列を選んだことにする。
+    - 列の一覧が届く前に打ち始めても、届いたときに欄にフォーカスがあれば候補を出す。
+  - `Create` は、全部の行で列を選んであり、同じ列が 2 回無く、値の文字（前後の空白を除いて）が空でなく同じでないときだけ有効。Enter（候補の一覧を開いている間は効かない）は `Create` と同じ。Escape と `Cancel` は作らずに閉じる。
+  - 待つ間・`Abort`・成功・断りの扱いは式の列のダイアログと同じ（成功したら閉じ、表と索引を作り直し、足した列へ移る。断られたら、欄を変えるまで `Create` は無効）。
+  - 成功したら、ダイアログを閉じた後に、表の上に `To see only the duplicated rows, filter "<名前>" by "<重複の値>" in its column menu.` を 1 度だけ出す（上の「画面」の「表の上の 1 度だけの案内」）。重複のフラグの列は String なので、表の部品のフィルタは文字の検索（`Search`）になる。
+- exe：`packaging/ddviz.spec` の Viewer の hiddenimports に `ddviewer.compute.duplicates` と `polars_helpers` を足した。`packaging/smoke.py` の Viewer の確かめで、同じファイルを 2 つ並べた表の重複のフラグを `ddviewer.exe --worker` で書き、その列のある表の `read` で全行が `duplicated` なことを確かめる。
+
+計測（2026-12-07。Issue #559）：
+
+- 条件：Issue #558 の計測と同じ縦長（1 億行 × 60 列、30.1GB。awesome-datatable の `benchmarks/large_table/generate.py` で `tmp/` の下に作り直した）、同じマシン、polars 2.1.0、polars-helpers 0.5.0。CI では判定しない。
+- 測ったもの：Viewer の子と同じ処理（`DuplicateWriteTask` を `ddviewer.compute.tasks.answer` に渡す）を 1 つのプロセスで動かした。時間はその答えの時間（polars の import と子の起動を除く）、メモリは `uv run` のランチャーから下のプロセスツリーの、プロセスごとの `peak_wset` の和、作業フォルダは 0.2 秒ごとに測った中身の大きさの最大。
+- それぞれ 3 回。時間は中央値、メモリと作業フォルダは最大で、括弧の中は最小〜最大。6 回とも成功し、作業フォルダは残らなかった。
+
+| 選んだ列 | 重複の行 | 時間 | ピークメモリ | 作業フォルダのピーク | 足した列のファイル |
+| --- | --- | --- | --- | --- | --- |
+| `i00`（int64。値は 100 万通り） | 100,000,000 | 6.74 秒（6.27〜6.98） | 1.77GiB（1.50〜1.77） | 1.47GiB（1.45〜1.47） | 0.24MB |
+| `i00`・`s00`（int64 と 20 通りの文字列） | 99,327,015 | 10.73 秒（10.25〜10.83） | 2.24GiB（1.82〜2.24） | 1.61GiB（1.60〜1.61） | 1.6MB |
+
+- ピークメモリは Viewer の子のメモリの上限（物理メモリの 0.5。このマシンで約 15.5GiB）の 15% 以下。ddviz の重複のフラグ（[ddviz 仕様](spec.md) の「計測結果」の「重複のフラグ」）と同じ程度。
 
 ### 元のファイル（2026-12-07 決定。Issue #558）
 
 - どの加工も、開いたパスの下のファイルを書き換えず、そこに新しいファイルを作らない。書くのはプロセスのキャッシュのフォルダの下だけ。
-  - 確かめ方：`tests/ddviewer/server/test_viewer_app.py` で、式の列を作って外す前後の、開いたパスの下の全ファイルの一覧・大きさ・更新日時・中身の SHA-256 を比べる。
+  - 確かめ方：`tests/ddviewer/server/test_viewer_app.py` で、式の列（Issue #558）と重複のフラグ（Issue #559）をそれぞれ作って外す前後の、開いたパスの下の全ファイルの一覧・大きさ・更新日時・中身の SHA-256 を比べる。
 
 ### 計測（2026-12-07。Issue #558）
 
@@ -360,4 +409,5 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 - exe の窓からの起動：ビルドした `ddviewer.exe` の窓が開いて表を出すこと、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること。確かめたのは開発環境の窓と、exe の子（`ddviewer.exe --worker` が `info`・`read` に答える。2026-12-07、手元と CI の `packaging/smoke.py`。[ddviz 仕様](spec.md) の「リリースの exe」の「確かめ方」）まで。
 - exe の窓の加工（Issue #558）：ビルドした `ddviewer.exe` の窓で、`Transform` → `Add column by expression…` から式の列を足し、表に出て外せること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_expression_column.py`）と、exe の子（`ddviewer.exe --worker` が式の列を書くタスクと、その列のある表の `read` に答える。CI と手元の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
+- exe の窓の重複のフラグ（Issue #559）：ビルドした `ddviewer.exe` の窓で、`Transform` → `Flag duplicates…` から重複のフラグを足し、表のフィルタで重複の行だけにできること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_duplicate_flag.py`）と、exe の子（CI の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
 - 実際のレジストリへの関連付け（Issue #553）：ビルドした `ddviewer.exe` でメニューを選び、エクスプローラーで `.parquet` をダブルクリックすると Viewer の窓で開くこと、`Remove…` で開かなくなること。このマシンのレジストリを書き換えないというユーザー判断のため、実装では確かめていない。マージの後にユーザーが確かめる。
