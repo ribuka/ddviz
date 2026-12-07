@@ -171,6 +171,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 新しい検査に kill された古い検査（と、作る要求の検査に kill された検査）は 409 `{"detail": "cancelled"}`（ddviz の `POST /api/flags/check` と同じ）。ページは最新の検査の答えしか使わない。
 - 取り消し：`POST /api/transforms/cancel`（本文なし、204）。加工を作っている間なら、取り消しの印を付けて `transform` のプールの子を kill する（`TableBroker.cancel_pool`）。止めた作る要求は 409 `{"detail": "cancelled"}`。作っていなければ何もしない（ダイアログの検査の子は kill しない）。
   - 型の検査の間に取り消しが来たら、検査が通っても書き出しのタスクを渡さない。
+  - 書き出しのタスクをプールに渡している間（まだ走っていないので kill できない）に来た取り消しも、書き出しが終わった後に印を見て、作る要求を 409 `cancelled` にし、書いたファイルを消す（PR #562 のレビュー）。
   - 書きかけのファイル（`.part`）は、子を kill した後にサーバーが消す。値で失敗した子は自分で消す。
 - 外す：`DELETE /api/transforms/{id}`。その加工を一覧から外し、足した列のファイルを消す（消せなければ飛ばす。窓を閉じるときのフォルダの掃除で消える）。204。
   - ほかの加工が、その加工の足した列を読んでいれば 409 `{"detail": "\"<他の加工の列>\" reads \"<この加工の列>\". Remove it first."}`。
@@ -187,7 +188,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 名前：`Name` の欄の文字をそのまま（前後の空白も残す）。必須。空白だけは `Name is required.`、NUL で始まるのは `This name cannot be a column name: <name>`、表の列（元の列と足した列）と同じ名前（大文字小文字を区別）は `A column named "<name>" already exists.`。
 - 同じ式の列があっても断らない（Viewer では同じ列が 2 つあっても困ることが無く、検査を増やさない）。
 - 経路：
-  - `POST /api/transforms/expression/check`（本文 `{"expr", "name"}`）→ 200 `{"ok": true}` か `{"ok": false, "message", "start", "end"}`。位置は ddviz の `POST /api/flags/check` と同じ形（`{"line", "column"}` か null）。段は、構文と許可リスト（`check_expression`）→ 読む列が加工の読める列にあるか（無ければ `Column not found: <列>`、読めない足した列なら `"<列>" is a column added by an expression or a flag of duplicates and cannot be read.`。どちらも位置はその `pl.col(...)`）→ 名前（位置なし）→ 型。型は `transform` のプールの子で、読む列の型だけの空の LazyFrame に式を当てて確かめ（列の型は `table_frame` のスキーマから）、失敗は `Types do not match (polars): <polars の文の最初の段落>`。
+  - `POST /api/transforms/expression/check`（本文 `{"expr", "name"}`）→ 200 `{"ok": true}` か `{"ok": false, "message", "start", "end"}`。位置は ddviz の `POST /api/flags/check` と同じ形（`{"line", "column"}` か null）。段は、構文と許可リスト（`check_expression`）→ 読む列が加工の読める列にあるか（無ければ `Column not found: <列>`、読めない足した列なら `"<列>" is a column added by an expression or a flag of duplicates and cannot be read.`。どちらも位置はその `pl.col(...)`）→ 名前（位置なし）→ 型。型は `transform` のプールの子で、読む列の型だけの空の LazyFrame に式を当てて確かめ（列の型は `table_frame` のスキーマから）、失敗は `Types do not match (polars): <polars の文の最初の段落>`。許可リストを通るが polars が式を組めない（`pl.col("n").clip(1, 2, 3)` のように取らない引数を渡す）ときも同じ文で断る（子の失敗の 500 にしない。ddviz の `run_flag_check` と同じ。PR #562 のレビュー）。
   - `POST /api/transforms/expression`（同じ本文）→ 上の検査をもう一度して、子で全行の値を求めて書く。成功は 200 `{"id", "columns": [<name>]}`。検査の誤りは 400 `{"detail": <message>, "start", "end"}`。値で失敗したら 400 `{"detail": "Could not make the column: <polars の文の最初の段落>", "start": null, "end": null}`。
   - 構文と許可リストの誤りの文は `check_expression` の文（日本語）のまま出す。ほかの文は Viewer の画面の文と同じく英語。
   - 理由：検査の文を英語にするには 100 近い文に引数を足すことになる。2 つの言語が混ざるのは受け入れる。

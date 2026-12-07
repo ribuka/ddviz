@@ -57,13 +57,17 @@ def check_expression_types(data: dict) -> dict:
     -------
     dict
         ``{"response": {}}``, or ``{"error": "Types do not match (polars):
-        <the first paragraph of polars' message>"}``.
+        <the first paragraph of polars' message>"}``, also when the
+        expression cannot be built (a call with arguments polars does not
+        take).
     """
     task = ExpressionCheckTask.from_dict(data)
-    values, columns = flag_expression(task.expr)
     schema = table_frame(task.files, task.transforms).collect_schema()
-    empty = pl.LazyFrame(schema={c: schema[c] for c in columns})
     try:
+        # Building the expression may fail too: a call the allow list lets
+        # through with arguments polars does not take.
+        values, columns = flag_expression(task.expr)
+        empty = pl.LazyFrame(schema={c: schema[c] for c in columns})
         typed(empty, values, "check").collect()
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         return {"error": f"Types do not match (polars): {first_paragraph(error)}"}
@@ -89,11 +93,11 @@ def write_expression_column(data: dict) -> dict:
         <the first paragraph of polars' message>"}``.
     """
     task = ExpressionWriteTask.from_dict(data)
-    values, columns = flag_expression(task.expr)
-    frame = table_frame(task.files, task.transforms).select(columns)
     partial = partial_file(task.path)
     partial.parent.mkdir(parents=True, exist_ok=True)
     try:
+        values, columns = flag_expression(task.expr)
+        frame = table_frame(task.files, task.transforms).select(columns)
         typed(frame, values, task.name).sink_parquet(partial)
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         partial.unlink(missing_ok=True)

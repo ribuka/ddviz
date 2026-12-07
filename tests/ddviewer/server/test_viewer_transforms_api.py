@@ -144,8 +144,9 @@ def test_a_column_by_expression_is_made_listed_and_read(table: tuple[str, ...], 
         ('pl.col("n") + 1', "s", 'A column named "s" already exists.', False),
         ('pl.col("n") + 1', "m", 'A column named "m" already exists.', False),
         ('pl.col("n") - "a"', "y", None, False),
+        ('pl.col("n").clip(1, 2, 3)', "y", None, False),
     ],
-    ids=["syntax", "allow list", "no column", "added column", "blank name", "NUL", "column of the file", "added name", "types"],
+    ids=["syntax", "allow list", "no column", "added column", "blank name", "NUL", "column of the file", "added name", "types", "arguments"],
 )
 def test_a_wrong_column_is_told_and_refused_leaving_the_table_as_it_was(
     table: tuple[str, ...], tmp_path: Path, expr: str, name: str, message: str | None, placed: bool
@@ -170,9 +171,10 @@ def test_a_wrong_column_is_told_and_refused_leaving_the_table_as_it_was(
         return told["message"]
 
     told = _run(table, tmp_path / "cache", test)
-    if expr == 'pl.col("n") - "a"':
+    typed = expr in ('pl.col("n") - "a"', 'pl.col("n").clip(1, 2, 3)')
+    if typed:
         assert told.startswith("Types do not match (polars): ")
-    if message is None and expr != 'pl.col("n") - "a"':
+    if message is None and not typed:
         assert not told.isascii()  # check_expression's own text, in Japanese
     assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet"]
 
@@ -269,6 +271,28 @@ def test_a_cancel_before_the_write_refuses_the_create(table: tuple[str, ...], tm
     assert (status, body) == (409, {"detail": "cancelled"})
     assert (listed, columns) == ({"transforms": []}, ["n", "x", "s"])
     assert ("transform", "expression-write") not in ops
+
+
+def test_a_cancel_while_the_write_is_handed_to_the_pool_refuses_the_create(table: tuple[str, ...], tmp_path: Path) -> None:
+    """A cancel that kills nothing (the write not running yet) still makes the create 409 ``cancelled``, and the column written is removed."""
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        run = broker.run
+
+        async def cancelled_while_handed(pool: str, task: dict, seq: int | None) -> dict:
+            if task["op"] == EXPRESSION_WRITE:
+                await transforms.cancel()
+            return await run(pool, task, seq)
+
+        broker.run = cancelled_while_handed
+        made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 2', "name": "b"})
+        return made.status_code, made.json(), _state(client), broker.ops
+
+    status, body, (listed, columns), ops = _run(table, tmp_path / "cache", test)
+    assert (status, body) == (409, {"detail": "cancelled"})
+    assert ("transform", "expression-write") in ops
+    assert (listed, columns) == ({"transforms": []}, ["n", "x", "s"])
+    assert _no_files(tmp_path / "cache")
 
 
 def test_a_removed_column_leaves_the_table_and_its_file_goes(table: tuple[str, ...], tmp_path: Path) -> None:

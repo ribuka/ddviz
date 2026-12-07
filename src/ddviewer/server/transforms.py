@@ -258,6 +258,14 @@ class Transforms:
             path = transform_file(self._cache_dir, transform_id)
             try:
                 await self._run(ExpressionWriteTask(self._files, self.current(), expr, name, str(path)).to_dict())
+                # A cancel that came while the task was handed to the pool
+                # killed nothing: the column made is dropped.
+                if self._cancelled:
+                    raise TransformError(409, CANCELLED)
+            except TransformError:
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+                raise
             finally:
                 # A cancel kills the child before its file is renamed.
                 with contextlib.suppress(OSError):
@@ -273,7 +281,12 @@ class Transforms:
         return {"id": transform_id, "columns": [name]}
 
     async def cancel(self) -> None:
-        """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`."""
+        """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.
+
+        The request is refused even when its task was not running yet (still
+        being handed to the pool) or ended before the kill: the column it
+        made is then removed.
+        """
         if self._making:
             self._cancelled = True
             await self._broker.cancel_pool("transform")

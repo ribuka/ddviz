@@ -80,6 +80,14 @@ def test_the_values_are_those_of_polars_over_every_row_in_order(
     assert not partial_file(path).exists()
 
 
+def test_an_expression_polars_cannot_build_is_refused_leaving_no_file(files: tuple[str, ...], tmp_path: Path) -> None:
+    """A call the allow list lets through with arguments polars does not take is refused, not a failure of the child."""
+    found, path = _write(files, tmp_path, 'pl.col("n").clip(1, 2, 3)')
+    assert found["error"].startswith("Could not make the column: ")
+    assert not path.exists()
+    assert not partial_file(path).exists()
+
+
 def test_a_value_that_fails_leaves_no_file(files: tuple[str, ...], tmp_path: Path) -> None:
     """A cast of a text that is no number fails on the rows, with polars' first paragraph."""
     found, path = _write(files, tmp_path, 'pl.col("s").cast(pl.Int64)')
@@ -97,6 +105,7 @@ def test_a_value_that_fails_leaves_no_file(files: tuple[str, ...], tmp_path: Pat
         ('pl.col("n").str.len_chars()', False),
         ('pl.col("t").dt.year() + pl.col("n")', True),
         ('pl.col("s") - 1', False),
+        ('pl.col("n").clip(1, 2, 3)', False),
     ],
 )
 def test_the_types_are_checked_without_rows(files: tuple[str, ...], expr: str, ok: bool) -> None:
