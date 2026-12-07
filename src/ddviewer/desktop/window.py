@@ -138,12 +138,14 @@ class _App:
         make_app: MakeApp,
         check: Callable[[str], str | None],
         label: Callable[[str], str],
+        shutdown_seconds: float,
     ) -> None:
         self.window: webview.Window | None = None
         self._path = path
         self._make_app = make_app
         self._check = check
         self._label = label
+        self._shutdown_seconds = shutdown_seconds
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._closing = False
@@ -230,7 +232,14 @@ class _App:
             port = sock.getsockname()[1]
             token = secrets.token_urlsafe(32)
             # The access log records the table's requests and their status.
-            config = uvicorn.Config(self._make_app(path, token, port), log_config=None, access_log=True)
+            # On close, requests still running are cancelled after
+            # `shutdown_seconds`, so the app's shutdown kills their children.
+            config = uvicorn.Config(
+                self._make_app(path, token, port),
+                log_config=None,
+                access_log=True,
+                timeout_graceful_shutdown=self._shutdown_seconds,
+            )
             server = uvicorn.Server(config)
             thread = threading.Thread(target=self._serve, args=(server, sock), name="server", daemon=True)
             self._server, self._thread = server, thread
@@ -300,6 +309,7 @@ def run_window(
     make_app: MakeApp,
     check: Callable[[str], str | None],
     label: Callable[[str], str],
+    shutdown_seconds: float,
 ) -> int:
     """Run the Viewer in its own window until the window closes.
 
@@ -315,6 +325,9 @@ def run_window(
         Why a dataset picked on the start screen cannot be opened, or None.
     label : callable
         Names a dataset in the window's title.
+    shutdown_seconds : float
+        How long the server waits for running requests once the window has
+        closed, before it cancels them and shuts the app down.
 
     Returns
     -------
@@ -330,7 +343,7 @@ def run_window(
         log.start()
         logging.getLogger(ACCESS_LOGGER).addFilter(WithoutQuery())
         _log.info("using %s", runtime)
-        return 0 if _run(_App(path, make_app, check, label)) else 1
+        return 0 if _run(_App(path, make_app, check, label, shutdown_seconds)) else 1
     finally:
         log.close()
 

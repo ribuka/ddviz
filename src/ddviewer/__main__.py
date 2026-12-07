@@ -53,7 +53,7 @@ def _window(paths: list[str]) -> int:
     if not unblock_or_warn(show_warning):
         return 1
     from ddviewer.desktop.window import run_window
-    from ddviewer.server.app import create_app
+    from ddviewer.server.app import SHUTDOWN_SECONDS, create_app
 
     with process_cache(app_dir()) as cache_dir:
         return run_window(
@@ -61,6 +61,7 @@ def _window(paths: list[str]) -> int:
             lambda p, token, port: create_app(p, cache_dir, token, port, desktop=True),
             open_problem,
             dataset_label,
+            SHUTDOWN_SECONDS,
         )
 
 
@@ -76,13 +77,18 @@ def _serve(path: str, port: int) -> int:
         return 1
     import uvicorn
 
-    from ddviewer.server.app import create_app
+    from ddviewer.server.app import SHUTDOWN_SECONDS, create_app
 
     token = secrets.token_urlsafe(32)
     with process_cache(app_dir()) as cache_dir:
         # Opening this URL once moves the token into a cookie of the browser.
         print(f"ddviewer: http://127.0.0.1:{port}/?token={token}", flush=True)
-        uvicorn.run(create_app(path, cache_dir, token, port, desktop=False), host="127.0.0.1", port=port)
+        uvicorn.run(
+            create_app(path, cache_dir, token, port, desktop=False),
+            host="127.0.0.1",
+            port=port,
+            timeout_graceful_shutdown=SHUTDOWN_SECONDS,
+        )
     return 0
 
 

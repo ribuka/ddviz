@@ -30,6 +30,10 @@ STATIC = Path(__file__).parents[1] / "static"
 #: The share of the physical memory that the children of one Viewer may use
 #: together (ddviz's default ``workers.max_memory_ratio``); not a setting.
 MEMORY_RATIO = 0.5
+#: How long the server waits for running requests when it stops (the window
+#: closed, or Ctrl+C), before it cancels them; the app's shutdown then kills
+#: their children instead of waiting for a computation to end.
+SHUTDOWN_SECONDS = 1.0
 
 
 def cookie_name(port: int) -> str:

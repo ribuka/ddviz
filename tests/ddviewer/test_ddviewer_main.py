@@ -23,7 +23,7 @@ def run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, list]:
     monkeypatch.setattr(appdir, "show_warning", calls["warnings"].append)
     monkeypatch.setattr(subprocess, "Popen", lambda command, env=None: calls["started"].append(command))
 
-    def run_window(path: str | None, make_app: object, check: object, label: object) -> int:
+    def run_window(path: str | None, make_app: object, check: object, label: object, shutdown_seconds: float) -> int:
         calls["windows"].append(path)
         calls["caches"] += sorted((tmp_path / "local" / "ddviewer" / "cache").iterdir())
         return 0
