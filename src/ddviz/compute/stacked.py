@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
 from ddviz.compute.axisposition import position, within
 from ddviz.compute.bands import band_center, level_index
 from ddviz.compute.scan import scan_columns
@@ -36,7 +37,7 @@ from ddviz.compute.stacks import (
     ranked,
     stack_groups,
 )
-from ddviz.compute.temporal import temporal_kind, with_numbers
+from ddviz.compute.temporal import with_numbers
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.shapes import marker
 

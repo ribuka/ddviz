@@ -1,11 +1,14 @@
 """Hands the table's tasks to the child processes and awaits their ends from the event loop.
 
-Two pools of children (`ddcommon.workers.runner.WorkerPool`): ``"table"``
-(the table's columns and its reads) and ``"stats"`` (a column's summary).
-The page sends a read and a summary at the same time, and submitting a task
-to a pool kills the task running in it, so a summary never kills a read
-(as ddviz's #544). A newer read kills an older one: the page uses the answer
-of the latest ``seq`` only.
+Three pools of children (`ddcommon.workers.runner.WorkerPool`):
+``"table"`` (the table's columns and its reads), ``"stats"`` (a column's
+summary) and ``"transform"`` (making a transform and checking the types of
+an expression). The page sends a read and a summary at the same time, and
+submitting a task to a pool kills the task running in it, so a summary
+never kills a read (as ddviz's #544), and neither kills a transform. A newer
+read kills an older one: the page uses the answer of the latest ``seq``
+only. The transforms' routes keep a transform from being killed
+(`ddviewer.server.transforms`).
 
 ddviz's ``TaskBroker`` is not shared: it has six pools, the progress events
 and the heavy tasks' slots, none of which the Viewer needs.
@@ -23,8 +26,8 @@ from typing import IO, Literal
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.runner import WorkerPool, worker_command
 
-Pool = Literal["table", "stats"]
-POOLS: tuple[Pool, ...] = ("table", "stats")
+Pool = Literal["table", "stats", "transform"]
+POOLS: tuple[Pool, ...] = ("table", "stats", "transform")
 #: The children's entry point, run with ``-m`` outside the exe (`worker_command`).
 WORKER_MODULE = "ddviewer.workers.worker"
 ENDS = ("done", "error", "cancelled")
@@ -118,7 +121,7 @@ class TableBroker:
 
         Parameters
         ----------
-        pool : {"table", "stats"}
+        pool : {"table", "stats", "transform"}
             The pool to run it in.
         task : dict
             The task (`ddviewer.shared.tasks.TableTask.to_dict`).
@@ -168,3 +171,19 @@ class TableBroker:
             request whose task has not started or has ended is left as it is.
         """
         return await asyncio.to_thread(self._cancel, seq)
+
+    def _cancel_pool(self, pool: Pool) -> None:
+        """Kill the task a pool runs, if any."""
+        with self._lock:
+            if pool in self._running:
+                self._pools[pool].cancel()
+
+    async def cancel_pool(self, pool: Pool) -> None:
+        """Kill the task a pool runs, whatever its ``seq``; its request then ends as cancelled.
+
+        Parameters
+        ----------
+        pool : {"table", "stats", "transform"}
+            The pool.
+        """
+        await asyncio.to_thread(self._cancel_pool, pool)

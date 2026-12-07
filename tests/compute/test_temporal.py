@@ -1,4 +1,4 @@
-"""Tests of temporal columns read as numbers: their kinds, values, schema, summary and plots."""
+"""Tests of temporal columns read as numbers: their values, schema, summary and plots (their kinds: `tests/ddcommon/compute/test_temporal_kind.py`)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ddviz.compute.aggregate import COUNT, KEY, aggregate
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.summary import summarize_column
 from ddviz.compute.tasks.columns import run_schema
-from ddviz.compute.temporal import as_number, temporal_kind, with_numbers
+from ddviz.compute.temporal import as_number, with_numbers
 from ddviz.server.encoding import Encoding
 from ddviz.server.plan import scatter_spec
 from ddviz.shared.manifest import read_manifest
@@ -29,23 +29,6 @@ def _numbers(series: pl.Series) -> list[float]:
     """Return a series as numbers by `as_number`."""
     frame = series.to_frame("c")
     return frame.select(as_number("c", series.dtype))["c"].to_list()
-
-
-@pytest.mark.parametrize(
-    ("dtype", "kind"),
-    [
-        (pl.Datetime("ns"), "datetime"),
-        (pl.Datetime("us", "Asia/Tokyo"), "datetime"),
-        (pl.Date, "date"),
-        (pl.Time, "time"),
-        (pl.Duration("ms"), "duration"),
-        (pl.Float64, None),
-        (pl.String, None),
-    ],
-)
-def test_temporal_kind(dtype: pl.DataType, kind: str | None) -> None:
-    """Datetime, Date, Time and Duration have a kind; other types none."""
-    assert temporal_kind(dtype) == kind
 
 
 @pytest.mark.parametrize("unit", ["ns", "us", "ms"])

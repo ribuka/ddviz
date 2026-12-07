@@ -57,7 +57,7 @@ viewer = Analysis(
     datas=[(str(src / "ddviewer" / "static"), "ddviewer/static"), *SHARED_DATAS],
     hiddenimports=[
         "ddviewer.workers.worker",
-        "ddviewer.compute.table",
+        "ddviewer.compute.tasks",
         "awesome_datatable_large.reader",
     ],
 )

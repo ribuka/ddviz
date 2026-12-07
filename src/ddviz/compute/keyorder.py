@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
 from ddcommon.shared.natural import natural_key
 from ddviz.compute.aggregate import INDEX
 from ddviz.compute.progress import ExportProgress
@@ -40,7 +41,7 @@ from ddviz.compute.savefile import (
     write_tables,
 )
 from ddviz.compute.scan import scan_columns
-from ddviz.compute.temporal import as_number, temporal_kind
+from ddviz.compute.temporal import as_number
 from ddviz.shared.joined import MAP_COLUMN
 from ddviz.shared.tasks import PlotDataTask
 

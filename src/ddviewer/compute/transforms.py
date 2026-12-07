@@ -1,0 +1,106 @@
+"""The table with its transforms' columns, and the tasks of a column by expression.
+
+The table with transforms is the dataset's files with each transform's file
+beside them, in the order made (`table_frame`): a transform's file has the
+rows of the table in the same order. A column by expression reads its
+columns from that table, so that it may read the columns a readable
+transform added. Its values are those of ddviz's flags by expression
+(`ddcommon.compute.flagexpr`): a float column read takes NaN for null, and
+the result keeps its type when it is a number or temporal and is a string
+otherwise.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+
+import polars as pl
+
+from ddcommon.compute.flagexpr import first_paragraph, flag_expression, typed
+from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask
+from ddviewer.shared.transforms import Transform, partial_file
+
+
+def table_frame(files: Sequence[str], transforms: Sequence[Transform]) -> pl.LazyFrame:
+    """Return the table: the dataset's files read as one, with each transform's columns on their right.
+
+    Parameters
+    ----------
+    files : sequence of str
+        Absolute paths of the dataset's Parquet files, in their order.
+    transforms : sequence of Transform
+        The transforms, in the order made.
+
+    Returns
+    -------
+    polars.LazyFrame
+        The files' columns, then each transform's. A slice and a choice of
+        columns reach each file's scan.
+    """
+    scans = [pl.scan_parquet(list(files)), *(pl.scan_parquet(t.file) for t in transforms)]
+    return pl.concat(scans, how="horizontal") if transforms else scans[0]
+
+
+def check_expression_types(data: dict) -> dict:
+    """Answer the check of the types of a column by expression, run on a frame of the types of the columns it reads without a row.
+
+    polars resolves the type of ``str.split`` of a column that is no string
+    without an error, and tells it only when run (ddviz's Issue #444).
+
+    Parameters
+    ----------
+    data : dict
+        The task as JSON (`ExpressionCheckTask.to_dict`).
+
+    Returns
+    -------
+    dict
+        ``{"response": {}}``, or ``{"error": "Types do not match (polars):
+        <the first paragraph of polars' message>"}``, also when the
+        expression cannot be built (a call with arguments polars does not
+        take).
+    """
+    task = ExpressionCheckTask.from_dict(data)
+    schema = table_frame(task.files, task.transforms).collect_schema()
+    try:
+        # Building the expression may fail too: a call the allow list lets
+        # through with arguments polars does not take.
+        values, columns = flag_expression(task.expr)
+        empty = pl.LazyFrame(schema={c: schema[c] for c in columns})
+        typed(empty, values, "check").collect()
+    except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
+        return {"error": f"Types do not match (polars): {first_paragraph(error)}"}
+    return {"response": {}}
+
+
+def write_expression_column(data: dict) -> dict:
+    """Answer the writing of a column by expression: its values over every row, in the table's order.
+
+    The values are streamed to the file's partial name, then renamed, so
+    that the file appears only once complete. An expression that fails on a
+    value (a cast of a text that is no number) leaves no file.
+
+    Parameters
+    ----------
+    data : dict
+        The task as JSON (`ExpressionWriteTask.to_dict`).
+
+    Returns
+    -------
+    dict
+        ``{"response": {}}``, or ``{"error": "Could not make the column:
+        <the first paragraph of polars' message>"}``.
+    """
+    task = ExpressionWriteTask.from_dict(data)
+    partial = partial_file(task.path)
+    partial.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        values, columns = flag_expression(task.expr)
+        frame = table_frame(task.files, task.transforms).select(columns)
+        typed(frame, values, task.name).sink_parquet(partial)
+    except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
+        partial.unlink(missing_ok=True)
+        return {"error": f"Could not make the column: {first_paragraph(error)}"}
+    partial.replace(Path(task.path))
+    return {"response": {}}

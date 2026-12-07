@@ -1,4 +1,4 @@
-"""The expressions of the flags by expression: what the allow list lets through, and where it tells a refusal (`ddviz.shared.flagexpr`, Issue #404)."""
+"""The expressions of the flags by expression: what the allow list lets through, and where it tells a refusal (`ddcommon.shared.flagexpr`, Issue #404)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import tracemalloc
 
 import pytest
 
-from ddviz.shared.flagexpr import (
+from ddcommon.shared.flagexpr import (
     KEYWORDS,
     MAX_LENGTH,
     METHODS,

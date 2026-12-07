@@ -277,7 +277,7 @@ class FlagCheckTask:
     Parameters
     ----------
     expr : str
-        The expression as written (`ddviz.shared.flagexpr`).
+        The expression as written (`ddcommon.shared.flagexpr`).
     schemas : dict of str to list of str
         Per column it reads, the Parquet file whose schema has its type and
         its name there.
@@ -299,7 +299,7 @@ class FlagExpressionTask:
     Parameters
     ----------
     expr : str
-        The expression as written (`ddviz.shared.flagexpr`).
+        The expression as written (`ddcommon.shared.flagexpr`).
     name : str
         The flag column, as named in its parts.
     sources : dict of str to list of str

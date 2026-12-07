@@ -23,7 +23,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from ddviz.shared.flagallowed import (
+from ddcommon.shared.flagallowed import (
     DT_METHOD,
     KEYWORD,
     LIST_METHOD,
@@ -40,7 +40,7 @@ from ddviz.shared.flagallowed import (
 
 # The most characters an expression may have.
 MAX_LENGTH = 10_000
-# What the allow list (`ddviz.shared.flagallowed`) lets through, as the
+# What the allow list (`ddcommon.shared.flagallowed`) lets through, as the
 # check takes it: what ``pl.`` may be followed by (the functions and the
 # types), the methods of an expression and those of its namespaces, and the
 # keyword arguments a call may take.

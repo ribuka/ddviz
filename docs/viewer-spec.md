@@ -3,7 +3,7 @@
 Parquet の軽い Viewer（`ddviewer`）に固有の決定とその理由、確かめたことを書く。ddviz と共有するパッケージの構成と名前は [ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」にある。
 
 - 計画は #532 で追跡する。各項目の「5-1」などは #532 の計画の項目の番号で、その項目で実装する。
-- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。5-4（Issue #553）で、メニューから `.parquet` を `ddviewer.exe` に関連付けられるようにした（下の「.parquet との関連付け」）。
+- 今の状態（2026-12-07）：5-1（Issue #549）で共有する部品を `ddcommon` に移し、5-2（Issue #551）で最初の版（引数かダイアログで開く、表、列の索引、「ddviz で開く」）を実装した。開発環境では `uv run -m ddviewer <path>` で動き、配布の zip には `ddviewer.exe` が入る（5-3。Issue #552。下の「配布」）。5-4（Issue #553）で、メニューから `.parquet` を `ddviewer.exe` に関連付けられるようにした（下の「.parquet との関連付け」）。5-5 の 1 つ目（Issue #558）で、加工の土台と式の列を足した（下の「加工」）。重複の抽出・join・結果の保存は 5-5 の残り（#559・#560・#561）。
 - 「ユーザー判断」はユーザーが決めたこと、「決定」はそれに沿って開発の中で決めたこと。
 - ddviz の仕組みの名前（「子の起動」「認証」など）は [ddviz 仕様](spec.md) の同じ名前の項目を指す。
 
@@ -74,9 +74,9 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 窓の起動の処理は ddviz と同じ部品を使う：同梱 DLL の印の解除（`ddcommon.desktop.dll_access`。窓を開く起動のときだけ、pywebview を import する前）、スプラッシュを閉じる（窓が出たとき、メッセージボックスの前、`--worker`・`--port` に分かれた直後）、WebView2 のランタイムの選び方（`ddcommon.desktop.webview2_access.choose_runtime`。ddviz の `_choose_runtime` をこの Issue で移した。[ddviz 仕様](spec.md) の「移動の実装」）、窓が外へ通信しないことと WebView2 のブラウザーの引数（`ddcommon.desktop.offline.OfflineGuard`）、既定の右クリックメニューを出さない、ファイルの URL を許さない。
 - スタート画面：`Open file…`・`Open folder…` の 2 つのボタンと、開けない理由の文、右上にメニューのボタン `…`（下の「.parquet との関連付け」）。引数なしの起動では、窓が出るとすぐにファイルのダイアログを開く。ダイアログを閉じるとスタート画面のまま。選んだデータはその窓で開く。
 - 表の画面の並び（UI のサーバーが返す `index.html`）：
-  - 上端にツールバー（高さ 40 CSS px）。左から `Open file…`、`Open folder…`、`Open in ddviz`、開いているパス（長ければ末尾を `…` で省き、全体は `title` に出す）、右端にメニューのボタン `…`（下の「.parquet との関連付け」）。
+  - 上端にツールバー（高さ 40 CSS px）。左から `Open file…`、`Open folder…`、`Open in ddviz`、`Transform`（下の「加工」。2026-12-07。Issue #558）、開いているパス（長ければ末尾を `…` で省き、全体は `title` に出す）、右端にメニューのボタン `…`（下の「.parquet との関連付け」）。
   - その下の左に列の索引の欄（幅 280 CSS px。畳まない）、右の残り全部に表。窓の大きさに合わせて広がる。表のスクロールの箱の高さは部品の `--dt-max-height` を `100%` にして表の欄に合わせる（ddviz の表と同じ）。
-  - 3 つのボタンとメニューのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。
+  - 3 つのボタンとメニューのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。`Transform` は HTTP だけで動くので、窓でもブラウザでも出す。
   - 理由：ダイアログとプロセスの起動は窓の JS API に閉じ込める（ddviz の「窓への依存の閉じ込め」と同じ）。表と索引は HTTP だけで動き、ブラウザでも使える。索引と表を同時に見られ、表を最大にできる。
 - 見た目の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。
 - ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
@@ -90,7 +90,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - `POST /api/table/cancel`（`CancelRequest`）→ 本文の無い 204（部品は読まない）。
   - 本文は部品の `from_json` で検査し、誤りは 400 `{"detail": "<誤り>"}`。表に合わない要求（無い列の並べ替え、列の種類が取らないフィルタ、読めない境界、無い列の集計）は子が 400 の文を返す。子の失敗（読めないファイルなど）は 500 `{"detail": "<子の文>"}`。
   - ページは `mountLargeTable(element, { infoUrl, readUrl, statsUrl, cancelUrl })` にこの 4 つを渡す。部品の静的ファイル（`STATIC_DIR`）はサーバーの `/large/` から、Viewer のページの JS・CSS は `/static/` から配る。
-- 子のプールは 2 つ：`table`（info と read）と `stats`（集計）。
+- 子のプールは 2 つ：`table`（info と read）と `stats`（集計）。5-5 で 3 つ目の `transform`（加工）を足した（下の「加工」。Issue #558）。
   - 理由：部品は読み出しと集計を同時に送り、プールにタスクを渡すとそのプールで走っているタスクを kill するため（ddviz の #544 と同じ）。読み出し同士は、新しい読み出しが古いものを kill してよい（部品は最新の `seq` の応答しか使わない）。待機プロセスが 2 つ常駐する（約 50MB ずつ）のは受け入れる。
 - 取り消し：`POST /api/table/cancel` の `seq` の要求がプールで走っていれば、そのプールの `cancel()` で子を kill し、元の要求には `{"seq": n, "cancelled": true}` を返す。走っていない（まだ始まっていない・終わった）`seq` は何もしない。どのプールがどの `seq` を走らせているかは、プールへの渡しと取り消しを 1 つのロックの中で行って持つ（取り消しが、その間に渡された新しいタスクを kill しないため）。
 - 終わるとき（窓を閉じた、`--port` の Ctrl+C）（2026-12-07 決定。Issue #551 のレビュー）：サーバーは走っている要求を `SHUTDOWN_SECONDS`（1 秒。`ddviewer.server.app`）だけ待ち、終わらなければ取り消す（uvicorn の `timeout_graceful_shutdown`）。その後のアプリの終了処理で、プールの子を kill し、Job とログを閉じる。取り消した要求はログに `CancelledError` の例外として残る。
@@ -98,7 +98,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 確かめたこと（2026-12-07、Windows 11 Pro 10.0.26200）：9000 万行のファイルの文字列の列の並べ替え（そのままなら約 2.0 秒で 200）を読み出し、0.4 秒後に窓の終了処理（`_App.stop`）を呼んだ。終了は 1.17 秒で返り、読み出しは 500（取り消し）、子のプロセスもプロセスのキャッシュのフォルダも残らなかった。
 - 子への受け渡しは `ddviewer.server.broker.TableBroker`。ddviz の `TaskBroker` は移さない。
   - 理由：ddviz の `TaskBroker` は 6 つのプール・進捗のイベント・重い処理の枠を持ち、Viewer に要らない。
-- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。
+- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。タスクは `ddviewer.compute.tasks.answer` が `op` で振り分ける（表の `info`・`read`・`stats` と、式の列の `expression-check`・`expression-write`。2026-12-07。Issue #558。入口は `ddviewer.shared` を import できない：`tests/test_layers.py`）。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。
   - 理由：答えは 1 つの JSON で、ddviz のように結果のファイルを書いて読む手間が要らない。
 - 子は、開くパスの Parquet ファイルの一覧（`ddcommon.shared.inputs` で求めた絶対パス。UI のサーバーが起動時に 1 回求めてタスクに入れる）を `LargeTableReader` に渡して答える。子はタスクごとに新しく起動するので、読み手もタスクごとに作る（スキーマと行数をファイルのメタデータから読み直す）。並べ替えとフィルタのキャッシュはプロセスのフォルダ（下の「キャッシュの置き場所」）に残り、後のタスクが使う。
 - ddviz の「同時利用の制限」と「重い処理の枠」は使わない（下の「子プロセスとメモリ」）。
@@ -123,14 +123,124 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `desktop/appdir.py` | アプリの名前（`ddviewer`）、`%LOCALAPPDATA%\ddviewer`、メッセージボックス |
 | `desktop/association.py` | `.parquet` の関連付け（HKCU）：書く値、外すもの、メニューの状態、レジストリの取り決め（`Registry`）と `winreg` の実装（`WinRegistry`）、エクスプローラーへの知らせ（Issue #553） |
 | `server/app.py` | `create_app`：トークン（Cookie の名前）、ページ、静的ファイル、子の Job（メモリの上限）、終了時に子を止める |
-| `server/api_table.py` | 表の 4 つの経路 |
-| `server/broker.py` | 2 つのプールへの受け渡しと、`seq` での取り消し（`TableBroker`） |
+| `server/api_table.py` | 表の 4 つの経路（`TableAnswers`。表の列を持ち、加工が変わったら捨てる） |
+| `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558） |
+| `server/transforms.py` | 加工の一覧、1 度に 1 つ、式の列の検査と作成、外すときの依存（`Transforms`。Issue #558） |
+| `server/broker.py` | 3 つのプールへの受け渡しと、`seq` での取り消しとプールの取り消し（`TableBroker`） |
 | `server/page.py` | ページ（開いているパス、窓のときの印とタイトル） |
 | `shared/dataset.py` | 開くパスが開けるか、Parquet ファイルの一覧、名前 |
-| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`） |
-| `compute/table.py` | `LargeTableReader` でタスクに答える（polars を使うのはここだけ） |
+| `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`） |
+| `shared/transforms.py` | 加工の 1 件の形（`Transform`）、足した列のファイルの名前、`cache_key`（Issue #558） |
+| `compute/tasks.py` | 子のタスクを `op` で振り分ける（子の入口が `ddviewer.shared` を import できないため。Issue #558） |
+| `compute/table.py` | `LargeTableReader` で表のタスクに答える（加工があれば加工した表で） |
+| `compute/transforms.py` | 加工した表の LazyFrame（`table_frame`）、式の列の型の検査と書き出し（Issue #558） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558） |
+
+## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
+
+5-5 は、表の画面に加工（式の列を足す・別のファイルと join する・任意の列の組で重複を抽出する）と結果の保存を足す項目で、4 つの Issue に分けた。Issue #558 は、3 つの加工が共通に使う土台（加工の一覧、加工した結果を表で読む経路、`Transform` のメニュー、足した列を外す）と、最初の加工の式の列。重複の抽出（#559）・join（#560）・結果の保存（#561）は、この土台に加工の種類を足す。
+
+前提（ユーザー判断）：
+
+- 列の加工・join・重複の抽出はアプリ側に置く。重い polars の処理（ディスクを使った重複の抽出など）は ribuka/polars-helpers に置く。
+- Viewer も UI のプロセスは polars を import しない。加工は子プロセスで動かす。
+- 加工の画面は、Viewer の最初の版とは別の版で出す（ゲート③）。
+
+### 加工の一覧（2026-12-07 決定。Issue #558）
+
+- 加工は、UI のサーバーがプロセスの間だけメモリに持つ、作った順の一覧（`ddviewer.server.transforms.Transforms`）。1 件（`ddviewer.shared.transforms.Transform`）は、識別子（作った順の整数。1 から。作れなかった加工は番号を使わず、外した加工の番号はもう使わない）、種類（`"expression"`）、定義（式の列なら `{"name", "expr"}`）、足した列の名前、読む列、足した列のファイル、ほかの加工から読めるか（`readable`）を持つ。
+  - 窓を閉じると消える。同じファイルを開き直しても加工は戻らない。描画設定のような保存のファイルは作らない。
+  - 理由：1 プロセス = 1 データセットで、残すと保存のファイルの形と作り直しの規則が増える。
+- 足した列の作り方：加工を作るとき、子が足した列の値を全行について求め、プロセスのキャッシュのフォルダ（`cache\<プロセス ID>\`。下の「キャッシュの置き場所」）の下の `transforms\<識別子>.parquet` に書く。行は元の表と同じ行数・同じ順（polars の `sink_parquet` の既定の `maintain_order=True`）。`<識別子>.parquet.part` に書いてから改名する（書きかけのファイルを読まない）。
+  - 理由：作るときに全行を求めるので、値で失敗する式（数値にできない文字列の `cast` など）は作るときに断れる（ddviz の式のフラグと同じ）。読み出しの経路が加工の種類によらず 1 つになる。最悪は 1 億行の式で作るのに数秒〜十数秒かかることで、受け入れる。
+- 表の読み出し：加工の一覧が空でなければ、子は `pl.concat([pl.scan_parquet(<元のファイルの一覧>), pl.scan_parquet(<加工 1 のファイル>), ...], how="horizontal")` の LazyFrame（加工の作った順。`ddviewer.compute.transforms.table_frame`）を `LargeTableReader(lazy, cache_dir=..., cache_key=...)` に渡す。加工の一覧が空なら、今と同じくファイルの一覧を渡す（5-2 の経路と計測を変えない）。
+  - `cache_key`（`ddviewer.shared.transforms.cache_key`）：元のファイルごとの絶対パス・大きさ・更新日時（ns）と、加工の一覧（識別子・種類・定義・足した列のファイルの名前）を JSON（キーを並べた形）にした文字列の SHA-256 の 16 進。子が求める。加工を足すか外すと変わる（並べ替えとフィルタのキャッシュを前の表と混ぜない）。
+  - 足した列は元の表の右に作った順で並べ、行の数と順は変えない。行を減らす・増やす加工はできないが、受け入れる（今の表の部品・索引・行番号をそのまま使え、足した列だけをファイルにすればよい）。
+- 子に渡すタスク：`TableTask` に加工の一覧（`transforms`。各加工の `Transform` の全体）を足した。UI のサーバーは表の要求を受けたときの加工の一覧をタスクに入れる。
+- `GET /api/table/info` の答え（サーバーが持つ `TableInfo`）は、加工の一覧が変わったら捨て（`TableAnswers.forget`）、次の要求で子に読み直させる。一覧が変わる前に始まった読み直しの答えは持たない。
+- 子のタスクの振り分け：子の入口（`ddviewer.workers.worker`）は `ddviewer.shared` を import できない（`tests/test_layers.py`）ので、`ddviewer.compute.tasks.answer` が `op` で振り分ける。
+- `GET /api/transforms`：`{"transforms": [{"id", "kind", "columns": [足した列], ...定義}]}`（作った順）。
+
+### transform のプールと 1 度に 1 つ（2026-12-07 決定。Issue #558）
+
+- `TableBroker` に 3 つ目のプール `transform` を足した。加工を作るタスクと、式の型を確かめるタスク（ダイアログの検査と、作るときの検査し直し）はこのプールで動かす。待機プロセスが 1 つ増える（約 50MB）のは受け入れる。
+- 加工は 1 度に 1 つ：加工を作る要求の間に、別の加工を作る要求・外す要求・式の検査（`POST /api/transforms/expression/check`）が来たら、409 `{"detail": "Another transform is running."}` で断る。
+  - 理由：プールにタスクを渡すと、そのプールで走っているタスクを kill する（上の「表の読み出し」）。式の検査を作る間に `transform` のプールへ渡すと、作る子を kill する。式の検査を別のプールにする案は、待機プロセスがもう 1 つ増え、Issue の「3 つ目のプール」と食い違うので採らない（検査はダイアログからしか来ず、作る間はダイアログの欄が無効なので、断っても困らない）。
+  - 検査が作る要求の前に始まっていても、子に渡す直前にもう一度確かめて断る（作る子を kill しない）。
+  - 新しい検査に kill された古い検査（と、作る要求の検査に kill された検査）は 409 `{"detail": "cancelled"}`（ddviz の `POST /api/flags/check` と同じ）。ページは最新の検査の答えしか使わない。
+- 取り消し：`POST /api/transforms/cancel`（本文なし、204）。加工を作っている間なら、取り消しの印を付けて `transform` のプールの子を kill する（`TableBroker.cancel_pool`）。止めた作る要求は 409 `{"detail": "cancelled"}`。作っていなければ何もしない（ダイアログの検査の子は kill しない）。
+  - 型の検査の間に取り消しが来たら、検査が通っても書き出しのタスクを渡さない。
+  - 書き出しのタスクをプールに渡している間（まだ走っていないので kill できない）に来た取り消しも、書き出しが終わった後に印を見て、作る要求を 409 `cancelled` にし、書いたファイルを消す（PR #562 のレビュー）。
+  - 書きかけのファイル（`.part`）は、子を kill した後にサーバーが消す。値で失敗した子は自分で消す。
+- 外す：`DELETE /api/transforms/{id}`。その加工を一覧から外し、足した列のファイルを消す（消せなければ飛ばす。窓を閉じるときのフォルダの掃除で消える）。204。
+  - ほかの加工が、その加工の足した列を読んでいれば 409 `{"detail": "\"<他の加工の列>\" reads \"<この加工の列>\". Remove it first."}`。
+  - 無い識別子は 404 `{"detail": "Transform <id> was not found."}`。
+- 加工が読める列：元の表の列と、`readable` な加工の足した列（Issue #558 には無い。join（#560）の足した列が当たる）。式の列は `readable` でない。
+  - 理由：ddviz の式のフラグがフラグ列を読めないのと同じく、加工どうしの依存を 1 段に留め、外す順の制約を小さくする。
+  - 足した列は、ファイルの一覧ではなく加工の一覧から作った LazyFrame（`table_frame`）から読む（join の足した列を読めるようにする）。
+
+### 式の列（2026-12-07 決定。Issue #558）
+
+- 書き方・許可リスト・断りの文・値は ddviz の式のフラグと同じ（[ddviz 仕様](spec.md) の「式のフラグ」）。1 つの式で `.alias` は書かず、列名は `Name` の欄。10,000 文字まで。検査は `ddcommon.shared.flagexpr.check_expression`、値は `ddcommon.compute.flagexpr`（`flag_expression`・`typed`）。この Issue で ddviz から `ddcommon` に移した（[ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」の「後で移したもの」）。
+  - 値：読む float の列は NaN を null として式に渡す（表に出す元の列の NaN は変えない）。結果が数値か日時ならその型のまま、それ以外（文字列、Boolean、null）は文字列にする（`kept_type`）。
+  - 理由：同じ式が 2 つのアプリで同じ値になる。
+- 名前：`Name` の欄の文字をそのまま（前後の空白も残す）。必須。空白だけは `Name is required.`、NUL で始まるのは `This name cannot be a column name: <name>`、表の列（元の列と足した列）と同じ名前（大文字小文字を区別）は `A column named "<name>" already exists.`。
+- 同じ式の列があっても断らない（Viewer では同じ列が 2 つあっても困ることが無く、検査を増やさない）。
+- 経路：
+  - `POST /api/transforms/expression/check`（本文 `{"expr", "name"}`）→ 200 `{"ok": true}` か `{"ok": false, "message", "start", "end"}`。位置は ddviz の `POST /api/flags/check` と同じ形（`{"line", "column"}` か null）。段は、構文と許可リスト（`check_expression`）→ 読む列が加工の読める列にあるか（無ければ `Column not found: <列>`、読めない足した列なら `"<列>" is a column added by an expression or a flag of duplicates and cannot be read.`。どちらも位置はその `pl.col(...)`）→ 名前（位置なし）→ 型。型は `transform` のプールの子で、読む列の型だけの空の LazyFrame に式を当てて確かめ（列の型は `table_frame` のスキーマから）、失敗は `Types do not match (polars): <polars の文の最初の段落>`。許可リストを通るが polars が式を組めない（`pl.col("n").clip(1, 2, 3)` のように取らない引数を渡す）ときも同じ文で断る（子の失敗の 500 にしない。ddviz の `run_flag_check` と同じ。PR #562 のレビュー）。
+  - `POST /api/transforms/expression`（同じ本文）→ 上の検査をもう一度して、子で全行の値を求めて書く。成功は 200 `{"id", "columns": [<name>]}`。検査の誤りは 400 `{"detail": <message>, "start", "end"}`。値で失敗したら 400 `{"detail": "Could not make the column: <polars の文の最初の段落>", "start": null, "end": null}`。
+  - 構文と許可リストの誤りの文は `check_expression` の文（日本語）のまま出す。ほかの文は Viewer の画面の文と同じく英語。
+  - 理由：検査の文を英語にするには 100 近い文に引数を足すことになる。2 つの言語が混ざるのは受け入れる。
+- 断ったときは、加工の一覧も表の列も変わらず、`transforms\` の下にファイルが残らない。
+- 行数の上限は置かない（式の列は行をまたがない）。
+
+### 画面（2026-12-07 決定。Issue #558）
+
+- 表の画面のツールバーの `Open in ddviz` の右に `Transform` のボタン（押すとメニュー。`static/transform_menu.js`）を置く。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
+- メニューの項目：`Add column by expression…`、区切り線、`Added columns…`。後の Issue が `Flag duplicates…`・`Join…`・`Save as…` を足す（`mountTransformMenu(container, items)` の `items` に `{name, text, open}` を足す）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
+- `Add column by expression…` のダイアログ（modal。`static/expression_dialog.js`）：上から `Name` の欄、式の欄（`<textarea>`、等幅、6 行、`wrap="off"`、`spellcheck="false"`、例を `placeholder` に）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。
+  - 打つたびに（300ms 待ってから）`POST /api/transforms/expression/check` を送り、`ok: false` なら誤りの欄に文を出す。`ok: true` のときだけ `Create` を有効にする。打つとすぐ `Create` を無効にする。古い答えは捨てる。
+  - 誤りの位置（2026-12-07 ユーザー判断。Issue #558）：答えが来たときには式の欄の範囲を選ばない。位置のある誤りの文をクリックしたときだけ、式の欄のその範囲を選ぶ（ddviz の式のフラグのダイアログと同じ。PR #406 のレビュー）。
+    - 理由：答えのたびに範囲を選ぶと、打つのを 300ms 止めるたびに選択状態になり、次に打った文字が選択範囲を置き換えて消す。Issue の「位置があれば式の欄のその範囲を選ぶ」は、位置を見せる意図を保ったまま、選ぶ時期をクリックに言い直した。
+  - 式の欄の Enter は改行、Ctrl+Enter は `Create`。`Name` の欄の Enter も `Create`。Escape と `Cancel` は作らずに閉じる。
+  - `Create` の間は欄と `Create`・`Cancel` を無効にし、Escape でも閉じない。待ちの表示にスピナーと `Abort` を出し、`Abort` で `POST /api/transforms/cancel` を送る。409 `cancelled` が返ったら欄を戻し、`Cancelled.` を出して開いたまま（`Create` は有効）。
+  - 成功したら閉じ、表と列の索引を作り直し（`destroy` してから `mountLargeTable`・`mountColumnIndex`）、表の情報が届いたら足した列へ `scrollToColumn(<位置>, { highlight: true })` で移る。並べ替え・フィルタ・スクロールの位置は初期に戻る。
+    - 理由：部品に、並べ替えとフィルタを外から入れる API が無い。
+  - 断られたら開いたまま、誤りの欄に `detail` を出す（`Create` は打ち直すまで無効）。
+- `Added columns…` のダイアログ（`static/added_columns_dialog.js`）：加工の一覧を作った順に 1 行ずつ（足した列の名前と種類 `Expression`、式）、行ごとに `Remove`。外したら一覧を読み直し、表と列の索引を作り直す。409・404 の文は誤りの欄に出す。加工が無ければ `No columns added.` と出す。種類ごとの見せ方は `KINDS` の表（後の Issue が種類を足す）。
+- 加工が走っている間（どのダイアログからでも）、メニューの加工の項目を無効にする（`setRunning`）。
+- 列の索引に、足した列の印は付けない（部品に印の API が無い）。「ddviz で開く」には加工を渡さない（今と同じく開いたパスだけを渡す）。
+
+### 元のファイル（2026-12-07 決定。Issue #558）
+
+- どの加工も、開いたパスの下のファイルを書き換えず、そこに新しいファイルを作らない。書くのはプロセスのキャッシュのフォルダの下だけ。
+  - 確かめ方：`tests/ddviewer/server/test_viewer_app.py` で、式の列を作って外す前後の、開いたパスの下の全ファイルの一覧・大きさ・更新日時・中身の SHA-256 を比べる。
+
+### 計測（2026-12-07。Issue #558）
+
+- 条件：計画 #532 の 1-1 と同じデータを、awesome-datatable の `benchmarks/large_table/generate.py` で `tmp/` の下に作った（git に入れない）。縦長は 1 億行 × 60 列（int64 10・float64 30・低カーディナリティの文字列 10・datetime 5・bool 5。zstd、行グループ 512² 行。30.1GB）、横長は 1 万行 × 10 万列の float64（polars の `write_parquet` の既定。7.5GB）。開発者のマシン（Windows 11 Pro 10.0.26200、Ryzen 5 7600X3D、メモリ 31GB）、polars 2.1.0、awesome-datatable v0.2.0。CI では判定しない。
+- 足すタスク：縦長は `pl.col("f00") * 2`、横長は `pl.col("c000000") * 2`。時間は子の中の `ExpressionWriteTask` の答えの時間（polars の import と子の起動を除く）。メモリは `uv run` のランチャーから下のプロセスツリーの、プロセスごとの `peak_wset` の和。
+- 読み出し：Viewer の子と同じ経路（`TableTask` を `ddviewer.compute.tasks.answer` に渡す。子と同じく、タスクごとに読み手を作る）で、ランダムな位置の 100 行 × 最後の 50 列（加工ありは足した列を含む）を 200 回読み、p95 を求めた。加工なしはファイルの一覧の経路。
+- それぞれ 3 回。時間は中央値、メモリは最大で、括弧の中は最小〜最大。
+
+| データ | 足すタスクの時間 | 足すタスクのピークメモリ | 足した列のファイル | 読み出しの p95（加工あり） | 読み出しの p95（加工なし） |
+| --- | --- | --- | --- | --- | --- |
+| 縦長 | 0.42 秒（0.41〜0.46） | 0.76GiB（0.39〜0.76） | 752MB（行グループ 131,072 行 × 764） | 250.2ms（249.3〜250.5） | 59.8ms（48.3〜62.8） |
+| 横長 | 0.17 秒（0.17〜0.20） | 0.30GiB（0.28〜0.30） | 76KB（行グループ 1） | 502.2ms（491.5〜503.1） | 489.5ms（471.2〜489.5） |
+
+- 判定（基準は計画 #532 のゲート①の読み出し：足した列を含む読み出しの p95 の 3 回の中央値が 300ms 以下）：縦長は満たした（250.2ms）。横長は満たさなかった（502.2ms）が、1 秒は超えなかった。
+- 内訳（1 回の読み出しを、読み手を作る時間と読む時間に分けた。20 回の中央値）：
+
+| データ | 読み手を作る（加工あり） | 読む（加工あり） | 読み手を作る（加工なし） | 読む（加工なし） |
+| --- | --- | --- | --- | --- |
+| 縦長 | 156ms | 47ms | 6ms | 56ms |
+| 横長 | 414ms | 56ms | 407ms | 51ms |
+
+  - 横長の超えた分は加工によらない：加工なしの今の経路（5-2）も p95 が 489.5ms で、ほとんどがタスクごとに読み手を作るとき（10 万列のスキーマを読む）の約 410ms。足した列で増えたのは p95 で約 13ms。
+  - 縦長の加工ありで増えた約 190ms は、LazyFrame で読み手を作るとき（スキーマと行数を求める）の時間。
+- 代案：足した列のファイルの書き方の代案として、横長の足した列を行グループ 1,000 行（10 個）で書いて同じ内訳を測った。読み手を作る 414ms・読む 55ms で、既定（行グループ 1 つ）と変わらなかった。超えた分は足した列のファイルではなく読み手を作る時間なので、書き方は既定（`sink_parquet` の既定）のままにした。
+  - 横長の 300ms を満たすには、読み手を作る時間（タスクごとの 10 万列のスキーマの読み直し）を減らす変更が要る。子をタスクごとに起動する今の 5-2 の経路の変更で、この Issue の範囲の外。
 
 ## 子プロセスとメモリ（5-1・5-2）
 
@@ -249,4 +359,5 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ## 未確認事項
 
 - exe の窓からの起動：ビルドした `ddviewer.exe` の窓が開いて表を出すこと、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること。確かめたのは開発環境の窓と、exe の子（`ddviewer.exe --worker` が `info`・`read` に答える。2026-12-07、手元と CI の `packaging/smoke.py`。[ddviz 仕様](spec.md) の「リリースの exe」の「確かめ方」）まで。
+- exe の窓の加工（Issue #558）：ビルドした `ddviewer.exe` の窓で、`Transform` → `Add column by expression…` から式の列を足し、表に出て外せること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_expression_column.py`）と、exe の子（`ddviewer.exe --worker` が式の列を書くタスクと、その列のある表の `read` に答える。CI と手元の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
 - 実際のレジストリへの関連付け（Issue #553）：ビルドした `ddviewer.exe` でメニューを選び、エクスプローラーで `.parquet` をダブルクリックすると Viewer の窓で開くこと、`Remove…` で開かなくなること。このマシンのレジストリを書き換えないというユーザー判断のため、実装では確かめていない。マージの後にユーザーが確かめる。

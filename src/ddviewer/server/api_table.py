@@ -59,7 +59,7 @@ def _answer(end: dict, seq: int) -> dict | JSONResponse:
 
 
 class TableAnswers:
-    """The routes' handlers, with the table's columns kept once read.
+    """The routes' handlers, with the table's columns kept once read until the transforms change (`forget`).
 
     Parameters
     ----------
@@ -73,17 +73,29 @@ class TableAnswers:
         self._broker = broker
         self._make_task = make_task
         self._info: dict | None = None
+        # Counts the changes of the table, so that columns read before one
+        # are not kept after it.
+        self._version = 0
+
+    def forget(self) -> None:
+        """Drop the table's columns kept: a transform was added or removed, and the next request reads them again."""
+        self._info = None
+        self._version += 1
 
     async def info(self) -> dict:
         """Return the table's columns and rows (``TableInfo``), read once by a child and kept."""
-        if self._info is None:
-            end = await self._broker.run("table", self._make_task("info", {}).to_dict(), None)
-            if end["type"] == "cancelled":
-                raise HTTPException(409, "cancelled")
-            if end["type"] == "error":
-                raise HTTPException(500, end["message"])
-            self._info = end["answer"]["response"]
-        return self._info
+        if self._info is not None:
+            return self._info
+        version = self._version
+        end = await self._broker.run("table", self._make_task("info", {}).to_dict(), None)
+        if end["type"] == "cancelled":
+            raise HTTPException(409, "cancelled")
+        if end["type"] == "error":
+            raise HTTPException(500, end["message"])
+        info = end["answer"]["response"]
+        if version == self._version:
+            self._info = info
+        return info
 
     async def _run(self, request: Request, op: Op, parse: Callable[[object], object], pool: Pool) -> dict | JSONResponse:
         """Check the body of a read or summary and answer it in its pool."""
@@ -113,15 +125,13 @@ class TableAnswers:
         return Response(status_code=204)
 
 
-def table_router(broker: TableBroker, make_task: MakeTask) -> APIRouter:
+def table_router(answers: TableAnswers) -> APIRouter:
     """Return the four routes of the large table.
 
     Parameters
     ----------
-    broker : TableBroker
-        Runs the tasks.
-    make_task : callable
-        Builds a task for the dataset (`MakeTask`).
+    answers : TableAnswers
+        The routes' handlers.
 
     Returns
     -------
@@ -129,7 +139,6 @@ def table_router(broker: TableBroker, make_task: MakeTask) -> APIRouter:
         The routes.
     """
     router = APIRouter()
-    answers = TableAnswers(broker, make_task)
     router.add_api_route("/api/table/info", answers.info, methods=["GET"], response_model=None)
     router.add_api_route("/api/table/read", answers.read, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/stats", answers.stats, methods=["POST"], response_model=None)

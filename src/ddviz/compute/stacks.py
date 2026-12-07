@@ -31,8 +31,9 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
 from ddviz.compute.axisposition import position
-from ddviz.compute.temporal import as_number, temporal_kind
+from ddviz.compute.temporal import as_number
 from ddviz.shared.scatter import BAND, ScatterSpec
 
 # Columns of a frame of drawn rows: the coordinates as compared (`KEYS`: the
