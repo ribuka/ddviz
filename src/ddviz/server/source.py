@@ -24,6 +24,7 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
+from ddcommon.shared.flagexpr import ExpressionError
 from ddcommon.shared.inputs import input_label, parquet_files, unique
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.cancelling import Cancelling
@@ -61,7 +62,6 @@ from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.server.tablecache import clear_table_dir, table_dir
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
-from ddviz.shared.flagexpr import ExpressionError
 from ddviz.shared.flags import (
     duplicate_part_key,
     expression_part_key,

@@ -1,6 +1,6 @@
 """The allow list of the flags by expression as a table, with what each item does and what may not be written (Issue #414).
 
-The check (`ddviz.shared.flagexpr`) takes the names it lets through from
+The check (`ddcommon.shared.flagexpr`) takes the names it lets through from
 this table, and the dialog lists the same table (``GET /api/flags/allowed``),
 so that what is listed and what is checked never differ. Every item is
 worked out within one row: a flag's part is written per file, so anything

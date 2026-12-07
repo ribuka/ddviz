@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
 from ddcommon.shared.natural import natural_key
-from ddviz.compute.temporal import as_number, temporal_kind
+from ddviz.compute.temporal import as_number
 
 # Most levels the filter pane lists for a categorical column. A column with
 # about one level per row (an ID) cannot be filtered by ticking levels.

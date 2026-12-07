@@ -6,10 +6,11 @@ from pathlib import Path
 
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
 from ddviz.compute.parts import sink_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.rowfilter import contains_keywords
-from ddviz.compute.temporal import as_number, temporal_kind
+from ddviz.compute.temporal import as_number
 from ddviz.shared.flags import RANGE_OP
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import FlagTask

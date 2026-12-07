@@ -12,33 +12,11 @@ from __future__ import annotations
 
 import polars as pl
 
+from ddcommon.compute.temporal import temporal_kind
+
 # Units of a time unit per millisecond.
 _PER_MS = {"ns": 1_000_000, "us": 1_000, "ms": 1}
 _MS_PER_DAY = 86_400_000
-
-
-def temporal_kind(dtype: pl.DataType) -> str | None:
-    """Return the kind of a temporal type, or None for another type.
-
-    Parameters
-    ----------
-    dtype : polars.DataType
-        The type.
-
-    Returns
-    -------
-    str or None
-        ``"datetime"``, ``"date"``, ``"time"`` or ``"duration"``.
-    """
-    if isinstance(dtype, pl.Datetime):
-        return "datetime"
-    if isinstance(dtype, pl.Duration):
-        return "duration"
-    if dtype == pl.Date:
-        return "date"
-    if dtype == pl.Time:
-        return "time"
-    return None
 
 
 def listed_type(dtype: pl.DataType) -> dict:
