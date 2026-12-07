@@ -127,6 +127,24 @@ def partial_file(path: str | Path) -> Path:
     return Path(f"{path}.part")
 
 
+def work_folder(path: str | Path) -> Path:
+    """Return the working folder of the task that writes a transform's file at `path`.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        The transform's file.
+
+    Returns
+    -------
+    pathlib.Path
+        ``<path>.work``: the task keeps its intermediate files there (a flag
+        of duplicates), and the UI server removes it once the task ended,
+        whether made, refused, failed or cancelled.
+    """
+    return Path(f"{path}.work")
+
+
 def cache_key(files: Sequence[str], transforms: Sequence[Transform]) -> str:
     """Return the key of the table that the dataset's files and the transforms make, for the reader's caches.
 

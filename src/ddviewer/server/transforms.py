@@ -19,18 +19,52 @@ read the flag columns).
 from __future__ import annotations
 
 import contextlib
+import shutil
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
 from ddviewer.server.broker import TableBroker
 from ddviewer.shared.tasks import ExpressionCheckTask, ExpressionWriteTask
-from ddviewer.shared.transforms import Transform, partial_file, transform_file
+from ddviewer.shared.transforms import (
+    Kind,
+    Transform,
+    partial_file,
+    transform_file,
+    work_folder,
+)
 
 #: The refusal of a transform while another one is made.
 BUSY = "Another transform is running."
 #: The refusal of a transform or a check that was cancelled.
 CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a request checked makes (`Transforms._make`).
+
+    Parameters
+    ----------
+    kind : str
+        The transform's kind.
+    definition : dict
+        What made it, as the page wrote it.
+    columns : tuple of str
+        The columns it adds.
+    reads : tuple of str
+        The columns of the table it reads.
+    task : callable
+        Returns the task that writes its columns to a file (an absolute
+        path), as JSON.
+    """
+
+    kind: Kind
+    definition: dict
+    columns: tuple[str, ...]
+    reads: tuple[str, ...]
+    task: Callable[[str], dict]
 
 
 class TransformError(Exception):
@@ -227,12 +261,69 @@ class Transforms:
             return {"ok": False, "message": error.detail, "start": error.start, "end": error.end}
         return {"ok": True}
 
+    async def _make(self, plan: Callable[[], Awaitable[Plan]]) -> dict:
+        """Make a transform: check it, write its columns in a child of the ``transform`` pool, and add it to the list.
+
+        A cancel, or a child that fails, leaves no file, no working folder
+        and no transform.
+
+        Parameters
+        ----------
+        plan : callable
+            Checks the request (refusing it with `TransformError`) and
+            returns what to make.
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns"}``: the transform's id and its columns.
+
+        Raises
+        ------
+        TransformError
+            409 `BUSY` while another transform is made; as `plan` refuses;
+            400 with the child's refusal; 409 `CANCELLED` after a cancel;
+            500 when the child failed.
+        """
+        if self._making:
+            raise TransformError(409, BUSY)
+        self._making, self._cancelled = True, False
+        try:
+            made = await plan()
+            if self._cancelled:
+                raise TransformError(409, CANCELLED)
+            transform_id = self._last_id + 1
+            path = transform_file(self._cache_dir, transform_id)
+            try:
+                await self._run(made.task(str(path)))
+                # A cancel that came while the task was handed to the pool
+                # killed nothing: the column made is dropped.
+                if self._cancelled:
+                    raise TransformError(409, CANCELLED)
+            except TransformError:
+                with contextlib.suppress(OSError):
+                    path.unlink(missing_ok=True)
+                raise
+            finally:
+                # A cancel kills the child before its file is renamed, and
+                # before it removes its working folder.
+                with contextlib.suppress(OSError):
+                    partial_file(path).unlink(missing_ok=True)
+                shutil.rmtree(work_folder(path), ignore_errors=True)
+        finally:
+            self._making = False
+        self._last_id = transform_id
+        transform = Transform(transform_id, made.kind, made.definition, made.columns, made.reads, str(path))
+        self._list.append(transform)
+        self._changed()
+        return {"id": transform_id, "columns": list(made.columns)}
+
     async def create_expression(self, expr: str, name: str) -> dict:
         """Add a column by expression after the table's columns (``POST /api/transforms/expression``).
 
         The expression is checked again, then its values written over every
-        row in a child of the ``transform`` pool. A cancel, or an expression
-        that fails on a value, leaves no file and no transform.
+        row in a child of the ``transform`` pool (`_make`). A cancel, or an
+        expression that fails on a value, leaves no file and no transform.
 
         Returns
         -------
@@ -247,38 +338,19 @@ class Transforms:
             <polars' message>``; 409 `CANCELLED` after a cancel; 500 when
             the child failed.
         """
-        if self._making:
-            raise TransformError(409, BUSY)
-        self._making, self._cancelled = True, False
-        try:
+
+        async def plan() -> Plan:
             reads = await self._expression_problem(expr, name, making=True)
-            if self._cancelled:
-                raise TransformError(409, CANCELLED)
-            transform_id = self._last_id + 1
-            path = transform_file(self._cache_dir, transform_id)
-            try:
-                await self._run(ExpressionWriteTask(self._files, self.current(), expr, name, str(path)).to_dict())
-                # A cancel that came while the task was handed to the pool
-                # killed nothing: the column made is dropped.
-                if self._cancelled:
-                    raise TransformError(409, CANCELLED)
-            except TransformError:
-                with contextlib.suppress(OSError):
-                    path.unlink(missing_ok=True)
-                raise
-            finally:
-                # A cancel kills the child before its file is renamed.
-                with contextlib.suppress(OSError):
-                    partial_file(path).unlink(missing_ok=True)
-        finally:
-            self._making = False
-        self._last_id = transform_id
-        transform = Transform(
-            transform_id, "expression", {"name": name, "expr": expr}, (name,), tuple(reads), str(path)
-        )
-        self._list.append(transform)
-        self._changed()
-        return {"id": transform_id, "columns": [name]}
+            current = self.current()
+            return Plan(
+                "expression",
+                {"name": name, "expr": expr},
+                (name,),
+                tuple(reads),
+                lambda path: ExpressionWriteTask(self._files, current, expr, name, path).to_dict(),
+            )
+
+        return await self._make(plan)
 
     async def cancel(self) -> None:
         """Kill the transform being made, if any (``POST /api/transforms/cancel``); its request is refused with 409 `CANCELLED`.
