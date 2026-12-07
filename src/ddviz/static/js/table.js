@@ -1,11 +1,18 @@
-// Table of the selected rows, in a drawer over the bottom of the plot area.
-// The drawer lies over the figure and never changes the plot area's size,
-// so opening it or dragging its edge aggregates nothing.
+// Table of the selected rows, or of every row, in a drawer over the bottom
+// of the plot area. The drawer lies over the figure and never changes the
+// plot area's size, so opening it or dragging its edge aggregates nothing.
 //
 // The table is awesome-datatable's large table (`mountLargeTable`, served
 // under /static/large): every selected row and every column of the data,
 // the plot's columns first, scrolled both ways, with a menu per column (its
-// summary over the selected rows, a sort and a filter within the table).
+// summary over the rows shown, a sort and a filter within the table).
+// Without a selection, the activity bar's table button shows every row that
+// passes the page's local filter instead (`showAll`, Issue #545), its
+// columns in the input's order, in the same drawer: the server registers
+// the filter and numbers it (`POST /api/table/all`), and the table's URLs
+// carry that number, so that the server refuses the requests of an older
+// one. A selection shows its rows instead; saving, flagging and excluding
+// are of the selected rows only, so they are off there.
 // It reads its columns, cells and summaries from the server
 // (`/api/table/*`, `ddviz.server.api_table`), which runs a worker for each
 // request. This module keeps the drawer: its bar, its three heights, the
@@ -34,20 +41,51 @@ const TITLES = {
 // Where a large table reads (`ddviz.server.api_table`). Each table numbers
 // its requests from 1, so its reads, summaries and cancels name the table
 // (`table`): the cancel of a table destroyed never reaches a request of the
-// next one.
-function tableUrls(table) {
-  const named = `?${new URLSearchParams({ table })}`;
+// next one. `params` tell the table of every row (`{mode, generation}`),
+// none the table of the selected rows.
+export function tableUrls(table, params = {}) {
+  const query = (more) => {
+    const text = new URLSearchParams({ ...more, ...params }).toString();
+    return text ? `?${text}` : "";
+  };
   return {
-    infoUrl: "/api/table/info",
-    readUrl: `/api/table/read${named}`,
-    statsUrl: `/api/table/stats${named}`,
-    cancelUrl: `/api/table/cancel${named}`,
+    infoUrl: `/api/table/info${query({})}`,
+    readUrl: `/api/table/read${query({ table })}`,
+    statsUrl: `/api/table/stats${query({ table })}`,
+    cancelUrl: `/api/table/cancel${query({ table })}`,
   };
 }
+// Returns the JSON of a request's answer; throws for an answer not ok.
+async function fetchJson(url, init) {
+  const response = await fetch(url, init);
+  if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+  return response.json();
+}
+
 // Names this page's tables apart from those of a page loaded before.
 const PAGE = Math.random().toString(36).slice(2);
 
 const SAVE_TITLE = "選んだ行を保存（CSV / Parquet）";
+// Why saving, flagging and excluding are off in the table of every row
+// (`selectionFlagBlocked`'s words without a selection).
+export const NO_SELECTION = "範囲選択がありません";
+
+// Returns the bar's title of a table: `kind` "selection" or "all", `rows`
+// its rows (null while not known), `filtered` whether a condition of the
+// local filter picks the rows of every row.
+export function tableTitle(kind, rows, filtered) {
+  const count = rows === null ? "…" : rows.toLocaleString();
+  if (kind === "selection") return `選んだ行：${count} 行`;
+  return `${filtered ? "フィルタ後の行" : "全行"}：${count} 行`;
+}
+
+// Returns the label of the opener of a folded table (`tableTitle`'s
+// arguments).
+export function openerLabel(kind, rows, filtered) {
+  const count = rows === null ? "" : ` ${rows.toLocaleString()}`;
+  if (kind === "selection") return `選んだ${count} 行の表を開く`;
+  return filtered ? `フィルタ後の${count} 行の表を開く` : "全行の表を開く";
+}
 
 export class SelectionTable {
   // `opener` is the button that opens the folded drawer (`#table-open`),
@@ -58,6 +96,9 @@ export class SelectionTable {
     this.opener = opener;
     this.mount = mount;
     this.title = root.querySelector(".table-title");
+    // Says where the plot's columns are and how to end the selection;
+    // hidden in the table of every row.
+    this.note = root.querySelector(".table-note");
     // The element the large table fills.
     this.body = root.querySelector(".table-body");
     this.up = root.querySelector(".table-up");
@@ -82,6 +123,9 @@ export class SelectionTable {
     // have changed (`setState`, `show`): the app follows it with the column
     // list's clicks.
     this.onJumpable = () => {};
+    // Called when whether the drawer shows, folded or not, may have changed
+    // (`setState`, `show`): the activity bar follows it (`opened`).
+    this.onState = () => {};
     // Bumped by every jump, so that only the latest click's answer scrolls.
     this.jumpToken = 0;
     // Shown while the plot's data is written and the table is open: its
@@ -90,7 +134,14 @@ export class SelectionTable {
     // Whether the page's export runs (`Saves.running`); set by the app.
     this.exporting = () => false;
     this.state = "open";
+    // What the drawer shows: "selection" (the selected rows) or "all"
+    // (every row that passes the local filter, `showAll`).
+    this.kind = "selection";
     this.rows = 0;
+    // The table of every row's local filter, and the URL's parameters of
+    // its requests once the server registered it (null before).
+    this.allFilters = [];
+    this.allParams = null;
     // The large table shown (its handle), or null, and the tables mounted.
     this.large = null;
     this.mounted = 0;
@@ -155,13 +206,51 @@ export class SelectionTable {
     else this.mountShown();
     this.exportChanged();
     this.onJumpable();
+    this.onState();
   }
 
-  // Shows the large table of the selection in the drawer, unless it is
-  // shown already, or the drawer is hidden or folded.
+  // Shows the large table in the drawer, unless it is shown already, the
+  // drawer is hidden or folded, or the server has not registered the table
+  // of every row yet.
   mountShown() {
     if (this.large !== null || this.root.hidden || this.state === "collapsed") return;
-    this.large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`));
+    const params = this.params();
+    if (params === null) return;
+    this.large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`, params));
+  }
+
+  // The URL's parameters of the table's requests: none for the selected
+  // rows, those of the registration for every row (null before it).
+  params() {
+    return this.kind === "all" ? this.allParams : {};
+  }
+
+  // Whether the drawer shows, at its height or maximized: the activity
+  // bar's table button is pressed meanwhile.
+  opened() {
+    return !this.root.hidden && this.state !== "collapsed";
+  }
+
+  // Whether the drawer holds the table of every row, folded or not.
+  showsAll() {
+    return !this.root.hidden && this.kind === "all";
+  }
+
+  // The activity bar's table button (Issue #545): an open drawer folds (the
+  // selected rows, as ▼ does) or hides (every row); a folded one opens at
+  // its height; a hidden one opens at its height on every row passing
+  // `filters` unless there is a selection (`selected`), whose table shows
+  // once its rows come.
+  toggle(selected, filters) {
+    if (this.opened()) {
+      if (this.kind === "all") this.hide();
+      else this.setState("collapsed");
+    } else if (!this.root.hidden) {
+      this.setState("open");
+    } else if (!selected) {
+      this.setState("open");
+      this.showAll(filters);
+    }
   }
 
   // Removes the large table, cancelling what it reads.
@@ -183,12 +272,14 @@ export class SelectionTable {
   // nothing. The table scrolls once it has its columns.
   async jumpTo(name) {
     if (!this.jumpable()) return;
+    const params = this.params();
+    if (params === null) return;
     const token = ++this.jumpToken;
     const generation = this.generation;
     const current = () => token === this.jumpToken && generation === this.generation && this.jumpable();
     let body;
     try {
-      const response = await fetch(`/api/table/position?${new URLSearchParams({ column: name })}`);
+      const response = await fetch(`/api/table/position?${new URLSearchParams({ column: name, ...params })}`);
       if (response.status === 404 || response.status === 409) return;
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
       body = await response.json();
@@ -205,6 +296,7 @@ export class SelectionTable {
   show(rows) {
     this.generation++;
     this.unmount();
+    this.kind = "selection";
     if (rows === null) {
       this.root.hidden = true;
     } else {
@@ -213,22 +305,89 @@ export class SelectionTable {
       this.updateTitle();
       this.mountShown();
     }
+    this.shown();
+  }
+
+  // Hides the drawer of every row.
+  hide() {
+    this.show(null);
+  }
+
+  // Shows every row that passes the local filter `filters` from the top,
+  // at the drawer's height (folded, it stays so): registers them with the
+  // server, then reads the table's rows, then mounts the table. A selection
+  // or another table shown before the answers drops them.
+  async showAll(filters) {
+    const generation = ++this.generation;
+    this.unmount();
+    this.kind = "all";
+    this.allFilters = filters;
+    this.allParams = null;
+    this.rows = null;
+    this.root.hidden = false;
+    this.updateTitle();
+    this.shown();
+    const current = () => generation === this.generation;
+    let params;
+    let rows;
+    try {
+      const registered = await fetchJson("/api/table/all", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filters }),
+      });
+      if (!current()) return;
+      params = { mode: "all", generation: String(registered.generation) };
+      rows = (await fetchJson(`/api/table/info?${new URLSearchParams(params)}`)).total_rows;
+    } catch (error) {
+      if (current()) console.error(error);
+      return;
+    }
+    if (!current()) return;
+    this.allParams = params;
+    this.rows = rows;
+    this.updateTitle();
+    this.showOpener();
+    this.mountShown();
+  }
+
+  // Follows what the drawer shows with the opener, the note of the export,
+  // and the app's buttons, column list and activity bar.
+  shown() {
     this.showOpener();
     this.exportChanged();
     this.onRows();
     this.onJumpable();
+    this.onState();
   }
 
-  // The opener stands in for the folded drawer of a selection only.
+  // Whether a condition of the local filter picks the rows of every row.
+  filtered() {
+    return this.kind === "all" && this.allFilters.length > 0;
+  }
+
+  // The opener stands in for the folded drawer.
   showOpener() {
     this.opener.hidden = this.root.hidden || this.state !== "collapsed";
-    const label = `選んだ ${this.rows.toLocaleString()} 行の表を開く`;
+    const label = openerLabel(this.kind, this.rows, this.filtered());
     this.opener.title = label;
     this.opener.setAttribute("aria-label", label);
   }
 
+  // The bar's title, its note, and the save; in the table of every row, the
+  // flag and exclude buttons too, which the app sets for a selection
+  // (`onRows`).
   updateTitle() {
-    this.title.textContent = `選んだ行：${this.rows.toLocaleString()} 行`;
+    this.title.textContent = tableTitle(this.kind, this.rows, this.filtered());
+    const all = this.kind === "all";
+    this.note.hidden = all;
+    if (all) {
+      for (const button of [this.save, this.flag, this.exclude]) {
+        button.disabled = true;
+        button.title = NO_SELECTION;
+      }
+      return;
+    }
     // No rows to save, as when a filter has hidden the box's panel.
     this.save.disabled = this.rows === 0;
     this.save.title = this.rows ? SAVE_TITLE : "選んだ行がありません";

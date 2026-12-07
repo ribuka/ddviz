@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import ClassVar
 
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import Filter, ScatterSpec
 
 
 @dataclass(frozen=True)
@@ -435,19 +435,40 @@ class SelectionTask:
     spec: ScatterSpec
 
 
+def every_row_spec(filters: list[Filter], files: dict[str, list[str]]) -> ScatterSpec:
+    """Return the spec of the table of every row (`LargeTableTask.spec`): no plot, no selection, the local filter.
+
+    Parameters
+    ----------
+    filters : list of Filter
+        The page's local filter (`ddviz.server.plan.parse_filters`); the
+        table shows the rows that pass it, every row without a condition.
+    files : dict of str to list of str
+        The parts in the column cache of the columns the conditions read.
+
+    Returns
+    -------
+    ScatterSpec
+        A spec of no axis, no role and no size, with `filters` and `files`.
+    """
+    return ScatterSpec(files=files, x=[], y=[], color=None, row=None, col=None, width=0, height=0, filters=filters)
+
+
 @dataclass(frozen=True)
 class LargeTableTask:
-    """One request of the large table of the selected rows (`ddviz.compute.tasks.largetable`).
+    """One request of the large table of the selected rows or of every row (`ddviz.compute.tasks.largetable`).
 
     Parameters
     ----------
     op : {"info", "read", "stats"}
         What to answer: the table's columns (``TableInfo``), cells
-        (``ReadResponse``), or a column's summary over the selected rows
+        (``ReadResponse``), or a column's summary over the rows shown
         (``ColumnStatsResponse``), as `awesome_datatable_large` has them.
     spec : ScatterSpec
         Whose condition picks the rows the table shows
-        (`ddviz.compute.tableframe.row_condition`): a spec with a selection.
+        (`ddviz.compute.tableframe.row_condition`): a spec with a selection
+        (the selected rows), or the spec of the table of every row
+        (`every_row_spec`: the rows that pass the local filter).
     columns : list of str
         For ``"info"``, every column of the table in its order; for
         ``"read"``, the columns of the request's range of columns (positions
@@ -466,11 +487,12 @@ class LargeTableTask:
         The source files, for the other columns.
     selected : str
         Name of the hidden boolean column of the rows shown, which no column
-        of the table has.
+        of the table has; empty when the table shows every row (the table of
+        every row without a condition), which needs no hidden column.
     request : dict
         The request as JSON (``ReadRequest`` or ``ColumnStatsRequest``), its
-        view with the filter ``equals`` of `selected` to ``["true"]``;
-        empty for ``"info"``.
+        view with the filter ``equals`` of `selected` to ``["true"]`` unless
+        `selected` is empty; empty for ``"info"``.
     cache_dir : str
         Existing directory of the reader's caches of sorts and filters.
     version : int

@@ -1,4 +1,4 @@
-"""JS: table.js disables the selection table's save button without selected rows (Issue #328), its opener stands in for the folded table (Issue #474), it mounts the large table only while shown and open (Issue #544), and the maximized table jumps to a column (Issue #509)."""
+"""JS: table.js disables the selection table's save button without selected rows (Issue #328), its opener stands in for the folded table (Issue #474), it mounts the large table only while shown and open (Issue #544), the maximized table jumps to a column (Issue #509), and it shows every row through the activity bar's button (Issue #545)."""
 
 from __future__ import annotations
 
@@ -342,3 +342,133 @@ def test_the_note_shows_while_an_export_holds_the_open_table(table_page: Page) -
         }"""
     )
     assert states == [True, False, True, False, True]
+
+
+@pytest.fixture
+def registered() -> list[list]:
+    """Return the filters `all_page`'s server registered, in turn."""
+    return []
+
+
+@pytest.fixture
+def all_page(table_page: Page, registered: list[list]) -> Page:
+    """Return `table_page` whose server registers every table of every row as number 3 (`POST /api/table/all`, kept in `registered`), and counts its rows as 1,234,567 with a condition, 9,000 without."""
+
+    def register(route: Route) -> None:
+        registered.append(json.loads(route.request.post_data)["filters"])
+        route.fulfill(body=json.dumps({"generation": 3}), content_type="application/json")
+
+    def info(route: Route) -> None:
+        query = parse_qs(urlparse(route.request.url).query)
+        rows = 1234567 if registered[-1] else 9000
+        status = 200 if query == {"mode": ["all"], "generation": ["3"]} else 409
+        route.fulfill(status=status, body=json.dumps({"total_rows": rows, "columns": []}), content_type="application/json")
+
+    table_page.route("**/api/table/all", register)
+    table_page.route("**/api/table/info?*", info)
+    return table_page
+
+
+# What the drawer's bar and opener show.
+BAR = """() => {
+  const root = table.root;
+  const button = (name) => ({ disabled: root.querySelector(name).disabled, title: root.querySelector(name).title });
+  return {
+    title: root.querySelector(".table-title").textContent,
+    note: root.querySelector(".table-note").hidden,
+    save: button(".table-save"),
+    flag: button(".table-flag"),
+    exclude: button(".table-exclude"),
+    opener: table.opener.getAttribute("aria-label"),
+  };
+}"""
+
+
+def _mounted_urls(page: Page) -> dict:
+    """Return the URLs of the last table mounted."""
+    return [c for c in page.evaluate("() => window.calls") if c[0] == "mount"][-1][3]
+
+
+def test_the_table_of_every_row_registers_its_filter_then_mounts(all_page: Page, registered: list[list]) -> None:
+    """`showAll` registers the filter, reads the count, then mounts a table whose URLs carry the registration; the bar says every row or the filtered rows, hides the note, and turns the selection's buttons off; a selection takes its place (Issue #545)."""
+    all_page.evaluate("() => table.showAll([])")
+    all_page.wait_for_function("() => window.calls.some((c) => c[0] === 'mount')")
+    urls = _mounted_urls(all_page)
+    assert urls["infoUrl"] == "/api/table/info?mode=all&generation=3"
+    assert parse_qs(urlparse(urls["readUrl"]).query)["mode"] == ["all"]
+    assert parse_qs(urlparse(urls["cancelUrl"]).query)["generation"] == ["3"]
+    off = {"disabled": True, "title": "範囲選択がありません"}
+    bar = all_page.evaluate(BAR)
+    assert bar == {"title": "全行：9,000 行", "note": True, "save": off, "flag": off, "exclude": off, "opener": "全行の表を開く"}
+
+    filters = [{"column": "x", "range": [0, 1]}]
+    all_page.evaluate("async (f) => { table.step(-1); await table.showAll(f); }", filters)
+    assert registered == [[], filters]
+    bar = all_page.evaluate(BAR)
+    assert bar["title"] == "フィルタ後の行：1,234,567 行"
+    assert bar["opener"] == "フィルタ後の 1,234,567 行の表を開く"
+    # Folded, nothing is mounted until it opens.
+    assert [c[0] for c in all_page.evaluate("() => window.calls.splice(0)")][-2:] == ["cancel", "destroy"]
+
+    all_page.evaluate("() => table.show(5)")
+    bar = all_page.evaluate(BAR)
+    assert (bar["title"], bar["note"], bar["save"]["disabled"]) == ("選んだ行：5 行", False, False)
+    assert all_page.evaluate("() => [table.kind, table.showsAll()]") == ["selection", False]
+
+
+def test_a_selection_shown_before_the_registration_answers_drops_it(all_page: Page) -> None:
+    """A selection shown while the table of every row waits for the server keeps its own table."""
+    all_page.evaluate("async () => { const all = table.showAll([]); table.show(5); await all; }")
+    mounts = [c for c in _calls(all_page) if c[0] == "mount"]
+    assert len(mounts) == 1
+    assert mounts[0][3] == 1
+    assert all_page.evaluate("() => table.title.textContent") == "選んだ行：5 行"
+
+
+# Presses the bar's table button (`toggle`) in turn, and returns after each
+# press the drawer's kind, state and whether it is hidden, and whether the
+# button shows it open (`onState`'s `opened()`).
+TOGGLE = """async (steps) => {
+  const seen = [];
+  let opened = null;
+  table.onState = () => { opened = table.opened(); };
+  for (const [selected, rows] of steps) {
+    if (rows !== undefined) table.show(rows);
+    table.toggle(selected, []);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    seen.push([table.kind, table.state, table.root.hidden, opened]);
+  }
+  return seen;
+}"""
+
+
+def test_the_bar_button_opens_and_hides_or_folds_the_table(all_page: Page) -> None:
+    """Hidden without a selection, the button opens every row at the drawer's height; again, it hides it; with a selection shown, it folds it and opens it again; hidden with a selection on its way, it does nothing; `onState` follows each."""
+    seen = all_page.evaluate(
+        TOGGLE,
+        [[False], [False], [True, 5], [True], [True]],
+    )
+    assert seen == [
+        ["all", "open", False, True],
+        ["selection", "open", True, False],
+        ["selection", "collapsed", False, False],
+        ["selection", "open", False, True],
+        ["selection", "collapsed", False, False],
+    ]
+    folded = all_page.evaluate(
+        """async () => {
+          table.step(1);
+          table.step(1);
+          table.show(null);
+          table.toggle(false, []);
+          const opened = table.state;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          table.step(-1);
+          table.toggle(false, []);
+          return [opened, table.kind, table.state, table.root.hidden];
+        }"""
+    )
+    # Maximized before, the table of every row opens at the drawer's height;
+    # folded, the button opens it again.
+    assert folded == ["open", "all", "open", False]
+    assert all_page.evaluate("() => { table.show(null); table.toggle(true, []); return table.root.hidden; }") is True

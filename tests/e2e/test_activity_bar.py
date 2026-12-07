@@ -1,4 +1,4 @@
-"""E2E: the activity bar opens and folds the left pane, shows the filter's cards and takes a column, and the window's title bar folds the right column (Issue #522)."""
+"""E2E: the activity bar opens and folds the left pane, shows the filter's cards and takes a column, its table button opens the table (Issue #545), and the window's title bar folds the right column (Issue #522)."""
 
 from __future__ import annotations
 
@@ -160,11 +160,21 @@ def test_a_column_dropped_on_the_filter_button_gets_a_card(app_page: Page) -> No
     assert left_state(page) == CLOSED
 
 
-def test_the_table_button_is_a_disabled_placeholder(app_page: Page) -> None:
-    """The table button is there, disabled, and says it is to come."""
-    button = app_page.locator(".activity-table")
-    expect(button).to_be_disabled()
-    expect(button).to_have_attribute("title", "表（準備中）")
+def test_the_table_button_opens_the_table_and_leaves_the_left_pane(app_page: Page) -> None:
+    """The table button opens the table of every row and hides it again, pressed meanwhile, and the left pane keeps its state (Issue #545)."""
+    page = app_page
+    button = page.locator(".activity-table")
+    expect(button).to_be_enabled()
+    expect(button).to_have_attribute("title", "表を開く（フィルタ後の全行）")
+    assert left_state(page) == COLUMNS
+    button.click()
+    expect(page.locator("#table")).to_be_visible()
+    expect(button).to_have_attribute("aria-pressed", "true")
+    assert left_state(page) == COLUMNS
+    button.click()
+    expect(page.locator("#table")).to_be_hidden()
+    expect(button).to_have_attribute("aria-pressed", "false")
+    assert left_state(page) == COLUMNS
 
 
 def test_a_browser_has_no_right_column_button(app_page: Page) -> None:

@@ -102,6 +102,14 @@ class SelectionDataRequest(BaseModel):
     export: str
 
 
+class TableAllRequest(BaseModel):
+    """Body of ``POST /api/table/all``: the page's local filter the rows of the table of every row pass (`ddviz.server.plan.parse_filters`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    filters: list[dict]
+
+
 class ExportCancel(BaseModel):
     """Body of ``POST /api/plot-data/cancel``: the page's token of the export to cancel."""
 

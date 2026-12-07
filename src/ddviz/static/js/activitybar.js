@@ -8,8 +8,11 @@
 // dropped on it as the filter pane does. While the pane is closed with a
 // condition set, the conditions show in words under the buttons. The gear
 // opens Preferences in the window (`window.ddvizOpenPreferences` of
-// titlebar.js); a browser has no gear. The table button is a placeholder,
-// disabled.
+// titlebar.js); a browser has no gear. The table button opens and folds or
+// hides the drawer of the table (`SelectionTable.toggle`, Issue #545): the
+// selected rows when there is a selection, else every row that passes the
+// local filter; it shows the line of the accent while the drawer is open
+// and leaves the left pane as it is.
 
 // The state each button moves the left pane to, from each state.
 const NEXT = {
@@ -45,6 +48,12 @@ export function filterSummary(count, text) {
   return count ? `フィルタ ${count}：${text}` : null;
 }
 
+// Returns the label of the table button: what it opens, the selected rows
+// when there is a selection (`selected`), else every row.
+export function tableButtonLabel(selected) {
+  return selected ? "選んだ行の表を開く" : "表を開く（フィルタ後の全行）";
+}
+
 export class ActivityBar {
   // `root` is the bar; `leftPane` the left pane it opens and folds.
   constructor(root, leftPane) {
@@ -54,11 +63,17 @@ export class ActivityBar {
     this.columns = root.querySelector(".activity-columns");
     this.filters = root.querySelector(".activity-filters");
     this.badge = root.querySelector(".activity-badge");
+    this.table = root.querySelector(".activity-table");
+    // Opens and folds or hides the table; set by the app
+    // (`SelectionTable.toggle`).
+    this.onTable = () => {};
     this.summary = root.querySelector(".activity-summary");
     this.conditions = 0;
     this.columns.addEventListener("click", () => this.press("columns"));
     this.filters.addEventListener("click", () => this.press("filters"));
     this.summary.addEventListener("click", () => this.press("filters"));
+    this.table.addEventListener("click", () => this.onTable());
+    this.setTable(false, false);
     this.attachPreferences(root.querySelector(".activity-preferences"));
   }
 
@@ -108,6 +123,15 @@ export class ActivityBar {
     this.columns.setAttribute("aria-pressed", String(state === "columns"));
     this.filters.setAttribute("aria-pressed", String(state === "filters"));
     this.summary.hidden = state !== "closed" || this.conditions === 0;
+  }
+
+  // Shows the table button pressed while the drawer of the table is open
+  // (`opened`), and labels it by whether there is a selection (`selected`).
+  setTable(opened, selected) {
+    this.table.setAttribute("aria-pressed", String(opened));
+    const label = tableButtonLabel(selected);
+    this.table.title = label;
+    this.table.setAttribute("aria-label", label);
   }
 
   // The gear: Preferences in the window, given the focus back once closed;

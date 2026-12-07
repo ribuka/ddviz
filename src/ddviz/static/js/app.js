@@ -1142,7 +1142,10 @@ const boxSelection = new BoxSelection({
   current: () => current,
   busy: () => ({ plotting: plotting !== 0, waiting }),
   showRows,
-  changed: () => showSelectionButtons(),
+  changed: () => {
+    showSelectionButtons();
+    showTableButton();
+  },
 });
 
 // "Copy graph image" of the plot's menu (plotimage.js). The figure must be
@@ -1417,6 +1420,7 @@ function viewFailed(text) {
   statusLine.hold();
   filterPane.restore(restorePoint.point());
   filters = filterPane.conditions();
+  tableFollowsFilters();
   const whole = current === overview.meta;
   requested = whole ? { x: [], y: [] } : { x: current.x_ranges, y: current.y_ranges };
   // The result shown may be an old overview standing in (`showOverview`):
@@ -1738,6 +1742,7 @@ const filterPane = new FilterPane(
   document.getElementById("filters"),
   (conditions) => {
     filters = conditions;
+    tableFollowsFilters();
     statusLine.release();
     applyFilters();
   },
@@ -1746,6 +1751,16 @@ const filterPane = new FilterPane(
   (edit) => recordImmediate("filters", edit),
 );
 activityBar.attach(filterPane);
+// The bar's table button opens the table of the selected rows, or of every
+// row that passes the local filter without a selection (Issue #545), and
+// shows whether the table is open.
+activityBar.onTable = () => table.toggle(boxSelection.state !== null, filters);
+table.onState = () => showTableButton();
+showTableButton();
+
+function showTableButton() {
+  activityBar.setTable(table.opened(), boxSelection.state !== null);
+}
 // The window's title bar folds the right column; its size change aggregates
 // again as the left pane's does.
 attachSideToggle(document.getElementById("side"));
@@ -2116,6 +2131,14 @@ function applyOthers(settings) {
   elementBar.restore({ ...settings.elements, histOnly: histOnly(settings.zones.encoding) });
   filterPane.applySettings(settings.filters);
   filters = filterPane.conditions();
+  tableFollowsFilters();
+}
+
+// The table of every row shows the rows passing the page's local filter: a
+// change of its conditions shows it again from the top, folded or not; the
+// table of the selected rows follows them with the selection's layer.
+function tableFollowsFilters() {
+  if (table.showsAll() && filtersKey(table.allFilters) !== filtersKey(filters)) table.showAll(filters);
 }
 
 // Puts back the settings of the step shown, after the zones went back to the
@@ -2447,6 +2470,8 @@ function selectionFlagReason() {
 // Turns the `F` and `Ex` buttons of the table's bar off with their reasons
 // as their titles.
 function showSelectionButtons() {
+  // The table of every row turns them off itself (`SelectionTable.updateTitle`).
+  if (table.kind === "all") return;
   const reason = selectionFlagReason();
   table.flag.disabled = reason !== "";
   table.flag.title = reason || SELECTION_FLAG_TITLE;
