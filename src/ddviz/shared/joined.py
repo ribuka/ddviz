@@ -2,28 +2,15 @@
 
 An input can take the columns of another table (the joined table) side by
 side, by keys or by the order of the rows (`ddviz.server.source.Source.join`).
-After the columns of the input come, in order: ``_joined`` (by keys only:
-``both`` or ``left_only`` per row), the columns of the joined table but its
-keys, and its added columns (``source_joined``, ``filename_joined``, for a
-joined table of several files). A name already taken (case-sensitive, like
-the schema) moves to the first free one of a series (a column left out takes
-no name):
-
-- ``_joined``: ``_joined_2``, ``_joined_3``, ...
-- a column ``n``: ``n_joined``, ``n_joined_2``, ...
-- an added column of kind ``k``: always ``k_joined``, then ``k_joined_2``, ...
+The names of the columns it adds are those of the Viewer's join
+(`ddcommon.shared.names.joined_names`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
 
-from ddcommon.shared.names import free_name
-
-INDICATOR = "_joined"
-SUFFIX = "_joined"
 KINDS = ("key", "rows")
 # What a join adding all the columns of the joined table does with one named
 # like a column of the input: leave it out when it holds the same values in
@@ -42,50 +29,6 @@ NESTED = ("List", "Array", "Struct")
 # The column of a part of the map (`ddviz.compute.join`): per row of the
 # input, the row of the joined table, or null.
 MAP_COLUMN = "row"
-
-
-def joined_names(
-    taken: Iterable[str],
-    columns: list[str],
-    generated: dict[str, str],
-    indicator: bool,
-) -> dict[str, str | None]:
-    """Return the names of the columns a join adds, in order, with the column of the joined table each holds.
-
-    Parameters
-    ----------
-    taken : iterable of str
-        The columns of the input, its added columns included.
-    columns : list of str
-        The columns of the joined table to add, in its order: its keys and
-        its added columns are left out.
-    generated : dict of str to str
-        The added columns of the joined table to add, with their kinds
-        (`ddviz.shared.generated`).
-    indicator : bool
-        Whether ``_joined`` comes first (a join by keys).
-
-    Returns
-    -------
-    dict of str to str or None
-        Per added column, in order, the column of the joined table; None for
-        ``_joined``.
-    """
-    used = set(taken)
-    names: dict[str, str | None] = {}
-
-    def add(name: str, source: str | None) -> None:
-        used.add(name)
-        names[name] = source
-
-    if indicator:
-        add(free_name(INDICATOR, INDICATOR, used), None)
-    for column in columns:
-        add(free_name(column, column + SUFFIX, used), column)
-    for column, kind in generated.items():
-        first = kind + SUFFIX
-        add(free_name(first, first, used), column)
-    return names
 
 
 def join_id(

@@ -246,3 +246,43 @@ def test_a_flag_of_duplicates_is_made_and_removed_by_the_children_leaving_the_op
     assert [c["name"] for c in after["columns"]] == ["n"]
     assert not any((tmp_path / "cache" / "transforms").iterdir())
     assert _snapshot(hive_folder) == before
+
+
+def _joined_folder(tmp_path: Path) -> Path:
+    """Write a joined table of 2 files in a hive folder: ``k`` 4, 0, 2 (Int32) and ``v`` 40.0, 0.0, 20.0, then ``k`` 9, 1 and ``v`` 90.0, 10.0."""
+    folder = tmp_path / "joined" / "day=1"
+    folder.mkdir(parents=True)
+    pl.DataFrame({"k": [4, 0, 2], "v": [40.0, 0.0, 20.0]}, schema={"k": pl.Int32, "v": pl.Float64}).write_parquet(folder / "a.parquet")
+    pl.DataFrame({"k": [9, 1], "v": [90.0, 10.0]}, schema={"k": pl.Int32, "v": pl.Float64}).write_parquet(folder / "b.parquet")
+    return tmp_path / "joined"
+
+
+@pytest.mark.parametrize(
+    ("kind", "keys", "columns", "cells", "matched"),
+    [
+        ("key", [{"left": "n", "right": "k"}], ["_joined", "v"], [["both", "both", "both", "left_only", "both"], ["0", "10", "20", None, "40"]], 4),
+        ("rows", [], ["k", "v"], [["4", "0", "2", "9", "1"], ["40", "0", "20", "90", "10"]], 5),
+    ],
+    ids=["by keys", "by rows"],
+)
+def test_a_join_is_made_and_removed_by_the_children_leaving_both_paths_as_they_were(
+    serve: Callable, hive_folder: Path, tmp_path: Path, kind: str, keys: list, columns: list, cells: list, matched: int
+) -> None:
+    """A child reads the joined table (its folder names no column) and joins it, the table reads the columns added, removing it gives the files' columns back, and no file under either path changes (Issue #560)."""
+    joined = _joined_folder(tmp_path)
+    before = _snapshot(hive_folder), _snapshot(joined)
+    with serve(hive_folder) as client:
+        source = client.post("/api/transforms/join/source", json={"path": str(joined)}).json()
+        made = client.post("/api/transforms/join", json={"kind": kind, "keys": keys}).json()
+        info = client.get("/api/table/info").json()
+        read = client.post("/api/table/read", json={"seq": 1, "rows": [0, 5], "columns": [1, 3]}).json()
+        assert client.delete(f"/api/transforms/{made['id']}").status_code == 204
+        after = client.get("/api/table/info").json()
+    assert source == {"path": str(joined), "rows": 5, "columns": [{"name": "k", "type": "i32"}, {"name": "v", "type": "f64"}]}
+    assert made == {"id": 1, "columns": columns, "rows": 5, "matched": matched, "skipped": []}
+    assert [c["name"] for c in info["columns"]] == ["n", *columns]
+    assert read["cells"] == cells
+    assert [c["name"] for c in after["columns"]] == ["n"]
+    folder = tmp_path / "cache" / "transforms"
+    assert not folder.exists() or not any(folder.iterdir())
+    assert (_snapshot(hive_folder), _snapshot(joined)) == before

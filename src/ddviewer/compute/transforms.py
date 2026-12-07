@@ -1,8 +1,9 @@
 """The table with its transforms' columns, and the tasks of a column by expression.
 
-The table with transforms is the dataset's files with each transform's file
-beside them, in the order made (`table_frame`): a transform's file has the
-rows of the table in the same order. A column by expression reads its
+The table with transforms is the dataset's files with each transform's
+columns beside them, in the order made (`table_frame`): a transform's file,
+or the joined table's files of a join by rows, has the rows of the table in
+the same order. A column by expression reads its
 columns from that table, so that it may read the columns a readable
 transform added. Its values are those of ddviz's flags by expression
 (`ddcommon.compute.flagexpr`): a float column read takes NaN for null, and
@@ -38,8 +39,16 @@ def table_frame(files: Sequence[str], transforms: Sequence[Transform]) -> pl.Laz
         The files' columns, then each transform's. A slice and a choice of
         columns reach each file's scan.
     """
-    scans = [pl.scan_parquet(list(files)), *(pl.scan_parquet(t.file) for t in transforms)]
+    scans = [pl.scan_parquet(list(files)), *(_columns(t) for t in transforms)]
     return pl.concat(scans, how="horizontal") if transforms else scans[0]
+
+
+def _columns(transform: Transform) -> pl.LazyFrame:
+    """Return a transform's columns: its file, or the columns of the joined table's files renamed."""
+    if transform.file is not None:
+        return pl.scan_parquet(transform.file)
+    joined = transform.joined
+    return pl.scan_parquet(list(joined.files)).select(pl.col(held).alias(name) for name, held in joined.names.items())
 
 
 def check_expression_types(data: dict) -> dict:

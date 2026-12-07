@@ -5,7 +5,9 @@ and ``POST /api/transforms/expression`` (``{"expr", "name"}``) check and
 make a column by expression; ``POST /api/transforms/duplicate``
 (``{"columns", "labels", "name"}``) makes a flag of duplicates; ``GET
 /api/transforms/columns`` lists the columns a transform may read (``{"columns"}``,
-in the table's order); ``POST /api/transforms/cancel`` kills the
+in the table's order); ``POST /api/transforms/join/source`` (``{"path"}``)
+reads the joined table and ``POST /api/transforms/join`` (``{"kind",
+"keys"}``) joins it; ``POST /api/transforms/cancel`` kills the
 transform being made (204); ``DELETE /api/transforms/{id}`` removes one
 (204). A refusal is ``{"detail": <what is wrong>}`` with its status, and
 for a column by expression also ``"start"`` and ``"end"``.
@@ -33,6 +35,26 @@ class DuplicateRequest(BaseModel):
     columns: list[str]
     labels: tuple[str, str] | None = None
     name: str | None = None
+
+
+class JoinSourceRequest(BaseModel):
+    """Body of the route that reads the joined table: its Parquet file or folder."""
+
+    path: str
+
+
+class JoinKey(BaseModel):
+    """A pair of keys of a join: a column of the table and one of the joined table."""
+
+    left: str
+    right: str
+
+
+class JoinRequest(BaseModel):
+    """Body of the route of a join: ``"key"`` or ``"rows"`` (any text, refused when unknown), and the pairs of keys of a join by keys."""
+
+    kind: str
+    keys: list[JoinKey] = []
 
 
 def _refusal(error: TransformError, expression: bool = False) -> JSONResponse:
@@ -77,6 +99,25 @@ def _add_duplicate_routes(router: APIRouter, transforms: Transforms) -> None:
             return _refusal(error)
 
 
+def _add_join_routes(router: APIRouter, transforms: Transforms) -> None:
+    """Add the routes of a join to `router`: reading the joined table, and the join."""
+
+    @router.post("/api/transforms/join/source", response_model=None)
+    async def source(request: JoinSourceRequest) -> dict | JSONResponse:
+        try:
+            return await transforms.load_join_source(request.path)
+        except TransformError as error:
+            return _refusal(error)
+
+    @router.post("/api/transforms/join", response_model=None)
+    async def join(request: JoinRequest) -> dict | JSONResponse:
+        keys = [k.model_dump() for k in request.keys]
+        try:
+            return await transforms.create_join(request.kind, keys)
+        except TransformError as error:
+            return _refusal(error)
+
+
 def transforms_router(transforms: Transforms) -> APIRouter:
     """Return the routes of the transforms.
 
@@ -98,6 +139,7 @@ def transforms_router(transforms: Transforms) -> APIRouter:
 
     _add_expression_routes(router, transforms)
     _add_duplicate_routes(router, transforms)
+    _add_join_routes(router, transforms)
 
     @router.post("/api/transforms/cancel", status_code=204)
     async def cancel() -> Response:

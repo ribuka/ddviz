@@ -51,7 +51,7 @@ class Join:
         (`SAME_NAMES`); None with columns chosen.
     names : dict of str to str or None
         The columns added, in order, with the column of the joined table
-        each holds; None for ``_joined`` (`ddviz.shared.joined.joined_names`).
+        each holds; None for ``_joined`` (`ddcommon.shared.names.joined_names`).
     id : str
         What names its parts (`ddviz.shared.joined.join_id`).
     matched : int
@@ -268,7 +268,7 @@ def choose_columns(
     -------
     tuple of (list of str, dict of str to str, list of str, list of str)
         The ordinary columns to add and the generated columns to add with
-        their kinds (`ddviz.shared.joined.joined_names`); then the columns
+        their kinds (`ddcommon.shared.names.joined_names`); then the columns
         left out by name and the columns to compare, in the joined table's order.
     """
     taken = {k["right"] for k in keys}

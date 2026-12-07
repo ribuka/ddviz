@@ -239,6 +239,27 @@ class _App:
         if path is not None:
             launch.open_viewer(path)
 
+    def choose_join(self, kind: str) -> str | None:
+        """Ask for the joined table of a join on the table's page (Issue #560).
+
+        Parameters
+        ----------
+        kind : str
+            ``"file"`` (one Parquet file) or ``"folder"``.
+
+        Returns
+        -------
+        str or None
+            The path picked; None when the dialog was closed, or another
+            dialog is open.
+        """
+        if not self._choosing.acquire(blocking=False):
+            return None
+        try:
+            return _dialog(self.window, kind)
+        finally:
+            self._choosing.release()
+
     def open_in_ddviz(self) -> None:
         """Open the shown dataset in ddviz, in a new process (`ddviewer.desktop.launch.open_in_ddviz`)."""
         if self._path is not None:
@@ -304,7 +325,8 @@ class _Api:
     """What the window's pages may call through pywebview's JS API, and nothing else of `_App`.
 
     The start screen calls `choose`; the table's page (``static/viewer.js``)
-    calls `open_new` and `open_in_ddviz` from its toolbar. The menu of both
+    calls `open_new` and `open_in_ddviz` from its toolbar, and the dialog of
+    a join (``static/join_dialog.js``) `choose_join`. The menu of both
     (``static/association_menu.js``) calls `association_state`, `associate`
     and `dissociate`, which write the registry only in ``ddviewer.exe``.
 
@@ -330,6 +352,10 @@ class _Api:
     def open_new(self, kind: str) -> None:
         """Open the dialog of the table's page and the dataset picked in a new process (`_App.open_new`)."""
         self._app.open_new(str(kind))
+
+    def choose_join(self, kind: str) -> str | None:
+        """Open the dialog of the joined table and return the path picked, or None (`_App.choose_join`)."""
+        return self._app.choose_join(str(kind))
 
     def open_in_ddviz(self) -> None:
         """Open the shown dataset in ddviz (`_App.open_in_ddviz`)."""

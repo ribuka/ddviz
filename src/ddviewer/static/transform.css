@@ -1,7 +1,7 @@
 /*
  * The Transform menu (transform_menu.js), the dialogs of the transforms
- * (expression_dialog.js, duplicate_dialog.js with its column fields
- * column_field.js, added_columns_dialog.js) and the message shown once
+ * (expression_dialog.js, duplicate_dialog.js and join_dialog.js with their
+ * column fields column_field.js, added_columns_dialog.js) and the message shown once
  * above the table (transform_notice.js).
  */
 .viewer-transform {
@@ -238,6 +238,48 @@
 .viewer-column-list [role="option"]:hover,
 .viewer-column-list [aria-selected="true"] {
   background: #e8f0fe;
+}
+
+/* The joined table's path with its buttons, the kind, and the pairs of keys. */
+.viewer-join-source {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.viewer-join-source label {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.viewer-join-source button,
+.viewer-join-dialog [data-action="add"] {
+  font: inherit;
+}
+
+.viewer-join-info {
+  min-height: 1.4em;
+  margin: 6px 0;
+  color: #444;
+}
+
+.viewer-join-kinds {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.viewer-join-kinds label {
+  gap: 4px;
+  margin-bottom: 0;
+}
+
+.viewer-join-keys[hidden] {
+  display: none;
+}
+
+.viewer-join-equals {
+  padding-top: 2px;
 }
 
 /* The message shown once above the table, with its close button. */

@@ -5,14 +5,16 @@ A task of the table (`TableTask`) answers one request of the large table
 (``read``) or a column's summary (``stats``). A task of a column by
 expression checks its types (`ExpressionCheckTask`) or writes its values
 (`ExpressionWriteTask`); that of a flag of duplicates writes its values
-(`DuplicateWriteTask`). Each task's ``op`` names it; the child picks what
-answers it by its ``op`` (`ddviewer.compute.tasks`).
+(`DuplicateWriteTask`); those of a join read the joined table
+(`JoinSourceTask`) and join it (`JoinTask`). Each task's ``op`` names it;
+the child picks what answers it by its ``op`` (`ddviewer.compute.tasks`).
 
 The child sends the answer back in its ``done`` message
 (`ddviewer.workers.worker`), as ``{"response": <the answer as JSON>}``, or
 ``{"error": <message>}`` for a request that does not fit the table (a view
 of an unknown column, a filter the column's kind does not take), an
-expression that fails on it, or a flag of duplicates that cannot be made.
+expression that fails on it, a flag of duplicates that cannot be made, or a
+join that is refused or fails.
 """
 
 from __future__ import annotations
@@ -29,6 +31,9 @@ EXPRESSION_CHECK = "expression-check"
 EXPRESSION_WRITE = "expression-write"
 #: The ``op`` of the task of a flag of duplicates.
 DUPLICATE_WRITE = "duplicate-write"
+#: The ``op`` of the tasks of a join.
+JOIN_SOURCE = "join-source"
+JOIN = "join"
 
 
 @dataclass(frozen=True)
@@ -243,5 +248,100 @@ class DuplicateWriteTask:
             subset=tuple(data["subset"]),
             labels=(duplicated, unique),
             name=data["name"],
+            path=data["path"],
+        )
+
+
+@dataclass(frozen=True)
+class JoinSourceTask:
+    """Read the joined table's rows and columns, from its files' metadata.
+
+    Parameters
+    ----------
+    files : tuple of str
+        Absolute paths of the joined table's Parquet files, read as one
+        table in this order (`ddviewer.shared.dataset.dataset_files`).
+    cache_dir : str
+        The process's cache folder, for the reader.
+    """
+
+    files: tuple[str, ...]
+    cache_dir: str
+
+    def to_dict(self) -> dict:
+        """Return the task as a JSON object, with ``op`` `JOIN_SOURCE`."""
+        return {"op": JOIN_SOURCE, "files": list(self.files), "cache_dir": self.cache_dir}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> JoinSourceTask:
+        """Return the task of a JSON object from `to_dict`; other keys are ignored."""
+        return cls(files=tuple(data["files"]), cache_dir=data["cache_dir"])
+
+
+@dataclass(frozen=True)
+class JoinTask:
+    """Join the joined table to the table, by keys or by rows, and tell the columns it adds.
+
+    Parameters
+    ----------
+    files : tuple of str
+        Absolute paths of the dataset's Parquet files, in their order.
+    transforms : tuple of Transform
+        The transforms of the table, whose columns a column of the joined
+        table named alike is compared with.
+    by : {"key", "rows"}
+        A left join by keys, or the rows side by side in their order.
+    keys : tuple of dict
+        The pairs of keys ``{"left", "right"}``, which the server checked
+        (the left one a column of the files); empty for a join by rows.
+    right_files : tuple of str
+        Absolute paths of the joined table's Parquet files, in their order.
+    right_rows : int
+        The joined table's rows.
+    taken : tuple of str
+        The table's columns, those of the transforms included: the names
+        the columns added may not take.
+    path : str
+        Absolute path of the Parquet file of a join by keys: first written
+        under its partial name (`ddviewer.shared.transforms.partial_file`),
+        then renamed; its intermediate files go in its working folder
+        (`ddviewer.shared.transforms.work_folder`). A join by rows writes
+        none.
+    """
+
+    files: tuple[str, ...]
+    transforms: tuple[Transform, ...]
+    by: str
+    keys: tuple[dict, ...]
+    right_files: tuple[str, ...]
+    right_rows: int
+    taken: tuple[str, ...]
+    path: str
+
+    def to_dict(self) -> dict:
+        """Return the task as a JSON object, with ``op`` `JOIN`."""
+        return {
+            "op": JOIN,
+            "files": list(self.files),
+            "transforms": [t.to_dict() for t in self.transforms],
+            "by": self.by,
+            "keys": [dict(k) for k in self.keys],
+            "right_files": list(self.right_files),
+            "right_rows": self.right_rows,
+            "taken": list(self.taken),
+            "path": self.path,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> JoinTask:
+        """Return the task of a JSON object from `to_dict`; other keys are ignored."""
+        return cls(
+            files=tuple(data["files"]),
+            transforms=tuple(Transform.from_dict(t) for t in data["transforms"]),
+            by=data["by"],
+            keys=tuple(data["keys"]),
+            right_files=tuple(data["right_files"]),
+            right_rows=data["right_rows"],
+            taken=tuple(data["taken"]),
             path=data["path"],
         )

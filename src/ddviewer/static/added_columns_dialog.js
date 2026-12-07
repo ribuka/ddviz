@@ -17,7 +17,17 @@ export const KINDS = {
     label: "Duplicates",
     text: (transform) => `${transform.subset.join(", ")} (${transform.labels.join(" / ")})`,
   },
+  join: { label: "Join", text: joinText },
 };
+
+// Returns what made a join: the joined table's path, and its keys
+// (`<table's column> = <joined table's column>`) or that it is by rows.
+export function joinText({ path, by, keys }) {
+  if (by === "rows") {
+    return `${path} (by rows)`;
+  }
+  return `${path} (by keys: ${keys.map(({ left, right }) => `${left} = ${right}`).join(", ")})`;
+}
 
 // Returns a new element of `tag` with `attributes` and `text`.
 function element(tag, attributes = {}, text = "") {

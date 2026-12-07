@@ -8,8 +8,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from ddviz.compute import join
-from ddviz.compute.join import duplicate_keys, run_join
+from ddcommon.compute import joinkeys
+from ddcommon.compute.joinkeys import duplicate_keys
+from ddviz.compute.join import run_join
 from ddviz.shared.joined import MAP_COLUMN
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import JoinTask
@@ -66,7 +67,7 @@ def _task(tmp_path: Path, keys: list[tuple[str, str]], left: pl.DataFrame, right
 def buckets(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     """Merge in one piece (the default), or in `BUCKETS` pieces with `ONE_BUCKET_ROWS` at 0."""
     if request.param == "buckets":
-        monkeypatch.setattr(join, "ONE_BUCKET_ROWS", 0)
+        monkeypatch.setattr(joinkeys, "ONE_BUCKET_ROWS", 0)
     return request.param
 
 
@@ -112,8 +113,8 @@ def test_duplicate_keys_are_refused_alike(tmp_path: Path, monkeypatch: pytest.Mo
     right = pl.DataFrame({"s": [s for s, _ in pairs], "n": [n for _, n in pairs]}, schema={"s": pl.String, "n": pl.Int64})
     left = pl.DataFrame(LEFT).select(pl.col("s"), pl.col("n").cast(pl.Int64))
     refused = []
-    for case, rows in (("one", join.ONE_BUCKET_ROWS), ("buckets", 0)):
-        monkeypatch.setattr(join, "ONE_BUCKET_ROWS", rows)
+    for case, rows in (("one", joinkeys.ONE_BUCKET_ROWS), ("buckets", 0)):
+        monkeypatch.setattr(joinkeys, "ONE_BUCKET_ROWS", rows)
         task = _task(tmp_path / case, [("s", "s"), ("n", "n")], left, right)
         out = tmp_path / case / "out"
         out.mkdir()
@@ -131,6 +132,6 @@ def test_a_bucket_of_several_files_is_counted_whole(tmp_path: Path, monkeypatch:
     """Rows of the same keys written to different files of a bucket are still counted as duplicates (PR #372 review)."""
     monkeypatch.setattr(pl, "PartitionBy", functools.partial(pl.PartitionBy, max_rows_per_file=1))
     right = pl.LazyFrame({"k": [7, 7, 7, 3, 3, 5]})
-    assert duplicate_keys(right, ["k"], join.BUCKETS, tmp_path / "work") == (2, ["3", "7"])
+    assert duplicate_keys(right, ["k"], joinkeys.BUCKETS, tmp_path / "work") == (2, ["3", "7"])
     assert duplicate_keys(right, ["k"], 1, tmp_path / "work") == (2, ["3", "7"])
     assert not (tmp_path / "work").exists()

@@ -13,165 +13,42 @@ table's rows from the rows of the files before. A join may leave out the
 columns named like the input's that hold the same values in the rows joined,
 found through the same map (`run_join_equal`). The rows of the joined table
 some row of the input matches are found from the map too (`write_matched`),
-and rows are split on disk by the hash of their keys (`hash_pieces`), for
-the summary and the rows of both tables of a dry run
-(`ddviz.compute.joinsummary`, `ddviz.compute.joinrows`).
+for the summary and the rows of both tables of a dry run
+(`ddviz.compute.joinsummary`, `ddviz.compute.joinrows`). The duplicate keys
+of the joined table are counted as the Viewer's join counts them
+(`ddcommon.compute.joinkeys`).
 """
 
 from __future__ import annotations
 
 import shutil
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 import polars as pl
 import polars_helpers as plh
 
+from ddcommon.compute.joinkeys import bucket_count, duplicate_keys, free_column
+from ddcommon.shared.names import INDICATOR
 from ddviz.compute.parts import sink_part, write_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
-from ddviz.shared.joined import BOTH, INDICATOR, MAP_COLUMN
+from ddviz.shared.joined import BOTH, MAP_COLUMN
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import JoinConvertTask, JoinEqualTask, JoinTask
 
 # The rows of the joined table a map holds fit 32 bits below this.
 UINT32_ROWS = 2**32
-# Examples of duplicate keys a refusal shows.
-DUPLICATE_EXAMPLES = 5
-# A joined table of up to this many rows is merged, and its duplicate keys
-# found, in one piece; a larger one in `BUCKETS` pieces by the hash of its
-# keys. On 100M rows joined with 1M-10M, one piece was faster and used less
-# memory than 16; on 100M with 100M, one piece does not fit 8 GiB.
-ONE_BUCKET_ROWS = 10_000_000
-BUCKETS = 16
 # The column of the file of the rows of the joined table matched (`write_matched`).
 MATCHED = "matched"
-# The row index of the joined table in the merge, the count of a key in the
-# check of duplicates, and the piece of a key, named apart from the keys
-# (`_free`).
+# The row index of the joined table in the merge, named apart from the keys
+# (`free_column`).
 _ROW = "__ddviz_row"
-_COUNT = "__ddviz_count"
-_BUCKET = "__ddviz_bucket"
 
 
 def map_dtype(right_rows: int) -> pl.DataType:
     """Return the type of the map of a joined table of `right_rows` rows: UInt32, or UInt64 from 2^32 rows."""
     return pl.UInt32 if right_rows < UINT32_ROWS else pl.UInt64
-
-
-def _free(name: str, taken: set[str]) -> str:
-    """Return `name`, or it with underscores before, until no column of `taken` has it."""
-    while name in taken:
-        name = "_" + name
-    return name
-
-
-def _text(row: tuple) -> str:
-    """Return a key's values as a refusal shows them: a value alone, or ``(a, b)``."""
-    if len(row) == 1:
-        return str(row[0])
-    return "(" + ", ".join(str(v) for v in row) + ")"
-
-
-def _duplicates(right: pl.LazyFrame, keys: list[str]) -> tuple[int, list[tuple]]:
-    """Return the sets of key values more than one row of `right` holds, and the first of them, counted in memory."""
-    count = _free(_COUNT, set(keys))
-    found = (
-        right.group_by(keys)
-        .agg(pl.len().alias(count))
-        .filter(pl.col(count) > 1)
-        .select(keys)
-        .sort(keys)
-        .collect()
-    )
-    return found.height, found.head(DUPLICATE_EXAMPLES).rows()
-
-
-@contextmanager
-def hash_pieces(frame: pl.LazyFrame, keys: list[str], buckets: int, work: Path) -> Iterator[list[list[Path]]]:
-    """Split the rows of `frame` on disk by the hash of their `keys` into `buckets` pieces, and yield the files of each piece.
-
-    One streaming sink writes the pieces; a set of key values lies in one
-    piece only. The pieces are removed when the context ends.
-
-    Parameters
-    ----------
-    frame : polars.LazyFrame
-        The rows to split.
-    keys : list of str
-        The columns whose values decide the piece of a row.
-    buckets : int
-        The pieces.
-    work : pathlib.Path
-        Directory for the pieces, removed at the end.
-
-    Yields
-    ------
-    list of list of pathlib.Path
-        The files of each piece holding rows.
-    """
-    bucket = _free(_BUCKET, set(frame.collect_schema().names()))
-    try:
-        frame.with_columns(
-            (pl.struct(keys).hash(seed=0) % buckets).alias(bucket)
-        ).sink_parquet(
-            pl.PartitionBy(work, key=bucket, include_key=False), engine="streaming"
-        )
-        # A piece may be written as several files in its directory
-        # (``<bucket>=<n>/``): it is read with all of them.
-        pieces: dict[Path, list[Path]] = {}
-        for file in sorted(work.rglob("*.parquet")):
-            pieces.setdefault(file.parent, []).append(file)
-        yield list(pieces.values())
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
-def duplicate_keys(
-    right: pl.LazyFrame, keys: list[str], buckets: int, work: Path
-) -> tuple[int, list[str]]:
-    """Return the sets of key values more than one row of the joined table holds, and the first of them.
-
-    A set with a null is left out: it matches no row. With several
-    `buckets`, the keys are split on disk by their hash with one streaming
-    sink, and each piece is counted in memory: on 100M rows, counting at
-    once took 6.28 GiB for Int64 keys and over 9 GiB for String keys, and in
-    16 pieces 1.12 GiB and 1.69 GiB. A set lies in one piece only, so the
-    first sets of all are among the first of each piece.
-
-    Parameters
-    ----------
-    right : polars.LazyFrame
-        The joined table's keys.
-    keys : list of str
-        The keys.
-    buckets : int
-        The pieces the keys are counted in.
-    work : pathlib.Path
-        Directory for the pieces, removed before returning; unused with one
-        bucket.
-
-    Returns
-    -------
-    count : int
-        The sets held by several rows.
-    examples : list of str
-        The first `DUPLICATE_EXAMPLES` of them, in ascending order (`_text`).
-    """
-    right = right.select(keys).drop_nulls()
-    if buckets == 1:
-        count, first = _duplicates(right, keys)
-        return count, [_text(r) for r in first]
-    count, first = 0, []
-    with hash_pieces(right, keys, buckets, work) as pieces:
-        for files in pieces:
-            found, rows = _duplicates(pl.scan_parquet(files), keys)
-            count += found
-            first += rows
-    examples = pl.DataFrame(first, schema=right.collect_schema(), orient="row").sort(keys)
-    return count, [_text(r) for r in examples.head(DUPLICATE_EXAMPLES).rows()]
 
 
 def write_matched(maps: list[str], right_rows: int, file: Path) -> int:
@@ -215,8 +92,8 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     reads it) when a pair has no such type, or when several rows of the
     joined table hold the same keys, which would add rows to the input.
     The merge keeps its intermediate data and its result on disk under
-    `out` (`polars_helpers.merge_on_disk`), in one piece for a joined table
-    of up to `ONE_BUCKET_ROWS` rows and in `BUCKETS` pieces above. The parts
+    `out` (`polars_helpers.merge_on_disk`), in the pieces of
+    `ddcommon.compute.joinkeys.bucket_count` for the joined table. The parts
     are sunk from the result file by file, and the result is then removed.
 
     Parameters
@@ -232,7 +109,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     emit({"type": "progress", "stage": "join"})
     # The row index is named apart from the keys, which then take names of
     # their own (``l0``, ``r0``, ...), apart from the row index.
-    row = _free(_ROW, {k["right"] for k in task.keys})
+    row = free_column(_ROW, {k["right"] for k in task.keys})
     left = scan_columns({k["left"]: task.left[k["left"]] for k in task.keys}, None, False)
     right = scan_columns(
         {k["right"]: task.right[k["right"]] for k in task.keys}, row, False
@@ -255,7 +132,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     right_on = [f"r{i}" for i in range(len(rights))]
     right = right.select(pl.col(row).cast(map_dtype(task.right_rows)).alias(_ROW), *rights)
     left = left.select(*lefts)
-    buckets = 1 if task.right_rows <= ONE_BUCKET_ROWS else BUCKETS
+    buckets = bucket_count(task.right_rows)
     count, examples = duplicate_keys(right, right_on, buckets, out / "duplicates")
     if count:
         _refuse(
