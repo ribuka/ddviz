@@ -213,6 +213,24 @@ def test_a_cancel_keeps_the_file_that_was_there_and_leaves_no_temporary_file(tab
     assert _temporary(tmp_path) == []
 
 
+def test_a_file_made_while_the_save_is_written_is_not_replaced_without_overwrite(table: tuple[str, ...], tmp_path: Path) -> None:
+    """Another window's file made at the path while the save is written: without ``overwrite`` the save is 409 ``exists``, that file stays, and no temporary file is left."""
+    path = tmp_path / "saved.parquet"
+
+    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+        broker.hold = True
+        saving = THREADS.submit(client.post, "/api/transforms/save", json={"path": str(path)})
+        assert broker.writing.wait(WAIT)
+        path.write_bytes(BEFORE)
+        broker.release.set()
+        refused = saving.result(WAIT)
+        return refused.status_code, refused.json()
+
+    assert _run(table, tmp_path / "cache", test) == (409, {"detail": "exists"})
+    assert path.read_bytes() == BEFORE
+    assert _temporary(tmp_path) == []
+
+
 def test_a_cancel_while_the_save_is_handed_to_the_pool_keeps_the_file_that_was_there(table: tuple[str, ...], tmp_path: Path) -> None:
     """A cancel that kills nothing (the save not running yet) still makes it 409 ``cancelled``: the file written is not renamed and is removed."""
     path = tmp_path / "saved.parquet"

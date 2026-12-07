@@ -355,14 +355,15 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
     - キーの join の結合する表は作った後は読まないが、断る（Issue #561 で決めた。まとめ役が決めるよう指示した点）。理由：Issue の仕様は join の種類を分けずに「結合する表のファイル」を断る。結合する表をそこから作った表で上書きすると、`Added columns…` に出る join の定義（結合する表のパス）が、足した列を作ったファイルと違うものを指す。そのため、キーの join の加工も結合する表のファイルの一覧（`sources`）を持つ。
     - 足した列のファイル（キャッシュのフォルダの下）も比べる理由：表が読むファイルで、書き換えると開いている表の読み出しが壊れる（Issue の「元のファイルの保護」の理由と同じ）。
   - 拡張子は使う人が選んだまま（足さない・変えない）。
-  - 子が同じフォルダの一時の名前（`<書く先>.<UI のサーバーのプロセス ID>.tmp`。`ddviewer.server.save.temporary_file`）に書き、書き終えたら UI のサーバーが `os.replace` で書く先の名前にする。失敗・取り消しでは一時のファイルを消し、書く先に前からあったファイルは残す。
+  - 子が同じフォルダの一時の名前（`<書く先>.<UI のサーバーのプロセス ID>.tmp`。`ddviewer.server.save.temporary_file`）に書き、書き終えたら UI のサーバーが書く先の名前にする（`ddviewer.server.save.move_into`。`overwrite` なら `os.replace`）。失敗・取り消しでは一時のファイルを消し、書く先に前からあったファイルは残す。
+    - `overwrite` が false なら、書いている間に書く先に作られたファイル（同じ書く先への別の窓の保存）も置き換えない：あれば失敗する改名（Windows は `os.rename`、ほかは `os.link` してから一時の名前を消す）で名前を付け、あれば一時のファイルを消して 409 `exists`（PR #565 のレビュー）。
     - 改名を子でなく UI のサーバーでする理由：保存のタスクをプールに渡している間（まだ走っていないので kill できない）に来た取り消しは、子が書き終えた後でしか分からない。子が改名すると前からのファイルが消えた後になる。サーバーは取り消しの印を見てから改名する（印があれば一時のファイルを消して 409 `cancelled`）。
 - すでにあるファイル（2026-12-07 決定。Issue #561）：本文に `overwrite`（省くと false）を足した。`overwrite` が false で、書く先にファイルがあれば 409 `{"detail": "exists"}`。画面はこの答えで `"<path>" exists. Replace it?` を出し、`Replace` で `overwrite: true` を付けて送り直す。
   - 理由：Issue の経路（本文 `{"path"}`）だけでは、画面が「すでにある」を知れない。存在を答える経路を別に足す案より、書く直前にサーバーが確かめるので確かめと書き出しの間のずれが小さく、往復も 1 回で済む。`detail` を `cancelled` と同じく決まった文字にして、ほかの 409（`Another transform is running.`、`cancelled`）と分ける。
 - 経路：
   - `GET /api/transforms/save` → 200 `{"path": <既定の書く先>}`。既定の書く先は `<開いたパスの名前（拡張子を除く）>_transformed.parquet` を、開いたファイルと同じフォルダ（フォルダを開いたならその親）に置いた絶対パス（`ddviewer.server.save.default_path`。フォルダの名前も拡張子を除く：`data.parquet\` は `data_transformed.parquet`）。
     - サーバーが作る理由：ページは開いたパスの文字列しか持たず、ファイルかフォルダかを知らない。
-  - `POST /api/transforms/save`、本文 `{"path": str, "overwrite": bool}` → 成功は 200 `{"path", "rows", "columns"}`（行と列の数は書いたファイルのメタデータから）。検査の順は、ほかの加工が走っている（409 `Another transform is running.`）→ 上の書く先の断り（400）→ すでにある（409 `exists`）→ 子（`SaveTask`、`op` は `save`。`ddviewer.compute.transforms.save_table`）。書けなかった（ディスクの空き、権限、書く先がフォルダで改名できない）は 400 `Could not save: <例外の文の最初の段落>`。取り消しは `POST /api/transforms/cancel`（式の列と同じ。409 `cancelled`）。
+  - `POST /api/transforms/save`、本文 `{"path": str, "overwrite": bool}` → 成功は 200 `{"path", "rows", "columns"}`（行と列の数は書いたファイルのメタデータから）。検査の順は、ほかの加工が走っている（409 `Another transform is running.`）→ 上の書く先の断り（400）→ すでにある（409 `exists`）→ 子（`SaveTask`、`op` は `save`。`ddviewer.compute.transforms.save_table`）。書き終えたときに書く先にファイルができていれば（`overwrite` が false のとき）409 `exists`。書けなかった（ディスクの空き、権限、書く先がフォルダで改名できない）は 400 `Could not save: <例外の文の最初の段落>`。取り消しは `POST /api/transforms/cancel`（式の列と同じ。409 `cancelled`）。
   - 保存は「1 度に 1 つ」に入る：保存の間はほかの加工を作る要求・外す要求・式の検査・結合する表の読み込み・もう 1 つの保存を 409 `Another transform is running.` で断る。
 - 画面：
   - `Transform` のメニューの区切り線の後、`Added columns…` の上に `Save as…`。加工が無くても選べる（元の表を別の場所に 1 つのファイルとして書き出せる）。

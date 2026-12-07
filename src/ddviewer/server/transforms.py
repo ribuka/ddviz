@@ -609,8 +609,9 @@ class Transforms:
 
         The child of the ``transform`` pool writes the temporary name
         (`ddviewer.server.save.temporary_file`), then this server renames it
-        to `path` (`os.replace`). A cancel or a failure removes the
-        temporary file and leaves the file that was at `path`.
+        to `path` (`ddviewer.server.save.move_into`). A cancel or a failure
+        removes the temporary file and leaves the file that was at `path`;
+        without `overwrite`, so does a file made at `path` meanwhile.
 
         Parameters
         ----------
@@ -630,7 +631,8 @@ class Transforms:
         TransformError
             409 `BUSY` while a transform is made or saved; 400 as
             `ddviewer.server.save.check_target` tells; 409 `EXISTS` when a
-            file is at `path` and `overwrite` is false; 400 ``Could not
+            file is at `path` and `overwrite` is false, before or after the
+            file is written; 400 ``Could not
             save: <the message>``; 409 `CANCELLED` after a cancel; 500 when
             the child failed.
         """
@@ -651,7 +653,12 @@ class Transforms:
             if self._cancelled:
                 raise TransformError(409, CANCELLED)
             try:
-                os.replace(temporary, path)
+                save.move_into(temporary, path, overwrite)
+            except FileExistsError as error:
+                # Another save made the file while this one was written.
+                if os.path.isfile(path):
+                    raise TransformError(409, EXISTS) from error
+                raise TransformError(400, f"Could not save: {error}") from error
             except OSError as error:
                 raise TransformError(400, f"Could not save: {error}") from error
         finally:

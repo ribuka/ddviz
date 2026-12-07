@@ -51,6 +51,40 @@ def temporary_file(path: str) -> Path:
     return Path(f"{path}.{os.getpid()}.tmp")
 
 
+def move_into(temporary: Path, path: str, overwrite: bool) -> None:
+    """Give the temporary file of a save the name chosen.
+
+    Without `overwrite`, a file made at `path` while the save was written
+    (another window's save) is never replaced: the name is taken by a call
+    that fails when it exists (``os.rename`` on Windows, ``os.link`` then
+    removing the temporary name elsewhere).
+
+    Parameters
+    ----------
+    temporary : pathlib.Path
+        The file written.
+    path : str
+        The file chosen.
+    overwrite : bool
+        Whether a file at `path` may be replaced (``os.replace``).
+
+    Raises
+    ------
+    FileExistsError
+        Without `overwrite`, when something is at `path`; the temporary
+        file is left.
+    OSError
+        When the file cannot be renamed.
+    """
+    if overwrite:
+        os.replace(temporary, path)
+    elif os.name == "nt":
+        os.rename(temporary, path)
+    else:
+        os.link(temporary, path)
+        temporary.unlink()
+
+
 def _same(path: str, other: str) -> bool:
     """Return whether two paths name the same file."""
     try:
