@@ -21,6 +21,7 @@
 - Always use `uv run -m`.
 - NEVER use `python -m`.
 - Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
+- ty checks types with the rules not turned off in `[tool.ty.rules]` of `pyproject.toml` (why those: "型検査" in `docs/spec.md`). NEVER turn a rule off to pass new code; when a line must pass, add `# ty: ignore[<rule>]` with a comment above saying why. A stale one fails (`unused-ignore-comment`).
 - Choose the package for new code from "パッケージ構成" in `docs/spec.md`: the three packages (`ddcommon` shared by both apps, `ddviz`, `ddviewer`), their subpackages and what each may import, and the module tables of `ddcommon`, `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
   - When adding a module to `ddcommon`, `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec.md`.
 
@@ -38,6 +39,7 @@
 ### Verification commands
 
 - Run lint: `uv run -m ruff check .`
+- Run type check: `uv run -m ty check`
 - Run tests: `uv run -m pytest -n 2 --tb=short -q`
 - Run JS unit tests (needs Chrome): `uv run -m pytest -m js --tb=short -q`
 - Run E2E tests (needs Chrome): `uv run -m pytest -m e2e --tb=short -q`

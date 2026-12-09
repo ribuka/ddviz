@@ -592,6 +592,21 @@ ruff のほかのルール（2026-11-21 決定）：
 - 入れないもの（2026-11-21 に件数を測った）：`ERA`（コメントアウトしたコード、1 か所。ユーザーの判断で入れない）、`PTH`（30。書き方の好みで負債と結びつかない）、`N`（7。Win32 API の名前に合わせた関数名など）、`PT`（tests 85。うち `assert a and b` が 72）、`RUF` のほか（403。ほとんどが日本語の全角の文字の RUF001〜003）、`E501`（2621。フォーマッタを強制していない）。
 - 理由：coding.md の「使われなくなった引数を消す」を機械で守らせ、分岐の小さなもつれを止める。違反が少なく、直す手間が小さいものだけを選んだ。
 
+型検査（2026-12-10 決定）：
+
+- ty（`ty==1.3.0`。dev の依存）で型を検査する。CI の Lint のジョブで `uv run -m ty check` を走らせ、エラーと警告のどちらでも失敗にする（`[tool.ty.terminal]` の `error-on-warning`）。リポジトリ全体で約 0.5 秒（2026-12-10、Windows）。
+- 次の 9 つのルールは切る（`[tool.ty.rules]`）。2026-12-10 に全ルールで測ると 3,237 件（src 586、tests 2,648、packaging 3）で、その 99% がこの 9 つだった。括弧の中は、導入の変更で直した後の件数。
+  - `invalid-argument-type`（1,544）、`not-subscriptable`（777）、`missing-union-attribute`（364）、`missing-attribute`（188）、`invalid-assignment`（148）、`unsupported-operator`（56）、`not-iterable`（44）、`no-matching-overload`（34）、`invalid-explicit-return`（30）。
+  - おもな中身は 3 つ。tests で JSON の dict を添字で読んだり渡したりするところ。`X | None` の値を、None でないと決まっている所で使うところ（`spec.selection.x` など）。pythonnet と pywebview の型の無い .NET のオブジェクトと、`ast` のノードの属性。
+- 中身を 30 件ほど開いて確かめ、動作のバグは無かった。直すには `assert x is not None` を大量に足すか spec の型を作り直すことになり、差分が大きい割に見つかるものが無い。
+- ほかのルール（未定義の名前、存在しないモジュールやメンバーの import、引数の過不足、存在しないキーワード引数など）は既定のまま有効にする。導入の時点の違反（32 件）は直した。
+  - `tests/server` の 3 つのテストが `TYPE_CHECKING` の下で、もう入っていない `httpx` から `Response` を import していた（依存は `httpx2` に替わっている）。型の上だけの import なので実行は壊れていなかったが、注釈は何も指していなかった。
+  - `@contextmanager` と `@asynccontextmanager` の戻り値の注釈を `Iterator`・`AsyncIterator` から `Generator`・`AsyncGenerator` にした（14 か所。`deprecated` の警告）。
+  - `ddviz.compute.stacks.part_of` を、受け取った型（`LazyFrame` か `DataFrame`）を返す総称の関数にした（`stack_groups` が `LazyFrame` を yield すると注釈していたのに、`part_of` が両方の合併を返していた）。ty 1.3.0 は制約付きの型変数を `filter` の戻り値まで追えず、`part_of` の中に `invalid-explicit-return` が 2 件残る（切ったルールなので失敗にならない）。
+  - 外せない 3 か所（式を読んで polars を呼ぶ `ddcommon.compute.flagexpr` と `ddviz.compute.tableframe` の 2 か所、位置引数が多すぎることを確かめる `tests/server/test_plan.py` の 1 か所）は、`# ty: ignore[<ルール>]` と、上の行に理由を書いて残す。要らなくなった印は `unused-ignore-comment` が失敗にする（2026-12-10、ty 1.3.0 で確かめた）。
+- 検査の前提：`python-platform = "win32"`（アプリは Windows でだけ動く。CI の Linux でも同じ結果にする）、`extra-paths = ["packaging"]`（tests が `packaging/` を `sys.path` に足してスクリプトを import する）、`allowed-unresolved-imports = ["System", "System.**", "pyi_splash"]`（pythonnet の .NET の名前空間と PyInstaller の splash は実行時にしか無い）。
+- 理由：エージェントが大量に編集するので、名前の書き間違いやシグネチャを変えたときの呼び出し側の直し漏れを、テスト（数分）より前に 1 秒未満で止める。`python.md` で全関数に型ヒントを付けると決めているのに検査しておらず、注釈と実装がずれていた（`stack_groups` など）。切った 9 つは、件数が減ったら 1 つずつ有効にする。
+
 サーバーのテスト（2026-11-30 決定。Issue #398）：
 
 - `TestClient` でサーバーを立てて実際の worker にタスクを投げるテスト（`serve` の fixture を使う `tests/server` のテスト）は、次の決まりで書く。
