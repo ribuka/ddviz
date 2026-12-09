@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 from playwright.sync_api import Page
 
@@ -47,7 +49,7 @@ CLEAR = [0, 0, 0, 0]
 LONGEST = 80 / 3
 
 
-def draw(page: Page, hists: list[dict], samples: list, stat: str = "count", inactive: list[int] = ()) -> list:
+def draw(page: Page, hists: list[dict], samples: list, stat: str = "count", inactive: Sequence[int] = ()) -> list:
     """Return the pixels at `samples` after drawing `hists` on the two panels."""
     return page.evaluate(DRAW, {"hists": hists, "stat": stat, "inactive": list(inactive), "samples": samples})
 
@@ -227,7 +229,7 @@ def test_the_counts_axis_runs_to_the_largest_bar_of_the_height(js_page: Page) ->
 HOVERED = {"axis": "x", "edges": EDGES, "counts": [[0, [10, 20, 40, 0]], [1, [5, 30, 5, 5]]]}
 
 
-def hist_at(page: Page, hist: dict, points: list, stat: str = "count", hidden: list[int] = ()) -> list:
+def hist_at(page: Page, hist: dict, points: list, stat: str = "count", hidden: Sequence[int] = ()) -> list:
     """Return `histAt` of a figure of X alone at each `[x, y]` of `points`, levels 0 then 1 drawn."""
     return page.evaluate(
         """async ({ hist, points, stat, hidden }) => {
@@ -374,7 +376,7 @@ def bar_at(
     hist: dict,
     points: list,
     stat: str = "count",
-    hidden: list[int] = (),
+    hidden: Sequence[int] = (),
     categorical: bool = False,
     reversed_: bool = False,
 ) -> list:
@@ -715,7 +717,7 @@ def draw_alone(
     histogram: dict,
     kind: str = "hist",
     scale: float = 10,
-    inactive: list[int] = (),
+    inactive: Sequence[int] = (),
 ) -> list:
     """Return the pixels at `samples` after drawing `PANEL_0` and `PANEL_1` as a figure of X alone."""
     args = {"histogram": histogram, "kind": kind, "scale": scale, "inactive": list(inactive)}
@@ -752,7 +754,7 @@ def test_filled_bars_are_drawn_to_100(js_page: Page) -> None:
     assert empty == CLEAR
 
 
-def hist_at_five(page: Page, points: list, multiple: str, hidden: list[int] = ()) -> list:
+def hist_at_five(page: Page, points: list, multiple: str, hidden: Sequence[int] = ()) -> list:
     """Return `histAt` of panel 0 of `PANEL_0` in counts at each `[x, y]` of `points`, its bars put together as `multiple`, levels 0, 1, 2 drawn; the x axis puts position p at CSS px 10 + p."""
     return page.evaluate(
         """async ({ hist, points, multiple, hidden, order }) => {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 from playwright.sync_api import Page
 
@@ -97,7 +99,7 @@ def test_a_selection_draws_its_lines_over_the_faded_ones(js_page: Page) -> None:
     assert paint(js_page, [[40, 80], [60, 60]], {"box": box}, kind="ecdf") == pytest.approx([0.25, 1], abs=0.01)
 
 
-def ecdf_at(page: Page, points: list, hidden: list[int] = ()) -> list:
+def ecdf_at(page: Page, points: list, hidden: Sequence[int] = ()) -> list:
     """Return `ecdfAt` of `PANEL_0` in ratio at each CSS pixel `[x, y]` of `points`, within 20 px: the panel spans x and y 10..90, a position p at x 10 + p, the counts' axis at 0.8 px a percent up from y 90; levels 0 then 1 drawn."""
     return page.evaluate(
         """async ({ hist, points, hidden }) => {

@@ -10,7 +10,7 @@ import os
 import sys
 import threading
 import urllib.request
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import ClassVar
@@ -241,7 +241,7 @@ def _hanging_app(started: threading.Event, shut_down: list[str]) -> FastAPI:
     """Return an app whose ``/slow`` never answers, as a request whose child computes; its shutdown is recorded."""
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         yield
         shut_down.append("app")
 

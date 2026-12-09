@@ -38,6 +38,7 @@
 ### Verification commands
 
 - Run lint: `uv run -m ruff check .`
+- Run type check: `uv run -m ty check`
 - Run tests: `uv run -m pytest -n 2 --tb=short -q`
 - Run JS unit tests (needs Chrome): `uv run -m pytest -m js --tb=short -q`
 - Run E2E tests (needs Chrome): `uv run -m pytest -m e2e --tb=short -q`

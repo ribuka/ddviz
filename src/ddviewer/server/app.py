@@ -8,7 +8,7 @@ in child processes (`ddviewer.server.broker`). Every request needs the token of 
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -108,7 +108,7 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     transforms = Transforms(broker, files, cache_dir, answers.info, answers.forget)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         job = WorkerJob(memory_limit(physical_memory()))
         log = open(cache_dir / "workers.log", "ab")  # noqa: ASYNC230, SIM115 - kept open while serving
         try:

@@ -16,7 +16,7 @@ token of the run
 from __future__ import annotations
 
 import shutil
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -130,7 +130,7 @@ def create_app(
     )
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         job = WorkerJob(settings.current.workers.memory_limit(physical_memory()))
         log = open(root / "workers.log", "ab")  # noqa: ASYNC230, SIM115 - kept open while serving
         server = settings.current.server

@@ -7,7 +7,7 @@ import importlib.metadata
 import json
 import urllib.error
 import urllib.request
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Self
@@ -481,7 +481,7 @@ def _recording(log: list[tuple]) -> Callable[[list[str], bool, str, dict | None]
         paths: list[str], recursive: bool, token: str, initial_draw: dict | None = None
     ) -> FastAPI:
         @asynccontextmanager
-        async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
             yield
             log.append(("shutdown", paths))
 

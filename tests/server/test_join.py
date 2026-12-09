@@ -32,7 +32,7 @@ from tests.server.test_source_columns import (
 )
 
 if TYPE_CHECKING:
-    from httpx import Response
+    from httpx2 import Response
 
 
 XY = {"x": ["x"], "y": ["y"]}

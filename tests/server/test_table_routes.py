@@ -21,7 +21,7 @@ from ddviz.shared.tasks import LargeTableTask, PlotDataTask
 from tests.server.test_app import _hold_exports
 
 if TYPE_CHECKING:
-    from httpx import Response
+    from httpx2 import Response
 
 ENCODING = {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"}
 PLOT = {"encoding": ENCODING, "width": 400, "height": 300, "show_null_rows": {"color": False, "symbol": False}}

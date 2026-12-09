@@ -77,7 +77,8 @@ def _call(node: ast.Call) -> object:
     func = node.func
     if func.attr == "get" and isinstance(func.value, ast.Attribute) and func.value.attr == "list":
         keywords["null_on_oob"] = True
-    return _value(func)(*(_value(a) for a in node.args), **keywords)
+    # The checked tree calls only methods of polars, which the values do not type.
+    return _value(func)(*(_value(a) for a in node.args), **keywords)  # ty: ignore[not-callable]
 
 
 def flag_expression(text: str) -> tuple[pl.Expr, list[str]]:

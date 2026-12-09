@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -92,7 +92,7 @@ def table(tmp_path: Path) -> tuple[str, ...]:
 
 
 @contextmanager
-def _serve(files: tuple[str, ...], cache: Path) -> Iterator[tuple[TestClient, _InProcess, Transforms]]:
+def _serve(files: tuple[str, ...], cache: Path) -> Generator[tuple[TestClient, _InProcess, Transforms]]:
     """Serve the table's and the transforms' routes until the block ends; give the client, its broker and the server's list."""
     cache.mkdir(exist_ok=True)
     broker = _InProcess()

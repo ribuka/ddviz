@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import importlib.util
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -37,7 +37,7 @@ def build(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 @contextmanager
-def _held_like_a_running_exe(path: Path) -> Iterator[None]:
+def _held_like_a_running_exe(path: Path) -> Generator[None]:
     """Hold ``path`` open and deny writes to others, as a running exe does.
 
     Parameters

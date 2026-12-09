@@ -39,7 +39,7 @@ from ddviz.shared.tasks import PlotDataTask, PlotTask
 from tests.server.test_source_columns import read_table, shown, table_values
 
 if TYPE_CHECKING:
-    from httpx import Response
+    from httpx2 import Response
 
 ENCODING = {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"}
 SIZE = {"width": 400, "height": 300}

@@ -192,7 +192,8 @@ def _literal(node: ast.expr) -> object:
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         kind = _literal(node.func)
         args = [_literal(a) for a in node.args]
-        return kind(*args, **{k.arg: _literal(k.value) for k in node.keywords})
+        # A name is a polars type (the branch above), which the values do not type.
+        return kind(*args, **{k.arg: _literal(k.value) for k in node.keywords})  # ty: ignore[not-callable]
     if isinstance(node, ast.Constant):
         return node.value
     if isinstance(node, ast.List | ast.Tuple):

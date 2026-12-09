@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import polars as pl
@@ -123,7 +124,7 @@ def test_a_file_that_exists_needs_overwrite(table: tuple[str, ...], tmp_path: Pa
 )
 @pytest.mark.parametrize("overwrite", [False, True])
 def test_a_file_the_table_reads_is_refused_leaving_the_opened_files_as_they_were(
-    table: tuple[str, ...], tmp_path: Path, target: object, overwrite: bool
+    table: tuple[str, ...], tmp_path: Path, target: Callable[[Path], str], overwrite: bool
 ) -> None:
     """The opened file, written as it is, in another case or with ``..``, is refused with 400 before anything is written."""
     opened = Path(table[0])

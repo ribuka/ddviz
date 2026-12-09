@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import polars as pl
 import pytest
@@ -479,7 +480,7 @@ class _AskedLock(asyncio.Lock):
         self.asks = 0
         self.asked_again = asyncio.Event()
 
-    async def acquire(self) -> bool:
+    async def acquire(self) -> Literal[True]:
         self.asks += 1
         if self.asks == 2:
             self.asked_again.set()
@@ -512,6 +513,7 @@ def test_a_second_call_while_the_columns_are_read_waits_for_that_read(
         await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
         broker.go.set()
         columns = await asyncio.gather(first, second)
+        assert source._shares_task is not None
         await source._shares_task
         return columns
 

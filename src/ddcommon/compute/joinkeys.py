@@ -11,7 +11,7 @@ count the keys alike.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -65,7 +65,7 @@ def _duplicates(right: pl.LazyFrame, keys: list[str]) -> tuple[int, list[tuple]]
 
 
 @contextmanager
-def hash_pieces(frame: pl.LazyFrame, keys: list[str], buckets: int, work: Path) -> Iterator[list[list[Path]]]:
+def hash_pieces(frame: pl.LazyFrame, keys: list[str], buckets: int, work: Path) -> Generator[list[list[Path]]]:
     """Split the rows of `frame` on disk by the hash of their `keys` into `buckets` pieces, and yield the files of each piece.
 
     One streaming sink writes the pieces; a set of key values lies in one
