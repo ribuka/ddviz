@@ -513,8 +513,7 @@ def test_a_second_call_while_the_columns_are_read_waits_for_that_read(
         await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
         broker.go.set()
         columns = await asyncio.gather(first, second)
-        assert source._shares_task is not None
-        await source._shares_task
+        await source.close()
         return columns
 
     first, second = asyncio.run(main())

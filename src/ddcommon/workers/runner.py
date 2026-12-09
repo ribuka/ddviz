@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -81,6 +82,22 @@ def _memory_cause(memory_limit: int | None) -> str:
     return f"It likely exceeded the memory limit ({limit})."
 
 
+def _hand(process: subprocess.Popen, task: dict) -> None:
+    """Write a task to a worker's stdin.
+
+    A worker that died before its task cannot take it: its stdin is closed
+    without the task, and its reader tells the exit like any other. Closing
+    it here keeps the unwritten task from being written again, and failing
+    again, when the file is collected.
+    """
+    try:
+        process.stdin.write((json.dumps(task) + "\n").encode())
+        process.stdin.flush()
+    except OSError:
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+
+
 class _Running:
     """A task handed to a worker process."""
 
@@ -102,6 +119,8 @@ class WorkerPool:
 
     Submitting a task kills the running one, hands the task to the standby
     worker, which has imported polars already, and starts the next standby.
+    Once closed, the pool starts no worker: a task submitted then ends
+    cancelled at once.
 
     Parameters
     ----------
@@ -135,6 +154,7 @@ class WorkerPool:
         self._lock = threading.Lock()
         self._next_id = 0
         self._running: _Running | None = None
+        self._closed = False
         self._standby = self._spawn()
 
     def _spawn(self) -> subprocess.Popen:
@@ -181,20 +201,23 @@ class WorkerPool:
         Returns
         -------
         int
-            The task id; the task writes into ``root / str(id)``.
+            The task id; the task writes into ``root / str(id)``. After
+            `close`, the task ends ``{"type": "cancelled"}`` without a worker.
         """
         with self._lock:
+            self._next_id += 1
+            task_id = self._next_id
+            if self._closed:
+                self._on_event(task_id, {"type": "cancelled"})
+                return task_id
             # A finished task keeps its output, though its worker still exits.
             if self._running is not None and self._running.live():
                 self._cancel(self._running)
-            self._next_id += 1
-            task_id = self._next_id
             out = self._root / str(task_id)
             process, self._standby = self._standby, self._spawn()
             running = _Running(task_id, out, process)
             self._running = running
-            process.stdin.write((json.dumps({**task, "out": str(out)}) + "\n").encode())
-            process.stdin.flush()
+            _hand(process, {**task, "out": str(out)})
         threading.Thread(target=self._read, args=(running,), daemon=True).start()
         return task_id
 
@@ -219,8 +242,9 @@ class WorkerPool:
             )
 
     def close(self) -> None:
-        """Kill the standby and running workers."""
+        """Kill the standby and running workers; later tasks end cancelled."""
         with self._lock:
+            self._closed = True
             for process in (self._standby, self._running and self._running.process):
                 if process is not None and process.poll() is None:
                     process.kill()

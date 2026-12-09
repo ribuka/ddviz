@@ -170,7 +170,9 @@ class Source:
         # then, "failed" when the task failed.
         self.nonnull: dict | None = None
         self.shares_state = "pending"
-        self._shares_task: asyncio.Task | None = None
+        # The tasks run in the background (the non-null counts), shared with
+        # every table to join read, so that `close` stops them all.
+        self._background: set[asyncio.Task] = set()
         # True while the plot pool converts missing parts; plots are refused meanwhile.
         self.converting = False
         # One conversion at a time: the filter pane's and a plot's could
@@ -271,7 +273,16 @@ class Source:
             self.nonnull = json.loads(stored.read_text(encoding="utf-8"))
             self.shares_state = "done"
         else:
-            self._shares_task = asyncio.create_task(self._measure_shares())
+            task = asyncio.create_task(self._measure_shares())
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
+
+    async def close(self) -> None:
+        """Cancel the tasks run in the background, of the input and of every table to join read, and wait for their ends; call before the pools close."""
+        tasks = list(self._background)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _read_schema(self) -> dict:
         """Run the schema task and keep its result in the column cache."""
@@ -865,6 +876,7 @@ class Source:
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
         right._summary_lock = self._summary_lock
+        right._background = self._background
         right.cancelling = self.cancelling
         columns = await right.schema()
         if self.joined is not None:
