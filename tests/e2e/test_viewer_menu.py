@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -42,7 +42,7 @@ NOT_ASSOCIATED = {"unavailable": None, "can_associate": True, "can_remove": Fals
 
 
 @contextmanager
-def _serve(tmp_path: Path, desktop: bool) -> Iterator[str]:
+def _serve(tmp_path: Path, desktop: bool) -> Generator[str]:
     """Serve a small Parquet file's page, marked for the window when `desktop`."""
     path = tmp_path / "small.parquet"
     pl.DataFrame({"n": [1, 2, 3]}).write_parquet(path)

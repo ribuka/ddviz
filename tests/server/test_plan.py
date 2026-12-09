@@ -213,7 +213,8 @@ def test_scatter_takes_the_arguments_after_colors_by_keyword_only() -> None:
     """Passing filters by position is refused, so same-typed arguments are not swapped."""
     encoding = Encoding(x=("a",), y=("b",))
     with pytest.raises(TypeError):
-        scatter_spec(encoding, {"a": ["a.parquet"]}, 400, 300, [], [])
+        # The call is wrong on purpose.
+        scatter_spec(encoding, {"a": ["a.parquet"]}, 400, 300, [], [])  # ty: ignore[too-many-positional-arguments]
 
 
 NUMERIC = {"a": True, "b": True, "g": False}

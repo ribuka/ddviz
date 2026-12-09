@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.shared.tasks import Task
@@ -60,7 +60,7 @@ class Exporting:
         await self._idle.wait()
 
     @contextlib.contextmanager
-    def table_work(self) -> Iterator[None]:
+    def table_work(self) -> Generator[None]:
         """Count a request of the table while its work in the table's pool runs (its conversion and its task), which an export waits for.
 
         The caller enters it only while no export runs, with no wait

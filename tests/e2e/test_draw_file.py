@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -82,7 +82,7 @@ def opened_with(
     tmp_path: Path,
     scatter_path: Path,
     settings_store: SettingsStore,
-) -> Iterator[str]:
+) -> Generator[str]:
     """Serve the input again, opened with the file `content`, as the window does (its title bar holds the buttons of undo and redo, Issue #521); leave its page before it stops."""
     app = make_app(tmp_path, scatter_path, settings_store, True, content)
     page.add_init_script(GEOMETRY)

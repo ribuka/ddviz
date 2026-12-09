@@ -225,9 +225,7 @@ class Part:
     members: tuple[int, ...]
 
 
-def part_of(
-    frame: pl.LazyFrame | pl.DataFrame, part: Part, sub: int = 1, j: int = 0
-) -> pl.LazyFrame | pl.DataFrame:
+def part_of[F: (pl.LazyFrame, pl.DataFrame)](frame: F, part: Part, sub: int = 1, j: int = 0) -> F:
     """Return the rows of some parts, and of their sub-part `j` of `sub`: whole stacks each.
 
     Parameters

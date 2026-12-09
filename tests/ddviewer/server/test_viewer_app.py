@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
@@ -24,7 +24,7 @@ def serve(tmp_path: Path) -> Callable[..., AbstractContextManager[TestClient]]:
     """Return a function that serves a dataset until its block ends, with the process's cache folder under `tmp_path`."""
 
     @contextmanager
-    def start(path: Path, *, desktop: bool = False, visit: bool = True) -> Iterator[TestClient]:
+    def start(path: Path, *, desktop: bool = False, visit: bool = True) -> Generator[TestClient]:
         cache = tmp_path / "cache"
         cache.mkdir(exist_ok=True)
         with TestClient(create_app(str(path), cache, TOKEN, PORT, desktop)) as client:

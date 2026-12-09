@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from itertools import count
 from pathlib import Path
@@ -42,7 +42,7 @@ def serve(
         recursive: bool = False,
         visit: bool = True,
         **options: object,
-    ) -> Iterator[TestClient]:
+    ) -> Generator[TestClient]:
         """Serve `paths` until the block ends.
 
         Parameters

@@ -15,7 +15,7 @@ import ctypes
 import os
 import shutil
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -87,7 +87,7 @@ def remove_stale(root: Path, alive: Callable[[int], bool]) -> None:
 
 
 @contextmanager
-def process_cache(base: Path, alive: Callable[[int], bool] = process_alive) -> Iterator[Path]:
+def process_cache(base: Path, alive: Callable[[int], bool] = process_alive) -> Generator[Path]:
     """Make the process's own cache folder for the run, removing the stale ones first.
 
     Parameters

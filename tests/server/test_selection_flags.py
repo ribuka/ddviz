@@ -24,7 +24,7 @@ from tests.server.test_source_columns import (
 XY = {"x": ["x"], "y": ["y"]}
 #: The rows of the input.
 ROWS = 12
-EVERYWHERE = [-100, 100]
+EVERYWHERE: list[float] = [-100, 100]
 
 
 @pytest.fixture
