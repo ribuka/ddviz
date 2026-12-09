@@ -6,6 +6,8 @@ import gc
 import queue
 import subprocess
 import sys
+import time
+import weakref
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -187,6 +189,21 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
     return found
 
 
+def _collect(started: list[subprocess.Popen]) -> None:
+    """Drop the started workers and wait until the GC has finalized each one's stdin.
+
+    Call once the test holds no other reference to the pool or its
+    workers: a reader thread still ending holds its task's worker a moment.
+    """
+    pipes = [weakref.ref(p.stdin) for p in started if p.stdin is not None]
+    started.clear()
+    deadline = time.monotonic() + TIMEOUT
+    while any(pipe() is not None for pipe in pipes):
+        assert time.monotonic() < deadline, "a worker's stdin was never collected"
+        gc.collect()
+        time.sleep(0.01)
+
+
 def test_a_closed_pool_ends_a_task_cancelled_without_a_worker(
     tmp_path: Path, unraisable: list[str], started: list[subprocess.Popen]
 ) -> None:
@@ -209,7 +226,7 @@ def test_a_closed_pool_ends_a_task_cancelled_without_a_worker(
         assert events.empty()
         job.close()
     del workers
-    gc.collect()
+    _collect(started)
     assert unraisable == []
 
 
@@ -237,7 +254,7 @@ def test_a_task_given_to_a_dead_standby_ends_as_its_exit(
             job.close()
     assert message == {"type": "error", "message": exit_message(0, None)}
     del workers, standby
-    gc.collect()
+    _collect(started)
     assert unraisable == []
 
 
