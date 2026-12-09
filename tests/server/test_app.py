@@ -17,6 +17,7 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
+from ddcommon.workers.runner import WorkerPool
 from ddviz.compute import batchwrite
 from ddviz.compute.tasks.plotdata import run_plot_data
 from ddviz.server.app import COOKIE
@@ -35,7 +36,7 @@ from ddviz.shared.layout import MARGIN_TOP
 from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.scatter import POINT_SIZE, SHAPE_SIZE
 from ddviz.shared.shapes import SHAPES, kernel
-from ddviz.shared.tasks import PlotDataTask, PlotTask
+from ddviz.shared.tasks import NonnullTask, PlotDataTask, PlotTask
 from tests.server.test_source_columns import read_table, shown, table_values
 
 if TYPE_CHECKING:
@@ -134,6 +135,68 @@ def test_columns_carry_their_non_null_rows(
     for column in found["columns"]:
         assert column["nonnull"] == counts[column["name"]]
         assert column["share"] == counts[column["name"]] / rows
+
+
+def test_the_server_stops_the_non_null_counts_before_its_workers(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ending the server cancels the counts of non-null values of the input and of the table to join before it closes the pools, and gives no pool a task after (Issue #593).
+
+    The input's count is held before its task goes to the pool; the table
+    to join's waits for the lock of the summary pool meanwhile.
+    """
+    joined = tmp_path / "joined"
+    joined.mkdir()
+    pl.DataFrame({"label": ["a"], "score": [1.0]}).write_parquet(joined / "a.parquet")
+    order: list[str] = []
+    held, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def holding(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if isinstance(task, NonnullTask):
+            held.set()
+            try:
+                await asyncio.to_thread(release.wait, 30)
+            finally:
+                release.set()
+        return await run(self, task, pool)
+
+    measure = Source._measure_shares
+
+    async def noted(self: Source) -> None:
+        try:
+            await measure(self)
+        except asyncio.CancelledError:
+            order.append("count cancelled")
+            raise
+
+    close = TaskBroker.close
+
+    def closing(self: TaskBroker) -> None:
+        order.append("pools closed")
+        close(self)
+
+    submit = WorkerPool.submit
+
+    def given(self: WorkerPool, task: dict) -> int:
+        order.append(f"{task['kind']} given")
+        return submit(self, task)
+
+    monkeypatch.setattr(TaskBroker, "run", holding)
+    monkeypatch.setattr(Source, "_measure_shares", noted)
+    monkeypatch.setattr(TaskBroker, "close", closing)
+    monkeypatch.setattr(WorkerPool, "submit", given)
+    with serve([scatter_path]) as client:
+        assert client.get("/api/columns").status_code == 200
+        assert held.wait(30)
+        loaded = client.post("/api/join/source", json={"paths": [str(joined)], "recursive": False})
+        assert loaded.status_code == 200, loaded.text
+    closed = order.index("pools closed")
+    assert order[:closed].count("count cancelled") == 2
+    assert order[closed + 1 :] == []
 
 
 def test_the_page_reads_the_inactive_opacity(

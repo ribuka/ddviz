@@ -42,7 +42,7 @@ Add these to the checklist of common/testing.md when the code handles them:
 ## Cleanup
 
 - Server tests start the UI server with the `serve` fixture (`tests/server/conftest.py`) and do their work inside its `with` block. Leaving the block ends the app's lifespan: it kills every worker process of the pools, closes the worker job, the results, and the worker log, and removes the task output folder.
-  - The lifespan does not cancel or wait for the background task in which `Source` measures the column shares (`_shares_task`); it can still run after the block ends.
+  - Before the pools, the lifespan cancels and waits for the background tasks in which `Source` measures the column shares (`Source.close`).
 - The `app_url` fixture serves the E2E tests' app with `served` (`tests/e2e/conftest.py`): after the test it tells uvicorn to exit (open connections are cut after 5 seconds), joins its thread for up to 30 seconds, and the app's lifespan does the cleanup above.
 - An E2E test that routes requests before it opens the page uses `bare_page` (`tests/e2e/conftest.py`): it does not open the page, and closes it before the server stops, so that the page's event stream does not hold the shutdown.
 - `clock_page` closes its page after the test. On the shared `js_page`, a test that makes elements removes them itself, and an autouse fixture puts back `window.fetch` after each test that uses it.

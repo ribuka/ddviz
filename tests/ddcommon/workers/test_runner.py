@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import queue
+import subprocess
 import sys
+import time
+import weakref
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -160,6 +164,98 @@ def test_a_worker_aborted_past_the_memory_cap_is_told_in_words(tmp_path: Path) -
             job.close()
     assert message == {"type": "error", "message": exit_message(0xC0000409, 16 * 2**30)}
     assert "It likely exceeded the memory limit (16.0 GB" in message["message"]
+
+
+@pytest.fixture
+def unraisable(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Collect the exceptions Python ignores (as in a file's finalizer) while the test runs."""
+    seen: list[str] = []
+    monkeypatch.setattr(sys, "unraisablehook", lambda raised: seen.append(repr(raised.exc_value)))
+    return seen
+
+
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
+    """Collect the worker processes the pools start from now on."""
+    popen = runner.subprocess.Popen
+    found: list[subprocess.Popen] = []
+
+    def counted(*args: object, **kwargs: object) -> subprocess.Popen:
+        process = popen(*args, **kwargs)
+        found.append(process)
+        return process
+
+    monkeypatch.setattr(runner.subprocess, "Popen", counted)
+    return found
+
+
+def _collect(started: list[subprocess.Popen]) -> None:
+    """Drop the started workers and wait until the GC has finalized each one's stdin.
+
+    Call once the test holds no other reference to the pool or its
+    workers: a reader thread still ending holds its task's worker a moment.
+    """
+    pipes = [weakref.ref(p.stdin) for p in started if p.stdin is not None]
+    started.clear()
+    deadline = time.monotonic() + TIMEOUT
+    while any(pipe() is not None for pipe in pipes):
+        assert time.monotonic() < deadline, "a worker's stdin was never collected"
+        gc.collect()
+        time.sleep(0.01)
+
+
+def test_a_closed_pool_ends_a_task_cancelled_without_a_worker(
+    tmp_path: Path, unraisable: list[str], started: list[subprocess.Popen]
+) -> None:
+    """A task given after close ends cancelled, starts no worker, and leaves nothing half written for the finalizer (Issue #593)."""
+    events: queue.Queue = queue.Queue()
+    job = WorkerJob(None)
+    with open(tmp_path / "workers.log", "ab") as log:
+        workers = WorkerPool(
+            tmp_path / "tasks",
+            lambda i, m: events.put((i, m)),
+            job,
+            log,
+            worker_command("ddviz.workers.worker"),
+        )
+        workers.close()
+        before = len(started)
+        task_id = workers.submit({"kind": "schema", "paths": []})
+        assert _until_end(events, task_id) == {"type": "cancelled"}
+        assert len(started) == before
+        assert events.empty()
+        job.close()
+    del workers
+    _collect(started)
+    assert unraisable == []
+
+
+def test_a_task_given_to_a_dead_standby_ends_as_its_exit(
+    tmp_path: Path, unraisable: list[str], started: list[subprocess.Popen]
+) -> None:
+    """A standby that died before its task is told as an exit with its code, not raised, and its pipe is closed (Issue #593)."""
+    events: queue.Queue = queue.Queue()
+    job = WorkerJob(None)
+    with open(tmp_path / "workers.log", "ab") as log:
+        workers = WorkerPool(
+            tmp_path / "tasks",
+            lambda i, m: events.put((i, m)),
+            job,
+            log,
+            [sys.executable, "-c", "pass"],
+        )
+        try:
+            standby = started[0]
+            standby.wait(TIMEOUT)
+            task_id = workers.submit({"kind": "schema", "paths": []})
+            message = _until_end(events, task_id)
+        finally:
+            workers.close()
+            job.close()
+    assert message == {"type": "error", "message": exit_message(0, None)}
+    del workers, standby
+    _collect(started)
+    assert unraisable == []
 
 
 @pytest.mark.parametrize(

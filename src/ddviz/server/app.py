@@ -142,6 +142,9 @@ def create_app(
             yield
         finally:
             meter.job = None
+            # The background tasks first: one still running could give a
+            # task to a pool already closed (Issue #593).
+            await source.close()
             broker.close()
             await source.clear_table_caches()
             job.close()
