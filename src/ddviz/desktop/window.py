@@ -347,6 +347,23 @@ class DrawFiles(Protocol):
         """Write the file's content at `target` with the input's paths from there; raise `OSError`."""
 
 
+def _after_this_thread(action: Callable[[], None], name: str) -> None:
+    """Run `action` in a thread of its own, named `name`, once the calling thread has ended.
+
+    pywebview runs a call from a page's JS API in a thread of its own and,
+    after the call returns, hands its result to the page in that thread.
+    What leaves the page waits for that thread, so the page that called is
+    still there to receive the result.
+    """
+    caller = threading.current_thread()
+
+    def run() -> None:
+        caller.join()
+        action()
+
+    threading.Thread(target=run, name=name, daemon=True).start()
+
+
 class _App:
     """Runs the UI server in a thread and points the window at it.
 
@@ -944,13 +961,7 @@ class _Api:
         only after that thread has ended, while the graph's page is still
         there to receive it.
         """
-        caller = threading.current_thread()
-
-        def renew() -> None:
-            caller.join()
-            self.app.new()
-
-        threading.Thread(target=renew, name="new", daemon=True).start()
+        _after_this_thread(self.app.new, "new")
 
     def quit(self) -> None:
         """Close the window (`_App.quit`)."""
