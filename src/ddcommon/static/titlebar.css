@@ -1,0 +1,111 @@
+/* The title bar's row and its menus, which ddviz and the Viewer share
+   (docs/spec.md, "アプリメニュー"). Self-contained: the windows embed it in
+   their own pages, which no server serves. The window sets
+   --caption-buttons-width and --caption-row (caption.js).
+
+   The colors are --titlebar-* variables, whose defaults are ddviz's light
+   colors; the Viewer sets them from its theme (light or dark). The menus are
+   added to <body>, so the variables are set on :root. */
+
+/* Until caption.js has the window's geometry, the page is not drawn: drawn
+   with the defaults, it would move when the geometry comes. */
+html.desktop:not(.caption-known) body {
+  visibility: hidden;
+}
+
+#titlebar {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--caption-row, 30px);
+  padding-right: var(--caption-buttons-width, 138px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--titlebar-bg, #f3f3f3);
+  color: var(--titlebar-fg, #222);
+  font: 12px "Segoe UI", sans-serif;
+  /* WebView2 hands this to the OS as the caption: drag, double-click, the
+     system menu, snapping. */
+  app-region: drag;
+  user-select: none;
+}
+
+/* A browser (the Viewer's --port) has no caption buttons on the right. */
+html:not(.desktop) #titlebar {
+  padding-right: 0;
+}
+
+#titlebar .titlebar-menu {
+  app-region: no-drag;
+  flex: none;
+  height: 100%;
+  min-width: 40px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+}
+
+#titlebar .titlebar-menu:hover,
+#titlebar .titlebar-menu[aria-expanded="true"] {
+  background: var(--titlebar-hover, rgb(0 0 0 / 8%));
+}
+
+#titlebar .titlebar-menu:focus-visible {
+  outline: 2px solid var(--titlebar-focus, #2a6fdb);
+  outline-offset: -2px;
+}
+
+#titlebar .titlebar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.titlebar-popup {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  box-sizing: border-box;
+  padding: 4px 0;
+  background: var(--titlebar-popup-bg, #fff);
+  border: 1px solid var(--titlebar-popup-border, #ccc);
+  border-radius: 4px;
+  box-shadow: var(--titlebar-popup-shadow, 0 4px 12px rgb(0 0 0 / 15%));
+  font: 13px "Segoe UI", sans-serif;
+}
+
+.titlebar-item {
+  position: relative;
+  padding: 4px 28px 4px 16px;
+  border: none;
+  background: none;
+  color: var(--titlebar-fg, #222);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.titlebar-item:hover:not(:disabled),
+.titlebar-item:focus-visible,
+.titlebar-item[aria-expanded="true"] {
+  background: var(--titlebar-item-hover, #eef3fb);
+  outline: none;
+}
+
+.titlebar-item:disabled {
+  color: var(--titlebar-disabled, #bbb);
+  cursor: default;
+}
+
+.titlebar-separator {
+  margin: 4px 0;
+  border-top: 1px solid var(--titlebar-separator, #ddd);
+}

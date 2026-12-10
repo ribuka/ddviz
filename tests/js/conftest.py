@@ -1,4 +1,4 @@
-"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app, and `/static/large/` the large table's files (`awesome_datatable_large.STATIC_DIR`), as the app does; and a blank page of the Viewer's own origin.
+"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app, `/static/large/` the large table's files (`awesome_datatable_large.STATIC_DIR`) and `/common/` the shared files (`src/ddcommon/static`), as the app does; and a blank page of the Viewer's own origin.
 
 A test calls a module's functions with
 `page.evaluate("async (args) => { const m = await import('/static/js/<file>.js'); ... }", args)`.
@@ -7,7 +7,8 @@ After each test that uses `js_page`, `window.fetch` goes back to the page's own.
 
 The Viewer's page (`viewer_js_page`) is on another origin, as its modules
 import with absolute paths of the Viewer's server: `/static/` serves
-`src/ddviewer/static` and `/large/` the large table's files. Each test gets
+`src/ddviewer/static`, `/large/` the large table's files and `/common/` the
+shared files. Each test gets
 a page of its own.
 """
 
@@ -24,6 +25,7 @@ ORIGIN = "http://ddviz.test"
 STATIC = Path(__file__).parents[2] / "src" / "ddviz" / "static"
 VIEWER_ORIGIN = "http://ddviewer.test"
 VIEWER_STATIC = Path(__file__).parents[2] / "src" / "ddviewer" / "static"
+COMMON_STATIC = Path(__file__).parents[2] / "src" / "ddcommon" / "static"
 BLANK = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'
 # Set explicitly: on Windows the registry may map .js to text/plain, which a
 # module script refuses.
@@ -46,15 +48,15 @@ def _fulfill(route: Route, path: str, folders: list[tuple[str, Path]]) -> None:
 
 
 def serve(route: Route) -> None:
-    """Answer `/` with a blank page, `/static/large/<path>` and `/static/<path>` with the file; anything else is 404."""
+    """Answer `/` with a blank page, `/static/large/<path>`, `/static/<path>` and `/common/<path>` with the file; anything else is 404."""
     path = route.request.url.removeprefix(ORIGIN).split("?")[0]
-    _fulfill(route, path, [("/static/large/", LARGE_STATIC), ("/static/", STATIC)])
+    _fulfill(route, path, [("/static/large/", LARGE_STATIC), ("/static/", STATIC), ("/common/", COMMON_STATIC)])
 
 
 def serve_viewer(route: Route) -> None:
-    """Answer `/` with a blank page, `/static/<path>` with the Viewer's file and `/large/<path>` with the large table's; anything else is 404."""
+    """Answer `/` with a blank page, `/static/<path>` with the Viewer's file, `/large/<path>` with the large table's and `/common/<path>` with the shared one; anything else is 404."""
     path = route.request.url.removeprefix(VIEWER_ORIGIN).split("?")[0]
-    _fulfill(route, path, [("/static/", VIEWER_STATIC), ("/large/", LARGE_STATIC)])
+    _fulfill(route, path, [("/static/", VIEWER_STATIC), ("/large/", LARGE_STATIC), ("/common/", COMMON_STATIC)])
 
 
 def open_blank(page: Page) -> Page:

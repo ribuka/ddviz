@@ -35,11 +35,22 @@ def serve(tmp_path: Path) -> Callable[..., AbstractContextManager[TestClient]]:
     return start
 
 
-@pytest.mark.parametrize("url", ["/", "/api/table/info", "/static/viewer.js", "/large/large_table.js"])
+@pytest.mark.parametrize(
+    "url", ["/", "/api/table/info", "/static/viewer.js", "/large/large_table.js", "/common/caption.js"]
+)
 def test_requests_without_the_token_are_refused(serve: Callable, table_file: Path, url: str) -> None:
     """Neither the token nor its cookie: 403, the page and the files too."""
     with serve(table_file, visit=False) as client:
         assert client.get(url).status_code == 403
+
+
+@pytest.mark.parametrize("name", ["caption.js", "titlebar.css"])
+def test_the_shared_files_of_the_title_bar_are_served(serve: Callable, table_file: Path, name: str) -> None:
+    """The title bar's row, which both apps share (`src/ddcommon/static`), is at `/common/`."""
+    with serve(table_file) as client:
+        response = client.get(f"/common/{name}")
+    assert response.status_code == 200
+    assert response.text == (Path(__file__).parents[3] / "src" / "ddcommon" / "static" / name).read_text(encoding="utf-8")
 
 
 def test_the_first_url_moves_the_token_into_a_cookie_named_after_the_port(serve: Callable, table_file: Path) -> None:

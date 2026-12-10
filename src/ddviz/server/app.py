@@ -26,6 +26,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from ddcommon.server.auth import TokenAuth
+from ddcommon.server.static import mount_common
 from ddcommon.shared.inputs import input_label
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.system_memory import physical_memory
@@ -158,6 +159,7 @@ def create_app(
     # mounted first, since the first mount whose path matches answers.
     app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    mount_common(app)
 
     title = f"ddviz - {input_label(data_paths)}" if desktop else None
 

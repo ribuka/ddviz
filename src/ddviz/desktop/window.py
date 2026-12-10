@@ -28,11 +28,16 @@ from ddcommon.desktop.offline import OfflineGuard
 from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
 from ddcommon.desktop.splash import close_splash
+from ddcommon.desktop.titlebar import (
+    CaptionColors,
+    TitleBar,
+    embedded_script,
+    embedded_style,
+)
 from ddcommon.desktop.webview2_access import choose_runtime
 from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
 from ddviz.desktop.downloads import Downloads
 from ddviz.desktop.single_instance import Outcome, claim, record_window
-from ddviz.desktop.titlebar import TitleBar
 from ddviz.desktop.webview2_processes import FrontendProcesses
 
 _log = logging.getLogger(__name__)
@@ -40,11 +45,16 @@ _log = logging.getLogger(__name__)
 #: The window's title before an input is open; with one, ``ddviz - <input>``.
 TITLE = "ddviz"
 
+#: The title bar's colors: the row's light gray (``#f3f3f3``, the default of
+#: ``ddcommon/static/titlebar.css``) and light buttons, whatever the OS's theme.
+CAPTION_COLORS = CaptionColors(row=0x00F3F3F3, dark=False)
+
 # The title bar of the UI server's page, which the window's own pages embed:
-# the server does not serve them, and file URLs are not allowed.
+# the server does not serve them, and file URLs are not allowed. The row is
+# ddcommon's, the menu ddviz's.
 _STATIC = Path(__file__).parents[1] / "static"
-_TITLEBAR_CSS = (_STATIC / "titlebar.css").read_text(encoding="utf-8")
-_TITLEBAR_JS = (_STATIC / "js" / "titlebar.js").read_text(encoding="utf-8")
+_TITLEBAR_CSS = embedded_style() + (_STATIC / "titlebar.css").read_text(encoding="utf-8")
+_TITLEBAR_JS = embedded_script() + (_STATIC / "js" / "titlebar.js").read_text(encoding="utf-8")
 # The Preferences dialog that the title bar's menu opens (`Edit`), as the UI
 # server's page has it.
 _PREFERENCES_CSS = (_STATIC / "preferences.css").read_text(encoding="utf-8")
@@ -1038,7 +1048,7 @@ def _run(
     window.events.shown += lambda: _record(window)
     # The window itself now shows that ddviz is starting.
     window.events.shown += close_splash
-    TitleBar().attach(window)
+    TitleBar(CAPTION_COLORS).attach(window)
     # The plot's data is saved to Downloads without pywebview's dialog; the
     # page opens, shows or cancels the saves through the server.
     downloads = Downloads()

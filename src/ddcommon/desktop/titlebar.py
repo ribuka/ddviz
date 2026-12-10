@@ -8,6 +8,12 @@ edge, so the form receives the mouse there: ``DwmDefWindowProc`` hit-tests the
 buttons (hover, snap layouts) and ``WM_NCHITTEST`` gives the top edge. The
 rest of the row is the page's: ``app-region: drag`` makes WebView2 treat it as
 the caption (drag, double-click, system menu). Measured in Issue #172.
+
+ddviz and the Viewer both use it; each gives the colors of its row
+(`CaptionColors`). The page's side is ``ddcommon/static/caption.js`` and
+``ddcommon/static/titlebar.css``, which the UI servers serve
+(`ddcommon.server.static`) and the windows' own pages embed
+(`embedded_style`, `embedded_script`).
 """
 
 from __future__ import annotations
@@ -16,6 +22,8 @@ import ctypes
 import logging
 import sys
 from ctypes import wintypes
+from dataclasses import dataclass
+from pathlib import Path
 
 from ddcommon.desktop.webview2 import on_ui, when_ready
 
@@ -34,13 +42,35 @@ SM_CYFRAME, SM_CYCAPTION, SM_CXPADDEDBORDER = 33, 4, 92
 DWMWA_CAPTION_BUTTON_BOUNDS = 5
 DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 DWMWA_CAPTION_COLOR = 35
-#: The title bar row's color (``titlebar.css``), as a COLORREF (0x00BBGGRR).
-ROW_COLOR = 0x00F3F3F3
 RGN_DIFF = 4
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE = 0x1, 0x2, 0x4, 0x10
 SWP_FRAMECHANGED = 0x0020
 #: Id of this subclass on the form (`SetWindowSubclass`).
 SUBCLASS_ID = 125
+#: The shared static files of the page's row (`ddcommon.server.static.STATIC`).
+STATIC = Path(__file__).parents[1] / "static"
+
+
+def embedded_style() -> str:
+    """Return the row's and its menus' style, for a page of the window that no server serves.
+
+    Returns
+    -------
+    str
+        ``titlebar.css``.
+    """
+    return (STATIC / "titlebar.css").read_text(encoding="utf-8")
+
+
+def embedded_script() -> str:
+    """Return the script that applies the caption's geometry, for a page of the window that no server serves.
+
+    Returns
+    -------
+    str
+        ``caption.js``, a plain script to run before the page's content.
+    """
+    return (STATIC / "caption.js").read_text(encoding="utf-8")
 
 
 class MARGINS(ctypes.Structure):
@@ -234,9 +264,9 @@ def geometry_script(buttons_width: int, row_height: int) -> str:
     Returns
     -------
     str
-        Sets ``window.ddvizCaption`` and lets `js/titlebar.js` apply it
+        Sets ``window.ddvizCaption`` and lets `caption.js` apply it
         (``ddvizCaptionChanged``) when the page has it already. Run when a
-        document is created, before the page's scripts, `titlebar.js`
+        document is created, before the page's scripts, `caption.js`
         applies it as it starts, before the first paint.
     """
     return (
@@ -245,14 +275,39 @@ def geometry_script(buttons_width: int, row_height: int) -> str:
     )
 
 
+@dataclass(frozen=True)
+class CaptionColors:
+    """The colors the OS draws the caption buttons and the top resize edge in.
+
+    Parameters
+    ----------
+    row : int
+        The color of the page's row, as a COLORREF (0x00BBGGRR): the
+        buttons' background and the top resize edge.
+    dark : bool
+        Whether the buttons' symbols are drawn for a dark row
+        (``DWMWA_USE_IMMERSIVE_DARK_MODE``).
+    """
+
+    row: int
+    dark: bool
+
+
 class TitleBar:
     """Gives a pywebview window's caption row to its page.
 
     Call `attach` before the window starts; the rest runs on the window's
     events.
+
+    Parameters
+    ----------
+    colors : CaptionColors
+        The colors of the row, which the buttons take whatever the OS's
+        theme.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, colors: CaptionColors) -> None:
+        self._colors = colors
         self._window = None
         self._proc = None  # the subclass procedure, kept alive for the window's life
         self._hwnd = 0
@@ -335,18 +390,19 @@ class TitleBar:
     def _paint_frame(self) -> None:
         """Draw the caption buttons and the top resize edge in the row's colors.
 
-        Light buttons whatever the OS's theme, on the row's background, so
-        that they and the page's row look like one bar. Windows before 11
-        (Server 2016) ignore the caption color and keep their own frame.
+        The buttons take the row's colors (`CaptionColors`) whatever the
+        OS's theme, so that they and the page's row look like one bar.
+        Windows before 11 (Server 2016) ignore the caption color and keep
+        their own frame.
         """
-        light = ctypes.c_int(0)
+        dark = ctypes.c_int(int(self._colors.dark))
         _dwmapi.DwmSetWindowAttribute(
             self._hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
-            ctypes.byref(light),
-            ctypes.sizeof(light),
+            ctypes.byref(dark),
+            ctypes.sizeof(dark),
         )
-        color = wintypes.DWORD(ROW_COLOR)
+        color = wintypes.DWORD(self._colors.row)
         _dwmapi.DwmSetWindowAttribute(
             self._hwnd, DWMWA_CAPTION_COLOR, ctypes.byref(color), ctypes.sizeof(color)
         )

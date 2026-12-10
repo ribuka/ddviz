@@ -306,28 +306,32 @@ def test_check_viewer_time_zones_fails_on_other_cells(
         smoke.check_viewer_time_zones(Path("ddviewer.exe"), tmp_path)
 
 
+@pytest.mark.parametrize("which", [0, 1], ids=["viewer", "common"])
 @pytest.mark.parametrize("change", ["none", "missing", "changed"])
-def test_check_viewer_assets(smoke: ModuleType, tmp_path: Path, change: str) -> None:
-    """The exe must have each of the Viewer's static files, with the source's bytes."""
-    copies = tmp_path / "ddviz" / "_internal" / "ddviewer" / "static"
+def test_check_static_assets(smoke: ModuleType, tmp_path: Path, which: int, change: str) -> None:
+    """The exe must have each of the Viewer's and the shared static files, with the source's bytes."""
+    static, target = smoke.STATIC_FILES[which]
+    copies = tmp_path / "ddviz" / target
     copies.mkdir(parents=True)
-    for source in smoke.VIEWER_SOURCES.iterdir():
+    sources = sorted(static.iterdir())
+    for source in sources:
         (copies / source.name).write_bytes(source.read_bytes())
     if change == "none":
-        smoke.check_viewer_assets(tmp_path / "ddviz")
+        smoke.check_static_assets(tmp_path / "ddviz", static, target)
         return
+    first = copies / sources[0].name
     if change == "missing":
-        (copies / "index.html").unlink()
+        first.unlink()
     else:
-        (copies / "index.html").write_bytes(b"old")
+        first.write_bytes(b"old")
     with pytest.raises(RuntimeError, match="missing or changed"):
-        smoke.check_viewer_assets(tmp_path / "ddviz")
+        smoke.check_static_assets(tmp_path / "ddviz", static, target)
 
 
-def test_check_viewer_assets_fails_without_sources(smoke: ModuleType, tmp_path: Path) -> None:
+def test_check_static_assets_fails_without_sources(smoke: ModuleType, tmp_path: Path) -> None:
     """No source files to compare fails rather than passes."""
     with pytest.raises(RuntimeError, match="no static files"):
-        smoke.check_viewer_assets(tmp_path, tmp_path / "nothing")
+        smoke.check_static_assets(tmp_path, tmp_path / "nothing", Path("_internal"))
 
 
 # --- the distributions left out

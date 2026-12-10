@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from ddcommon.server.auth import TokenAuth
+from ddcommon.server.static import mount_common
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.system_memory import physical_memory
 from ddviewer.server.api_table import TableAnswers, table_router
@@ -123,6 +124,7 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     app.add_middleware(TokenAuth, token=token, cookie=cookie_name(port))
     app.mount("/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    mount_common(app)
     title = f"ddviewer - {dataset_label(path)}" if desktop else None
 
     @app.get("/")

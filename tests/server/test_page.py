@@ -21,3 +21,10 @@ def test_the_window_gets_the_title_bar_and_its_title() -> None:
     assert '<html lang="ja" class="desktop" data-screen="graph">' in page
     assert "<title>ddviz - a&amp;b &lt;1&gt;.parquet</title>" in page
     assert '<script src="/static/js/titlebar.js"></script>' in page
+
+
+def test_the_page_applies_the_caption_before_it_draws_the_title_bar() -> None:
+    """The shared row's script and style (`/common/`) come before ddviz's title bar, whose row they lay out."""
+    page = index_page(TEMPLATE, "ddviz - a.parquet")
+    assert page.index('<script src="/common/caption.js"></script>') < page.index('<script src="/static/js/titlebar.js"></script>')
+    assert page.index('href="/common/titlebar.css"') < page.index('href="/static/titlebar.css"')
