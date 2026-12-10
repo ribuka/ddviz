@@ -120,7 +120,7 @@ def shown(values: list) -> list[str | None]:
     return [None if v is None else format_value(v) for v in values]
 
 
-def _shares(client: TestClient) -> dict:
+def wait_shares(client: TestClient) -> dict:
     """Wait for the non-null counts after Load and return the columns with them."""
     deadline = time.monotonic() + 30
     found = client.get("/api/columns").json()
@@ -157,7 +157,7 @@ def test_several_files_add_their_source_and_name(
             assert column["dtype"] == "String"
             assert not column["numeric"]
             assert column["temporal"] is None
-        shares = _shares(client)
+        shares = wait_shares(client)
         assert shares["source"]["nonnull"] == 6
         assert shares["filename"]["nonnull"] == 6
 
@@ -272,7 +272,7 @@ def test_a_cache_from_before_the_added_columns_is_read_again(
     """A stored schema and non-null counts without the added columns are made again."""
     root, _ = folder
     with serve([root], recursive=True) as client:
-        _shares(client)
+        wait_shares(client)
     (stored,) = (tmp_path / "cache").glob("*/schema.json")
     schema = json.loads(stored.read_text(encoding="utf-8"))
     schema["columns"] = schema["columns"][:3]
@@ -286,7 +286,7 @@ def test_a_cache_from_before_the_added_columns_is_read_again(
     with serve([root], recursive=True) as client:
         schema = client.get("/api/schema").json()
         assert [c["name"] for c in schema][3:] == ["source", "filename"]
-        shares = _shares(client)
+        shares = wait_shares(client)
         assert shares["source"]["nonnull"] == shares["filename"]["nonnull"] == 6
 
 

@@ -32,6 +32,7 @@ from tests.server.test_source_columns import (
     selected_table,
     shown,
     table_values,
+    wait_shares,
     write_parquet_file,
 )
 
@@ -283,7 +284,7 @@ def test_a_flag_is_used_as_any_column(serve: Callable[..., AbstractContextManage
     expected = _read(data)
     with serve([data]) as client:
         assert _create(client, "t", "ge", 10) == FLAG
-        listed = _listed(client)
+        listed = wait_shares(client)
         # An estimate first: the non-null values of ``t``.
         assert listed[FLAG]["nonnull"] == listed["t"]["nonnull"]
         _check_uses(client, expected)
@@ -495,7 +496,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
     with serve([data]) as client:
         response = client.post("/api/flags/expression", json={"expr": HEAT, "name": "heat"})
         assert response.json() == {"name": "heat"}
-        listed = _listed(client)
+        listed = wait_shares(client)
         assert listed["heat"]["flag"] is True
         assert listed["heat"]["nonnull"] == 7
         assert client.get("/api/columns").json()["flags"]["heat"] == {"kind": "expression", "expr": HEAT}

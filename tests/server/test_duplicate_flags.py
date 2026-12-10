@@ -26,6 +26,7 @@ from tests.server.test_source_columns import (
     plot_body,
     selected_table,
     table_values,
+    wait_shares,
     write_parquet_file,
 )
 
@@ -119,6 +120,8 @@ def test_a_flag_of_duplicates_is_listed_as_a_string_flag_of_every_row(
             "joined": False,
             "flag": True,
         }
+        # The counts are None until the non-null values after Load are counted.
+        wait_shares(client)
         listed = client.get("/api/columns", params={"kind": "categorical"}).json()
         assert listed["flags"]["duplicated"] == {
             "kind": "duplicate",
@@ -175,6 +178,8 @@ def test_a_flag_that_cannot_be_made_is_refused(
     """No column, a column twice, a column the input lacks, a flag column, values blank, alike or of the wrong shape, a name taken or starting with NUL, and a flag of the same columns (in any order) and values are refused, and nothing changes."""
     with serve([data]) as client:
         assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
+        # Counted after Load in the background, the counts must not change between the two reads.
+        wait_shares(client)
         before = client.get("/api/columns").json()
         assert _refused(client, "/api/flags/duplicate", body) == (400, detail)
         assert client.get("/api/columns").json() == before
@@ -289,7 +294,7 @@ def test_the_flag_is_summarized_searched_shown_and_saved_as_the_column_of_its_va
     with serve([data]) as client:
         _make_flag(client, tmp_path, parts)
         _check_rows(client)
-        assert {c["name"]: c["nonnull"] for c in client.get("/api/columns").json()["columns"]}[FLAG] == ROWS
+        assert wait_shares(client)[FLAG]["nonnull"] == ROWS
 
 
 def test_an_expression_does_not_read_the_flag_and_a_join_names_around_it(
