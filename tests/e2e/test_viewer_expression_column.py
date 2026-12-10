@@ -9,8 +9,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
-from ddviewer.server.app import create_app
-from tests.e2e.conftest import TOKEN, served
+from tests.e2e.conftest import viewer_opened
 
 pytestmark = pytest.mark.e2e
 
@@ -22,13 +21,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
     """Open the Viewer's page, as ``--port`` serves it, on a file of 200 rows: ``n`` 0 to 199, ``x`` its half, ``s`` text."""
     path = tmp_path / "table.parquet"
     pl.DataFrame({"n": list(range(ROWS)), "x": [i / 2 for i in range(ROWS)], "s": [f"r{i}" for i in range(ROWS)]}).write_parquet(path)
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    with served(create_app(str(path), cache, TOKEN, 0, desktop=False)) as url:
-        page.set_viewport_size({"width": 1100, "height": 700})
-        page.goto(f"{url}/?token={TOKEN}")
-        yield page
-        page.close()
+    with viewer_opened(page, path, tmp_path) as opened:
+        yield opened
 
 
 def test_a_column_by_expression_is_added_shown_and_removed(viewer_page: Page) -> None:

@@ -9,8 +9,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
-from ddviewer.server.app import create_app
-from tests.e2e.conftest import TOKEN, served
+from tests.e2e.conftest import pick_column, viewer_opened
 
 pytestmark = pytest.mark.e2e
 
@@ -25,19 +24,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
     path = tmp_path / "table.parquet"
     keys = [i // 2 if i < DUPLICATED else i for i in range(ROWS)]
     pl.DataFrame({"key": keys, "group": ["g"] * ROWS, "n": list(range(ROWS))}).write_parquet(path)
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    with served(create_app(str(path), cache, TOKEN, 0, desktop=False)) as url:
-        page.set_viewport_size({"width": 1100, "height": 700})
-        page.goto(f"{url}/?token={TOKEN}")
-        yield page
-        page.close()
-
-
-def _pick(page: Page, row: int, column: str) -> None:
-    """Type `column` in the column field of `row` (from 0) and pick it from its list."""
-    page.locator("[data-field='column']").nth(row).fill(column)
-    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
+    with viewer_opened(page, path, tmp_path) as opened:
+        yield opened
 
 
 def test_a_flag_of_duplicates_is_added_and_filters_the_duplicated_rows(viewer_page: Page) -> None:
@@ -50,9 +38,9 @@ def test_a_flag_of_duplicates_is_added_and_filters_the_duplicated_rows(viewer_pa
     page.get_by_role("menuitem", name="Flag duplicates…").click()
     dialog = page.locator(".viewer-duplicate-dialog")
     expect(dialog).to_be_visible()
-    _pick(page, 0, "key")
+    pick_column(page, 0, "key")
     dialog.get_by_role("button", name="+ Add column").click()
-    _pick(page, 1, "group")
+    pick_column(page, 1, "group")
     dialog.get_by_role("button", name="Create").click()
     expect(dialog).to_be_hidden()
     header = page.locator(".dt-large-head .dt-large-jump")

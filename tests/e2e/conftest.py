@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from playwright.sync_api import APIResponse, BrowserContext, Page, Route
 
 from ddcommon.desktop.ports import browsable_socket
+from ddviewer.server.app import create_app as create_viewer_app
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
@@ -229,6 +230,29 @@ def app_page(page: Page, app_url: str) -> Iterator[Page]:
     page.goto(f"{app_url}/?token={TOKEN}")
     yield page
     page.close()
+
+
+@contextmanager
+def viewer_opened(page: Page, path: Path, tmp_path: Path) -> Generator[Page]:
+    """Open the Viewer's page on `path`, as ``--port`` serves it, in a window of 1100 × 700, with its cache in ``tmp_path / "cache"``.
+
+    The page closes before the server stops, as `app_page` does.
+    """
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    with served(create_viewer_app(str(path), cache, TOKEN, 0, desktop=False)) as url:
+        page.set_viewport_size({"width": 1100, "height": 700})
+        page.goto(f"{url}/?token={TOKEN}")
+        try:
+            yield page
+        finally:
+            page.close()
+
+
+def pick_column(page: Page, row: int, column: str) -> None:
+    """Type `column` in the column field of `row` (from 0) of the Viewer's dialog and pick it from its list."""
+    page.locator("[data-field='column']").nth(row).fill(column)
+    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
 
 
 @pytest.fixture

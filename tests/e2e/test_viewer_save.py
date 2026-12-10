@@ -9,8 +9,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
-from ddviewer.server.app import create_app
-from tests.e2e.conftest import TOKEN, served
+from tests.e2e.conftest import viewer_opened
 
 pytestmark = pytest.mark.e2e
 
@@ -23,13 +22,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
     path = tmp_path / "data" / "table.parquet"
     path.parent.mkdir()
     pl.DataFrame({"n": list(range(ROWS))}).write_parquet(path)
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    with served(create_app(str(path), cache, TOKEN, 0, desktop=False)) as url:
-        page.set_viewport_size({"width": 1100, "height": 700})
-        page.goto(f"{url}/?token={TOKEN}")
-        yield page
-        page.close()
+    with viewer_opened(page, path, tmp_path) as opened:
+        yield opened
 
 
 def _open(page: Page, name: str) -> None:
