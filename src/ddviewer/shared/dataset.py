@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ddcommon.shared.inputs import has_parquet_files, input_label, parquet_files
+from ddcommon.shared.inputs import has_parquet_files, parquet_files
 
 
 def open_problem(path: str) -> str | None:
@@ -52,19 +52,3 @@ def dataset_files(path: str) -> list[str]:
         its subfolders in natural order.
     """
     return [str(f.resolve()) for f in parquet_files([Path(path)], recursive=True)]
-
-
-def dataset_label(path: str) -> str:
-    """Return the name of a dataset in the window's title: the name of its file or folder.
-
-    Parameters
-    ----------
-    path : str
-        The Parquet file or folder.
-
-    Returns
-    -------
-    str
-        The name.
-    """
-    return input_label([path])

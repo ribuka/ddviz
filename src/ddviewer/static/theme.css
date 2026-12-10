@@ -5,6 +5,10 @@
  * dark), so the table and what is around it look alike. The table's page
  * links this file first; the start screen and the loading screen inline it
  * (ddviewer.desktop.window). The component's own colors are not set here.
+ * The title bar's row and its menus (ddcommon's titlebar.css) take theirs
+ * from the --titlebar-* variables set here; the window gives the caption
+ * buttons the row's color once (ddviewer.desktop.theme, which writes
+ * --viewer-titlebar-bg's two values).
  */
 :root {
   /* The standard buttons, fields, radios, scrollbars and dialogs follow the OS too. */
@@ -21,6 +25,18 @@
   --viewer-notice-bg: #fef7e0;
   --viewer-notice-border: #f0d78c;
   --viewer-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  --viewer-titlebar-bg: #f3f3f3;
+  --viewer-titlebar-hover: rgb(0 0 0 / 8%);
+  --titlebar-bg: var(--viewer-titlebar-bg);
+  --titlebar-fg: var(--viewer-fg);
+  --titlebar-hover: var(--viewer-titlebar-hover);
+  --titlebar-focus: var(--viewer-accent);
+  --titlebar-popup-bg: var(--viewer-raised-bg);
+  --titlebar-popup-border: var(--viewer-border);
+  --titlebar-popup-shadow: var(--viewer-shadow);
+  --titlebar-item-hover: var(--viewer-accent-soft);
+  --titlebar-disabled: var(--viewer-disabled);
+  --titlebar-separator: var(--viewer-border);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -37,6 +53,8 @@
     --viewer-notice-bg: #272115;
     --viewer-notice-border: #4d3b11;
     --viewer-shadow: 0 4px 16px rgb(0 0 0 / 50%);
+    --viewer-titlebar-bg: #1c2128;
+    --viewer-titlebar-hover: rgb(255 255 255 / 8%);
   }
 }
 

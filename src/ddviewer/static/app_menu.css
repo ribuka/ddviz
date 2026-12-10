@@ -1,0 +1,17 @@
+/*
+ * The dialog that tells the result of the `…` menu's .parquet association
+ * (app_menu.js). The menus themselves are drawn by ddcommon's titlebar.css,
+ * in the colors theme.css gives it. The table's page links this file; the
+ * start screen inlines it.
+ */
+
+/* The message keeps its line break (the note on the app chosen before). */
+.viewer-menu-message {
+  max-width: 440px;
+  margin: 0 0 12px;
+  white-space: pre-line;
+}
+
+.viewer-menu-dialog form {
+  text-align: right;
+}

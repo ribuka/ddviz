@@ -110,34 +110,33 @@ def test_dissociate_does_not_touch_user_choice(registry: FakeRegistry) -> None:
     assert registry.read_value(USER_CHOICE, "ProgId") == "ddviewer.parquet"
 
 
-def _items(registry: FakeRegistry, exe: str | None) -> tuple[bool, bool]:
-    """Return whether ``Associate…`` and ``Remove…`` are on."""
-    state = association_state(registry, exe)
-    return state.can_associate, state.can_remove
+def _associated(registry: FakeRegistry, exe: str | None) -> bool:
+    """Return whether the menu offers to remove the association (else to associate)."""
+    return association_state(registry, exe).associated
 
 
-def test_with_nothing_associated_only_associate_is_on(registry: FakeRegistry) -> None:
-    """Nothing to remove yet."""
-    assert _items(registry, EXE) == (True, False)
+def test_with_nothing_associated_it_is_not_associated(registry: FakeRegistry) -> None:
+    """The menu offers to associate."""
+    assert _associated(registry, EXE) is False
 
 
-def test_associated_with_this_exe_only_remove_is_on(registry: FakeRegistry) -> None:
-    """Nothing to write again."""
+def test_associated_with_this_exe_it_is_associated(registry: FakeRegistry) -> None:
+    """The menu offers to remove it."""
     associate(registry, EXE)
-    assert _items(registry, EXE) == (False, True)
+    assert _associated(registry, EXE) is True
 
 
-def test_associated_with_another_place_both_are_on(registry: FakeRegistry) -> None:
-    """The exe moved: choosing again points the command here."""
+def test_associated_with_another_place_it_is_not_associated(registry: FakeRegistry) -> None:
+    """The exe moved: associating again points the command here."""
     associate(registry, r"D:\old\ddviewer.exe")
-    assert _items(registry, EXE) == (True, True)
+    assert _associated(registry, EXE) is False
 
 
-def test_another_apps_default_turns_associate_on(registry: FakeRegistry) -> None:
+def test_another_apps_default_is_not_associated(registry: FakeRegistry) -> None:
     """The command is this exe's, but ``.parquet`` opens another ProgID."""
     associate(registry, EXE)
     registry.write_value(EXTENSION, "", "Other.Parquet")
-    assert _items(registry, EXE) == (True, True)
+    assert _associated(registry, EXE) is False
 
 
 @pytest.mark.parametrize(
@@ -145,17 +144,17 @@ def test_another_apps_default_turns_associate_on(registry: FakeRegistry) -> None
     [(EXTENSION, "", "ddviewer.parquet"), (OPEN_WITH, "ddviewer.parquet", ""), (PROGID, "", "Parquet file")],
     ids=["default", "open-with", "progid"],
 )
-def test_any_value_of_the_viewer_turns_remove_on(registry: FakeRegistry, key: str, name: str, value: str) -> None:
-    """Each of them alone is something to remove."""
+def test_one_value_of_the_viewer_alone_is_not_associated(registry: FakeRegistry, key: str, name: str, value: str) -> None:
+    """Without the command that opens this exe, the menu offers to associate (which writes the rest)."""
     registry.write_value(key, name, value)
-    assert _items(registry, EXE)[1] is True
+    assert _associated(registry, EXE) is False
 
 
-def test_in_development_both_are_off_and_say_why(registry: FakeRegistry) -> None:
+def test_in_development_it_is_off_and_says_why(registry: FakeRegistry) -> None:
     """Without the exe (``sys.executable`` is python.exe) nothing may be written, associated or not."""
     associate(registry, EXE)
     state = association_state(registry, None)
-    assert (state.can_associate, state.can_remove) == (False, False)
+    assert state.associated is False
     assert state.unavailable == "Available only in ddviewer.exe"
     assert association_state(registry, EXE).unavailable is None
 

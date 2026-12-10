@@ -1,30 +1,48 @@
 /*
  * The Viewer's page: mounts the large table and its column index, the
- * Transform menu with its dialogs (which make the table again after a
- * transform; its Join… is off while a join is in the list; its Save as…
- * writes the table to a file) and the message shown once above the table, and sends the toolbar's buttons and its menu to the window
- * (pywebview's JS API, which only the window has; they show only there).
+ * title bar's `…` menu (app_menu.js) with the transforms' dialogs (which
+ * make the table again after a transform; its Join… is off while a join is
+ * in the list; its Save as… writes the table to a file), the window's
+ * commands and the .parquet association (pywebview's JS API, which only the
+ * window has; those items show only there), the index's `Added columns
+ * only`, the right-click menu of a column (column_menu.js) whose Remove
+ * removes an added column's transform, and the message shown once above the
+ * table.
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
-import { AddedColumnsDialog } from "/static/added_columns_dialog.js";
-import { mountAssociationMenu } from "/static/association_menu.js";
+import { describeTransform, transformsByColumn } from "/static/added_columns.js";
+import { associationItem, mountAppMenu } from "/static/app_menu.js";
+import { mountColumnMenu } from "/static/column_menu.js";
 import { DuplicateDialog, noticeText } from "/static/duplicate_dialog.js";
 import { ExpressionDialog } from "/static/expression_dialog.js";
 import { JoinDialog, joinNoticeText, joinOff } from "/static/join_dialog.js";
 import { SaveDialog, savedText } from "/static/save_dialog.js";
-import { mountTransformMenu } from "/static/transform_menu.js";
 import { mountTransformNotice } from "/static/transform_notice.js";
-import { send } from "/static/transform_send.js";
+import { failureText, refusalText, send } from "/static/transform_send.js";
 
-// What each toolbar button calls on the window's API (ddviewer.desktop.window._Api).
-const ACTIONS = {
-  "open-file": (api) => api.open_new("file"),
-  "open-folder": (api) => api.open_new("folder"),
-  "open-in-ddviz": (api) => api.open_in_ddviz(),
-};
+const TRANSFORMS_URL = "/api/transforms";
 
-// Mounts the table and its index; returns their handles.
+// Calls `call(api)` on the window's API (ddviewer.desktop.window._Api);
+// nothing outside the window. Returns nothing.
+function onWindow(call) {
+  const api = window.pywebview?.api;
+  if (api) {
+    call(api);
+  }
+}
+
+// The transforms listed last (`GET /api/transforms`), and the transform
+// that added each column, by its name.
+let byColumn = new Map();
+// The names of the shown table's columns, in its order, once it has them
+// (the right-click menu finds a column's name by its position).
+let names = [];
+// The `Added columns only` checkbox, above the index.
+const addedOnly = document.getElementById("added-only");
+
+// Mounts the table and its index; returns their handles. An added column's
+// index item tells, in its title, the transform that added it.
 function mountTable() {
   const table = mountLargeTable(document.getElementById("table"), {
     infoUrl: "/api/table/info",
@@ -33,7 +51,13 @@ function mountTable() {
     cancelUrl: "/api/table/cancel",
   });
   // The table always fills its area, so the index always jumps (docs/viewer-spec.md).
-  const index = mountColumnIndex(document.getElementById("index"), table, { jumpable: true });
+  const index = mountColumnIndex(document.getElementById("index"), table, {
+    jumpable: true,
+    describe: (column) => {
+      const transform = byColumn.get(column.name);
+      return transform ? describeTransform(transform) : null;
+    },
+  });
   return { table, index };
 }
 
@@ -44,14 +68,61 @@ let shown = mountTable();
 function remount() {
   shown.index.destroy();
   shown.table.destroy();
+  names = [];
   shown = mountTable();
   return shown.table;
 }
 
+// Returns the names of the shown table's columns, in its order, once it
+// has them; keeps them in `names`.
+async function columnNames() {
+  const { table } = shown;
+  const info = await table.ready;
+  if (table === shown.table) {
+    names = info.columns.map((column) => column.name);
+  }
+  return info.columns.map((column) => column.name);
+}
+
+// Lists the index's columns as the transforms and `Added columns only` say:
+// only the added ones while it is checked (off, and unchecked, without
+// any); every column else. Draws the items again, their titles too.
+// Returns nothing.
+async function showIndex() {
+  addedOnly.disabled = byColumn.size === 0;
+  if (addedOnly.disabled) {
+    addedOnly.checked = false;
+  }
+  const { index } = shown;
+  const columns = await columnNames();
+  if (!addedOnly.checked) {
+    index.setShown(null);
+    return;
+  }
+  index.setShown(columns.flatMap((name, position) => (byColumn.has(name) ? [position] : [])));
+}
+
+// Reads the transforms again: turns Join… off while the list has a join
+// (one at a time) and lists the index as they say. Returns nothing.
+async function refreshTransforms() {
+  try {
+    const answer = await send("GET", TRANSFORMS_URL);
+    if (answer.status === 200) {
+      const { transforms } = answer.data;
+      byColumn = transformsByColumn(transforms);
+      menu.setOff("join", joinOff(transforms));
+    }
+  } catch {
+    // The next transform's refusal tells it.
+  }
+  await showIndex();
+}
+
 // Makes the table again and moves to the first of the `columns` added,
-// marking its header; returns nothing.
+// marking its header; reads the transforms again. Returns nothing.
 async function showAdded(columns) {
   const table = remount();
+  refreshTransforms();
   const info = await table.ready;
   const position = info.columns.map((column) => column.name).lastIndexOf(columns[0]);
   if (position >= 0) {
@@ -59,13 +130,37 @@ async function showAdded(columns) {
   }
 }
 
-const menu = mountTransformMenu(document.getElementById("transform"), [
-  { name: "expression", text: "Add column by expression…", open: () => expressionDialog.open() },
-  { name: "duplicate", text: "Flag duplicates…", open: () => duplicateDialog.open() },
-  { name: "join", text: "Join…", open: () => joinDialog.open() },
+// Removes `transform` (all the columns it added): makes the table again,
+// or tells above the table why it could not. Returns nothing.
+async function removeTransform(transform) {
+  notice.clear();
+  let answer;
+  try {
+    answer = await send("DELETE", `${TRANSFORMS_URL}/${transform.id}`);
+  } catch (error) {
+    notice.show(failureText(error));
+    return;
+  }
+  if (answer.status !== 204) {
+    notice.show(refusalText(answer));
+    return;
+  }
+  remount();
+  await refreshTransforms();
+}
+
+const menu = mountAppMenu(document.getElementById("titlebar"), [
+  { name: "open-file", text: "Open file…", windowOnly: true, open: () => onWindow((api) => api.open_new("file")) },
+  { name: "open-folder", text: "Open folder…", windowOnly: true, open: () => onWindow((api) => api.open_new("folder")) },
+  { name: "open-in-ddviz", text: "Open in ddviz", windowOnly: true, open: () => onWindow((api) => api.open_in_ddviz()) },
   "separator",
-  { name: "save", text: "Save as…", open: () => saveDialog.open() },
-  { name: "added", text: "Added columns…", open: () => addedDialog.open() },
+  { name: "expression", text: "Add column by expression…", runs: true, open: () => expressionDialog.open() },
+  { name: "duplicate", text: "Flag duplicates…", runs: true, open: () => duplicateDialog.open() },
+  { name: "join", text: "Join…", runs: true, open: () => joinDialog.open() },
+  "separator",
+  { name: "save", text: "Save as…", runs: true, open: () => saveDialog.open() },
+  "separator",
+  associationItem(),
 ]);
 // The message shown once: the next transform, or a removal, clears it.
 const notice = mountTransformNotice(document.getElementById("notice"));
@@ -92,7 +187,6 @@ const joinDialog = new JoinDialog({
   created: (made) => {
     notice.show(joinNoticeText(made));
     showAdded(made.columns);
-    refreshJoin();
   },
   running,
 });
@@ -100,37 +194,11 @@ const saveDialog = new SaveDialog({
   saved: (written) => notice.show(savedText(written)),
   running,
 });
-const addedDialog = new AddedColumnsDialog({
-  changed: () => {
-    notice.clear();
-    remount();
-    refreshJoin();
-  },
+
+addedOnly.addEventListener("change", showIndex);
+mountColumnMenu([document.getElementById("table"), document.getElementById("index")], {
+  transformOf: (position) => byColumn.get(names[position]) ?? null,
+  remove: removeTransform,
 });
 
-// Turns Join… off while the list has a join (one at a time), as the
-// server lists the transforms; returns nothing.
-async function refreshJoin() {
-  try {
-    const answer = await send("GET", "/api/transforms");
-    if (answer.status === 200) {
-      menu.setOff("join", joinOff(answer.data.transforms));
-    }
-  } catch {
-    // The join's refusal tells it.
-  }
-}
-
-refreshJoin();
-
-for (const button of document.querySelectorAll(".viewer-toolbar [data-action]")) {
-  button.addEventListener("click", () => {
-    const api = window.pywebview?.api;
-    if (api) {
-      ACTIONS[button.dataset.action](api);
-    }
-  });
-}
-
-// The menu at the toolbar's right end (the .parquet association).
-mountAssociationMenu(document.getElementById("menu"));
+refreshTransforms();

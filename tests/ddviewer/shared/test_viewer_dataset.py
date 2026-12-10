@@ -6,7 +6,7 @@ from pathlib import Path
 
 import polars as pl
 
-from ddviewer.shared.dataset import dataset_files, dataset_label, open_problem
+from ddviewer.shared.dataset import dataset_files, open_problem
 
 
 def test_a_missing_path_cannot_be_opened(tmp_path: Path) -> None:
@@ -53,11 +53,3 @@ def test_natural_order_puts_2_before_10(tmp_path: Path) -> None:
 def test_a_file_is_its_only_file(table_file: Path) -> None:
     """A file is read alone, by its absolute path."""
     assert dataset_files(str(table_file)) == [str(table_file.resolve())]
-
-
-def test_the_label_is_the_name_of_the_file_or_folder(table_file: Path, hive_folder: Path) -> None:
-    """The window's title names the file or the folder, non-ASCII names too."""
-    named = table_file.with_name("データ 表.parquet")
-    table_file.rename(named)
-    assert dataset_label(str(named)) == "データ 表.parquet"
-    assert dataset_label(str(hive_folder)) == "hive"

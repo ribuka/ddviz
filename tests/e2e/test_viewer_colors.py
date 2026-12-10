@@ -1,4 +1,4 @@
-"""E2E: the Viewer's screens follow the OS's color scheme: dark surfaces with readable text in dark, the colors of before in light (Issue #575)."""
+"""E2E: the Viewer's screens follow the OS's color scheme: dark surfaces with readable text in dark, the colors of before in light (Issue #575); the title bar's row and its menus too (Issue #577)."""
 
 from __future__ import annotations
 
@@ -29,10 +29,13 @@ COLORS = """(element) => {
 
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
-# The light colors of before Issue #575.
+# The light colors of before Issue #575, and the title bar's row of ddviz
+# (#f3f3f3) that Issue #577 gave the Viewer.
 LIGHT = {
     "page": (WHITE, BLACK),
-    "Transform menu": (WHITE, BLACK),
+    "title bar": ((243, 243, 243), BLACK),
+    "… menu": (WHITE, BLACK),
+    "column menu": (WHITE, BLACK),
     "Join…": (WHITE, BLACK),
     "column list": (WHITE, BLACK),
     "Flag duplicates…": (WHITE, BLACK),
@@ -70,20 +73,20 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
 def _surfaces(page: Page) -> tuple[dict[str, tuple[Rgb, Rgb]], dict[str, Rgb]]:
     """Go through the table's screens and return each surface's background and text, and the backgrounds of standard controls.
 
-    The surfaces: the page (its path in the toolbar), the Transform menu, the
-    dialogs of Join… and Flag duplicates…, the list of a column field, and
-    the message above the table once a flag of duplicates is made.
+    The surfaces: the page, the title bar's row, its `…` menu, the dialogs
+    of Join… and Flag duplicates…, the list of a column field, the message
+    above the table once a flag of duplicates is made, and the right-click
+    menu of the column it added.
     """
     surfaces = {}
     controls = {}
     expect(page.locator(".dt-large-index-count")).to_have_text("2 of 2 columns")
     surfaces["page"] = _colors(page.locator("body"))
-    surfaces["path"] = _colors(page.locator(".viewer-path"))
-    transform = page.get_by_role("button", name="Transform")
-    controls["Transform button"] = _colors(transform)[0]
+    surfaces["title bar"] = _colors(page.locator(".titlebar-title"))
+    menu = page.get_by_role("button", name="Menu", exact=True)
 
-    transform.click()
-    surfaces["Transform menu"] = _colors(page.get_by_role("menuitem", name="Join…"))
+    menu.click()
+    surfaces["… menu"] = _colors(page.get_by_role("menuitem", name="Join…"))
     page.get_by_role("menuitem", name="Join…").click()
     join = page.locator(".viewer-join-dialog")
     expect(join).to_be_visible()
@@ -99,7 +102,7 @@ def _surfaces(page: Page) -> tuple[dict[str, tuple[Rgb, Rgb]], dict[str, Rgb]]:
     join.get_by_role("button", name="Cancel").click()
     expect(join).to_be_hidden()
 
-    transform.click()
+    menu.click()
     page.get_by_role("menuitem", name="Flag duplicates…").click()
     duplicates = page.locator(".viewer-duplicate-dialog")
     expect(duplicates).to_be_visible()
@@ -109,6 +112,9 @@ def _surfaces(page: Page) -> tuple[dict[str, tuple[Rgb, Rgb]], dict[str, Rgb]]:
     expect(duplicates).to_be_hidden()
     expect(page.locator("#notice")).to_be_visible()
     surfaces["notice"] = _colors(page.locator(".viewer-notice-text"))
+    page.locator(".dt-large-colhead[title='duplicated']").click(button="right")
+    surfaces["column menu"] = _colors(page.get_by_role("menuitem", name="Remove"))
+    page.keyboard.press("Escape")
     return surfaces, controls
 
 
@@ -132,19 +138,25 @@ def test_in_light_the_surfaces_keep_their_colors(viewer_page: Page) -> None:
 
 @pytest.mark.parametrize("html", [start_page, loading_page], ids=["start", "loading"])
 def test_the_screens_without_a_server_follow_the_scheme(page: Page, html: Callable[[], str]) -> None:
-    """The start and the loading screens are dark with readable text in dark, and white with black text in light."""
+    """The start and the loading screens and their title bar's row are dark with readable text in dark; in light the screens are white with black text and the row #f3f3f3."""
     page.set_content(html())
     page.emulate_media(color_scheme="dark")
-    background, text = _colors(page.locator("main"))
-    assert _luminance(background) <= 0.1
-    assert _contrast(background, text) >= 4.5
+    for part in ("main", ".titlebar-title"):
+        background, text = _colors(page.locator(part))
+        assert _luminance(background) <= 0.1, part
+        assert _contrast(background, text) >= 4.5, part
     page.emulate_media(color_scheme="light")
     assert _colors(page.locator("main")) == (WHITE, BLACK)
+    assert _colors(page.locator(".titlebar-title")) == LIGHT["title bar"]
 
 
-def test_the_start_screen_buttons_are_dark_in_dark(page: Page) -> None:
-    """The start screen's standard buttons follow the OS too."""
+def test_the_start_screen_buttons_and_menu_are_dark_in_dark(page: Page) -> None:
+    """The start screen's standard buttons follow the OS too, and so does its `…` menu."""
     page.set_content(start_page())
     page.emulate_media(color_scheme="dark")
-    background, _ = _colors(page.get_by_role("button", name="Open file…"))
+    background, _ = _colors(page.locator("main").get_by_role("button", name="Open file…"))
     assert _luminance(background) <= 0.2
+    page.get_by_role("button", name="Menu", exact=True).click()
+    background, text = _colors(page.get_by_role("menuitem", name="Open file…"))
+    assert _luminance(background) <= 0.1
+    assert _contrast(background, text) >= 4.5

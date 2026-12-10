@@ -62,15 +62,22 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def _app(chosen: list[str] | None, path: str | None = None, problem: str | None = None) -> window._App:
     """Return the window's app over a fake window, whose datasets have `problem`."""
-    app = window._App(path, lambda *a: None, lambda p: problem, lambda p: Path(p).name, 1.0)
+    app = window._App(path, lambda *a: None, lambda p: problem, 1.0)
     app.window = _FakeWindow(chosen)
     return app
 
 
-def test_without_a_dataset_the_start_screen_opens_the_file_dialog(opened: list[str]) -> None:
-    """At once one Parquet file is asked for, and the one picked opens in this window."""
+def test_without_a_dataset_the_start_screen_opens_no_dialog(opened: list[str]) -> None:
+    """The start screen stays as it is: no dialog, nothing opened, nothing told."""
     app = _app(["D:/data/a.parquet"])
     app.start()
+    assert (app.window.dialogs, opened, app.window.scripts) == ([], [], [])
+
+
+def test_the_start_screen_opens_the_file_picked(opened: list[str]) -> None:
+    """``Open file…`` asks for one Parquet file, and the one picked opens in this window."""
+    app = _app(["D:/data/a.parquet"])
+    app.choose("file")
     assert app.window.dialogs == [(webview.FileDialog.OPEN, False, window.FILE_TYPES)]
     assert opened == ["D:/data/a.parquet"]
 
@@ -78,7 +85,7 @@ def test_without_a_dataset_the_start_screen_opens_the_file_dialog(opened: list[s
 def test_a_closed_dialog_stays_on_the_start_screen(opened: list[str]) -> None:
     """Nothing opens and nothing is told."""
     app = _app(None)
-    app.start()
+    app.choose("file")
     assert (opened, app.window.scripts) == ([], [])
 
 
@@ -99,7 +106,7 @@ def test_a_dataset_given_opens_without_a_dialog(opened: list[str]) -> None:
     assert (opened, app.window.dialogs) == (["D:/data/a.parquet"], [])
 
 
-def test_the_toolbar_opens_the_pick_in_a_new_viewer(monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+def test_the_menu_opens_the_pick_in_a_new_viewer(monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
     """``Open folder…`` on the table's page starts another Viewer and keeps this one."""
     started: list[str] = []
     monkeypatch.setattr(launch, "open_viewer", started.append)
@@ -109,7 +116,7 @@ def test_the_toolbar_opens_the_pick_in_a_new_viewer(monkeypatch: pytest.MonkeyPa
     assert opened == []
 
 
-def test_a_closed_dialog_of_the_toolbar_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_closed_dialog_of_the_menu_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Closing the dialog opens no Viewer."""
     monkeypatch.setattr(launch, "open_viewer", lambda path: pytest.fail("started"))
     _app(None, path="D:/data/a.parquet").open_new("file")
@@ -199,7 +206,7 @@ def no_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[window._A
 
 def test_the_log_is_named_after_the_process_and_keeps_20(no_window: list) -> None:
     r"""``%LOCALAPPDATA%\ddviewer\logs\ddviewer-<pid>.log``, 20 logs kept, no running marker."""
-    assert window.run_window("D:/a.parquet", lambda *a: None, lambda p: None, str, 1.0) == 0
+    assert window.run_window("D:/a.parquet", lambda *a: None, lambda p: None, 1.0) == 0
     assert _Log.made == [((app_data_dir("ddviewer"), f"ddviewer-{os.getpid()}.log"), {"keep": 20, "marker": False})]
     assert [app.path for app in no_window] == ["D:/a.parquet"]
 
@@ -207,14 +214,14 @@ def test_the_log_is_named_after_the_process_and_keeps_20(no_window: list) -> Non
 def test_no_runtime_ends_with_1_before_the_log(monkeypatch: pytest.MonkeyPatch, no_window: list) -> None:
     """Without a WebView2 runtime (the user was told), neither the log nor the window."""
     monkeypatch.setattr(window, "choose_runtime", lambda *a: None)
-    assert window.run_window(None, lambda *a: None, lambda p: None, str, 1.0) == 1
+    assert window.run_window(None, lambda *a: None, lambda p: None, 1.0) == 1
     assert (_Log.made, no_window) == ([], [])
 
 
 def test_a_failed_window_ends_with_1(monkeypatch: pytest.MonkeyPatch, no_window: list) -> None:
     """A server that failed makes the exit code 1."""
     monkeypatch.setattr(window, "_run", lambda app: False)
-    assert window.run_window(None, lambda *a: None, lambda p: None, str, 1.0) == 1
+    assert window.run_window(None, lambda *a: None, lambda p: None, 1.0) == 1
 
 
 def test_the_access_log_drops_the_token_of_the_first_url() -> None:
@@ -264,7 +271,7 @@ def _get(url: str) -> None:
 def test_closing_the_window_does_not_wait_for_a_running_request(tmp_path: Path) -> None:
     """The request is cancelled after the grace time and the app shuts down, which kills the children (``create_app``)."""
     started, shut_down = threading.Event(), []
-    app = window._App(None, lambda *a: _hanging_app(started, shut_down), lambda p: None, str, 0.2)
+    app = window._App(None, lambda *a: _hanging_app(started, shut_down), lambda p: None, 0.2)
     app.window = _FakeWindow(None)
     app._open(str(tmp_path / "a.parquet"))
     threading.Thread(target=_get, args=(f"http://127.0.0.1:{app.port}/slow",), daemon=True).start()
@@ -298,13 +305,13 @@ def _api(registry: FakeRegistry) -> window._Api:
 
 
 def test_the_menu_associates_this_exe(frozen: None, registry: FakeRegistry, notified: list) -> None:
-    """``Associate…`` writes the command of this exe and tells Explorer; then only ``Remove…`` is on."""
+    """Associating writes the command of this exe and tells Explorer; then the item offers to remove it."""
     api = _api(registry)
-    assert api.association_state() == {"unavailable": None, "can_associate": True, "can_remove": False, "other_choice": None}
+    assert api.association_state() == {"unavailable": None, "associated": False, "other_choice": None}
     assert api.associate() == {"error": None, "other_choice": None}
     assert registry.read_value(r"Software\Classes\ddviewer.parquet\shell\open\command", "") == f'"{EXE}" "%1"'
     assert notified == ["changed"]
-    assert api.association_state()["can_associate"] is False
+    assert api.association_state()["associated"] is True
 
 
 def test_the_menu_tells_the_app_chosen_before(frozen: None, registry: FakeRegistry) -> None:
@@ -314,7 +321,7 @@ def test_the_menu_tells_the_app_chosen_before(frozen: None, registry: FakeRegist
 
 
 def test_the_menu_removes_the_association(frozen: None, registry: FakeRegistry) -> None:
-    """``Remove…`` leaves the registry as it was before ``Associate…``."""
+    """Removing leaves the registry as it was before associating."""
     before = registry.snapshot()
     api = _api(registry)
     api.associate()
@@ -329,20 +336,32 @@ def test_a_refused_write_comes_back_as_the_error(frozen: None, registry: FakeReg
 
 
 def test_in_development_the_menu_writes_nothing(development: None, registry: FakeRegistry, notified: list) -> None:
-    """Both items are off with the reason, and a call anyway changes nothing."""
+    """The item is off with the reason, and a call anyway changes nothing."""
     api = _api(registry)
     before = registry.snapshot()
     state = api.association_state()
-    assert (state["can_associate"], state["can_remove"], state["unavailable"]) == (False, False, "Available only in ddviewer.exe")
+    assert (state["associated"], state["unavailable"]) == (False, "Available only in ddviewer.exe")
     assert api.associate()["error"] == "Available only in ddviewer.exe"
     assert api.dissociate()["error"] == "Available only in ddviewer.exe"
     assert (registry.snapshot(), notified) == (before, [])
 
 
-def test_the_start_screen_inlines_the_menu() -> None:
-    """The page without a server carries the menu's script and style, and mounts it."""
+def test_the_start_screen_inlines_the_title_bar_and_its_menu() -> None:
+    """The page without a server carries the row's script and style, the `…` menu's script and style, and mounts the menu in the window's row."""
     page = window.start_page()
-    assert "export function mountAssociationMenu" in page
-    assert ".viewer-menu-list" in page
-    assert 'mountAssociationMenu(document.getElementById("menu"));' in page
-    assert "__MENU_" not in page
+    assert '<html lang="en" class="desktop">' in page
+    assert "window.ddvizCaptionChanged = applyCaption;" in page
+    assert "#titlebar {" in page
+    assert "export function mountAppMenu" in page
+    assert ".viewer-menu-message" in page
+    assert 'mountAppMenu(document.getElementById("titlebar"), [' in page
+    assert page.index("window.ddvizCaptionChanged") < page.index('<header id="titlebar">')
+    assert "__" not in page.replace("__proto__", "")
+
+
+def test_the_loading_screen_draws_the_title_bar_without_a_menu() -> None:
+    """The row is there from the first page, with the title and no `…`."""
+    page = window.loading_page()
+    assert "window.ddvizCaptionChanged = applyCaption;" in page
+    assert '<header id="titlebar"><span class="titlebar-title">ddviewer</span></header>' in page
+    assert "titlebar-menu" not in page.split("</style>")[-1]

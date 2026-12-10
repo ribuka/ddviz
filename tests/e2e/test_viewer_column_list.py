@@ -29,8 +29,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
 
 
 def _open_dialog(page: Page, item: str) -> Locator:
-    """Open the dialog of the Transform menu's `item` and return it."""
-    page.get_by_role("button", name="Transform").click()
+    """Open the dialog of the `…` menu's `item` and return it."""
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name=item).click()
     dialog = page.locator(DIALOGS[item])
     expect(dialog).to_be_visible()

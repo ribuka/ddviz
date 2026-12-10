@@ -1,7 +1,8 @@
-"""E2E: the Viewer's Transform menu adds a column by expression to the table, which shows it at its right end lit, and removes it (Issue #558)."""
+"""E2E: the Viewer's `…` menu adds a column by expression to the table, which shows it at its right end lit, and the right-click menu of its header removes it (Issue #558, #577)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -26,10 +27,10 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
 
 
 def test_a_column_by_expression_is_added_shown_and_removed(viewer_page: Page) -> None:
-    """A wrong expression is told with Create off; a right one adds the column last, lit, with its values and one more index item; Remove takes it away."""
+    """A wrong expression is told with Create off; a right one adds the column last, lit, with its values and one more index item that tells its expression; the right-click menu of its header removes it."""
     page = viewer_page
     expect(page.locator(".dt-large-index-count")).to_have_text("3 of 3 columns")
-    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name="Add column by expression…").click()
     dialog = page.locator(".viewer-expression-dialog")
     expect(dialog).to_be_visible()
@@ -50,15 +51,9 @@ def test_a_column_by_expression_is_added_shown_and_removed(viewer_page: Page) ->
         expect(cell).to_have_text(str(row * 2))
     expect(page.locator(".dt-large-index-count")).to_have_text("4 of 4 columns")
 
-    page.get_by_role("button", name="Transform").click()
-    page.get_by_role("menuitem", name="Added columns…").click()
-    added = page.locator(".viewer-added-dialog")
-    expect(added.locator(".viewer-added-row")).to_have_count(1)
-    expect(added.locator(".viewer-added-row")).to_contain_text("twice")
-    expect(added.locator(".viewer-added-row")).to_contain_text("Expression")
-    expect(added.locator(".viewer-added-row")).to_contain_text('pl.col("x") * 4')
-    added.get_by_role("button", name="Remove").click()
-    expect(added.locator(".viewer-added-none")).to_have_text("No columns added.")
-    added.get_by_role("button", name="Close").click()
+    item = page.locator(".dt-large-index-item").filter(has=page.get_by_text("twice", exact=True))
+    expect(item).to_have_attribute("title", re.compile(re.escape('Expression: pl.col("x") * 4')))
+    page.locator(".dt-large-colhead[title='twice']").click(button="right")
+    page.get_by_role("menuitem", name="Remove").click()
     expect(page.locator(".dt-large-index-count")).to_have_text("3 of 3 columns")
     expect(page.locator(".dt-large-head")).not_to_contain_text("twice")

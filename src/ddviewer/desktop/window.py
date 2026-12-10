@@ -1,13 +1,18 @@
 """The Viewer as a window: pywebview shows the UI server of one dataset, running in a thread of the same process.
 
 One run shows one dataset. Without one given, the window shows the start
-screen (`Open file…`, `Open folder…`) and opens the file dialog at once; the
-dataset picked there opens in this window. On the table's page, the
-toolbar's `Open file…` and `Open folder…` open the dataset picked in a new
-Viewer process, and `Open in ddviz` opens the shown one in ddviz
-(`ddviewer.desktop.launch`). Both screens have the menu of the ``.parquet``
-association (``static/association_menu.js``; `ddviewer.desktop.association`).
-The pages call the window only through `_Api`.
+screen (`Open file…`, `Open folder…`); the dataset picked there opens in
+this window. On the table's page, the `…` menu's `Open file…` and `Open
+folder…` open the dataset picked in a new Viewer process, and `Open in
+ddviz` opens the shown one in ddviz (`ddviewer.desktop.launch`). The `…`
+menu of both screens (``static/app_menu.js``) has the item of the
+``.parquet`` association (`ddviewer.desktop.association`). The pages call
+the window only through `_Api`.
+
+The pages draw the title bar's row, beside the OS's caption buttons
+(`ddcommon.desktop.titlebar.TitleBar`), whose colors follow the OS's app
+mode when the window opens (`ddviewer.desktop.theme`). The window's title
+is ``ddviewer - <the dataset's absolute path>`` once a dataset opens.
 
 The window starts as ddviz's does (`ddviz.desktop.window`): the WebView2
 runtime picked by the same rule (`ddcommon.desktop.webview2_access`), nothing
@@ -36,13 +41,14 @@ from ddcommon.desktop.offline import OfflineGuard
 from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
 from ddcommon.desktop.splash import close_splash
+from ddcommon.desktop.titlebar import TitleBar, embedded_script, embedded_style
 from ddcommon.desktop.webview2_access import choose_runtime
-from ddviewer.desktop import association, launch
+from ddviewer.desktop import association, launch, theme
 from ddviewer.desktop.appdir import APP_NAME, app_dir, show_warning
 
 _log = logging.getLogger(__name__)
 
-#: The window's title on the start screen; with a dataset, ``ddviewer - <name>``.
+#: The window's title on the start screen; with a dataset, ``ddviewer - <its absolute path>``.
 TITLE = "ddviewer"
 #: The kinds of files of the file dialogs.
 FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
@@ -50,41 +56,59 @@ FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
 SAVE_TYPES = ("Parquet (*.parquet)",)
 #: How many of the logs of the Viewer's processes are kept, this run's among them.
 KEPT_LOGS = 20
-#: The Viewer's static files; the start screen inlines the colors' and the
-#: association menu's, the loading screen the colors'.
+#: The Viewer's static files; the start screen inlines the colors', the `…`
+#: menu's script and the result dialog's style, the loading screen the colors'.
 STATIC = Path(__file__).parents[1] / "static"
 
 # The colors are the variables of ``static/theme.css`` (Issue #575).
-_STYLE = """html,body{height:100%}body{margin:0;display:flex;align-items:center;
-justify-content:center;font-family:system-ui,sans-serif}
-main{display:flex;flex-direction:column;align-items:center;gap:12px}
-.buttons{display:flex;gap:12px}button{font:inherit;padding:8px 16px}
-#message{margin:0;min-height:1.2em;color:var(--viewer-danger)}#menu{position:fixed;top:8px;right:8px}"""
+_STYLE = """html,body{height:100%}body{margin:0;display:flex;flex-direction:column;
+font-family:system-ui,sans-serif;font-size:13px}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.buttons{display:flex;gap:12px}main button{font:inherit;padding:8px 16px}
+#message{margin:0;min-height:1.2em;color:var(--viewer-danger)}"""
 _THEME_CSS = "__THEME_CSS__"
+_TITLEBAR_CSS = "__TITLEBAR_CSS__"
 _MENU_CSS = "__MENU_CSS__"
+_CAPTION_JS = "__CAPTION_JS__"
 _MENU_JS = "__MENU_JS__"
 
-# The start screen: the buttons ask `_Api.choose` for the dialog of a file
-# or a folder; `window.ddviewerMessage` shows why a folder picked cannot be
-# opened (`_App.choose`); the menu at the top right is the table page's.
-_START = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_STYLE}</style><style>{_MENU_CSS}</style></head><body>
-<div id="menu"></div><main>
+# The title bar's row, as on the table's page (``static/index.html``),
+# after the script that applies the caption's geometry.
+_TITLEBAR = f"""<script>{_CAPTION_JS}</script><header id="titlebar">
+<button type="button" class="titlebar-menu" title="Menu" aria-label="Menu" aria-haspopup="menu"
+aria-expanded="false">…</button><span class="titlebar-title">{TITLE}</span></header>"""
+
+# The start screen: its buttons and the `…` menu's `Open file…` and `Open
+# folder…` ask `_Api.choose` for the dialog of a file or a folder;
+# `window.ddviewerMessage` shows why a folder picked cannot be opened
+# (`_App.choose`). The window shows it, so it is marked ``desktop``.
+_START = f"""<!doctype html><html lang="en" class="desktop"><head><meta charset="utf-8">
+<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_TITLEBAR_CSS}</style><style>{_STYLE}</style>
+<style>{_MENU_CSS}</style></head><body>{_TITLEBAR}<main>
 <div class="buttons"><button type="button" data-kind="file">Open file…</button>
 <button type="button" data-kind="folder">Open folder…</button></div>
 <p id="message" role="alert"></p></main><script>
+const choose = (kind) => window.pywebview?.api.choose(kind);
 for (const button of document.querySelectorAll("[data-kind]")) {{
-  button.addEventListener("click", () => window.pywebview?.api.choose(button.dataset.kind));
+  button.addEventListener("click", () => choose(button.dataset.kind));
 }}
 window.ddviewerMessage = (text) => {{ document.getElementById("message").textContent = text; }};
 </script><script type="module">
 {_MENU_JS}
-mountAssociationMenu(document.getElementById("menu"));
+mountAppMenu(document.getElementById("titlebar"), [
+  {{ name: "open-file", text: "Open file…", windowOnly: true, open: () => choose("file") }},
+  {{ name: "open-folder", text: "Open folder…", windowOnly: true, open: () => choose("folder") }},
+  "separator",
+  associationItem(),
+]);
 </script></body></html>"""
 
-# Shown while the server of a dataset given on the command line starts.
-_LOADING = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_STYLE}</style></head><body><main>Opening…</main></body></html>"""
+# Shown while the server of a dataset given on the command line starts: the
+# title bar's row without its menu.
+_LOADING = f"""<!doctype html><html lang="en" class="desktop"><head><meta charset="utf-8">
+<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_TITLEBAR_CSS}</style><style>{_STYLE}</style></head>
+<body><script>{_CAPTION_JS}</script><header id="titlebar"><span class="titlebar-title">{TITLE}</span></header>
+<main>Opening…</main></body></html>"""
 
 #: The server's access log, which the run's log records: the table's requests and their status.
 ACCESS_LOGGER = "uvicorn.access"
@@ -119,33 +143,37 @@ class WithoutQuery(logging.Filter):
         return True
 
 
-def _with_theme(html: str) -> str:
-    """Inline the colors' style (``static/theme.css``) in a page without a server."""
-    return html.replace(_THEME_CSS, (STATIC / "theme.css").read_text(encoding="utf-8"), 1)
+def _with_title_bar(html: str) -> str:
+    """Inline the colors' style (``static/theme.css``) and the title bar's row (ddcommon's style and script) in a page without a server."""
+    return (
+        html.replace(_THEME_CSS, (STATIC / "theme.css").read_text(encoding="utf-8"), 1)
+        .replace(_TITLEBAR_CSS, embedded_style(), 1)
+        .replace(_CAPTION_JS, embedded_script(), 1)
+    )
 
 
 def start_page() -> str:
-    """Return the start screen, with the colors' style and the association menu's script and style inlined (the page has no server).
+    """Return the start screen, with the colors' style, the title bar's row and the `…` menu's script and style inlined (the page has no server).
 
     Returns
     -------
     str
         The HTML.
     """
-    css = (STATIC / "association_menu.css").read_text(encoding="utf-8")
-    js = (STATIC / "association_menu.js").read_text(encoding="utf-8")
-    return _with_theme(_START).replace(_MENU_CSS, css, 1).replace(_MENU_JS, js, 1)
+    css = (STATIC / "app_menu.css").read_text(encoding="utf-8")
+    js = (STATIC / "app_menu.js").read_text(encoding="utf-8")
+    return _with_title_bar(_START).replace(_MENU_CSS, css, 1).replace(_MENU_JS, js, 1)
 
 
 def loading_page() -> str:
-    """Return the page shown while the server of a dataset given on the command line starts, with the colors' style inlined.
+    """Return the page shown while the server of a dataset given on the command line starts, with the colors' style and the title bar's row inlined.
 
     Returns
     -------
     str
         The HTML.
     """
-    return _with_theme(_LOADING)
+    return _with_title_bar(_LOADING)
 
 
 def _dialog(window: webview.Window, kind: str) -> str | None:
@@ -172,9 +200,6 @@ class _App:
     check : callable
         Why a dataset cannot be opened, or None
         (`ddviewer.shared.dataset.open_problem`; the window does not import it).
-    label : callable
-        Names a dataset in the window's title
-        (`ddviewer.shared.dataset.dataset_label`).
     """
 
     def __init__(
@@ -182,14 +207,12 @@ class _App:
         path: str | None,
         make_app: MakeApp,
         check: Callable[[str], str | None],
-        label: Callable[[str], str],
         shutdown_seconds: float,
     ) -> None:
         self.window: webview.Window | None = None
         self._path = path
         self._make_app = make_app
         self._check = check
-        self._label = label
         self._shutdown_seconds = shutdown_seconds
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
@@ -209,14 +232,12 @@ class _App:
         return self._path
 
     def start(self) -> None:
-        """Open the dataset given; without one, open the file dialog of the start screen.
+        """Open the dataset given; without one, leave the start screen as it is, without a dialog.
 
         Runs in pywebview's thread once the window is shown.
         """
         if self._path is not None:
             self._open(self._path)
-        else:
-            self.choose("file")
 
     def choose(self, kind: str) -> None:
         """Ask for a dataset on the start screen and open it in this window.
@@ -321,7 +342,7 @@ class _App:
         try:
             path = str(Path(path).resolve())
             self._path = path
-            self.window.title = f"{TITLE} - {self._label(path)}"
+            self.window.title = f"{TITLE} - {path}"
             sock = browsable_socket()
             port = sock.getsockname()[1]
             token = secrets.token_urlsafe(32)
@@ -374,11 +395,11 @@ class _Api:
     """What the window's pages may call through pywebview's JS API, and nothing else of `_App`.
 
     The start screen calls `choose`; the table's page (``static/viewer.js``)
-    calls `open_new` and `open_in_ddviz` from its toolbar, and the dialog of
-    a join (``static/join_dialog.js``) `choose_join`, and that of a save
-    (``static/save_dialog.js``) `choose_save`. The menu of both
-    (``static/association_menu.js``) calls `association_state`, `associate`
-    and `dissociate`, which write the registry only in ``ddviewer.exe``.
+    calls `open_new` and `open_in_ddviz` from its `…` menu, and the dialog
+    of a join (``static/join_dialog.js``) `choose_join`, and that of a save
+    (``static/save_dialog.js``) `choose_save`. The `…` menu of both
+    (``static/app_menu.js``) calls `association_state`, `associate` and
+    `dissociate`, which write the registry only in ``ddviewer.exe``.
 
     Parameters
     ----------
@@ -416,13 +437,12 @@ class _Api:
         self._app.open_in_ddviz()
 
     def association_state(self) -> dict[str, object]:
-        """Return which items of the menu are on (`ddviewer.desktop.association.AssociationState`); reads only.
+        """Return what the menu's item of the association offers (`ddviewer.desktop.association.AssociationState`); reads only.
 
         Returns
         -------
         dict
-            ``unavailable``, ``can_associate``, ``can_remove`` and
-            ``other_choice``.
+            ``unavailable``, ``associated`` and ``other_choice``.
         """
         state = association.association_state(self._registry(), association.associable_exe())
         return dataclasses.asdict(state)
@@ -469,7 +489,6 @@ def run_window(
     path: str | None,
     make_app: MakeApp,
     check: Callable[[str], str | None],
-    label: Callable[[str], str],
     shutdown_seconds: float,
 ) -> int:
     """Run the Viewer in its own window until the window closes.
@@ -478,14 +497,12 @@ def run_window(
     ----------
     path : str or None
         The dataset to show, which can be opened; None shows the start
-        screen and the file dialog.
+        screen.
     make_app : callable
         Builds the UI server's app for a dataset, the token that requests
         must carry and the server's port.
     check : callable
         Why a dataset picked on the start screen cannot be opened, or None.
-    label : callable
-        Names a dataset in the window's title.
     shutdown_seconds : float
         How long the server waits for running requests once the window has
         closed, before it cancels them and shuts the app down.
@@ -504,7 +521,7 @@ def run_window(
         log.start()
         logging.getLogger(ACCESS_LOGGER).addFilter(WithoutQuery())
         _log.info("using %s", runtime)
-        return 0 if _run(_App(path, make_app, check, label, shutdown_seconds)) else 1
+        return 0 if _run(_App(path, make_app, check, shutdown_seconds)) else 1
     finally:
         log.close()
 
@@ -524,6 +541,8 @@ def _run(app: _App) -> bool:
     app.window = window
     # The window itself now shows that the Viewer is starting.
     window.events.shown += close_splash
+    # The OS's app mode is read once: the caption buttons keep its colors.
+    TitleBar(theme.caption_colors()).attach(window)
     # Before the window shows: nothing it shows reaches outside the app.
     OfflineGuard(lambda: app.port).attach(window)
     # Not private: private mode deletes the WebView2 user data on every exit.

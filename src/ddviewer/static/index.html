@@ -2,25 +2,26 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ddviewer</title>
+<title>__TITLE__</title>
 <link rel="stylesheet" href="/static/theme.css">
+<link rel="stylesheet" href="/common/titlebar.css">
 <link rel="stylesheet" href="/large/large_table.css">
 <link rel="stylesheet" href="/static/viewer.css">
-<link rel="stylesheet" href="/static/association_menu.css">
+<link rel="stylesheet" href="/static/app_menu.css">
 <link rel="stylesheet" href="/static/transform.css">
 </head>
 <body>
-<header class="viewer-toolbar">
-  <button type="button" class="viewer-window-only" data-action="open-file">Open file…</button>
-  <button type="button" class="viewer-window-only" data-action="open-folder">Open folder…</button>
-  <button type="button" class="viewer-window-only" data-action="open-in-ddviz">Open in ddviz</button>
-  <div id="transform"></div>
-  <span class="viewer-path" title="__PATH__">__PATH__</span>
-  <div class="viewer-window-only" id="menu"></div>
+<script src="/common/caption.js"></script>
+<header id="titlebar">
+  <button type="button" class="titlebar-menu" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false">…</button>
+  <span class="titlebar-title">__TITLE__</span>
 </header>
 <div class="viewer-notice" id="notice" hidden></div>
 <main class="viewer-main">
-  <nav class="viewer-index" id="index" aria-label="Columns"></nav>
+  <nav class="viewer-index" aria-label="Columns">
+    <label class="viewer-added-only"><input type="checkbox" id="added-only" disabled> Added columns only</label>
+    <div class="viewer-index-list" id="index"></div>
+  </nav>
   <div class="viewer-table" id="table"></div>
 </main>
 <script type="module" src="/static/viewer.js"></script>

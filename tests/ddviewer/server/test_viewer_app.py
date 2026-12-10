@@ -187,26 +187,28 @@ def test_a_cancel_of_a_running_read_answers_it_as_cancelled(serve: Callable, lon
     assert after.status_code == 200
 
 
-def test_the_window_s_page_has_its_title_and_buttons(serve: Callable, tmp_path: Path, table_file: Path) -> None:
-    """In the window, ``<html class="desktop">`` (the buttons show) and ``ddviewer - <name>``; the path is escaped."""
+def test_the_window_s_page_has_its_title_and_the_window_s_mark(serve: Callable, tmp_path: Path, table_file: Path) -> None:
+    """In the window, ``<html class="desktop">`` (room for the caption buttons, the menu's window items) and ``ddviewer - <absolute path>`` as the page's and the row's title, escaped; no toolbar."""
     folder = tmp_path / "a&b"
     folder.mkdir()
     path = folder / "t.parquet"
     table_file.rename(path)
+    title = f"ddviewer - {path}".replace("&", "&amp;")
     with serve(path, desktop=True) as client:
         page = client.get("/").text
     assert '<html lang="en" class="desktop">' in page
-    assert "<title>ddviewer - t.parquet</title>" in page
-    assert f'title="{str(path).replace("&", "&amp;")}"' in page
-    assert 'data-action="open-in-ddviz"' in page
+    assert f"<title>{title}</title>" in page
+    assert f'<span class="titlebar-title">{title}</span>' in page
+    assert "viewer-toolbar" not in page
 
 
-def test_the_browser_s_page_has_no_window_mark(serve: Callable, table_file: Path) -> None:
-    """With ``--port`` the page is not marked for the window, so its buttons stay hidden."""
+def test_the_browser_s_page_has_the_title_bar_without_the_window_s_mark(serve: Callable, table_file: Path) -> None:
+    """With ``--port`` the page is not marked for the window, but has the row with its `…` and the same title."""
     with serve(table_file) as client:
         page = client.get("/").text
     assert 'class="desktop"' not in page
-    assert "<title>ddviewer</title>" in page
+    assert f"<title>ddviewer - {table_file}</title>" in page
+    assert '<button type="button" class="titlebar-menu"' in page
 
 
 def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_opened_files_as_they_were(

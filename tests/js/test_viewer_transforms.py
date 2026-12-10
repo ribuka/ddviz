@@ -1,4 +1,4 @@
-"""JS: the Viewer's Transform menu and the dialogs of a column by expression and of the added columns (Issue #558): older checks dropped, the keys, the dialog while a column is made, Abort, and Remove; the dialog of a flag of duplicates, its column fields and the message shown once (Issue #559)."""
+"""JS: the Viewer's dialog of a column by expression (Issue #558): older checks dropped, the keys, the dialog while a column is made, and Abort; the dialog of a flag of duplicates, its column fields and the message shown once (Issue #559). The `…` menu and the added columns are in test_viewer_menu.py."""
 
 from __future__ import annotations
 
@@ -175,75 +175,6 @@ def test_a_column_made_closes_the_dialog_and_a_refusal_keeps_it_open(dialog: Pag
     _answer(page, len(_requests(page, count + 1)) - 1, 200, {"id": 1, "columns": ["k"]})
     expect(page.locator(".viewer-expression-dialog")).to_be_hidden()
     assert page.evaluate("() => window.__created") == [{"id": 1, "columns": ["k"]}]
-
-
-def test_the_menu_s_items_are_off_while_a_transform_runs(viewer_js_page: Page) -> None:
-    """Opening focuses the first item; Escape and a press outside close it; while running, its items are off."""
-    page = viewer_js_page
-    page.evaluate(
-        """async () => {
-          const { mountTransformMenu } = await import("/static/transform_menu.js");
-          const container = document.createElement("div");
-          document.body.append(container);
-          window.__opened = [];
-          window.__menu = mountTransformMenu(container, [
-            { name: "a", text: "First…", open: () => window.__opened.push("a") },
-            "separator",
-            { name: "b", text: "Second…", open: () => window.__opened.push("b") },
-          ]);
-        }"""
-    )
-    button = page.get_by_role("button", name="Transform")
-    button.click()
-    expect(page.get_by_role("menuitem", name="First…")).to_be_focused()
-    page.keyboard.press("Escape")
-    expect(page.get_by_role("menu")).to_be_hidden()
-    expect(button).to_be_focused()
-    button.click()
-    page.mouse.click(500, 500)
-    expect(page.get_by_role("menu")).to_be_hidden()
-    button.click()
-    page.get_by_role("menuitem", name="Second…").press("Enter")
-    assert page.evaluate("() => window.__opened") == ["b"]
-    page.evaluate("() => window.__menu.setRunning(true)")
-    button.click()
-    expect(page.get_by_role("menuitem", name="First…")).to_be_disabled()
-    expect(page.get_by_role("menuitem", name="Second…")).to_be_disabled()
-    page.evaluate("() => window.__menu.setRunning(false)")
-    expect(page.get_by_role("menuitem", name="First…")).to_be_enabled()
-
-
-def test_the_added_columns_are_listed_and_removed(viewer_js_page: Page) -> None:
-    """Each transform's column, kind and expression with Remove; a 409 tells its detail; a 204 lists them again and calls `changed`; none left reads ``No columns added.``."""
-    page = viewer_js_page
-    page.evaluate(STUB)
-    page.evaluate(
-        """async () => {
-          const { AddedColumnsDialog } = await import("/static/added_columns_dialog.js");
-          window.__changed = 0;
-          new AddedColumnsDialog({ changed: () => { window.__changed += 1; } }).open();
-        }"""
-    )
-    listing = {"transforms": [{"id": 3, "kind": "expression", "columns": ["m"], "name": "m", "expr": 'pl.col("n") * 2'}]}
-    assert _requests(page, 1)[0]["url"] == "/api/transforms"
-    _answer(page, 0, 200, listing)
-    row = page.locator(".viewer-added-row")
-    expect(row).to_have_count(1)
-    expect(row).to_contain_text("m")
-    expect(row).to_contain_text("Expression")
-    expect(row).to_contain_text('pl.col("n") * 2')
-    row.get_by_role("button", name="Remove").click()
-    sent = _requests(page, 2)[1]
-    assert (sent["url"], sent["method"]) == ("/api/transforms/3", "DELETE")
-    _answer(page, 1, 409, {"detail": '"k" reads "m". Remove it first.'})
-    expect(page.locator(".viewer-added-dialog .viewer-transform-problem")).to_have_text('"k" reads "m". Remove it first.')
-    row.get_by_role("button", name="Remove").click()
-    _requests(page, 3)
-    _answer(page, 2, 204, None)
-    _requests(page, 4)
-    _answer(page, 3, 200, {"transforms": []})
-    expect(page.locator(".viewer-added-none")).to_have_text("No columns added.")
-    assert page.evaluate("() => window.__changed") == 1
 
 
 # --- the flag of duplicates (Issue #559)
@@ -450,17 +381,3 @@ def test_the_message_shows_once_and_its_button_closes_it(viewer_js_page: Page) -
     expect(notice).to_have_text('To see only the duplicated rows, filter "duplicated" by "again" in its column menu.×')
     page.get_by_role("button", name="Close").click()
     expect(notice).to_be_hidden()
-
-
-def test_a_flag_of_duplicates_is_listed_with_its_columns_and_values(viewer_js_page: Page) -> None:
-    """Its kind is ``Duplicates`` and its text the columns chosen and the two values."""
-    page = viewer_js_page
-    text = page.evaluate(
-        """async () => {
-          const { transformRow } = await import("/static/added_columns_dialog.js");
-          const row = transformRow({ id: 1, kind: "duplicate", columns: ["duplicated"], name: "duplicated",
-            subset: ["n", "s"], labels: ["duplicated", "unique"] });
-          return [row.querySelector(".viewer-added-kind").textContent, row.querySelector(".viewer-added-text").textContent];
-        }"""
-    )
-    assert text == ["Duplicates", "n, s (duplicated / unique)"]

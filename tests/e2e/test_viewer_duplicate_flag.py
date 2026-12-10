@@ -1,4 +1,4 @@
-"""E2E: the Viewer's Transform menu adds a flag of duplicates of two columns, tells once how to filter it, and the table's filter keeps the duplicated rows only (Issue #559)."""
+"""E2E: the Viewer's `…` menu adds a flag of duplicates of two columns, tells once how to filter it, and the table's filter keeps the duplicated rows only (Issue #559)."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def test_a_flag_of_duplicates_is_added_and_filters_the_duplicated_rows(viewer_pa
     expect(page.locator(".dt-large-index-count")).to_have_text("3 of 3 columns")
     notice = page.locator("#notice")
     expect(notice).to_be_hidden()
-    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name="Flag duplicates…").click()
     dialog = page.locator(".viewer-duplicate-dialog")
     expect(dialog).to_be_visible()
@@ -65,7 +65,7 @@ def test_the_dialog_is_440px_wide_with_its_values_on_one_line_and_join_stays_640
     """In a window 1200px wide, Flag duplicates… is 440px wide with no horizontal scroll and its two values side by side, each 80px wide or more; Join… stays 640px (Issue #574)."""
     page = viewer_page
     page.set_viewport_size({"width": 1200, "height": 700})
-    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name="Flag duplicates…").click()
     dialog = page.locator(".viewer-duplicate-dialog")
     expect(dialog).to_be_visible()
@@ -79,7 +79,7 @@ def test_the_dialog_is_440px_wide_with_its_values_on_one_line_and_join_stays_640
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_be_hidden()
 
-    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name="Join…").click()
     join = page.locator(".viewer-join-dialog")
     expect(join).to_be_visible()
