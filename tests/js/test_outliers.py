@@ -13,11 +13,13 @@ pytestmark = pytest.mark.js
 # 1 bin a CSS px) and y positions
 # 0..80 (1 bin a unit; on a log axis, `log`, positions 0..4 at 20 bins a
 # decade). Panel 0 spans x 10..90, panel 1 x 110..190, both y 10..90. Every
-# bin holds an opaque blue point of every series. `boxes` gives each panel's
+# bin holds an opaque blue point of every series, or with `markers` ([bin x,
+# bin y] of their centers in panel 0's tile) only the 5 × 5 bins of each
+# marker of series 0. `boxes` gives each panel's
 # boxes (`[level, series, n, low, q1, median, q3, high]`); `hist` puts bars
 # in panel 0 at level 1, drawn in front with `front` "hist". Returns the
 # alpha (0..255) of the pixels at the CSS px `samples`.
-PAINT = """async ({ boxes, samples, log = false, sizes = null, front = "points", hist = false, selection = null, xRange = [-0.5, 1.5] }) => {
+PAINT = """async ({ boxes, samples, log = false, sizes = null, front = "points", hist = false, selection = null, xRange = [-0.5, 1.5], markers = null }) => {
   const { paintLayers } = await import("/static/js/layers.js");
   const { Composites } = await import("/static/js/composite.js");
   const canvas = document.createElement("canvas");
@@ -33,7 +35,9 @@ PAINT = """async ({ boxes, samples, log = false, sizes = null, front = "points",
     const image = new OffscreenCanvas(160, 80);
     const ic = image.getContext("2d");
     ic.fillStyle = "#0000ff";
-    ic.fillRect(0, 0, 160, 80);
+    if (!markers) ic.fillRect(0, 0, 160, 80);
+    // Row 0 of a tile is the bottom bin, drawn at the bottom of the panel.
+    for (const [x, y] of markers ?? []) ic.fillRect(x - 2, y - 2, 5, 5);
     return image;
   });
   const bars = { axis: "x", edges: [-0.5, 0.5, 1.5], counts: [[0, [0, 5]]] };
@@ -169,18 +173,24 @@ def test_the_margin_is_the_radius_of_the_series_marker(js_page: Page) -> None:
     assert found == pytest.approx([FULL, faded_twice, FULL], abs=2)
 
 
-def test_a_marker_crossing_into_the_band_beside_stays_faded(js_page: Page) -> None:
-    """With 10 bins a level, level 0's points (bins 1..9) spread their 5 px markers to bin 11 and level 2's from bin 19: at y 60, within level 0's whiskers (20..60) but over level 1's (10..20), only bins 12..18 of level 1 keep their opacity, not where level 0's markers reach."""
+def test_in_narrow_bands_a_pixel_beyond_the_whiskers_of_every_level_reaching_it_keeps_its_opacity(
+    js_page: Page,
+) -> None:
+    """With 4 bins a level and 5 px markers, the markers of levels 0 (centered at bin 2, bins 0..4) and 1 (bin 6, bins 4..8) meet at bin 4. Level 0's point at its whisker's end (60) stays faded there; level 1's outlier at 55, within level 0's whiskers (20..60), stays faded at bin 4 but keeps its opacity on bins 5..8; its outlier at 70, beyond both levels' whiskers, keeps it at bin 4 too."""
     boxes = [[[0, 0, 100, 20, 30, 40, 50, 60], [1, 0, 100, 10, 12, 15, 18, 20]], []]
-    # Bins 10, 11, 12, 15, 18 and 19 of the tile (canvas x 10 + bin).
-    samples = [[10 + b, row(60.5)] for b in (10, 11, 12, 15, 18, 19)]
-    found = paint(js_page, boxes, samples, xRange=[-0.5, 7.5])
-    assert found == pytest.approx([FADED, FADED, FULL, FULL, FULL, FADED], abs=2)
+    markers = [[2, 60], [6, 55], [6, 70]]
+    # Bins (x, y) of the tile at canvas (10 + x, 89 - y).
+    bins = [(3, 60), (4, 60), (4, 55), (6, 55), (4, 70), (6, 70)]
+    samples = [[10 + x, 89 - y] for x, y in bins]
+    found = paint(js_page, boxes, samples, xRange=[-0.5, 19.5], markers=markers)
+    assert found == pytest.approx([FADED, FADED, FADED, FULL, FULL, FULL], abs=2)
 
 
-def test_bands_narrower_than_the_markers_keep_every_point_faded(js_page: Page) -> None:
-    """With 4 bins a level, the 5 px markers of the levels beside reach across every bin of a band, so no outlier keeps its opacity rather than lighting up points within the whiskers."""
+def test_in_narrow_bands_the_outliers_beyond_every_whisker_keep_their_opacity(
+    js_page: Page,
+) -> None:
+    """With 4 bins a level, every bin of a row under the whiskers (40..50) of all 20 levels keeps its opacity, where the markers of two levels meet too."""
     boxes = [[[level, 0, 100, 40, 44, 45, 46, 50] for level in range(20)], []]
     samples = [[10 + b, row(10.5)] for b in range(80)]
     found = paint(js_page, boxes, samples, xRange=[-0.5, 19.5])
-    assert found == pytest.approx([FADED] * 80, abs=2)
+    assert found == pytest.approx([FULL] * 80, abs=2)

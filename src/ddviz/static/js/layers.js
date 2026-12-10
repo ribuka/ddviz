@@ -261,15 +261,16 @@ const clipsOf = new WeakMap();
 // box plots alone (`paintPoints`; `front` as `barsInFront`), in its images'
 // space (tiles as panels, row 0 of a tile the bottom bin): per series,
 // `outside` a Path2D over its outliers, or null for none, and `inside` one
-// over the rest of those panels' tiles (both by the even-odd rule). A series'
-// outliers lie in each level's columns (`levelColumns`) in the bins beyond
-// each whisker of its box, past the radius of its marker
-// (`ddviz.shared.shapes.marker`). The points come as pixels, so the
-// statistics (`boxes`) find them: a point beyond the whiskers is an outlier
-// by their definition. A clip at the whisker would light up the outer half
-// of the marker of the point at its end (a whisker ends at a row) on every
-// box; past the radius, an outlier nearer the whisker than the marker's width
-// keeps a part faded instead.
+// over the rest of those panels' tiles (both by the even-odd rule). The
+// points come as pixels, so the statistics (`boxes`) find them: a point
+// beyond the whiskers is an outlier by their definition. A pixel of a series
+// is an outlier's where every level whose markers may cover it
+// (`levelReach`) has it beyond its whiskers past the radius of the marker
+// (`ddviz.shared.shapes.marker`): a pixel the marker of a point within the
+// whiskers of some level may cover stays faded. A clip at the whisker would
+// light up the outer half of the marker of the point at its end (a whisker
+// ends at a row) on every box; past the radius, an outlier nearer the
+// whisker than the marker's width keeps a part faded instead.
 function outlierClips(meta, front) {
   let byFront = clipsOf.get(meta);
   if (!byFront) clipsOf.set(meta, (byFront = new Map()));
@@ -280,51 +281,91 @@ function outlierClips(meta, front) {
 // Builds the clips `outlierClips` returns for `meta` and `front`.
 function buildOutlierClips(meta, front) {
   const { width: w, height: h, n_series: nSeries } = meta.grid;
-  const sizes = meta.symbol?.sizes.length ? meta.symbol.sizes : [meta.marker_size];
   const inside = Array.from({ length: nSeries }, () => new Path2D());
   const outside = Array(nSeries).fill(null);
-  const add = (s, x, y, width, height) => {
-    for (const path of [inside[s], (outside[s] ??= new Path2D())]) path.rect(x, y, width, height);
-  };
   meta.panels.forEach((panel, p) => {
     if (!underBoxes(panel) || (front && panel.hist)) return;
-    const [x0, x1] = meta.x_ranges[panel.x];
-    const [y0, y1] = meta.y_ranges[panel.y];
-    const log = meta.y_log[panel.y];
-    // The bin of a value (`ddviz.compute.aggregate._bin_expr`, before its
-    // clip to the tile).
-    const bin = (v) => Math.floor((toPosition(log, v) - y0) * (h / (y1 - y0)));
     const sx = (p % meta.ncol) * w;
     const sy = Math.floor(p / meta.ncol) * h;
     for (const path of inside) path.rect(sx, sy, w, h);
-    for (const [level, s, , low, , , , high] of panel.boxes) {
-      const radius = Math.floor(sizes[s % sizes.length] / 2);
-      const [left, right] = levelColumns(level, radius, x0, x1, w);
-      const width = right - left;
-      if (!(width > 0)) continue;
-      // The bins under the low whisker's, and over the high whisker's.
-      const below = Math.min(bin(low) - radius, h);
-      if (below > 0) add(s, sx + left, sy, width, below);
-      const above = Math.max(bin(high) + radius + 1, 0);
-      if (above < h) add(s, sx + left, sy + above, width, h - above);
+    for (const [s, spans] of boxSpans(meta, panel)) {
+      for (const [left, right, rows] of columnRuns(spans)) {
+        for (const [bottom, top] of rowGaps(rows, h)) {
+          for (const path of [inside[s], (outside[s] ??= new Path2D())]) {
+            path.rect(sx + left, sy + bottom, right - left, top - bottom);
+          }
+        }
+      }
     }
   });
   return { inside, outside };
 }
 
+// Returns per series the spans of its boxes in `panel` of `meta`, in its
+// tile's bins: the columns [left, right) its level's markers may cover
+// (`levelReach`) and the rows [bottom, top) the markers of its points within
+// the whiskers may cover (all of them when a whisker has no bin).
+function boxSpans(meta, panel) {
+  const { width: w, height: h } = meta.grid;
+  const sizes = meta.symbol?.sizes.length ? meta.symbol.sizes : [meta.marker_size];
+  const [x0, x1] = meta.x_ranges[panel.x];
+  const [y0, y1] = meta.y_ranges[panel.y];
+  const log = meta.y_log[panel.y];
+  // The bin of a value (`ddviz.compute.aggregate._bin_expr`, before its
+  // clip to the tile).
+  const bin = (v) => Math.floor((toPosition(log, v) - y0) * (h / (y1 - y0)));
+  const spans = new Map();
+  for (const [level, s, , low, , , , high] of panel.boxes) {
+    const radius = Math.floor(sizes[s % sizes.length] / 2);
+    const [left, right] = levelReach(level, radius, x0, x1, w);
+    const bottom = bin(low) - radius;
+    const top = bin(high) + radius + 1;
+    const rows = bottom <= top ? [bottom, top] : [0, h];
+    if (!spans.has(s)) spans.set(s, []);
+    spans.get(s).push({ left, right, rows });
+  }
+  return spans;
+}
+
 // Returns the columns [left, right) of a tile `w` bins wide over x positions
-// `x0`..`x1` that the markers (of `radius` bins) of the points of `level`
-// may cover and those of the levels beside it cannot. The points lie within
-// `BAND` of their level (`ddviz.shared.scatter.BAND`), in the bin of their
-// position, and their markers spread `radius` bins from it: where the bands
-// are narrow, a marker crosses into the band beside, and there it is not
-// that level's outlier. Where the markers of two levels meet, neither keeps
-// its opacity, so that a point within the whiskers never does.
-function levelColumns(level, radius, x0, x1, w) {
-  const bin = (v) => Math.floor((v - x0) * (w / (x1 - x0)));
-  const left = Math.max(bin(level - BAND) - radius, bin(level - 1 + BAND) + radius + 1, 0);
-  const right = Math.min(bin(level + BAND) + radius + 1, bin(level + 1 - BAND) - radius, w);
-  return [left, right];
+// `x0`..`x1` that the markers (of `radius` bins) of the points of `level` may
+// cover: a point lies at the center of its band, its marker `radius` bins
+// around its bin, or in a stack whose markers lie within `BAND` of the
+// center (`ddviz.compute.stacks`). Where the bands are narrow, the markers
+// of two levels may meet.
+function levelReach(level, radius, x0, x1, w) {
+  const scale = w / (x1 - x0);
+  const center = (level - x0) * scale;
+  const left = Math.min(Math.floor(center - BAND * scale), Math.floor(center) - radius);
+  const right = Math.max(Math.floor(center + BAND * scale), Math.floor(center) + radius) + 1;
+  return [Math.max(left, 0), Math.min(right, w)];
+}
+
+// Returns the runs of columns of `spans` (`boxSpans`) as [left, right, rows]:
+// the columns between two edges of the spans, and the rows of the spans that
+// cover them, for the columns some span covers.
+function columnRuns(spans) {
+  const edges = [...new Set(spans.flatMap(({ left, right }) => [left, right]))].sort((a, b) => a - b);
+  const runs = [];
+  for (let i = 0; i + 1 < edges.length; i += 1) {
+    const [left, right] = [edges[i], edges[i + 1]];
+    const rows = spans.filter((span) => span.left <= left && span.right >= right).map((span) => span.rows);
+    if (rows.length) runs.push([left, right, rows]);
+  }
+  return runs;
+}
+
+// Returns the rows [bottom, top) of a tile `h` bins high that none of `rows`
+// (each [bottom, top)) covers.
+function rowGaps(rows, h) {
+  const gaps = [];
+  let from = 0;
+  for (const [bottom, top] of [...rows].sort((a, b) => a[0] - b[0])) {
+    if (Math.min(bottom, h) > from) gaps.push([from, Math.min(bottom, h)]);
+    from = Math.max(from, top);
+  }
+  if (from < h) gaps.push([from, h]);
+  return gaps;
 }
 
 // Paints the selected rows over the boxes, at the legend's opacity: their
