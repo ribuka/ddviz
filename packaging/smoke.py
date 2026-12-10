@@ -23,7 +23,9 @@ the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
 box for the selection table, a column of times with a time zone among them
 (awesome_datatable_large's reader, `ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` for
-the table's columns, for its cells, for a column by expression written to a
+the table's columns, for its cells, for both in one child started with
+``--reuse`` (the ``table`` pool's, which answers task after task), for a
+column by expression written to a
 file and for the cells of the table with that column, and for a flag of
 duplicates (polars-helpers, `ddviewer.compute.duplicates`) and the cells of
 the table with it, and for a join by keys (polars-helpers,
@@ -61,6 +63,7 @@ from ddviewer.shared.tasks import (
     TableTask,
 )
 from ddviewer.shared.transforms import Transform, transform_file
+from ddviewer.workers.worker import REUSE
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
 
@@ -92,15 +95,18 @@ LARGE_TABLE_FILES = ("large_table.js", "large_table.css", "column_index.js")
 DATATABLE_TEMPLATE = Path("_internal") / "awesome_datatable" / "templates" / "datatable" / "macros.html"
 
 
-def run_worker(exe: Path, task: dict) -> list[dict]:
-    """Run one task in ``exe --worker`` and return its protocol messages.
+def run_worker(exe: Path, *tasks: dict, args: tuple[str, ...] = ()) -> list[dict]:
+    """Run tasks in ``exe --worker`` and return its protocol messages.
 
     Parameters
     ----------
     exe : pathlib.Path
         The ddviz or the Viewer's exe.
-    task : dict
-        The task, as the exe's child takes it.
+    *tasks : dict
+        The tasks, as the exe's child takes them: one, unless ``args`` has
+        the child answer task after task.
+    args : tuple of str
+        Arguments after ``--worker``.
 
     Returns
     -------
@@ -108,9 +114,9 @@ def run_worker(exe: Path, task: dict) -> list[dict]:
         The messages the worker wrote to stdout, in order.
     """
     proc = subprocess.run(
-        [str(exe), "--worker"],
+        [str(exe), "--worker", *args],
         env=desktop_check.no_splash_env(),
-        input=json.dumps(task) + "\n",
+        input="".join(json.dumps(task) + "\n" for task in tasks),
         capture_output=True,
         text=True,
         timeout=TIMEOUT_S,
@@ -349,6 +355,7 @@ def check_viewer(exe: Path, tmp: Path) -> None:
     read = run_viewer_task(exe, TableTask("read", files, str(cache), request))
     if read["cells"] != [["1", "2", None], ["a", None, "c"]]:
         raise RuntimeError(f"unexpected cells of the Viewer: {read}")
+    check_viewer_reused(exe, files, cache)
     expr, path = 'pl.col("n") * 10', transform_file(cache, 1)
     run_viewer_task(exe, ExpressionWriteTask(files, (), expr, "m", str(path)))
     added = Transform(1, "expression", {"name": "m", "expr": expr}, ("m",), ("n",), str(path))
@@ -366,6 +373,30 @@ def check_viewer(exe: Path, tmp: Path) -> None:
     if read["cells"] != [["duplicated"] * 6]:
         raise RuntimeError(f"unexpected cells of the Viewer's flag of duplicates: {read}")
     check_viewer_join(exe, files, cache)
+
+
+def check_viewer_reused(exe: Path, files: tuple[str, ...], cache: Path) -> None:
+    """Fail unless the Viewer's child started to be reused (``--worker --reuse``, the ``table`` pool's) answers two tasks of the table in turn.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The Viewer's exe.
+    files : tuple of str
+        The small file of `check_viewer` (``n`` 1, 2, null and ``g``).
+    cache : pathlib.Path
+        The process's cache folder.
+    """
+    tasks = (
+        TableTask("info", files, str(cache)).to_dict(),
+        TableTask("read", files, str(cache), {"seq": 5, "rows": [1, 3], "columns": [0, 1]}).to_dict(),
+    )
+    messages = run_worker(exe, *tasks, args=(REUSE,))
+    if [m["type"] for m in messages] != ["ready", "done", "done"]:
+        raise RuntimeError(f"unexpected messages of the Viewer's reused child: {messages}")
+    info, read = (m["answer"].get("response", {}) for m in messages[1:])
+    if (info.get("total_rows"), read.get("cells")) != (3, [["2", None]]):
+        raise RuntimeError(f"unexpected answers of the Viewer's reused child: {messages}")
 
 
 def check_viewer_join(exe: Path, files: tuple[str, ...], cache: Path) -> None:

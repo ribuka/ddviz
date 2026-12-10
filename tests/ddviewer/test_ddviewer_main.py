@@ -133,11 +133,13 @@ def test_port_with_a_missing_path_tells_it_and_ends_with_1(run: dict, tmp_path: 
 
 
 def test_worker_runs_a_child(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``--worker`` runs the child's entry point, whatever else is given."""
+    """``--worker`` runs the child's entry point with the arguments, whatever else is given."""
     from ddviewer.workers import worker
 
-    monkeypatch.setattr(worker, "main", lambda: 7)
-    assert entry.main(["--worker"]) == 7
+    given: list = []
+    monkeypatch.setattr(worker, "main", lambda argv: given.append(argv) or 7)
+    assert entry.main(["--worker", "--reuse"]) == 7
+    assert given == [["--worker", "--reuse"]]
 
 
 def test_help_names_port_but_not_worker(capsys: pytest.CaptureFixture) -> None:

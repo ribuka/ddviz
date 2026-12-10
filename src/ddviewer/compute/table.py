@@ -1,14 +1,18 @@
-"""Answering one task of the table with `awesome_datatable_large`'s reader.
+"""Answering one task of the table with `awesome_datatable_large`'s reader, kept in the process for the next task of the same table.
 
-Each task runs in a child process of its own, so the reader is made for it
-from the dataset's files: it reads the schema and counts the rows again
-(from the files' metadata), and finds the caches of sorts and filters that
-earlier tasks made in the process's cache folder (the reader names them by
-the files and the view). Without transforms the reader gets the list of
-files, as before them; with transforms, the table with their columns
-(`ddviewer.compute.transforms.table_frame`) and its key
+Making a reader reads the schema and counts the rows (from the files'
+metadata: on a table of 100,000 columns, about 0.4 seconds). The child of
+the ``table`` pool answers task after task (`ddviewer.server.broker`), so
+the process keeps the last reader with its key: the files, the cache folder
+and the transforms' key. A task of the same key reads with it; another key
+makes a new reader, which replaces it. The reader finds the caches of sorts
+and filters that earlier tasks made in the process's cache folder (it names
+them by the files and the view). Without transforms the reader gets the
+list of files, as before them; with transforms, the table with their
+columns (`ddviewer.compute.transforms.table_frame`) and its key
 (`ddviewer.shared.transforms.cache_key`), which changes as a transform is
-added or removed.
+added or removed. The dataset's files are taken not to change while the
+Viewer runs.
 """
 
 from __future__ import annotations
@@ -20,9 +24,34 @@ from ddviewer.compute.transforms import table_frame
 from ddviewer.shared.tasks import TableTask
 from ddviewer.shared.transforms import cache_key
 
+#: What tells the tables of tasks apart: the files, the cache folder and the
+#: transforms' key (None without transforms).
+ReaderKey = tuple[tuple[str, ...], str, str | None]
+
+# The last reader made in this process, with its key.
+_kept: tuple[ReaderKey, LargeTableReader] | None = None
+
+
+def reader_key(task: TableTask) -> ReaderKey:
+    """Return the key of the table of a task, which the kept reader must have to answer it.
+
+    Parameters
+    ----------
+    task : TableTask
+        The task.
+
+    Returns
+    -------
+    tuple
+        The files, the cache folder, and the transforms' key
+        (`ddviewer.shared.transforms.cache_key`; None without transforms).
+    """
+    key = cache_key(task.files, task.transforms) if task.transforms else None
+    return task.files, task.cache_dir, key
+
 
 def table_reader(task: TableTask) -> LargeTableReader:
-    """Return the reader of the table of a task: its files, with its transforms' columns when it has any.
+    """Return the reader of the table of a task: the kept one when its key is the task's, else a new one, kept from then on.
 
     Parameters
     ----------
@@ -32,14 +61,27 @@ def table_reader(task: TableTask) -> LargeTableReader:
     Returns
     -------
     awesome_datatable_large.reader.LargeTableReader
-        The reader, whose caches are in the task's ``cache_dir``.
+        The reader of the task's files, with its transforms' columns when it
+        has any, whose caches are in the task's ``cache_dir``.
     """
-    if not task.transforms:
+    global _kept
+    key = reader_key(task)
+    if _kept is not None and _kept[0] == key:
+        return _kept[1]
+    reader = _new_reader(task, key[2])
+    # The reader before is dropped: one table at a time is read.
+    _kept = (key, reader)
+    return reader
+
+
+def _new_reader(task: TableTask, transforms_key: str | None) -> LargeTableReader:
+    """Make the reader of a task's files, with its transforms' columns when it has any."""
+    if transforms_key is None:
         return LargeTableReader(list(task.files), cache_dir=task.cache_dir)
     return LargeTableReader(
         table_frame(task.files, task.transforms),
         cache_dir=task.cache_dir,
-        cache_key=cache_key(task.files, task.transforms),
+        cache_key=transforms_key,
     )
 
 

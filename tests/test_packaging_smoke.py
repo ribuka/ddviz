@@ -148,14 +148,16 @@ def test_check_layout_fails_without_internal(smoke: ModuleType, layout: tuple, t
 # --- running the Viewer's exe
 
 
-def _viewer_child(smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list) -> None:
-    """Stand in for ``ddviewer.exe --worker``: answer each task with the Viewer's own code."""
+def _viewer_child(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list, change: Callable[[dict], dict] = lambda task: task
+) -> None:
+    """Stand in for ``ddviewer.exe --worker``: answer each task of the input (`change`d first) with the Viewer's own code."""
     from ddviewer.compute.tasks import answer
 
     def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         seen.append((args, kwargs))
-        task = json.loads(kwargs["input"])
-        messages = [{"type": "ready"}, {"type": "done", "answer": answer(task)}]
+        tasks = [json.loads(line) for line in kwargs["input"].splitlines()]
+        messages = [{"type": "ready"}, *({"type": "done", "answer": answer(change(task))} for task in tasks)]
         return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
 
     monkeypatch.setattr(smoke.subprocess, "run", run)
@@ -164,16 +166,17 @@ def _viewer_child(smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list
 def test_check_viewer_passes_on_the_tables_answers(
     smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The child gets the columns' task, the cells', a column by expression's and the cells' with it, a flag of duplicates' and the cells' with it, a join's and the cells' with it, without a splash screen and with a limit."""
+    """The child gets the columns' task, the cells', both in one child that is reused, a column by expression's and the cells' with it, a flag of duplicates' and the cells' with it, a join's and the cells' with it, without a splash screen and with a limit."""
     seen: list = []
     _viewer_child(smoke, monkeypatch, seen)
     smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-    assert [args for args, _ in seen] == [["ddviewer.exe", "--worker"]] * 8
-    tasks = [json.loads(kwargs["input"]) for _, kwargs in seen]
-    assert [task["op"] for task in tasks] == [
-        "info", "read", "expression-write", "read", "duplicate-write", "read", "join", "read",
+    child, reused = ["ddviewer.exe", "--worker"], ["ddviewer.exe", "--worker", "--reuse"]
+    assert [args for args, _ in seen] == [child, child, reused] + [child] * 6
+    tasks = [[json.loads(line) for line in kwargs["input"].splitlines()] for _, kwargs in seen]
+    assert [[task["op"] for task in given] for given in tasks] == [
+        ["info"], ["read"], ["info", "read"], ["expression-write"], ["read"], ["duplicate-write"], ["read"], ["join"], ["read"],
     ]
-    assert [len(task.get("transforms", [])) for task in tasks] == [0, 0, 0, 1, 0, 1, 0, 1]
+    assert [len(given[-1].get("transforms", [])) for given in tasks] == [0, 0, 0, 0, 1, 0, 1, 0, 1]
     assert all(kwargs["timeout"] == 120 for _, kwargs in seen)
     assert all(kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1" for _, kwargs in seen)
 
@@ -222,19 +225,28 @@ def test_check_viewer_fails_on_other_cells(
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
 
 
+def test_check_viewer_fails_on_a_reused_child_that_answers_one_task(
+    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A child started with ``--reuse`` that answers its first task only (and exits) fails."""
+    seen: list = []
+    _viewer_child(smoke, monkeypatch, seen)
+    answering = smoke.subprocess.run
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        first = kwargs["input"].splitlines(keepends=True)[0]
+        return answering(args, **{**kwargs, "input": first})
+
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+    with pytest.raises(RuntimeError, match="reused child"):
+        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
+
+
 def test_check_viewer_fails_on_other_cells_of_the_column_by_expression(
     smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A read of the table with the column by expression that lacks its values fails."""
-    from ddviewer.compute.tasks import answer
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        task = json.loads(kwargs["input"])
-        found = answer({**task, "transforms": []} if task["op"] == "read" else task)
-        messages = [{"type": "ready"}, {"type": "done", "answer": found}]
-        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
+    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "transforms": []} if task["op"] == "read" else task)
     with pytest.raises(RuntimeError, match="column by expression"):
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
 
@@ -243,15 +255,8 @@ def test_check_viewer_fails_on_other_cells_of_the_flag_of_duplicates(
     smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A flag of duplicates whose rows are not all duplicated (a child that swaps the two values) fails."""
-    from ddviewer.compute.tasks import answer
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        task = json.loads(kwargs["input"])
-        found = answer({**task, "labels": ["unique", "duplicated"]} if task["op"] == "duplicate-write" else task)
-        messages = [{"type": "ready"}, {"type": "done", "answer": found}]
-        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
+    swapped = ["unique", "duplicated"]
+    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "labels": swapped} if task["op"] == "duplicate-write" else task)
     with pytest.raises(RuntimeError, match="flag of duplicates"):
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
 
@@ -260,15 +265,8 @@ def test_check_viewer_fails_on_other_cells_of_the_join(
     smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A join whose rows do not match (a child that joins on another key) fails."""
-    from ddviewer.compute.tasks import answer
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        task = json.loads(kwargs["input"])
-        found = answer({**task, "keys": [{"left": "g", "right": "v"}]} if task["op"] == "join" else task)
-        messages = [{"type": "ready"}, {"type": "done", "answer": found}]
-        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
+    other = [{"left": "g", "right": "v"}]
+    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "keys": other} if task["op"] == "join" else task)
     with pytest.raises(RuntimeError, match="join"):
         smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
 

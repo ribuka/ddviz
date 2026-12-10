@@ -219,6 +219,21 @@ def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_
     assert snapshot(hive_folder) == before
 
 
+def test_the_reused_child_reads_the_table_as_a_transform_is_added_and_removed(serve: Callable, hive_folder: Path) -> None:
+    """The ``table`` child, kept between reads, reads the added column once it is added and no longer once it is removed (Issue #568)."""
+
+    def read(client: TestClient, seq: int) -> list[list[str]]:
+        return client.post("/api/table/read", json={"seq": seq, "rows": [0, 2], "columns": [0, 3]}).json()["cells"]
+
+    with serve(hive_folder) as client:
+        before = (client.get("/api/table/info").json(), read(client, 1))
+        made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 2', "name": "m"}).json()
+        added = (client.get("/api/table/info").json(), read(client, 2))
+        assert client.delete(f"/api/transforms/{made['id']}").status_code == 204
+        removed = (client.get("/api/table/info").json(), read(client, 3))
+    assert [[c["name"] for c in info["columns"]] for info, _ in (before, added, removed)] == [["n"], ["n", "m"], ["n"]]
+    assert [cells for _, cells in (before, added, removed)] == [[["0", "1"]], [["0", "1"], ["0", "2"]], [["0", "1"]]]
+
 
 def test_a_flag_of_duplicates_is_made_and_removed_by_the_children_leaving_the_opened_files_as_they_were(
     serve: Callable, hive_folder: Path, tmp_path: Path

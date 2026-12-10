@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -322,3 +322,111 @@ def test_a_worker_runs_the_app_module_or_the_exe_itself(
     ]
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     assert worker_command("app.workers.worker") == [sys.executable, "--worker"]
+
+
+# A worker that answers each task with its process id, after sleeping the
+# task's ``sleep`` seconds; ``fail`` answers error, and ``exit`` exits after.
+# It reads the next task only when started with ``--reuse``.
+_ANSWERING_WORKER = """
+import json, os, sys, time
+print(json.dumps({"type": "ready"}), flush=True)
+while line := sys.stdin.readline():
+    task = json.loads(line)
+    time.sleep(task.get("sleep", 0))
+    kind = "error" if task.get("fail") else "done"
+    print(json.dumps({"type": kind, "pid": os.getpid()}), flush=True)
+    if task.get("exit") or "--reuse" not in sys.argv:
+        sys.exit(1 if task.get("fail") else 0)
+"""
+
+
+@pytest.fixture
+def answering(tmp_path: Path) -> Iterator[Callable[..., tuple[WorkerPool, queue.Queue]]]:
+    """Return a maker of pools of `_ANSWERING_WORKER`, told to reuse its workers when the pool does; close them after."""
+    made: list[WorkerPool] = []
+    job = WorkerJob(None)
+    with open(tmp_path / "workers.log", "ab") as log:
+
+        def make(**kwargs: bool) -> tuple[WorkerPool, queue.Queue]:
+            events: queue.Queue = queue.Queue()
+            command = [sys.executable, "-c", _ANSWERING_WORKER]
+            if kwargs.get("reuse"):
+                command.append("--reuse")
+            pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), job, log, command, **kwargs)
+            made.append(pool)
+            return pool, events
+
+        yield make
+        for pool in made:
+            pool.close()
+        job.close()
+
+
+def test_a_reusing_pool_answers_task_after_task_with_the_same_worker(answering: Callable) -> None:
+    """With ``reuse``, the worker that answered a task, done or error, answers the next ones."""
+    workers, events = answering(reuse=True)
+    first = _until_end(events, workers.submit({}))
+    failed = _until_end(events, workers.submit({"fail": True}))
+    third = _until_end(events, workers.submit({}))
+    assert [first["type"], failed["type"], third["type"]] == ["done", "error", "done"]
+    assert first["pid"] == failed["pid"] == third["pid"]
+
+
+def test_a_pool_answers_each_task_with_a_new_worker_by_default(answering: Callable) -> None:
+    """Without ``reuse`` (False by default), every task goes to the standby, a new worker."""
+    workers, events = answering()
+    first = _until_end(events, workers.submit({}))
+    second = _until_end(events, workers.submit({}))
+    assert first["type"] == second["type"] == "done"
+    assert first["pid"] != second["pid"]
+
+
+def test_a_reusing_pool_kills_the_running_task_and_hands_the_next_to_the_standby(answering: Callable) -> None:
+    """A task submitted while one runs ends that one cancelled; the standby answers it, and is reused from then on."""
+    workers, events = answering(reuse=True)
+    kept = _until_end(events, workers.submit({}))
+    slow = workers.submit({"sleep": 30})
+    second = workers.submit({})
+    assert _until_end(events, slow) == {"type": "cancelled"}
+    answered = _until_end(events, second)
+    assert answered["type"] == "done"
+    assert answered["pid"] != kept["pid"]
+    assert _until_end(events, workers.submit({}))["pid"] == answered["pid"]
+
+
+def test_a_reusing_pool_cancels_the_running_task_only(answering: Callable) -> None:
+    """``cancel`` kills a running task; with the task answered, it leaves the worker to answer the next."""
+    workers, events = answering(reuse=True)
+    slow = workers.submit({"sleep": 30})
+    workers.cancel()
+    assert _until_end(events, slow) == {"type": "cancelled"}
+    kept = _until_end(events, workers.submit({}))
+    workers.cancel()
+    assert _until_end(events, workers.submit({}))["pid"] == kept["pid"]
+
+
+def test_a_reusing_pool_hands_the_task_after_an_exited_worker_to_the_standby(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """A worker that exited after its error does not get the next task: the standby answers it."""
+    workers, events = answering(reuse=True)
+    failed = _until_end(events, workers.submit({"fail": True, "exit": True}))
+    assert failed["type"] == "error"
+    started[0].wait(TIMEOUT)  # the first standby took the task
+    answered = _until_end(events, workers.submit({}))
+    assert answered["type"] == "done"
+    assert answered["pid"] != failed["pid"]
+    assert events.empty()
+
+
+def test_closing_a_reusing_pool_kills_the_kept_worker(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """``close`` kills the worker kept for the next task, with the standby."""
+    workers, events = answering(reuse=True)
+    assert _until_end(events, workers.submit({}))["type"] == "done"
+    kept = started[0]  # the first standby took the task
+    assert kept.poll() is None
+    workers.close()
+    assert kept.wait(TIMEOUT) is not None
+    assert all(p.poll() is not None for p in started)

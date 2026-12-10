@@ -6,7 +6,8 @@ dialog; with several, this process opens the first and starts one more
 Viewer process for each of the others. ``ddviewer --port N <path>`` only
 serves the UI on that port, for a browser in development, and prints the URL
 with the token to open. ``--worker`` (not in ``--help``) runs a child
-process of the table.
+process of the table; with ``--reuse`` too, one that answers task after task
+(`ddviewer.workers.worker`).
 """
 
 from __future__ import annotations
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         close_splash()  # a start that opens no window
         from ddviewer.workers.worker import main as worker_main
 
-        return worker_main()
+        return worker_main(args)
     parser = _parser()
     parsed = parser.parse_args(args)
     paths = [str(Path(p).resolve()) for p in parsed.paths]
