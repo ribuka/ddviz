@@ -4,6 +4,11 @@ Protocol: the worker imports polars, writes ``ready`` to
 stdout, then reads one task as a JSON line from stdin. While running it writes
 JSON lines to stdout (``progress``, then ``done`` or ``error``). Anything else
 printed goes to stderr, so stdout carries the protocol only.
+
+While it waits for its task, the worker imports the modules of the tasks
+(`ddviz.compute.tasks.run.preload`), and stops once the task is in stdin
+(`ddviz.workers.pipe.has_input`): a task given while the worker starts waits
+only for the modules it uses.
 """
 
 from __future__ import annotations
@@ -13,6 +18,8 @@ import sys
 import traceback
 from collections.abc import Callable
 from typing import TextIO
+
+from ddviz.workers.pipe import has_input
 
 
 def _emitter(out: TextIO) -> Callable[[dict], None]:
@@ -37,9 +44,10 @@ def main() -> int:
     sys.stdout = sys.stderr
     emit = _emitter(protocol)
 
-    from ddviz.compute.tasks.run import run_task  # imports polars
+    from ddviz.compute.tasks.run import preload, run_task  # imports polars
 
     emit({"type": "ready"})
+    preload(lambda: has_input(sys.stdin))
     line = sys.stdin.readline()
     if not line:
         return 0
