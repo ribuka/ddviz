@@ -1,7 +1,8 @@
 /*
- * The Viewer's page: the toolbar on top, the column index on the left and
- * the large table filling the rest of the window. The table and the index
- * keep the component's colors (its --dt-* variables).
+ * The Viewer's page: the title bar's row on top (ddcommon's titlebar.css),
+ * the column index on the left and the large table filling the rest of the
+ * window. The table and the index keep the component's colors (its --dt-*
+ * variables).
  */
 html,
 body {
@@ -16,35 +17,10 @@ body {
   font-size: 13px;
 }
 
-.viewer-toolbar {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--viewer-border);
-}
-
-.viewer-toolbar button {
-  flex: none;
-  font: inherit;
-}
-
-/* The buttons call the window's JS API: a browser (--port) has none. */
+/* What calls the window's JS API (the dialogs' Browse…): a browser (--port)
+   has none. */
 html:not(.desktop) .viewer-window-only {
   display: none;
-}
-
-/* A long path loses its end, as the toolbar has no more room. */
-.viewer-path {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--viewer-muted);
 }
 
 .viewer-main {
@@ -55,11 +31,32 @@ html:not(.desktop) .viewer-window-only {
 
 .viewer-index {
   box-sizing: border-box;
+  display: flex;
   flex: none;
+  flex-direction: column;
+  gap: 6px;
   width: 280px;
   min-height: 0;
   padding: 6px;
   border-right: 1px solid var(--viewer-border);
+}
+
+/* `Added columns only`, above the index's search. */
+.viewer-added-only {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.viewer-added-only:has(input:disabled) {
+  color: var(--viewer-disabled);
+}
+
+/* The index takes the rest of the height below the checkbox. */
+.viewer-index-list {
+  flex: 1;
+  min-height: 0;
 }
 
 /* The list takes the rest of the index's height below the search, and

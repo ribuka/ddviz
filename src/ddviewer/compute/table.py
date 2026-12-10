@@ -7,7 +7,8 @@ the process keeps the last reader with its key: the files, the cache folder
 and the transforms' key. A task of the same key reads with it; another key
 makes a new reader, which replaces it. The reader finds the caches of sorts
 and filters that earlier tasks made in the process's cache folder (it names
-them by the files and the view). Without transforms the reader gets the
+them by the files and the view). The reader makes no copy of the table for
+sorted reads (`ddcommon.compute.largetable.reader_without_copy`). Without transforms the reader gets the
 list of files, as before them; with transforms, the table with their
 columns (`ddviewer.compute.transforms.table_frame`) and its key
 (`ddviewer.shared.transforms.cache_key`), which changes as a transform is
@@ -20,6 +21,7 @@ from __future__ import annotations
 from awesome_datatable_large import ColumnStatsRequest, ReadRequest
 from awesome_datatable_large.reader import LargeTableReader
 
+from ddcommon.compute.largetable import reader_without_copy
 from ddviewer.compute.transforms import table_frame
 from ddviewer.shared.tasks import TableTask
 from ddviewer.shared.transforms import cache_key
@@ -69,7 +71,12 @@ def table_reader(task: TableTask) -> LargeTableReader:
     if _kept is not None and _kept[0] == key:
         return _kept[1]
     reader = _new_reader(task, key[2])
-    # The reader before is dropped: one table at a time is read.
+    # The reader before is closed and dropped: one table at a time is read.
+    # Its copy of the table was stopped when it was made
+    # (`reader_without_copy`); closing it here keeps that so should the
+    # readers ever make their copies (#587).
+    if _kept is not None:
+        _kept[1].close()
     _kept = (key, reader)
     return reader
 
@@ -77,8 +84,8 @@ def table_reader(task: TableTask) -> LargeTableReader:
 def _new_reader(task: TableTask, transforms_key: str | None) -> LargeTableReader:
     """Make the reader of a task's files, with its transforms' columns when it has any."""
     if transforms_key is None:
-        return LargeTableReader(list(task.files), cache_dir=task.cache_dir)
-    return LargeTableReader(
+        return reader_without_copy(list(task.files), cache_dir=task.cache_dir)
+    return reader_without_copy(
         table_frame(task.files, task.transforms),
         cache_dir=task.cache_dir,
         cache_key=transforms_key,

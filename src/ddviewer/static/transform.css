@@ -1,60 +1,9 @@
 /*
- * The Transform menu (transform_menu.js), the dialogs of the transforms
- * (expression_dialog.js, duplicate_dialog.js and join_dialog.js with their
- * column fields column_field.js, save_dialog.js, added_columns_dialog.js) and the message shown once
- * above the table (transform_notice.js).
+ * The dialogs of the transforms (expression_dialog.js, duplicate_dialog.js
+ * and join_dialog.js with their column fields column_field.js,
+ * save_dialog.js), which the title bar's `…` menu opens, and the message
+ * shown once above the table (transform_notice.js).
  */
-.viewer-transform {
-  position: relative;
-  flex: none;
-}
-
-.viewer-transform-button {
-  font: inherit;
-}
-
-.viewer-transform-list {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 100;
-  display: flex;
-  flex-direction: column;
-  padding: 4px 0;
-  background: var(--viewer-raised-bg);
-  border: 1px solid var(--viewer-border);
-  box-shadow: var(--viewer-shadow);
-}
-
-.viewer-transform-list[hidden] {
-  display: none;
-}
-
-.viewer-transform-list button {
-  padding: 6px 14px;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  color: var(--viewer-fg);
-  background: none;
-  border: 0;
-}
-
-.viewer-transform-list button:not(:disabled):hover,
-.viewer-transform-list button:focus-visible {
-  background: var(--viewer-accent-soft);
-  outline: none;
-}
-
-.viewer-transform-list button:disabled {
-  color: var(--viewer-disabled);
-}
-
-.viewer-transform-separator {
-  margin: 4px 0;
-  border-top: 1px solid var(--viewer-border);
-}
-
 .viewer-transform-dialog {
   /* The default width; a dialog's own class may set another. */
   width: min(640px, calc(100vw - 32px));
@@ -129,44 +78,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-.viewer-added-list {
-  max-height: 50vh;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-
-.viewer-added-row {
-  display: grid;
-  grid-template-columns: minmax(120px, auto) 1fr auto;
-  gap: 10px;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--viewer-border);
-}
-
-.viewer-added-what {
-  display: flex;
-  flex-direction: column;
-}
-
-.viewer-added-kind {
-  color: var(--viewer-muted);
-  font-size: 12px;
-}
-
-.viewer-added-text {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.viewer-added-none {
-  padding: 6px 0;
-  color: var(--viewer-muted);
 }
 
 /* The rows of the columns of a flag of duplicates: a column field and its ×. */

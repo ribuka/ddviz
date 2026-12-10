@@ -11,8 +11,9 @@ no distribution that the build leaves out (``packaging/excluded_packages.py``)
 is in ``_internal`` or ``licenses``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
 byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
-``awesome_datatable``'s templates beside them, and the Viewer's static files
-byte for byte as in ``src/ddviewer/static``. It then
+``awesome_datatable``'s templates beside them, and the Viewer's and the
+shared static files byte for byte as in ``src/ddviewer/static`` and
+``src/ddcommon/static``. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -71,9 +72,12 @@ ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
 #: The Viewer's exe, next to EXE.
 VIEWER = "ddviewer.exe"
-#: The Viewer's static files, and where they are in the exe.
-VIEWER_SOURCES = ROOT / "src" / "ddviewer" / "static"
-VIEWER_STATIC = Path("_internal") / "ddviewer" / "static"
+#: The static files of the Viewer and those both apps share (the title
+#: bar's row): their sources, and where they are in the exe.
+STATIC_FILES = (
+    (ROOT / "src" / "ddviewer" / "static", Path("_internal") / "ddviewer" / "static"),
+    (ROOT / "src" / "ddcommon" / "static", Path("_internal") / "ddcommon" / "static"),
+)
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
@@ -451,8 +455,8 @@ def check_viewer_time_zones(exe: Path, tmp: Path) -> None:
         raise RuntimeError(f"unexpected cells of the Viewer's times with a time zone: {read}")
 
 
-def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:
-    """Fail unless the Viewer's static files are in the exe, byte for byte.
+def check_static_assets(folder: Path, static: Path, target: Path) -> None:
+    """Fail unless a folder of static files is in the exe, byte for byte.
 
     Parameters
     ----------
@@ -460,12 +464,14 @@ def check_viewer_assets(folder: Path, static: Path = VIEWER_SOURCES) -> None:
         The folder of the exes.
     static : pathlib.Path
         The folder of the files' sources.
+    target : pathlib.Path
+        Where the files are in the exe, relative to `folder`.
     """
     sources = sorted(p for p in static.rglob("*") if p.is_file())
     if not sources:
-        raise RuntimeError(f"no static files of the Viewer in {static}")
+        raise RuntimeError(f"no static files in {static}")
     for source in sources:
-        copy = folder / VIEWER_STATIC / source.relative_to(static)
+        copy = folder / target / source.relative_to(static)
         if not copy.is_file() or copy.read_bytes() != source.read_bytes():
             raise RuntimeError(f"missing or changed: {copy}")
 
@@ -580,7 +586,8 @@ def main(argv: list[str]) -> int:
     exe = Path(argv[0]).resolve() if argv else EXE
     check_layout(exe.parent)
     check_large_table_assets(exe.parent)
-    check_viewer_assets(exe.parent)
+    for static, target in STATIC_FILES:
+        check_static_assets(exe.parent, static, target)
     check_licenses(exe.parent)
     check_excluded(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:

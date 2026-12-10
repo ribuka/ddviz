@@ -63,7 +63,7 @@ def client(server: TestClient, token: str) -> TestClient:
 
 
 @pytest.mark.parametrize(
-    "path", ["/", "/static/js/app.js", "/api/schema", "/api/events", "/api/images/1", "/api/memory"]
+    "path", ["/", "/static/js/app.js", "/common/caption.js", "/api/schema", "/api/events", "/api/images/1", "/api/memory"]
 )
 def test_requests_without_the_token_are_refused(server: TestClient, path: str) -> None:
     """Without the cookie, every page, file and API answers 403, SSE included."""
@@ -71,6 +71,15 @@ def test_requests_without_the_token_are_refused(server: TestClient, path: str) -
     server.cookies.set(COOKIE, "wrong")
     assert server.get(path).status_code == 403
     assert server.post("/api/plot", json={}).status_code == 403
+
+
+@pytest.mark.parametrize("path", ["/common/caption.js", "/common/titlebar.css"])
+def test_the_shared_files_of_the_title_bar_are_served(client: TestClient, path: str) -> None:
+    """The title bar's row, which both apps share (`src/ddcommon/static`), is at `/common/`."""
+    name = path.removeprefix("/common/")
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.text == (Path(__file__).parents[2] / "src" / "ddcommon" / "static" / name).read_text(encoding="utf-8")
 
 
 def test_the_token_only_opens_the_first_page(server: TestClient, token: str) -> None:

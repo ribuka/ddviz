@@ -41,7 +41,7 @@ def _window(paths: list[str]) -> int:
     from ddviewer.desktop.appdir import app_dir, show_warning
     from ddviewer.desktop.cache import process_cache
     from ddviewer.desktop.launch import open_viewer
-    from ddviewer.shared.dataset import dataset_label, open_problem
+    from ddviewer.shared.dataset import open_problem
 
     for other in paths[1:]:
         open_viewer(other)
@@ -61,7 +61,6 @@ def _window(paths: list[str]) -> int:
             path,
             lambda p, token, port: create_app(p, cache_dir, token, port, desktop=True),
             open_problem,
-            dataset_label,
             SHUTDOWN_SECONDS,
         )
 

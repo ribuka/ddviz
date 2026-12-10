@@ -18,6 +18,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from ddcommon.server.auth import TokenAuth
+from ddcommon.server.static import mount_common
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.system_memory import physical_memory
 from ddviewer.server.api_table import TableAnswers, table_router
@@ -25,7 +26,7 @@ from ddviewer.server.api_transforms import transforms_router
 from ddviewer.server.broker import TableBroker
 from ddviewer.server.page import index_page
 from ddviewer.server.transforms import Transforms
-from ddviewer.shared.dataset import dataset_files, dataset_label
+from ddviewer.shared.dataset import dataset_files
 from ddviewer.shared.tasks import Op, TableTask
 
 STATIC = Path(__file__).parents[1] / "static"
@@ -90,8 +91,9 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     port : int
         The port the server listens on, which names the token's cookie.
     desktop : bool
-        Serving the window: the page shows the toolbar's buttons and the
-        window's title (`ddviewer.server.page.index_page`).
+        Serving the window: the page leaves room for the caption buttons and
+        its menu shows the window's items (`ddviewer.server.page.index_page`).
+        The page's title is ``ddviewer - <path>`` either way.
 
     Returns
     -------
@@ -123,11 +125,12 @@ def create_app(path: str, cache_dir: Path, token: str, port: int, desktop: bool)
     app.add_middleware(TokenAuth, token=token, cookie=cookie_name(port))
     app.mount("/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    title = f"ddviewer - {dataset_label(path)}" if desktop else None
+    mount_common(app)
+    title = f"ddviewer - {path}"
 
     @app.get("/")
     async def index() -> HTMLResponse:
-        return HTMLResponse(index_page(STATIC / "index.html", path, title))
+        return HTMLResponse(index_page(STATIC / "index.html", title, desktop))
 
     app.include_router(table_router(answers))
     app.include_router(transforms_router(transforms, path))

@@ -69,17 +69,46 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ## 窓と画面（2026-12-07 決定。Issue #551。5-2）
 
-- 窓は pywebview（WinForms + WebView2）。OS のタイトルバーをそのまま使う（ddviz のタイトルバーの段 `ddviz.desktop.titlebar` は使わない。[ddviz 仕様](spec.md) の「移さないもの」で、最初の版の範囲に無いとしている）。
-- 窓のタイトル：スタート画面は `ddviewer`、表の画面は `ddviewer - <ファイル名かフォルダ名>`（ddviz の `ddviz - <入力>` と同じ形）。
+- 窓は pywebview（WinForms + WebView2）。タイトルバーの段はページが描き、OS は最小化・最大化・閉じるボタンだけを描く（ddviz と同じ仕組み。下の「タイトルバー」。2026-12-10。Issue #577。それまでは OS のタイトルバーをそのまま使っていた）。
+- 窓のタイトル：スタート画面は `ddviewer`、表の画面は `ddviewer - <開いたパスの絶対パス>`（2026-12-10 ユーザー判断。Issue #577。それまではファイル名かフォルダ名だけ）。OS のタスクバーの名前（`window.title`）とページの `<title>` も同じ文字列。タイトルバーの段に収まらなければ途中を省く（下の「タイトルバー」）。
+  - 理由：上の帯をなくし、開いているパスを出す場所がタイトルだけになった。
 - 窓の起動の処理は ddviz と同じ部品を使う：同梱 DLL の印の解除（`ddcommon.desktop.dll_access`。窓を開く起動のときだけ、pywebview を import する前）、スプラッシュを閉じる（窓が出たとき、メッセージボックスの前、`--worker`・`--port` に分かれた直後）、WebView2 のランタイムの選び方（`ddcommon.desktop.webview2_access.choose_runtime`。ddviz の `_choose_runtime` をこの Issue で移した。[ddviz 仕様](spec.md) の「移動の実装」）、窓が外へ通信しないことと WebView2 のブラウザーの引数（`ddcommon.desktop.offline.OfflineGuard`）、既定の右クリックメニューを出さない、ファイルの URL を許さない。
-- スタート画面：`Open file…`・`Open folder…` の 2 つのボタンと、開けない理由の文、右上にメニューのボタン `…`（下の「.parquet との関連付け」）。引数なしの起動では、窓が出るとすぐにファイルのダイアログを開く。ダイアログを閉じるとスタート画面のまま。選んだデータはその窓で開く。
+- スタート画面：タイトルバーの段の下に、`Open file…`・`Open folder…` の 2 つのボタンと、開けない理由の文。引数なしの起動では、ファイルのダイアログを自動で開かず、スタート画面を出す（2026-12-10 ユーザー判断。Issue #577。それまでは窓が出るとすぐにファイルのダイアログを開いていた。すぐ開くとスタート画面が見えない）。選んだデータはその窓で開く。
 - 表の画面の並び（UI のサーバーが返す `index.html`）：
-  - 上端にツールバー（高さ 40 CSS px）。左から `Open file…`、`Open folder…`、`Open in ddviz`、`Transform`（下の「加工」。2026-12-07。Issue #558）、開いているパス（長ければ末尾を `…` で省き、全体は `title` に出す）、右端にメニューのボタン `…`（下の「.parquet との関連付け」）。
-  - その下の左に列の索引の欄（幅 280 CSS px。畳まない）、右の残り全部に表。窓の大きさに合わせて広がる。表のスクロールの箱の高さは部品の `--dt-max-height` を `100%` にして表の欄に合わせる（ddviz の表と同じ）。
-  - 3 つのボタンとメニューのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。`Transform` は HTTP だけで動くので、窓でもブラウザでも出す。
+  - 上端にタイトルバーの段（下の「タイトルバー」）、そのすぐ下に表の上の 1 度だけの案内（下の「加工」の「画面」）。上の帯（ツールバー）は無い（2026-12-10 ユーザー判断。Issue #577。それまでは高さ 40 CSS px のツールバーに `Open file…`、`Open folder…`、`Open in ddviz`、`Transform`、開いているパス、関連付けの `…` があった）。ボタン類は段の `…` メニューに、列に紐づく操作は列の右クリックのメニューに置く。
+  - その下の左に列の索引の欄（幅 280 CSS px。畳まない。上に `Added columns only` のチェックボックス。下の「列の索引」）、右の残り全部に表。窓の大きさに合わせて広がる。表のスクロールの箱の高さは部品の `--dt-max-height` を `100%` にして表の欄に合わせる（ddviz の表と同じ）。
+  - 窓の JS API を呼ぶ項目（`Open file…`・`Open folder…`・`Open in ddviz`・関連付け、ダイアログの `Browse…`）は窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。加工と保存は HTTP だけで動くので、窓でもブラウザでも出す。
   - 理由：ダイアログとプロセスの起動は窓の JS API に閉じ込める（ddviz の「窓への依存の閉じ込め」と同じ）。表と索引は HTTP だけで動き、ブラウザでも使える。索引と表を同時に見られ、表を最大にできる。
 - 表と列の索引の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。まわりの色は下の「色と OS のダークモード」。
-- ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
+- ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、`…` メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
+
+### タイトルバー（2026-12-10 ユーザー判断・決定。Issue #577）
+
+- ddviz のタイトルバーの仕組み（[ddviz 仕様](spec.md) の「アプリメニュー」の「タイトルバー」）を `ddcommon.desktop.titlebar.TitleBar` に移して使う。ページ側の段の高さとボタンの幅を受け取る部分（`window.ddvizCaption`、`--caption-buttons-width`・`--caption-row`）は `ddcommon/static/caption.js`、段とメニューの CSS は `ddcommon/static/titlebar.css`（[ddviz 仕様](spec.md) の「共有部分と Viewer のパッケージ」）。
+- 段の左から：`…`（アプリのメニュー。`title` と `aria-label` は `Menu`）、窓のタイトル、OS の最小化・最大化・閉じるボタン。段の印は表の画面の `index.html` とスタート画面にあり、`static/app_menu.js` の `mountAppMenu` がメニューとタイトルを付ける。`Opening…` の画面は段とタイトルだけ（メニューは無い）。
+- 窓のタイトル：段に収まらなければ、パスの途中のフォルダを先頭から順に `…` にする（先頭のドライブ（`C:\`、`\\server\share\`、`/`）と末尾のファイル名かフォルダ名は残す。`shortenTitle`）。`C:\…\<名前>` でも収まらなければ、CSS の `text-overflow` で末尾を省く。全体は `title` に出す。段の幅が変わるたびに（`ResizeObserver`）求め直す。
+- `--port`（ブラウザ）：OS のボタンは無いが、同じ段（高さ 30 CSS px。`html:not(.desktop)` は右の余白 0）と `…` メニューを出す（E2E が `…` メニューを使うため。ddviz の `--port` は段を出さないが、Viewer は帯が無いので操作の入口が要る）。窓だけの項目は出さない。
+- 色：段の色は `theme.css` の `--viewer-titlebar-bg`（ライト `#f3f3f3`（ddviz の段と同じ）、ダーク `#1c2128`（`--viewer-raised-bg` と同じ面の色））。段とメニューの色は `ddcommon` の `titlebar.css` が読む `--titlebar-*` の変数で、`theme.css` が Viewer の変数から決める（ライトとダークで替わる。ddviz は変数を決めず、`titlebar.css` の既定の明るい色のまま）。
+- OS のボタンと上端の帯の色（`TitleBar` に渡す `CaptionColors`）：窓を開くときに 1 回だけ OS の「アプリのモード」（`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` の `AppsUseLightTheme`。`ddviewer.desktop.theme.caption_colors`）を読み、0 ならダーク（`DWMWA_USE_IMMERSIVE_DARK_MODE` 1、`DWMWA_CAPTION_COLOR` `#1c2128`）、それ以外と読めないとき（値やキーが無い、数でない、Windows 以外）はライト（0、`#f3f3f3`）。開いている間に OS の設定を変えても、OS のボタンは追従しない。ページの CSS（段も）は追従する（ユーザー判断）。
+- 確かめ方：`tests/ddviewer/desktop/test_viewer_caption_colors.py`（偽の `winreg` で、ライト・ダーク・読めないとき）、`tests/ddviewer/test_viewer_theme.py`（`CaptionColors` の色が `theme.css` の `--viewer-titlebar-bg` と同じこと、`titlebar.css` の読む `--titlebar-*` をすべて `theme.css` が決めること）、`tests/js/test_viewer_menu.py`（短いパスと長いパスの表示と `title`）、`tests/e2e/test_viewer_colors.py`（ダークで段と `…` メニューと右クリックのメニューが暗く、文字が読めること）。窓の中の操作（ドラッグ、最大化、スナップ、リサイズ）と、ダークのテーマの PC での OS のボタンの色は確かめていない（下の「未確認事項」）。
+
+### `…` メニュー（2026-12-10 ユーザー判断・決定。Issue #577）
+
+表の画面の項目（上から。`—` は区切り線）：
+
+- `Open file…`、`Open folder…`、`Open in ddviz`（窓だけ）
+- —
+- `Add column by expression…`、`Flag duplicates…`、`Join…`
+- —
+- `Save as…`
+- —
+- 関連付けの 1 項目（窓だけ。下の「.parquet との関連付け」）
+
+- スタート画面の項目：`Open file…`、`Open folder…`、—、関連付けの 1 項目。加工と保存は出さない。スタート画面の `Open file…`・`Open folder…` はその窓で開く（`choose`）、表の画面のものは新しいプロセスで開く（`open_new`）。
+- 窓だけの項目を除いた後に端に来る区切り線と、続く区切り線は出さない（`shownItems`。`--port` の表の画面は `Add column by expression…`、`Flag duplicates…`、`Join…`、—、`Save as…`）。
+- 操作は Issue #558 の `Transform` のメニューと同じ：クリックか Enter・Space で選び、Esc（`…` にフォーカスを戻す）と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。`setOff(name, reason)` で理由つきで無効にできる（理由は `title`）。加工か保存が走っている間は加工と保存の項目を無効にする（`setRunning`）。開いている間に変わっても追従する。
+- 部品は `static/app_menu.js`（`mountAppMenu`、`PopupMenu`、関連付けの項目の `associationItem`）と、関連付けの結果のダイアログの `app_menu.css`。スタート画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page` が中身を埋めて使うので、`app_menu.js` は何も import しない。
+- なくしたもの：ツールバー（`header.viewer-toolbar`）、`Transform` のボタンとメニュー（`transform_menu.js`）、関連付けの 2 項目のメニュー（`association_menu.js`）、`Added columns…` のダイアログ（`added_columns_dialog.js`）。
 
 ### 色と OS のダークモード（2026-12-10 決定。Issue #575）
 
@@ -92,7 +121,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | 変数 | 役割 | ライト | ダーク（出どころ） |
 | --- | --- | --- | --- |
 | `--viewer-fg` | 文字 | `#000` | `#e6edf3`（`--dt-fg`） |
-| `--viewer-muted` | 弱い文字（開いているパス、join の情報、`Added columns…` の種類） | `#555` | `#9aa5b1`（`--dt-muted`） |
+| `--viewer-muted` | 弱い文字（join の情報） | `#555` | `#9aa5b1`（`--dt-muted`） |
 | `--viewer-disabled` | 使えないメニューの項目 | `#999` | `#6e7681`（部品に無い。弱い文字より暗くする） |
 | `--viewer-bg` | 面の背景 | `#fff` | `#0d1117`（`--dt-bg`） |
 | `--viewer-raised-bg` | 浮く要素（メニュー、候補の一覧、ダイアログ）の背景 | `#fff` | `#1c2128`（`--dt-menu-bg`） |
@@ -102,11 +131,13 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `--viewer-danger` | エラーの文 | `#b00020` | `#f47067`（`--dt-danger`） |
 | `--viewer-notice-bg`・`--viewer-notice-border` | 表の上の案内の帯の背景と下の線 | `#fef7e0`・`#f0d78c` | `#272115`・`#4d3b11`（部品に無い。黄みの暗い色） |
 | `--viewer-shadow` | 浮く要素の影 | `0 2px 8px rgb(0 0 0 / 18%)` | `0 4px 16px rgb(0 0 0 / 50%)`（`--dt-menu-shadow`） |
+| `--viewer-titlebar-bg` | タイトルバーの段（Issue #577） | `#f3f3f3`（ddviz の段） | `#1c2128`（`--viewer-raised-bg` と同じ） |
+| `--viewer-titlebar-hover` | 段の `…` のホバー（Issue #577） | `rgb(0 0 0 / 8%)`（ddviz の段） | `rgb(255 255 255 / 8%)` |
 
 - ライトの値：面の背景・浮く要素の背景・案内の帯・文字・アクセントは Issue #575 の前の値のまま。役割ごとに 1 つにしたので、前は場所ごとに違った灰色をまとめた：弱い文字（`#444`・`#555`・`#666` → `#555`）、線（`#c8c8c8`・`#d0d0d0`・`#ddd`・`#eee` → `#d0d0d0`）、エラー（スタート画面の `#b3261e` → `#b00020`）、スタート画面と `Opening…` の文字（`#333` → `#000`）。
 - スタート画面と `Opening…` の画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page`・`loading_page` が `theme.css` の中身を埋めて使う。表の画面は `index.html` が最初に `/static/theme.css` を読む。
   - 理由：同じファイルを埋めれば、変数を 2 か所に書かずに済む。`viewer.css` の一部を切り出して埋めるより、ファイルを分ける方が壊れにくい。
-- 確かめ方：`tests/ddviewer/test_viewer_theme.py`（変数の定義の外に `#xxx`・`rgb(` が無いこと、どの変数にもダークの値があること）、`tests/e2e/test_viewer_colors.py`（ダークで面の相対輝度 0.1 以下・文字とのコントラスト比 4.5 以上・標準の入力欄とボタンの背景 0.2 以下、ライトで前の色のまま）。
+- 確かめ方：`tests/ddviewer/test_viewer_theme.py`（変数の定義の外に `#xxx`・`rgb(` が無いこと（スタート画面と `Opening…` の画面が埋める `ddcommon` の `titlebar.css` は除く。その色は `theme.css` の `--titlebar-*` が決める）、どの変数にもダークの値があること）、`tests/e2e/test_viewer_colors.py`（ダークで面の相対輝度 0.1 以下・文字とのコントラスト比 4.5 以上・標準の入力欄とボタンの背景 0.2 以下、ライトで前の色のまま）。
 
 ## 表の読み出し（2026-12-07 決定。Issue #551。5-2）
 
@@ -144,6 +175,11 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 部品の `mountColumnIndex(indexElement, table, { jumpable: true })` を使う。部品が ddviz の #509 の操作をそのまま持つ：入口は項目の左クリック（シングルクリック）だけ、押すとその列の左端が行番号の列の右端に来て縦のスクロールは変えず、見出しを 1.5 秒強調する、後のクリックが勝つ。
 - 写し方（2026-12-07 決定）：Viewer の表は常に窓の表の領域いっぱいに出ていて、ddviz の「描画領域いっぱいに広げる」に当たる状態が無い（畳む・元の高さに戻すが無い）。そのため、ddviz で「いっぱいに広げている間」に当たる状態が常に続いているとみなし、索引は常にジャンプできる（`jumpable: true` のまま、`setJumpable(false)` を呼ばない）。
   - 理由：Viewer にはジャンプできない状態を作る理由が無い。部品の既定も `jumpable: true`。
+- `Added columns only`（2026-12-10 ユーザー判断・決定。Issue #577）：索引の上のチェックボックス。オンのとき、索引は足した列（加工の一覧の列。join はその列すべて）だけを出す（部品の `setShown`。検索と一緒に効く）。足した列が無いときは無効（そのときはオフに戻す。無効のままオンだと索引が空になり、外せないため）。表を作り直した後もオン・オフを保つ。
+- 足した列の項目の `title` に、加工の種類と説明を 1 行足す（部品の `describe`。`static/added_columns.js` の `describeTransform`）：`Expression: <式>`、`Duplicates: <選んだ列（, で区切る）> (<重複の値> / <一意の値>)`、`Join: <結合する表のパス> (by keys: <表の列> = <結合する表の列>, …)` か `Join: <結合する表のパス> (by rows)`。
+- 列の右クリックのメニュー（2026-12-10 ユーザー判断・決定。Issue #577。`static/column_menu.js`）：表の見出しのセルと索引の項目で右クリックすると、その列のメニューを出す（部品の `data-column` で列の位置を知る）。ほかの場所の右クリックは今のまま（窓は既定の右クリックメニューを出さない）。
+  - 項目：`Remove`。足した列にだけ有効で、ほかの列では無効（`title` に `Only added columns can be removed.`）。有効な項目が無くてもメニューは出す（後の Issue が項目を足す）。操作は `…` メニューと同じ（`PopupMenu`）。
+  - `Remove` は、その列を足した加工を外す（`DELETE /api/transforms/{id}`。join の列なら join で足した列をすべて）。確かめは出さない（`Added columns…` の `Remove` と同じ。作り直せる）。外せたら案内を消し、表と索引を作り直して加工の一覧を読み直す。409・404 の文と届かなかったときの文は表の上の案内の帯に出す。
 
 ## パッケージの中の置き場所（2026-12-07 決定。Issue #551。5-2）
 
@@ -175,7 +211,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `compute/duplicates.py` | 重複のフラグの書き出し（`polars_helpers.flag_duplicates_on_disk`。Issue #559） |
 | `compute/join.py` | 結合する表を読む（`LargeTableReader` の `info`）、キーと型と重複の確かめ、キーの join の書き出し（`polars_helpers.merge_on_disk`）、同じ名前の列を比べる、行の順の join の足す列（Issue #560） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、色の変数の `theme.css`（スタート画面と `Opening…` の画面も中に埋めて使う。Issue #575）、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、色の変数の `theme.css`（スタート画面と `Opening…` の画面も中に埋めて使う。Issue #575）、タイトルバーの `…` メニューと関連付けの項目の `app_menu.js`・`app_menu.css`（スタート画面も中に埋めて使う。Issue #577）、列の右クリックのメニューの `column_menu.js`、足した列の説明の `added_columns.js`（Issue #577）、加工の `expression_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
 
 ## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
 
@@ -238,8 +274,8 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 ### 画面（2026-12-07 決定。Issue #558）
 
-- 表の画面のツールバーの `Open in ddviz` の右に `Transform` のボタン（押すとメニュー。`static/transform_menu.js`）を置く。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
-- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、区切り線、`Save as…`（Issue #561）、`Added columns…`。項目は `mountTransformMenu(container, items)` の `items` の `{name, text, open}`。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。操作は 5-4 のメニュー（`association_menu.js`）と同じ：クリックか Enter・Space で選び、Esc と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。
+- 加工の項目はタイトルバーの `…` メニュー（上の「`…` メニュー」）に置く。列に紐づけない（2026-12-10 ユーザー判断。Issue #577。それまではツールバーの `Transform` のボタンのメニュー `static/transform_menu.js`）。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
+- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、区切り線、`Save as…`（Issue #561）。項目は `mountAppMenu(bar, items)` の `items` の `{name, text, open, runs}`。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。
 - `Add column by expression…` のダイアログ（modal。`static/expression_dialog.js`）：上から `Name` の欄、式の欄（`<textarea>`、等幅、6 行、`wrap="off"`、`spellcheck="false"`、例を `placeholder` に）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。
   - 打つたびに（300ms 待ってから）`POST /api/transforms/expression/check` を送り、`ok: false` なら誤りの欄に文を出す。`ok: true` のときだけ `Create` を有効にする。打つとすぐ `Create` を無効にする。古い答えは捨てる。
   - 誤りの位置（2026-12-07 ユーザー判断。Issue #558）：答えが来たときには式の欄の範囲を選ばない。位置のある誤りの文をクリックしたときだけ、式の欄のその範囲を選ぶ（ddviz の式のフラグのダイアログと同じ。PR #406 のレビュー）。
@@ -249,11 +285,11 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 成功したら閉じ、表と列の索引を作り直し（`destroy` してから `mountLargeTable`・`mountColumnIndex`）、表の情報が届いたら足した列へ `scrollToColumn(<位置>, { highlight: true })` で移る。並べ替え・フィルタ・スクロールの位置は初期に戻る。
     - 理由：部品に、並べ替えとフィルタを外から入れる API が無い。
   - 断られたら開いたまま、誤りの欄に `detail` を出す（`Create` は打ち直すまで無効）。
-- `Added columns…` のダイアログ（`static/added_columns_dialog.js`）：加工の一覧を作った順に 1 行ずつ（足した列の名前と種類 `Expression`、式）、行ごとに `Remove`。外したら一覧を読み直し、表と列の索引を作り直す。409・404 の文は誤りの欄に出す。加工が無ければ `No columns added.` と出す。種類ごとの見せ方は `KINDS` の表（後の Issue が種類を足す）。重複のフラグは種類 `Duplicates`、説明は `<選んだ列（, で区切る）> (<重複の値> / <一意の値>)`（Issue #559）。join は種類 `Join`、説明は `<結合する表のパス> (by keys: <表の列> = <結合する表の列>, …)` か `<結合する表のパス> (by rows)`（Issue #560）。
+- 足した列を外すのは、列の右クリックのメニューの `Remove`（上の「列の索引」。2026-12-10。Issue #577。それまでは `Added columns…` のダイアログ）。足した列の種類と説明は索引の項目の `title` に出す（同じ所。種類ごとの見せ方は `static/added_columns.js` の `KINDS` の表で、後の Issue が種類を足す）。
 - 加工が走っている間（どのダイアログからでも）、メニューの加工の項目を無効にする（`setRunning`）。
-- 表の上の 1 度だけの案内（2026-12-07 決定。Issue #559）：ツールバーと表の間の 1 行（`#notice`。`static/transform_notice.js` の `mountTransformNotice(container)` が `{show(text), clear()}` を返す）。文と閉じるボタン `×`（`Close`）。次の加工を作り始めたとき（どのダイアログからでも）、加工を外したとき、`×` で消える。重複のフラグ（下の「重複のフラグ」）と join（下の「join」）が出す。保存（下の「保存」）も同じ部品を使う。
+- 表の上の 1 度だけの案内（2026-12-07 決定。Issue #559）：タイトルバーの段のすぐ下の 1 行（2026-12-10。Issue #577。それまではツールバーと表の間）（`#notice`。`static/transform_notice.js` の `mountTransformNotice(container)` が `{show(text), clear()}` を返す）。文と閉じるボタン `×`（`Close`）。次の加工を作り始めたとき（どのダイアログからでも）、加工を外したとき、`×` で消える。重複のフラグ（下の「重複のフラグ」）と join（下の「join」）が出す。保存（下の「保存」）も同じ部品を使う。
   - 外したときも消す理由：外した列の絞り方を案内し続けないため。
-- 列の索引に、足した列の印は付けない（部品に印の API が無い）。「ddviz で開く」には加工を渡さない（今と同じく開いたパスだけを渡す）。
+- 列の索引に、足した列の印は付けない（部品に印の API が無い）。足した列だけにするのは `Added columns only`（上の「列の索引」）。「ddviz で開く」には加工を渡さない（今と同じく開いたパスだけを渡す）。
 
 ### 重複のフラグ（2026-12-07 決定。Issue #559。5-5 の 2）
 
@@ -277,9 +313,9 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 失敗（ハッシュできない型、ディスクの空きが無いなど）は `Could not make the flag of duplicates: <例外の文の最初の段落>`。
 - 経路：`POST /api/transforms/duplicate`、本文 `{"columns": [str, ...], "labels": [str, str] | null, "name": str | null}`（`labels`・`name` は省ける）。成功は 200 `{"id", "columns": [<名前>]}`。400 は検査の順に、`Choose one column or more.`・`"<列>" is chosen twice.`・`Column not found: <列>`・`"<列>" is a column added by an expression or a flag of duplicates and cannot be read.`・値の文字・同じ定義・名前・行数の上限、子の失敗。409 は式の列と同じ（ほかの加工が走っている、取り消した）。断ったときは加工の一覧も表の列も変わらず、`transforms\` の下にファイルも作業フォルダも残らない。
 - 画面：
-  - `Transform` のメニューの `Add column by expression…` の下に `Flag duplicates…`。
+  - `…` メニューの `Add column by expression…` の下に `Flag duplicates…`。
   - ダイアログ（modal。`static/duplicate_dialog.js`）：上から、列の行（行ごとに列を選ぶ欄と、行を外す `×`（行が 1 つなら無効））と行を足す `+ Add column`、`Duplicated rows`（既定 `duplicated`）と `Unique rows`（既定 `unique`）、`Name`（空で開き、placeholder は `duplicated`）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。開くと `GET /api/transforms/columns` で選べる列を読む。
-    - 幅（2026-12-10。Issue #574）：`width: min(440px, calc(100vw - 32px))`（`.viewer-duplicate-dialog`）。`Duplicated rows` と `Unique rows` は横に並べたまま。加工のダイアログの幅は、共通の `.viewer-transform-dialog` の既定 `min(640px, calc(100vw - 32px))` を、中身に合わせてダイアログのクラスで上書きする（ユーザー判断：ダイアログごとに決める）。ほかのダイアログ（`Join…`・式の列・`Save as…`・`Added columns…`）は既定のまま。
+    - 幅（2026-12-10。Issue #574）：`width: min(440px, calc(100vw - 32px))`（`.viewer-duplicate-dialog`）。`Duplicated rows` と `Unique rows` は横に並べたまま。加工のダイアログの幅は、共通の `.viewer-transform-dialog` の既定 `min(640px, calc(100vw - 32px))` を、中身に合わせてダイアログのクラスで上書きする（ユーザー判断：ダイアログごとに決める）。ほかのダイアログ（`Join…`・式の列・`Save as…`）は既定のまま。
       - 理由：640px は `Join…`（パスの欄とボタン 3 つ）に要る幅で、重複のフラグの欄では横が余る（ユーザーが窓で確認）。440px は 2 つの値の欄を横に並べたまま収まる幅（提案の 420〜460px の中央）。
       - 2 つの値の欄は既定の幅（20 文字分。Windows で 150px）より縮められる（ラベルと欄に `min-width: 0`）、名前の文字は折り返さない（`white-space: nowrap`）。
         - 理由：既定の幅のままでは縮まず、Windows ではラベルの文字が 2 行に折り返し、CI（Linux。フォントが広い）ではダイアログに横のスクロールが出た（PR #612 の CI）。縮めると、Windows で 114px と 134px、幅の広い Verdana でも 102px と 125px で 1 行に収まる。
@@ -325,7 +361,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 足す列の名前：`ddcommon.shared.names.joined_names`（ddviz と同じ。`generated` は空）。`_joined` は空いていなければ `_joined_2` …、列 `n` は空いていればそのまま、空いていなければ `n_joined`、`n_joined_2` …。使用済みは表のすべての列から始める。
 - 足す列が 1 つも残らないとき：`rows` は `No column to add: every column of the joined table is in the table with the same values.` で断る。`key` は断らず `_joined` だけを足す。
 - 行数の上限：先に断らない（ddviz と同じ）。結合する表が 1,000 万行を超えるときは、`merge_on_disk` の制約で、どちらの表も 4,294,967,295 行まで（超えれば子の失敗として断る）。
-- 1 つの窓で join は 1 つまで。join があるときの 2 つ目は 400 `Remove the current join first.`。外すのは `Added columns…` から（ほかの加工がその列を読んでいれば、上の「transform のプールと 1 度に 1 つ」の規則で先に外させる）。外した後はもう一度 join できる。
+- 1 つの窓で join は 1 つまで。join があるときの 2 つ目は 400 `Remove the current join first.`。外すのは列の右クリックのメニューの `Remove` から（Issue #577。それまでは `Added columns…` から。ほかの加工がその列を読んでいれば、上の「transform のプールと 1 度に 1 つ」の規則で先に外させる）。外した後はもう一度 join できる。
   - 理由：ddviz は 1 回だけで外せないが、Viewer は足した列を外せる土台なので外せるようにし、2 つ以上の join の名前とキーの規則は増やさない。
 - ドライラン（確かめてから結合する）は作らない。結合してから結果の文と `_joined` で確かめ、違えば外す。
 - join は `readable`：その足した列は、式の列と重複のフラグから読める。`reads` は元の表の側のキー。
@@ -356,7 +392,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 画面：
 
-- `Transform` のメニューの `Flag duplicates…` の下に `Join…`。join があるときは無効にし、`title` に `Remove the current join first.`（ページは開いたとき・join を作ったとき・加工を外したときに `GET /api/transforms` を読んで決める）。
+- `…` メニューの `Flag duplicates…` の下に `Join…`。join があるときは無効にし、`title` に `Remove the current join first.`（ページは開いたとき・join を作ったとき・加工を外したときに `GET /api/transforms` を読んで決める）。
 - ダイアログ（modal。`static/join_dialog.js`）：上から、`Joined table`（パスの欄）と `Load`（窓では横に `Browse file…`・`Browse folder…`）、読んだ表の行数と列の数（`<rows> rows, <n> columns`）、種類（`Key` / `Rows` のラジオ。既定 `Key`）、キーの行（行ごとに、元の表の列と結合する表の列を選ぶ欄（重複のフラグと同じ `column_field.js`）と `×`）と `+ Add key`（`Rows` のときは隠す）、誤りの欄、ボタンの行（待ちの表示、`Join`、`Cancel`）。
   - 元の表の側の候補は、加工が読める列（`GET /api/transforms/columns`）から加工の足した列（`GET /api/transforms`）を除いたもの。結合する表の側の候補は読んだ表の列。
   - パスの欄の Enter は `Load`。パスを打ち直すと読んだ表を忘れる（`Join` は `Load` し直すまで無効）。古い `Load` の答えは捨てる。
@@ -371,7 +407,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - `tests/ddviewer/compute/test_viewer_join_task.py`：3 ファイル・行グループ 2 行の元の表と 2 ファイルの結合する表で、1 列（Int32 と Int64）と 2 列のキー、null のキー、一致しない行を含めて、足した列と `_joined` が `pl.concat(...).join(..., how="left", maintain_order="left")` から作った期待値と全行で一致し、作業フォルダが残らないこと。分ける数が 16 の経路は `ddcommon.compute.joinkeys.ONE_BUCKET_ROWS` を 0 にして同じ値になること。行の順の join は、ファイルの数と行グループの切れ目が元の表と違う結合する表で、同じ行の値と一致すること。同じ名前の列、名前の付け方、断り。
 - `tests/ddviewer/server/test_viewer_join_api.py`：経路の答え、各断りの文と状態コードと、断った後の `GET /api/transforms`・`GET /api/table/info` が前と同じこと、式の列が join の列を読み、外す順の 409 と 204、取り消し。
 - `tests/ddviewer/server/test_viewer_app.py`：本物の子で、キーと行の順の join を作って外す前後で、開いたパスと結合する表のパスの下のファイルが変わらないこと（上の「元のファイル」）。
-- `tests/e2e/test_viewer_join.py`（`desktop=False` のサーバー）：`Join…` でパスを打って `Load`、キーを選んで `Join` すると表に `_joined` と結合した列と結果の文が出て、`Join…` が無効になり、式の列がその列を読め、重複のフラグの列の候補に出て、`Added columns…` で外すと列が消えて `Join…` がまた有効になること。ダイアログの細かい分岐は `tests/js/test_viewer_join_dialog.py`、`_Api.choose_join` は `tests/ddviewer/desktop/test_viewer_window.py`（偽のダイアログ）。窓の中のボタンからの呼び出しは確かめていない。
+- `tests/e2e/test_viewer_join.py`（`desktop=False` のサーバー）：`Join…` でパスを打って `Load`、キーを選んで `Join` すると表に `_joined` と結合した列と結果の文が出て、`Join…` が無効になり、式の列がその列を読め、重複のフラグの列の候補に出て、見出しの右クリックの `Remove` で外すと列が消えて `Join…` がまた有効になること。`Added columns only` で索引が足した列だけになり、項目の `title` が加工を伝え、元の列の `Remove` は無効で、式の列が読む join は外せず（文は案内の帯）、索引の項目の右クリックで join の列がすべて消えること（Issue #577）。ダイアログの細かい分岐は `tests/js/test_viewer_join_dialog.py`、`_Api.choose_join` は `tests/ddviewer/desktop/test_viewer_window.py`（偽のダイアログ）。窓の中のボタンからの呼び出しは確かめていない。
 
 計測（2026-12-07。Issue #560）：
 
@@ -397,7 +433,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 本文のパスは絶対パス。空は 400 `Path is required.`、絶対パスでなければ 400 `Path must be absolute: <path>`（相対パスはサーバーの作業フォルダで決まり、使う人に分からないため。Issue の「本文は絶対パス」を断りにした）。
   - 書く先のフォルダが無ければ 400 `Folder not found: <folder>`（フォルダは作らない）。
   - 書く先が表の読むファイルなら、書く前に 400 `Cannot overwrite a file the table reads: <path>`。比べるファイルは加工の一覧から集める（`ddviewer.shared.transforms.read_files`）：元のファイル、加工ごとの足した列のファイル、行の順の join の結合する表のファイル、加工を作るときに読んだ結合する表のファイル（`Transform.sources`。キーの join も）。同じファイルかは `os.path.samefile`、どちらかが無ければ正規化した絶対パス（`os.path.normcase(os.path.abspath(...))`）の比較。
-    - キーの join の結合する表は作った後は読まないが、断る（Issue #561 で決めた。まとめ役が決めるよう指示した点）。理由：Issue の仕様は join の種類を分けずに「結合する表のファイル」を断る。結合する表をそこから作った表で上書きすると、`Added columns…` に出る join の定義（結合する表のパス）が、足した列を作ったファイルと違うものを指す。そのため、キーの join の加工も結合する表のファイルの一覧（`sources`）を持つ。
+    - キーの join の結合する表は作った後は読まないが、断る（Issue #561 で決めた。まとめ役が決めるよう指示した点）。理由：Issue の仕様は join の種類を分けずに「結合する表のファイル」を断る。結合する表をそこから作った表で上書きすると、足した列の説明（Issue #577 からは索引の項目の `title`）に出る join の定義（結合する表のパス）が、足した列を作ったファイルと違うものを指す。そのため、キーの join の加工も結合する表のファイルの一覧（`sources`）を持つ。
     - 足した列のファイル（キャッシュのフォルダの下）も比べる理由：表が読むファイルで、書き換えると開いている表の読み出しが壊れる（Issue の「元のファイルの保護」の理由と同じ）。
   - 拡張子は使う人が選んだまま（足さない・変えない）。
   - 子が同じフォルダの一時の名前（`<書く先>.<UI のサーバーのプロセス ID>.tmp`。`ddviewer.server.save.temporary_file`）に書き、書き終えたら UI のサーバーが書く先の名前にする（`ddviewer.server.save.move_into`。`overwrite` なら `os.replace`）。失敗・取り消しでは一時のファイルを消し、書く先に前からあったファイルは残す。
@@ -411,7 +447,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - `POST /api/transforms/save`、本文 `{"path": str, "overwrite": bool}` → 成功は 200 `{"path", "rows", "columns"}`（行と列の数は書いたファイルのメタデータから）。検査の順は、ほかの加工が走っている（409 `Another transform is running.`）→ 上の書く先の断り（400）→ すでにある（409 `exists`）→ 子（`SaveTask`、`op` は `save`。`ddviewer.compute.transforms.save_table`）。書き終えたときに書く先にファイルができていれば（`overwrite` が false のとき）409 `exists`。書けなかった（ディスクの空き、権限、書く先がフォルダで改名できない）は 400 `Could not save: <例外の文の最初の段落>`。取り消しは `POST /api/transforms/cancel`（式の列と同じ。409 `cancelled`）。
   - 保存は「1 度に 1 つ」に入る：保存の間はほかの加工を作る要求・外す要求・式の検査・結合する表の読み込み・もう 1 つの保存を 409 `Another transform is running.` で断る。
 - 画面：
-  - `Transform` のメニューの区切り線の後、`Added columns…` の上に `Save as…`。加工が無くても選べる（元の表を別の場所に 1 つのファイルとして書き出せる）。
+  - `…` メニューの区切り線の後に `Save as…`。加工が無くても選べる（元の表を別の場所に 1 つのファイルとして書き出せる）。
   - ダイアログ（modal。`static/save_dialog.js`）：上から `File`（書く先のパスの欄。開くと `GET /api/transforms/save` の既定の書く先を入れて選択する）と、窓では横に `Browse…`、誤りの欄、ボタンの行（待ちの表示、`Save`、`Cancel`）。欄の Enter は `Save`。
   - `Browse…`：窓の JS API の `choose_save(default)`（`ddviewer.desktop.window._Api`）が、OS の保存のダイアログ（種類は `Parquet (*.parquet)`、始めるフォルダと既定の名前は欄のパスから）を開く。5-2 のダイアログと同じく、ほかのダイアログが開いていれば何もしない。選んだパスを欄に入れる。上書きの確かめは OS のダイアログに任せ、欄を書き換えていなければ `overwrite: true` で送る（聞き直さない）。
   - 欄に打ったパスがすでにあるファイルなら（409 `exists`）、ボタンの行の代わりに `"<path>" exists. Replace it?` と `Replace`・`Cancel` を出す（その間は欄と `Browse…` を無効）。`Replace` で上書きして書き、`Cancel` と Escape は書かずにボタンの行に戻る（ダイアログは開いたまま）。
@@ -553,7 +589,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ## .parquet との関連付け（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #553。5-4）
 
 - ユーザーごとの設定 HKCU に書く。`HKEY_LOCAL_MACHINE` には書かず、管理者の権限は要らない（UAC の昇格もしない）（ユーザー判断）。
-- Viewer のメニューで「関連付ける」「外す」を選んだときだけ書き、起動時（引数あり・なし・`--worker`・`--port`）には書かない。メニューを開いたときに読むだけ（ユーザー判断）。
+- Viewer の `…` メニューで「関連付ける」「外す」を選んだときだけ書き、起動時（引数あり・なし・`--worker`・`--port`）には書かない。メニューを開いたときに読むだけ（ユーザー判断）。
 - テストはこのマシンの実際のレジストリを書き換えない（書き込む先を差し替えて確かめる）（ユーザー判断）。
   - 実装：`tests/ddviewer/conftest.py` が、Viewer のすべてのテストで本物の `winreg` の書き込みの関数（`CreateKey`・`CreateKeyEx`・`SetValue`・`SetValueEx`・`DeleteKey`・`DeleteKeyEx`・`DeleteValue`）を、呼ばれたら失敗するものに差し替える。テストは、メモリの上の偽のレジストリ（辞書）と偽の `winreg` で確かめる。
 - ダブルクリックしたときの引数は「起動の引数」の `ddviewer.exe <path>` と同じ（`"%1"` がファイルの絶対パスになる）。複数のファイルを選んで開くと、エクスプローラーがファイルごとに 1 回ずつ起動するので、1 ファイル = 1 プロセスになる。
@@ -575,15 +611,14 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 メニュー：
 
-- 表の画面のツールバーの右端と、スタート画面の右上に、メニューのボタン（`…`、`title` と `aria-label` は `Menu`）を置く。窓のときだけ出し、`--port` のブラウザでは出さない。
-  - 理由：5-2 は OS のタイトルバーを使い、アプリのメニューを持たない。データを開かなくても関連付けられるよう、スタート画面にも置く。
-- 押すと 2 つの項目を縦に出す：`Associate .parquet files with ddviewer`、`Remove .parquet association`。クリックか Enter・Space で選び、Esc と外側の押下で閉じる。開くと、有効な最初の項目にフォーカスを移す。
-  - 理由：5-2 と ddviz のボタンとメニューの文言が英語。
-- 部品は `static/association_menu.js`・`association_menu.css`。表の画面は `/static/` から読み、スタート画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page` が 2 つのファイルの中身を埋めて使う。
-- 項目が有効になる条件（メニューを開くたびに `association_state()` で今の状態を読む。`ddviewer.desktop.association.association_state`）：
-  - `Associate…`：exe のとき、かつ `shell\open\command` の値が今の `"<exe>" "%1"` と違うか、`.parquet` の（既定）が `ddviewer.parquet` でないとき。exe を別の場所に移した後も、選び直せば新しいパスに書き直せる。
-  - `Remove…`：exe のとき、かつ `Software\Classes\ddviewer.parquet` のキーがあるか、`.parquet` の（既定）が `ddviewer.parquet` か、`OpenWithProgids` に `ddviewer.parquet` があるとき。
-- 開発環境（`sys.frozen` が無い）では 2 つとも無効にし、`title` に `Available only in ddviewer.exe` を出す。窓の JS API の `associate()`・`dissociate()` も、開発環境では何も書かずにこの文をエラーとして返す。
+- 表の画面とスタート画面の `…` メニュー（上の「`…` メニュー」）の最後に、関連付けの項目を 1 つだけ出す。窓のときだけ出し、`--port` のブラウザでは出さない（2026-12-10 ユーザー判断。Issue #577。それまでは、ツールバーの右端とスタート画面の右上の別の `…` のボタンで、`Associate .parquet files with ddviewer` と `Remove .parquet association` の 2 項目）。
+  - データを開かなくても関連付けられるよう、スタート画面にも置く。
+- 項目の文はメニューを開くたびに `association_state()` で今の状態を読んで決める（`ddviewer.desktop.association.association_state` の `associated`。答えが来るまで無効）：
+  - 関連付けていない：`Open .parquet files with ddviewer by default`。選ぶと `associate()`。
+  - 関連付けている：`Stop opening .parquet files with ddviewer`。選ぶと `dissociate()`。
+  - 理由（文）：何が起きるかが伝わる（Issue #577 の [auto]）。
+- 「関連付けている」は、exe のとき、かつ `shell\open\command` の値が今の `"<exe>" "%1"` で、`.parquet` の（既定）が `ddviewer.parquet` のとき。それ以外は「関連付けていない」（2 つの状態のどちらかに必ず当たる）。exe を別の場所に移した後や、ほかのアプリが（既定）を取った後は「関連付けていない」になり、選び直せば新しいパスに書き直せる。Viewer の値が一部だけ残っているときも「関連付けていない」（関連付け直すと全部書く）。
+- 開発環境（`sys.frozen` が無い）では項目を無効にし（文は `Open .parquet files with ddviewer by default`）、`title` に `Available only in ddviewer.exe` を出す。窓の JS API の `associate()`・`dissociate()` も、開発環境では何も書かずにこの文をエラーとして返す。
   - 理由：開発環境の `sys.executable` は python.exe なので、関連付けると `.parquet` が python.exe で開かれてしまう。
 - 選んだ後は、ページのダイアログ（`OK` だけ、Esc でも閉じる）で結果を出す：
   - 関連付けた：`.parquet files now open in ddviewer.`
@@ -604,7 +639,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - その後、`OpenWithProgids` と `.parquet` のキーが空（値も下のキーも無い）なら、そのキーも消す。
 - 無いキーや値を消そうとしたとき（`FileNotFoundError`）は何もしない（何度選んでもよい）。
 - 理由：ほかのアプリの値を消さない。以前の（既定）を覚えて戻すことはしない。HKCU の（既定）を別のアプリが使っていた場合に、それが戻らないのは受け入れる（そのアプリは多くは `OpenWithProgids` に残る）。
-- zip を展開して使う配布のままで、インストーラーとアンインストーラーは無い。exe のフォルダを消す前に `Remove…` を選ぶのは利用者に任せる。
+- zip を展開して使う配布のままで、インストーラーとアンインストーラーは無い。exe のフォルダを消す前に `Stop opening .parquet files with ddviewer` を選ぶのは利用者に任せる。
 
 コードの形（`ddviewer.desktop.association`）：
 
@@ -616,6 +651,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ## 未確認事項
 
 - exe の窓からの起動：ビルドした `ddviewer.exe` の窓が開いて表を出すこと、`PYINSTALLER_RESET_ENVIRONMENT=1` を付けた自分の起動と `ddviz.exe` の起動が、別のアプリとして（それぞれのスプラッシュで）始まること。確かめたのは開発環境の窓と、exe の子（`ddviewer.exe --worker` が `info`・`read` に答える。2026-12-07、手元と CI の `packaging/smoke.py`。[ddviz 仕様](spec.md) の「リリースの exe」の「確かめ方」）まで。
-- exe の窓の加工（Issue #558）：ビルドした `ddviewer.exe` の窓で、`Transform` → `Add column by expression…` から式の列を足し、表に出て外せること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_expression_column.py`）と、exe の子（`ddviewer.exe --worker` が式の列を書くタスクと、その列のある表の `read` に答える。CI と手元の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
-- exe の窓の重複のフラグ（Issue #559）：ビルドした `ddviewer.exe` の窓で、`Transform` → `Flag duplicates…` から重複のフラグを足し、表のフィルタで重複の行だけにできること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_duplicate_flag.py`）と、exe の子（CI の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
-- 実際のレジストリへの関連付け（Issue #553）：ビルドした `ddviewer.exe` でメニューを選び、エクスプローラーで `.parquet` をダブルクリックすると Viewer の窓で開くこと、`Remove…` で開かなくなること。このマシンのレジストリを書き換えないというユーザー判断のため、実装では確かめていない。マージの後にユーザーが確かめる。
+- exe の窓の加工（Issue #558）：ビルドした `ddviewer.exe` の窓で、`…` → `Add column by expression…` から式の列を足し、表に出て外せること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_expression_column.py`）と、exe の子（`ddviewer.exe --worker` が式の列を書くタスクと、その列のある表の `read` に答える。CI と手元の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
+- exe の窓の重複のフラグ（Issue #559）：ビルドした `ddviewer.exe` の窓で、`…` → `Flag duplicates…` から重複のフラグを足し、表のフィルタで重複の行だけにできること。確かめたのは開発環境の `--port` のサーバーの E2E（`tests/e2e/test_viewer_duplicate_flag.py`）と、exe の子（CI の `packaging/smoke.py`）まで。マージの後にユーザーが確かめる。
+- 実際のレジストリへの関連付け（Issue #553）：ビルドした `ddviewer.exe` で `…` メニューの項目を選び、エクスプローラーで `.parquet` をダブルクリックすると Viewer の窓で開くこと、`Stop opening .parquet files with ddviewer` で開かなくなること。このマシンのレジストリを書き換えないというユーザー判断のため、実装では確かめていない。マージの後にユーザーが確かめる。
+- 窓のタイトルバー（Issue #577）：ビルドした `ddviewer.exe` の窓で、段のドラッグ・最大化・スナップ・リサイズ、`…` メニューの各項目、ダークのテーマの PC での OS のボタンと上端の帯の色、関連付けの 1 項目。確かめたのは開発環境の `--port` と窓の印を付けたページの E2E（`tests/e2e/test_viewer_menu.py`・`test_viewer_colors.py`）と、偽のレジストリでの色の選び方まで。マージの後にユーザーが確かめる。

@@ -202,22 +202,22 @@ class AssociationState:
     Attributes
     ----------
     unavailable : str or None
-        Why both items are off: `UNAVAILABLE` in development, where
+        Why the item is off: `UNAVAILABLE` in development, where
         ``sys.executable`` is python.exe, which must not open ``.parquet``;
         None in ``ddviewer.exe``.
-    can_associate : bool
-        Whether ``Associate…`` is on: the association does not point at this
-        exe yet.
-    can_remove : bool
-        Whether ``Remove…`` is on: something the Viewer writes is there.
+    associated : bool
+        Whether ``.parquet`` is associated with this exe: its ProgID is the
+        extension's default and its command opens this exe. The menu then
+        offers to remove the association, else to associate (again, when
+        the exe moved or another app took the default). False in
+        development.
     other_choice : str or None
         The ProgID of ``UserChoice`` when it is not the Viewer's: Windows
         opens ``.parquet`` with that app whatever is written here.
     """
 
     unavailable: str | None
-    can_associate: bool
-    can_remove: bool
+    associated: bool
     other_choice: str | None
 
 
@@ -303,24 +303,22 @@ def association_state(registry: Registry, exe: str | None) -> AssociationState:
         The user's registry.
     exe : str or None
         The absolute path of ``ddviewer.exe`` (`associable_exe`); None in
-        development, which turns both items off.
+        development, which turns the item off.
 
     Returns
     -------
     AssociationState
-        The items to turn on and ``UserChoice``'s other app.
+        Whether ``.parquet`` is associated with the exe, and ``UserChoice``'s
+        other app.
     """
     chosen = other_choice(registry)
     if exe is None:
-        return AssociationState(unavailable=UNAVAILABLE, can_associate=False, can_remove=False, other_choice=chosen)
-    extension = registry.read_value(EXTENSION_KEY, DEFAULT)
-    can_associate = registry.read_value(COMMAND_KEY, DEFAULT) != open_command(exe) or extension != PROGID
-    can_remove = (
-        registry.has_key(PROGID_KEY)
-        or extension == PROGID
-        or registry.read_value(OPEN_WITH_KEY, PROGID) is not None
+        return AssociationState(unavailable=UNAVAILABLE, associated=False, other_choice=chosen)
+    associated = (
+        registry.read_value(COMMAND_KEY, DEFAULT) == open_command(exe)
+        and registry.read_value(EXTENSION_KEY, DEFAULT) == PROGID
     )
-    return AssociationState(unavailable=None, can_associate=can_associate, can_remove=can_remove, other_choice=chosen)
+    return AssociationState(unavailable=None, associated=associated, other_choice=chosen)
 
 
 def notify() -> None:

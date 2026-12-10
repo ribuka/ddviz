@@ -27,8 +27,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
 
 
 def _open(page: Page, name: str) -> None:
-    """Open the Transform menu and pick its item `name`."""
-    page.get_by_role("button", name="Transform").click()
+    """Open the `…` menu and pick its item `name`."""
+    page.get_by_role("button", name="Menu", exact=True).click()
     page.get_by_role("menuitem", name=name).click()
 
 

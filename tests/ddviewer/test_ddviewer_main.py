@@ -26,7 +26,7 @@ def run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, list]:
     monkeypatch.setattr(appdir, "show_warning", calls["warnings"].append)
     monkeypatch.setattr(subprocess, "Popen", lambda command, env=None: calls["started"].append(command))
 
-    def run_window(path: str | None, make_app: object, check: object, label: object, shutdown_seconds: float) -> int:
+    def run_window(path: str | None, make_app: object, check: object, shutdown_seconds: float) -> int:
         calls["windows"].append(path)
         calls["caches"] += sorted((tmp_path / "local" / "ddviewer" / "cache").iterdir())
         return 0
@@ -42,7 +42,7 @@ def development(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_no_path_shows_the_start_screen(run: dict, development: None) -> None:
-    """The window opens without a dataset (the start screen and its dialog), and nothing else starts."""
+    """The window opens without a dataset (the start screen), and nothing else starts."""
     assert entry.main([]) == 0
     assert (run["windows"], run["started"], run["warnings"]) == ([None], [], [])
 
@@ -163,7 +163,7 @@ class _UnshownWindow:
     """The window `webview.create_window` returns; never shown."""
 
     def __init__(self) -> None:
-        self.events = SimpleNamespace(shown=_Events(), before_show=_Events())
+        self.events = SimpleNamespace(shown=_Events(), before_show=_Events(), loaded=_Events())
 
 
 @pytest.fixture

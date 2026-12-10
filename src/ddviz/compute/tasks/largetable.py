@@ -24,8 +24,8 @@ from awesome_datatable_large import (
     View,
     ViewFilters,
 )
-from awesome_datatable_large.reader import LargeTableReader
 
+from ddcommon.compute.largetable import reader_without_copy
 from ddviz.compute.progress import Emit
 from ddviz.compute.tableframe import (
     cache_key,
@@ -62,7 +62,7 @@ def _without(view: View, name: str) -> View:
 def _info(task: LargeTableTask, key: str) -> dict:
     """Return the table's columns, from their types alone (a frame without a row)."""
     schema = {c: parse_dtype(task.dtypes[c]) for c in task.columns}
-    reader = LargeTableReader(pl.LazyFrame(schema=schema), cache_dir=task.cache_dir, cache_key=key)
+    reader = reader_without_copy(pl.LazyFrame(schema=schema), cache_dir=task.cache_dir, cache_key=key)
     return reader.info().to_json()
 
 
@@ -87,14 +87,14 @@ def _read(task: LargeTableTask, key: str) -> dict:
     used = [c for c in _view_columns(view) if c != task.selected]
     data = table_frame(task, list(dict.fromkeys([*task.columns, *used])))
     frame = _shown(task, data)
-    reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
+    reader = reader_without_copy(frame, cache_dir=task.cache_dir, cache_key=key)
     try:
         reader.table_state(view)
     except ValueError as error:
         return {"error": str(error)}
     if view and not reader.cache_path(view).exists():
         columns = table_frame(task, used)
-        making = LargeTableReader(
+        making = reader_without_copy(
             with_selected(columns, selected_frame(task.spec, task.selected)) if task.selected else columns,
             cache_dir=task.cache_dir,
             cache_key=key,
@@ -119,7 +119,7 @@ def _stats(task: LargeTableTask) -> dict:
             .drop(task.selected)
         )
     key = cache_key(task, task.spec, selected_only=bool(task.selected))
-    reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key)
+    reader = reader_without_copy(frame, cache_dir=task.cache_dir, cache_key=key)
     try:
         reader.table_state(view)
     except ValueError as error:

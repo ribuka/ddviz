@@ -23,9 +23,11 @@ EXCLUDES = runpy.run_path(str(root / "packaging" / "excluded_packages.py"))["EXC
 # them, .NET Framework 4.6.2 (Windows Server 2016) cannot load it. The large
 # table's script and stylesheet, and awesome_datatable's static files and
 # templates (the reader imports it), go in their packages' folders, where their
-# STATIC_DIR (next to __init__.py) points.
+# STATIC_DIR (next to __init__.py) points. The title bar's row and its menus,
+# which both apps' pages share, go in ddcommon's.
 SHARED_DATAS = [
     (str(root / "packaging" / "netfx" / "*.dll"), "pythonnet/runtime"),
+    (str(src / "ddcommon" / "static"), "ddcommon/static"),
     *collect_data_files("awesome_datatable_large"),
     *collect_data_files("awesome_datatable"),
 ]
