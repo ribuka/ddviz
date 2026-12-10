@@ -159,13 +159,16 @@ def _texts(values: list) -> list[str | None]:
 
 
 def _check_saved(saved: dict[str, pl.DataFrame], expected: pl.DataFrame, added: list[str]) -> None:
-    """Check the saved Parquet and CSV files against the expected rows."""
-    parquet, csv = saved["parquet"], saved["csv"]
-    assert parquet["index"].to_list() == list(range(expected.height))
-    for column in added:
-        assert parquet[column].to_list() == expected[column].to_list(), column
-        texts = [None if v is None else str(v) for v in expected[column].to_list()]
-        assert csv[column].to_list() == texts, column
+    """Check the saved Parquet or CSV file, whichever `saved` holds, against the expected rows."""
+    if "parquet" in saved:
+        parquet = saved["parquet"]
+        assert parquet["index"].to_list() == list(range(expected.height))
+        for column in added:
+            assert parquet[column].to_list() == expected[column].to_list(), column
+    if "csv" in saved:
+        for column in added:
+            texts = [None if v is None else str(v) for v in expected[column].to_list()]
+            assert saved["csv"][column].to_list() == texts, column
 
 
 KEYS_ONE = [{"left": "lot", "right": "lot"}]
@@ -186,10 +189,8 @@ def test_a_join_by_keys_adds_the_matching_rows(
 ) -> None:
     """Each row takes the joined table's row of the same keys; the others and null keys get nulls.
 
-    The rows, their order and their numbers stay. With one key, the table
-    and the saved files hold the same values before and after the columns
-    are converted, and the joined columns plot, filter and summarize as any
-    column: the number of keys does not change those.
+    The rows, their order and their numbers stay. The tests below check,
+    with one key, what the number of keys does not change.
     """
     expected = _expected(left, right, [k["left"] for k in keys])
     with serve([left]) as client:
@@ -237,33 +238,68 @@ def test_a_join_by_keys_adds_the_matching_rows(
         assert values["x"] == shown(expected["x"].to_list())
         for column in added:
             assert values[column] == shown(expected[column].to_list()), column
-        # The rest does not depend on the number of keys.
-        if len(keys) > 1:
-            return
-        unconverted = {f: _save(client, task, f) for f in ("parquet", "csv")}
-        _check_saved(unconverted, expected, added)
 
-        # The filter pane converts each column; the table then reads the parts.
-        for column in added:
-            summary = client.get("/api/summary", params={"column": column})
-            assert summary.status_code == 200, summary.text
+
+def _join_and_read(client: TestClient, right: Path) -> tuple[int, dict]:
+    """Join `right` by ``lot``, draw x and y and read the table, which converts the columns added; return the drawn task and the table's values."""
+    _join(client, right, "key", KEYS_ONE)
+    task = plot_body(client, XY)["meta"]["task"]
+    return task, table_values(selected_table(client, task))
+
+
+def _summarize(client: TestClient, added: list[str]) -> None:
+    """Summarize each column added, as the filter pane does."""
+    for column in added:
+        summary = client.get("/api/summary", params={"column": column})
+        assert summary.status_code == 200, summary.text
+
+
+def test_the_table_of_a_join_by_keys_holds_the_same_values_after_the_filter_pane(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """After the filter pane summarizes the columns added, the table holds the same values, and the levels are those of the joined table."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        _, values = _join_and_read(client, right)
+        _summarize(client, ADDED_ONE)
         levels = client.get("/api/filter-levels", params={"column": "vendor"}).json()
         assert {v for v, _ in levels["levels"]} == set(expected["vendor"].drop_nulls())
-        task = plot_body(client, XY)["meta"]["task"]
-        assert table_values(selected_table(client, task)) == values
-        converted = {f: _save(client, task, f) for f in ("parquet", "csv")}
-        _check_saved(converted, expected, added)
-        for f in ("parquet", "csv"):
-            assert converted[f].equals(unconverted[f])
+        assert table_values(selected_table(client, plot_body(client, XY)["meta"]["task"])) == values
 
-        # The joined columns on X, Color and a filter.
+
+@pytest.mark.parametrize("file_format", ["parquet", "csv"])
+def test_the_files_saved_of_a_join_by_keys_are_the_same_after_the_filter_pane(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path, file_format: str
+) -> None:
+    """The Parquet and CSV files saved hold the joined rows, and the same after the filter pane summarizes the columns added."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        task, _ = _join_and_read(client, right)
+        before = _save(client, task, file_format)
+        _check_saved({file_format: before}, expected, ADDED_ONE)
+        _summarize(client, ADDED_ONE)
+        task = plot_body(client, XY)["meta"]["task"]
+        after = _save(client, task, file_format)
+        _check_saved({file_format: after}, expected, ADDED_ONE)
+        assert after.equals(before)
+
+
+def test_the_columns_of_a_join_by_keys_plot_and_filter_as_any_column(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """The joined columns on X, Color and a filter draw the rows matched."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        _join_and_read(client, right)
+        _summarize(client, ADDED_ONE)
         both = [{"column": "_joined", "levels": ["both"]}]
         meta = plot_body(client, {"x": ["score"], "y": ["y"], "color": "vendor"}, filters=both)["meta"]
-        assert meta["rows"] == matched
+        assert meta["rows"] == (expected["_joined"] == "both").sum()
 
 
+@pytest.mark.parametrize("key", ["k32", "kstr"])
 def test_keys_of_types_with_a_common_type_match(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], left: Path
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], left: Path, key: str
 ) -> None:
     """Keys of Int32 and of text match the input's Int64 keys in their common type."""
     root = tmp_path / "typed"
@@ -276,13 +312,11 @@ def test_keys_of_types_with_a_common_type_match(
     )
     lots = _read_folder(left)["lot"].to_list()
     expected = [{1: 10.0, 2: 20.0, 9: 90.0}.get(lot) for lot in lots]
-    for key in ("k32", "kstr"):
-        with serve([left]) as client:
-            keys = [{"left": "lot", "right": key}]
-            answer = _join(client, root, "key", keys)
-            assert answer["matched"] == sum(v is not None for v in expected)
-            values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
-            assert values["v"] == shown(expected)
+    with serve([left]) as client:
+        answer = _join(client, root, "key", [{"left": "lot", "right": key}])
+        assert answer["matched"] == sum(v is not None for v in expected)
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        assert values["v"] == shown(expected)
 
 
 @pytest.mark.parametrize(
@@ -384,13 +418,23 @@ def test_duplicate_keys_in_the_joined_table_are_refused(
         )
 
 
-def test_a_join_by_rows_puts_rows_side_by_side(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], left: Path
-) -> None:
-    """The i-th rows go together across files split differently, without ``_joined``; other rows are refused."""
+#: The columns a join by rows of `by_rows` adds.
+ADDED_BY_ROWS = ["w", "x_joined", "source_joined", "filename_joined"]
+
+
+@pytest.fixture
+def by_rows(tmp_path: Path) -> Path:
+    """Return a folder of a table to join by rows: 12 rows split in 5 and 7, not as `left` is."""
     root = tmp_path / "rows"
     write_parquet_file(root / "p1.parquet", pl.DataFrame({"w": [float(i) for i in range(5)], "x": list(range(50, 55))}))
     write_parquet_file(root / "p2.parquet", pl.DataFrame({"w": [float(i) for i in range(5, 12)], "x": list(range(55, 62))}))
+    return root
+
+
+def test_a_join_by_rows_of_other_rows_is_refused(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], left: Path
+) -> None:
+    """A table of another number of rows is refused with both numbers."""
     short = tmp_path / "short"
     write_parquet_file(short / "s.parquet", pl.DataFrame({"w": [0.0] * 11}))
     with serve([left]) as client:
@@ -398,18 +442,32 @@ def test_a_join_by_rows_puts_rows_side_by_side(
         refused = client.post("/api/join", json={"kind": "rows", "keys": []})
         assert refused.status_code == 400
         assert refused.json()["detail"] == "行数が違います：元の表 12 行、結合する表 11 行"
-        answer = _join(client, root, "rows", [])
-        added = ["w", "x_joined", "source_joined", "filename_joined"]
-        assert answer == {"added": added, "rows": 12, "matched": 12, "skipped": []}
+
+
+def test_a_join_by_rows_puts_rows_side_by_side(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, by_rows: Path
+) -> None:
+    """The i-th rows go together across files split differently, without ``_joined``, in the table and the file saved."""
+    with serve([left]) as client:
+        answer = _join(client, by_rows, "rows", [])
+        assert answer == {"added": ADDED_BY_ROWS, "rows": 12, "matched": 12, "skipped": []}
         task = plot_body(client, XY)["meta"]["task"]
         values = table_values(selected_table(client, task))
         assert values["w"] == shown([float(i) for i in range(12)])
         assert values["x_joined"] == shown(list(range(50, 62)))
         assert values["filename_joined"] == ["p1"] * 5 + ["p2"] * 7
         saved = _save(client, task, "parquet")
-        for column in added:
+        for column in ADDED_BY_ROWS:
             assert shown(saved[column].to_list()) == values[column], column
-        # Drawing the columns converts them; a converted column saves as any (the join by keys).
+
+
+def test_the_columns_of_a_join_by_rows_converted_hold_the_same_values(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, by_rows: Path
+) -> None:
+    """Drawing the joined columns converts them; the table then holds the same values."""
+    with serve([left]) as client:
+        _join(client, by_rows, "rows", [])
+        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
         task = plot_body(client, {"x": ["w"], "y": ["x_joined"]})["meta"]["task"]
         assert table_values(selected_table(client, task)) == values
 
@@ -462,26 +520,47 @@ def test_a_joined_table_without_parquet_is_refused_as_load_refuses(
         assert gone.json()["detail"] == f"ファイルかフォルダがありません：{missing}"
 
 
-def test_changed_files_are_read_again(
-    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
-) -> None:
-    """A changed file of the joined table, or of the input, gives its new values, not old parts."""
-    with serve([left]) as client:
-        assert _scores(client, right)[:3] == ["0", "1", "2"]
-    time.sleep(0.01)
-    write_parquet_file(right / "r1.parquet", _right_file([1, 2, 3], ["a", "a", "a"], 50))
-    with serve([left]) as client:
-        assert _scores(client, right)[:3] == ["50", "51", "52"]
-    write_parquet_file(left / "a.parquet", _left([3, 2, 1, None], ["a", "b", "a", "a"], 0))
-    with serve([left]) as client:
-        assert _scores(client, right)[:3] == ["52", "51", "50"]
+def _draw_scores(client: TestClient, right: Path) -> int:
+    """Join `right` by ``lot`` and draw ``score``, which converts it and writes its parts; return the drawn task."""
+    _join(client, right, "key", KEYS_ONE)
+    return plot_body(client, {"x": ["score"], "y": ["y"]})["meta"]["task"]
 
 
 def _scores(client: TestClient, right: Path) -> list:
     """Join `right` by ``lot``, draw ``score``, which converts it, and return its cells in the table (null left out)."""
-    _join(client, right, "key", KEYS_ONE)
-    task = plot_body(client, {"x": ["score"], "y": ["y"]})["meta"]["task"]
-    return table_values(selected_table(client, task))["score"]
+    return table_values(selected_table(client, _draw_scores(client, right)))["score"]
+
+
+def test_the_scores_of_the_joined_table_are_read(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """Joined by ``lot`` and converted, ``score`` holds the joined table's values."""
+    with serve([left]) as client:
+        assert _scores(client, right)[:3] == ["0", "1", "2"]
+
+
+def test_a_changed_file_of_the_joined_table_is_read_again(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """A changed file of the joined table gives its new values, not the parts of the session before."""
+    with serve([left]) as client:
+        _draw_scores(client, right)
+    time.sleep(0.01)
+    write_parquet_file(right / "r1.parquet", _right_file([1, 2, 3], ["a", "a", "a"], 50))
+    with serve([left]) as client:
+        assert _scores(client, right)[:3] == ["50", "51", "52"]
+
+
+def test_a_changed_file_of_the_input_is_read_again(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """A changed file of the input gives its new values, not the parts of the session before."""
+    write_parquet_file(right / "r1.parquet", _right_file([1, 2, 3], ["a", "a", "a"], 50))
+    with serve([left]) as client:
+        _draw_scores(client, right)
+    write_parquet_file(left / "a.parquet", _left([3, 2, 1, None], ["a", "b", "a", "a"], 0))
+    with serve([left]) as client:
+        assert _scores(client, right)[:3] == ["52", "51", "50"]
 
 
 def _nonnull(client: TestClient, names: list[str]) -> dict[str, int | None]:
@@ -676,37 +755,72 @@ def test_converting_is_off_after_a_failed_comparison(tmp_path: Path, kind: str, 
     assert asyncio.run(source.schema()) == schema
 
 
-def test_another_spelling_of_the_paths_joins_its_own_values(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], left: Path
-) -> None:
-    """A key on ``source``, and ``source_joined``, follow the paths as given in each session, not parts made with another spelling."""
+#: A key on the input's ``source`` and the joined table's ``src``.
+SOURCE_KEYS = [{"left": "source", "right": "src"}]
+
+
+@pytest.fixture
+def by_source(tmp_path: Path, left: Path) -> Path:
+    """Return a folder of a table to join by ``source``: ``v`` 99 for the first file of `left`, 1 for a path that is none of its files."""
     root = tmp_path / "bysource"
     first = str((left / "a.parquet").absolute())
     write_parquet_file(root / "s1.parquet", pl.DataFrame({"src": [first], "v": [99.0]}))
     write_parquet_file(root / "s2.parquet", pl.DataFrame({"src": ["elsewhere"], "v": [1.0]}))
-    keys = [{"left": "source", "right": "src"}]
+    return root
+
+
+def _join_by_source(client: TestClient, by_source: Path, converted: tuple[str, ...]) -> int:
+    """Join `by_source` by `SOURCE_KEYS`, convert the columns `converted`, which writes their parts, and return the rows matched."""
+    matched = _join(client, by_source, "key", SOURCE_KEYS)["matched"]
+    for column in converted:
+        assert client.get("/api/summary", params={"column": column}).status_code == 200
+    return matched
+
+
+def _table(client: TestClient) -> dict:
+    """Return the values of the selection's table of every row."""
+    return table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+
+
+def _spelled(path: Path) -> Path:
+    """Return another spelling of `path`, through its parent."""
+    return path / ".." / path.name
+
+
+def test_a_key_on_the_source_joins_the_rows_of_its_path(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, by_source: Path
+) -> None:
+    """A key on ``source`` matches the rows of the file of that path."""
     with serve([left]) as client:
-        assert _join(client, root, "key", keys)["matched"] == 4
-        assert client.get("/api/summary", params={"column": "v"}).status_code == 200
-        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
-        assert values["v"] == shown([99.0] * 4 + [None] * 8)
-    spelled = tmp_path / "left" / ".." / "left"
-    other = tmp_path / "bysource" / ".." / "bysource"
-    with serve([spelled]) as client:
-        assert _join(client, other, "key", keys)["matched"] == 0
+        assert _join_by_source(client, by_source, ("v",)) == 4
+        assert _table(client)["v"] == shown([99.0] * 4 + [None] * 8)
+
+
+def test_another_spelling_of_the_paths_joins_its_own_values(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, by_source: Path
+) -> None:
+    """A key on ``source`` follows the paths as given in each session, not parts made with another spelling."""
+    with serve([left]) as client:
+        _join_by_source(client, by_source, ("v",))
+    with serve([_spelled(left)]) as client:
         # Converted, as parts of the first session could be taken.
-        for column in ("v", "source_joined"):
-            assert client.get("/api/summary", params={"column": column}).status_code == 200
-        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        assert _join_by_source(client, _spelled(by_source), ("v", "source_joined")) == 0
+        values = _table(client)
         assert values["v"] == [None] * 12
         assert values["_joined"] == ["left_only"] * 12
+
+
+def test_the_paths_as_given_again_join_their_own_values(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, by_source: Path
+) -> None:
+    """A key on ``source``, and ``source_joined``, follow the paths as given in the session, not parts a session of other spellings made."""
+    with serve([_spelled(left)]) as client:
+        _join_by_source(client, _spelled(by_source), ("v", "source_joined"))
     with serve([left]) as client:
-        _join(client, other, "key", keys)
-        for column in ("v", "source_joined"):
-            assert client.get("/api/summary", params={"column": column}).status_code == 200
-        values = table_values(selected_table(client, plot_body(client, XY)["meta"]["task"]))
+        _join_by_source(client, _spelled(by_source), ("v", "source_joined"))
+        values = _table(client)
         assert values["v"] == shown([99.0] * 4 + [None] * 8)
-        assert values["source_joined"] == [str((other / "s1.parquet").absolute())] * 4 + [None] * 8
+        assert values["source_joined"] == [str((_spelled(by_source) / "s1.parquet").absolute())] * 4 + [None] * 8
 
 
 def test_columns_named_as_the_internal_ones_keep_their_values(

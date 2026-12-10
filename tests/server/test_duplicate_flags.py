@@ -218,15 +218,16 @@ ROLES = [
 ]
 
 
-def _check_roles(client: TestClient) -> None:
-    """Check that the flag draws, filters and hovers as the column of its values in every role."""
-    for encoding in ROLES:
-        given = {"encoding": encoding, "filters": [{"column": FLAG, "levels": ["duplicated"]}]}
-        copied = json.loads(json.dumps(given).replace(FLAG, COPY))
-        drawn = [drawn_and_hovered(client, body) for body in (given, copied)]
-        assert renamed(drawn[0], {FLAG: COPY}) == renamed(drawn[1], {FLAG: COPY}), encoding
-    meta = plot_body(client, {**XY, "color": FLAG})["meta"]
-    assert meta["series"] == ["duplicated", "unique"]
+#: Whether the flag's parts are those written when it is made, or written
+#: again after they were removed.
+PARTS = ["written", "written-again"]
+
+
+def _make_flag(client: TestClient, tmp_path: Path, parts: str) -> None:
+    """Make the flag of duplicates `FLAG`, which writes its parts; ``written-again``: then remove every part."""
+    assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
+    if parts == "written-again":
+        _drop_parts(tmp_path)
 
 
 def _save(client: TestClient, task: int, file_format: str) -> pl.DataFrame:
@@ -255,33 +256,61 @@ def _check_rows(client: TestClient) -> None:
         assert saved[FLAG].to_list() == saved[COPY].to_list() == want
 
 
-def test_the_flag_is_used_as_the_column_of_its_values_and_its_parts_come_back(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+@pytest.mark.parametrize("parts", PARTS)
+@pytest.mark.parametrize("encoding", ROLES, ids=["color", "symbol", "x", "box", "col", "row", "wrap"])
+def test_the_flag_draws_filters_and_hovers_as_the_column_of_its_values(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path, encoding: dict, parts: str
 ) -> None:
-    """The flag draws on Color, Symbol, a categorical X, box plots and the facets, filters, hovers, is summarized, searched, shown in the table and saved as the column of the values polars finds apart; its parts removed are written again alike."""
+    """The flag draws on Color, Symbol, a categorical X, box plots and the facets, filters and hovers as the column of the values polars finds apart, with its parts written or written again after they were removed."""
     with serve([data]) as client:
-        assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
-        _check_roles(client)
-        _check_rows(client)
-        _drop_parts(tmp_path)
-        _check_roles(client)
+        _make_flag(client, tmp_path, parts)
+        given = {"encoding": encoding, "filters": [{"column": FLAG, "levels": ["duplicated"]}]}
+        copied = json.loads(json.dumps(given).replace(FLAG, COPY))
+        drawn = [drawn_and_hovered(client, body) for body in (given, copied)]
+        assert renamed(drawn[0], {FLAG: COPY}) == renamed(drawn[1], {FLAG: COPY})
+
+
+@pytest.mark.parametrize("parts", PARTS)
+def test_the_flag_s_values_are_the_series_on_color(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path, parts: str
+) -> None:
+    """On Color the flag's series are its 2 values, with its parts written or written again after they were removed."""
+    with serve([data]) as client:
+        _make_flag(client, tmp_path, parts)
+        meta = plot_body(client, {**XY, "color": FLAG})["meta"]
+        assert meta["series"] == ["duplicated", "unique"]
+
+
+@pytest.mark.parametrize("parts", PARTS)
+def test_the_flag_is_summarized_searched_shown_and_saved_as_the_column_of_its_values(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path, parts: str
+) -> None:
+    """The flag is summarized, searched, shown in the table and saved as the column of the values polars finds apart, and counts every row, with its parts written or written again after they were removed."""
+    with serve([data]) as client:
+        _make_flag(client, tmp_path, parts)
         _check_rows(client)
         assert {c["name"]: c["nonnull"] for c in client.get("/api/columns").json()["columns"]}[FLAG] == ROWS
 
 
-def test_an_expression_does_not_read_the_flag_and_a_join_names_around_it(
+def test_an_expression_does_not_read_the_flag(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """An expression reading the flag is refused."""
+    with serve([data]) as client:
+        assert _create(client, columns=["id"]) == "duplicated"
+        check = client.post("/api/flags/check", json={"expr": 'pl.col("duplicated") == "unique"', "name": "e"}).json()
+        assert check["ok"] is False
+        assert check["message"] == "フラグ列 duplicated は式で読めません。元の列で書いてください"
+
+
+def test_a_join_names_around_the_flag_and_its_column_makes_a_flag_of_duplicates(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path, tmp_path: Path
 ) -> None:
-    """An expression reading the flag is refused; a join by rows names a column like the flag ``_joined``; a joined column makes a flag of duplicates as any."""
+    """A join by rows names a column like the flag ``_joined``; a joined column makes a flag of duplicates as any."""
     right = write_parquet_file(
         tmp_path / "right.parquet",
         pl.DataFrame({"w": [i % 3 for i in range(ROWS)], "duplicated": [f"r{i}" for i in range(ROWS)]}),
     )
     with serve([data]) as client:
         assert _create(client, columns=["id"]) == "duplicated"
-        check = client.post("/api/flags/check", json={"expr": 'pl.col("duplicated") == "unique"', "name": "e"}).json()
-        assert check["ok"] is False
-        assert check["message"] == "フラグ列 duplicated は式で読めません。元の列で書いてください"
         assert client.post("/api/join/source", json={"paths": [str(right)]}).status_code == 200
         answer = client.post("/api/join", json={"kind": "rows"})
         assert answer.status_code == 200, answer.text
@@ -312,24 +341,41 @@ def test_the_flag_is_saved_and_made_again_alike(
         assert _values(client, FLAG) == values
 
 
-def test_a_flag_of_duplicates_a_step_read_is_made_again(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+#: The values of the flag of the selected rows painted through the flag of duplicates.
+PAINTED = ["selected" if v == "duplicated" else "unselected" for v in _expected(["id", "day"])]
+
+
+def _paint_through_the_flag(client: TestClient) -> dict:
+    """Make `FLAG`, paint the rows it keeps (``duplicated``) on the flag ``selection`` and return the saved definition of ``selection``."""
+    assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
+    task = plot_body(client, XY, filters=[{"column": FLAG, "levels": ["duplicated"]}])["meta"]["task"]
+    selected = client.post("/api/selection", json={"task": task, "panel": 0, "x_range": [-100, 100], "y_range": [-100, 100]})
+    assert selected.status_code == 200, selected.text
+    painted = client.post("/api/flags/selection", json={})
+    assert painted.json() == {"name": "selection", "merged": False}, painted.text
+    saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["selection"]}).json()
+    (flag,) = [f for f in saved["source"]["flags"] if f["name"] == "selection"]
+    return flag
+
+
+def test_a_flag_painted_through_a_flag_of_duplicates_keeps_its_definition(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """A flag of the selected rows painted through the flag of duplicates keeps its definition in ``refs``; made again after both were removed, its values are the same, the flag of duplicates written again; one reading a column the input lacks is refused."""
+    """A flag of the selected rows painted through the flag of duplicates has the rows it keeps, and keeps its definition in ``refs``."""
     with serve([data]) as client:
-        assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
-        task = plot_body(client, XY, filters=[{"column": FLAG, "levels": ["duplicated"]}])["meta"]["task"]
-        selected = client.post("/api/selection", json={"task": task, "panel": 0, "x_range": [-100, 100], "y_range": [-100, 100]})
-        assert selected.status_code == 200, selected.text
-        painted = client.post("/api/flags/selection", json={})
-        assert painted.json() == {"name": "selection", "merged": False}, painted.text
-        values = _values(client, "selection")
-        assert values == ["selected" if v == "duplicated" else "unselected" for v in _expected(["id", "day"])]
-        saved = client.post("/api/draw-file", json={"settings": {}, "columns": ["selection"]}).json()
-        (flag,) = [f for f in saved["source"]["flags"] if f["name"] == "selection"]
+        flag = _paint_through_the_flag(client)
+        assert _values(client, "selection") == PAINTED
         assert flag["steps"][0]["refs"] == {
             FLAG: {"kind": "duplicate", "columns": ["id", "day"], "labels": ["duplicated", "unique"]}
         }
+
+
+def test_a_flag_of_duplicates_a_step_read_is_made_again(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """A flag of the selected rows painted through the flag of duplicates, made again after both were removed, has the same values, the flag of duplicates written again; one reading a column the input lacks is refused."""
+    with serve([data]) as client:
+        flag = _paint_through_the_flag(client)
         for name in ("selection", FLAG):
             assert client.post("/api/flags/delete", json={"name": name}).status_code == 200
         _drop_parts(tmp_path)
@@ -340,7 +386,7 @@ def test_a_flag_of_duplicates_a_step_read_is_made_again(
             "範囲選択のフラグ selection の元の列がありません：zz",
         )
         assert client.post("/api/flags/selection/restore", json=restore).json() == {"name": "selection"}
-        assert _values(client, "selection") == values
+        assert _values(client, "selection") == PAINTED
 
 
 # ---- converting, failing and cancelling, with a fake broker (Issue #538) ----
