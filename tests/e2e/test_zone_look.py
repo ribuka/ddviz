@@ -15,12 +15,14 @@ pytestmark = pytest.mark.e2e
 TRANSPARENT = "rgba(0, 0, 0, 0)"
 # A name far wider than Wrap's band with any font (Issue #572).
 LONG = "long_" + "n" * 60
+# A numeric column whose name mixes Latin and Japanese letters (Issue #603).
+MIXED = "Temp温度(℃)"
 
 
 @pytest.fixture
 def scatter_frame(scatter_frame: pl.DataFrame) -> pl.DataFrame:
-    """Return the shared frame with a categorical column of a long name."""
-    return scatter_frame.with_columns(pl.col("facet").alias(LONG))
+    """Return the shared frame with a categorical column of a long name and a numeric column of a Japanese name."""
+    return scatter_frame.with_columns(pl.col("facet").alias(LONG), pl.col("y").alias(MIXED))
 
 
 def zone(page: Page, role: str) -> Locator:
@@ -123,6 +125,22 @@ def test_facet_icons_stand_in_the_middle_and_the_chips_beside_them(app_page: Pag
     icon = zone(page, "row").locator(".zone-icon").bounding_box()
     chip = zone(page, "row").locator(".chip").bounding_box()
     assert chip["y"] >= icon["y"] + icon["height"]
+
+
+def test_a_japanese_name_on_y_lies_on_its_side_as_latin_letters_do(app_page: Page) -> None:
+    """Y's chip lays every letter of its name on its side, Japanese as Latin, so that the rotated zone reads all of it bottom to top (Issue #603).
+
+    The check reads the computed style, not the glyphs' boxes, so that it
+    holds with the fonts of any runner: `vertical-rl` stands Japanese letters
+    upright by default (`text-orientation: mixed`), and the zone's 180° turn
+    put them upside down.
+    """
+    page = app_page
+    place(page, "x", "x")
+    place(page, MIXED, "y")
+    name = zone(page, "y").locator(".chip-name")
+    expect(name).to_have_css("writing-mode", "vertical-rl")
+    expect(name).to_have_css("text-orientation", "sideways")
 
 
 def test_wrap_is_a_hook_that_takes_a_drop_on_its_band_and_its_leg(app_page: Page) -> None:

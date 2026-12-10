@@ -1323,6 +1323,12 @@ body.filter-reordering * {
   color: var(--accent);
 }
 
+/* Y's name lays every letter on its side as Latin ones: `vertical-rl` stands
+   Japanese letters upright, and the rotated zone turned them upside down. */
+.zone.vertical[data-role="y"] .chip-name {
+  text-orientation: sideways;
+}
+
 /* The rotated Y zone turns the ▾ upside down: turn it back. */
 .zone.vertical[data-role="y"] .chip-history {
   transform: rotate(180deg);
