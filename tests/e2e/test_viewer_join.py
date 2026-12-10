@@ -84,7 +84,7 @@ def test_a_join_by_keys_is_shown_read_by_other_transforms_and_removed(viewer_pag
     _menu_item(page, "Flag duplicates…").click()
     duplicates = page.locator(".viewer-duplicate-dialog")
     duplicates.locator("[data-field='column']").fill("v")
-    expect(page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text="v").first).to_have_text("v")
+    expect(page.locator(".viewer-column-list:popover-open [role='option']", has_text="v").first).to_have_text("v")
     duplicates.get_by_role("button", name="Cancel").click()
 
     _menu_item(page, "Added columns…").click()

@@ -3,7 +3,9 @@
  * フラグ"): the columns whose names hold the text typed (case ignored) are
  * offered in a list below it, the first MAX_SUGGESTIONS only, so that a
  * table of 100,000 columns does not stall each key. The transforms' dialogs
- * use it (the flag of duplicates, the join).
+ * use it (the flag of duplicates, the join). The list is a popover, out of
+ * the dialog in the top layer, so the dialog neither cuts it nor scrolls; the
+ * CSS anchors it to the text box (transform.css).
  */
 
 // The most columns the list offers.
@@ -47,7 +49,10 @@ export class ColumnField {
     this.columns = [];
     this.known = new Set();
     this.active = -1;
-    const id = `viewer-column-list-${++mounted}`;
+    mounted += 1;
+    const id = `viewer-column-list-${mounted}`;
+    // Each field's own anchor, so that each list follows its own text box.
+    const anchor = `--viewer-column-${mounted}`;
     this.element = element("div", { class: "viewer-column-field" });
     this.input = element("input", {
       type: "text",
@@ -60,8 +65,9 @@ export class ColumnField {
       "aria-controls": id,
       "data-field": "column",
     });
-    this.list = element("ul", { class: "viewer-column-list", role: "listbox", id });
-    this.list.hidden = true;
+    this.input.style.setProperty("anchor-name", anchor);
+    this.list = element("ul", { class: "viewer-column-list", role: "listbox", id, popover: "manual" });
+    this.list.style.setProperty("position-anchor", anchor);
     this.element.append(this.input, this.list);
     this.wire();
   }
@@ -102,7 +108,7 @@ export class ColumnField {
 
   // Returns whether its list is shown.
   isOpen() {
-    return !this.list.hidden;
+    return this.list.matches(":popover-open");
   }
 
   // Shows the columns that hold the text; returns nothing.
@@ -113,16 +119,26 @@ export class ColumnField {
         element("li", { role: "option", id: `${this.list.id}-${i}`, "data-column": column, "aria-selected": "false" }, column),
       ),
     );
-    this.list.hidden = found.length === 0;
-    this.input.setAttribute("aria-expanded", String(!this.list.hidden));
+    this.show(found.length > 0);
     this.mark(-1);
   }
 
   // Hides the list; returns nothing.
   close() {
-    this.list.hidden = true;
-    this.input.setAttribute("aria-expanded", "false");
+    this.show(false);
     this.mark(-1);
+  }
+
+  // Shows the list when `on` and the field is in the page, else hides it;
+  // returns nothing.
+  show(on) {
+    const shown = on && this.list.isConnected;
+    if (shown && !this.isOpen()) {
+      this.list.showPopover();
+    } else if (!shown && this.isOpen()) {
+      this.list.hidePopover();
+    }
+    this.input.setAttribute("aria-expanded", String(shown));
   }
 
   // Marks the option at `index` (-1 for none) as the one Enter picks, and

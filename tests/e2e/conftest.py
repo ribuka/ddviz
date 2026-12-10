@@ -252,7 +252,7 @@ def viewer_opened(page: Page, path: Path, tmp_path: Path) -> Generator[Page]:
 def pick_column(page: Page, row: int, column: str) -> None:
     """Type `column` in the column field of `row` (from 0) of the Viewer's dialog and pick it from its list."""
     page.locator("[data-field='column']").nth(row).fill(column)
-    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
+    page.locator(".viewer-column-list:popover-open [role='option']", has_text=column).first.click()
 
 
 @pytest.fixture

@@ -21,6 +21,10 @@ STUB = """() => {
 }"""
 
 
+#: The list of a column field while it is shown (a popover).
+OPEN_LIST = ".viewer-column-list:popover-open"
+
+
 def _requests(page: Page, count: int) -> list[dict]:
     """Wait until `count` requests were sent and return them."""
     page.wait_for_function("(n) => window.__requests.length >= n", arg=count)
@@ -274,8 +278,24 @@ def _pick(page: Page, row: int, text: str, column: str) -> None:
     """Type `text` in the column field of `row` (from 0) and click `column` in its list."""
     field = page.locator("[data-field='column']").nth(row)
     field.fill(text)
-    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
+    page.locator(f"{OPEN_LIST} [role='option']", has_text=column).first.click()
     expect(field).to_have_value(column)
+
+
+def close_with_a_list_open(page: Page, dialog: str, how: str) -> None:
+    """Open the list of the first column field of `dialog` (a selector), close the dialog `how` (``cancel``, ``escape`` twice, or ``close`` by its code) and check that no list stays open."""
+    page.locator("[data-field='column']").first.fill("lo")
+    expect(page.locator(OPEN_LIST)).to_have_count(1)
+    if how == "cancel":
+        page.locator(dialog).get_by_role("button", name="Cancel").click()
+    elif how == "escape":
+        page.keyboard.press("Escape")
+        expect(page.locator(OPEN_LIST)).to_have_count(0)
+        page.keyboard.press("Escape")
+    else:
+        page.evaluate("() => window.__dialog.close()")
+    expect(page.locator(dialog)).to_be_hidden()
+    expect(page.locator(OPEN_LIST)).to_have_count(0)
 
 
 def test_the_columns_offered_hold_the_text_typed_and_are_100_at_most(viewer_js_page: Page) -> None:
@@ -303,7 +323,7 @@ def test_a_column_is_picked_from_the_list_and_create_turns_on(duplicates: Page) 
     expect(create).to_be_disabled()
     field = page.locator("[data-field='column']")
     field.fill("pri")
-    options = page.locator(".viewer-column-list:not([hidden]) [role='option']")
+    options = page.locator(f"{OPEN_LIST} [role='option']")
     expect(options).to_have_text(["price", "Prize"])
     field.fill("m")
     expect(create).to_be_disabled()
@@ -354,9 +374,9 @@ def test_enter_creates_unless_a_list_is_open_and_escape_closes_the_list_first(du
     page = duplicates
     field = page.locator("[data-field='column']")
     field.fill("lo")
-    expect(page.locator(".viewer-column-list:not([hidden])")).to_have_count(1)
+    expect(page.locator(OPEN_LIST)).to_have_count(1)
     field.press("Escape")
-    expect(page.locator(".viewer-column-list:not([hidden])")).to_have_count(0)
+    expect(page.locator(OPEN_LIST)).to_have_count(0)
     expect(page.locator(".viewer-duplicate-dialog")).to_be_visible()
     field.press("ArrowDown")
     field.press("Enter")
@@ -373,6 +393,12 @@ def test_enter_creates_unless_a_list_is_open_and_escape_closes_the_list_first(du
     expect(page.locator(".viewer-transform-problem")).to_have_text("Cancelled.")
     page.keyboard.press("Escape")
     expect(page.locator(".viewer-duplicate-dialog")).to_be_hidden()
+
+
+@pytest.mark.parametrize("how", ["cancel", "escape", "close"])
+def test_no_list_stays_open_once_the_dialog_is_closed(duplicates: Page, how: str) -> None:
+    """Closed by Cancel, by Escape (the first closes the list, the second the dialog) or by its code with a list open, the dialog leaves no list shown: the list is a popover in the top layer, out of the dialog (Issue #573)."""
+    close_with_a_list_open(duplicates, ".viewer-duplicate-dialog", how)
 
 
 def test_while_creating_escape_stays_abort_cancels_and_a_refusal_keeps_create_off(duplicates: Page) -> None:
@@ -399,6 +425,7 @@ def test_while_creating_escape_stays_abort_cancels_and_a_refusal_keeps_create_of
     create.click()
     _answer(page, len(_requests(page, 4)) - 1, 200, {"id": 2, "columns": ["duplicated_2"]})
     expect(page.locator(".viewer-duplicate-dialog")).to_be_hidden()
+    expect(page.locator(OPEN_LIST)).to_have_count(0)
     assert page.evaluate("() => window.__created") == [{"id": 2, "columns": ["duplicated_2"], "duplicated": "again"}]
     assert page.evaluate("() => window.__running") == [True, False, True, False]
 
