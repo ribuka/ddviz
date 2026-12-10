@@ -247,6 +247,8 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - ダイアログ（modal。`static/duplicate_dialog.js`）：上から、列の行（行ごとに列を選ぶ欄と、行を外す `×`（行が 1 つなら無効））と行を足す `+ Add column`、`Duplicated rows`（既定 `duplicated`）と `Unique rows`（既定 `unique`）、`Name`（空で開き、placeholder は `duplicated`）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。開くと `GET /api/transforms/columns` で選べる列を読む。
     - 幅（2026-12-10。Issue #574）：`width: min(440px, calc(100vw - 32px))`（`.viewer-duplicate-dialog`）。`Duplicated rows` と `Unique rows` は横に並べたまま。加工のダイアログの幅は、共通の `.viewer-transform-dialog` の既定 `min(640px, calc(100vw - 32px))` を、中身に合わせてダイアログのクラスで上書きする（ユーザー判断：ダイアログごとに決める）。ほかのダイアログ（`Join…`・式の列・`Save as…`・`Added columns…`）は既定のまま。
       - 理由：640px は `Join…`（パスの欄とボタン 3 つ）に要る幅で、重複のフラグの欄では横が余る（ユーザーが窓で確認）。440px は 2 つの値の欄を横に並べたまま収まる幅（提案の 420〜460px の中央）。
+      - 2 つの値の欄は既定の幅（20 文字分。Windows で 150px）より縮められる（ラベルと欄に `min-width: 0`）、名前の文字は折り返さない（`white-space: nowrap`）。
+        - 理由：既定の幅のままでは縮まず、Windows ではラベルの文字が 2 行に折り返し、CI（Linux。フォントが広い）ではダイアログに横のスクロールが出た（PR #612 の CI）。縮めると、Windows で 114px と 134px、幅の広い Verdana でも 102px と 125px で 1 行に収まる。
       - 確かめ：`tests/e2e/test_viewer_duplicate_flag.py`（窓の幅 1200px）で、ダイアログの `width` が 440px、横のスクロールが無く、2 つの値の欄の上端が同じで幅がどちらも 80px 以上、`Join…` の `width` が 640px なこと。
   - 列を選ぶ欄（`static/column_field.js`。join のダイアログでも使う）：打った文字を含む列名（大文字小文字を区別しない）を、表の列の順で最初の 100 件まで候補の一覧に出す（10 万列の表でも打つたびに固まらない）。選べない列は候補に出さない。クリックか、↑↓で印を付けて Enter で選ぶ（印が無く候補が 1 つならそれ）。Escape は一覧だけを閉じる（ダイアログは閉じない）。欄の文字が選べる列の名前と同じなら、その列を選んだことにする。
     - 列の一覧が届く前に打ち始めても、届いたときに欄にフォーカスがあれば候補を出す。

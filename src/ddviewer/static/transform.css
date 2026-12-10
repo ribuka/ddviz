@@ -197,8 +197,16 @@
   gap: 12px;
 }
 
+/* The two values share the width: each name on one line, its field shrinking
+   below its default width (20 characters) so that they fit 440px with any font. */
 .viewer-duplicate-labels label {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.viewer-duplicate-labels input[type="text"] {
+  min-width: 0;
 }
 
 .viewer-column-field {
