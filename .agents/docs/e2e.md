@@ -11,21 +11,23 @@ How to run, write, and debug the browser tests in `tests/e2e`, and the traps the
 - To debug a failure, add `--tracing retain-on-failure --headed` and open the trace with `uv run -m playwright show-trace test-results/<test>/trace.zip`.
 - CI runs the E2E job on ubuntu-latest and uploads `test-results/` as an artifact when it fails.
 
-## Rewrite the recorded durations of the shards
+## The recorded durations of the E2E tests
 
-CI's 6 E2E jobs deal the tests by the seconds in `tests/e2e/durations.json` (`docs/spec.md`, "E2E テスト"). A test missing from the file counts as the median, so a PR that adds E2E tests need not rewrite it.
+`tests/e2e/durations.json` holds each E2E test's seconds (setup, call and teardown) from a local run. Nothing reads it now: CI's 6 E2E jobs deal the tests in turn, in the order collected (`tests/shards.py`).
 
-- When the E2E jobs' pytest times drift apart (the longest shard well above the others), rewrite the file from a local run of the whole suite on a clean `main`-based branch:
+- Dealing the shards by these seconds was tried and not adopted: the longest shard did not get shorter on CI (`docs/spec.md`, "E2E テスト", Issue #598).
+- A PR that adds E2E tests need not update the file: nothing reads it.
+- To try the deal again, take the implementation of commit b334119 (`longest_first` and `by_durations` in `tests/shards.py`, called from `tests/e2e/conftest.py`), then rewrite the file from a local run of the whole suite on a clean `main`-based branch:
 
 ```bash
-# Run every E2E test with every duration (over 20 minutes)
+# Run every E2E test with every duration (over 30 minutes; 1,856 seconds for 400 tests on Windows 11, 2026-12-10)
 uv run -m pytest -m e2e --durations=0 --durations-min=0 -q > tmp/<task-name>/e2e-durations.txt
 # Write tests/e2e/durations.json from that output
 uv run scripts/e2e_durations.py tmp/<task-name>/e2e-durations.txt
 ```
 
 - Local and CI speeds differ, but the deal uses only the ratios: local values are fine.
-- Commit the file with the change, and compare the E2E jobs' pytest times on the PR's CI with `main`'s.
+- Compare the E2E jobs' pytest times of 3 CI runs of the PR (a push and 2 reruns) with 3 of `main`, as Issue #598 did.
 
 ## Wait for the layout to settle before the next drag
 

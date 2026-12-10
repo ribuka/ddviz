@@ -1,10 +1,14 @@
-"""Write `tests/e2e/durations.json`, the seconds that deal the E2E tests into CI's shards, from a local run's durations.
+"""Write `tests/e2e/durations.json`, the seconds of each E2E test, from a local run's durations.
+
+The file is for dealing CI's E2E shards by recorded seconds. That deal was
+tried and not adopted (Issue #598, `docs/spec.md` "E2E テスト"): nothing reads
+the file now; it is kept for a retry (`.agents/docs/e2e.md`).
 
 Run ``uv run -m pytest -m e2e --durations=0 --durations-min=0 -q``, save its
-output to a file, then ``uv run scripts/e2e_durations.py <the file>``
-(`.agents/docs/e2e.md`). Each test's seconds are its setup, call and teardown
-added up, to 2 decimals; the file lists the node ids in order and ends with a
-newline. Local and CI speeds differ, but the shards use only the ratios.
+output to a file, then ``uv run scripts/e2e_durations.py <the file>``. Each
+test's seconds are its setup, call and teardown added up, to 2 decimals; the
+file lists the node ids in order and ends with a newline. Local and CI speeds
+differ, but a deal uses only the ratios.
 """
 
 from __future__ import annotations
