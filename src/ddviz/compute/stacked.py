@@ -44,7 +44,10 @@ from ddviz.shared.shapes import marker
 # Whether a row is among those the bins count (a selection's): the stacks
 # are placed over every drawn row all the same.
 SELECTED = "__selected"
-# Columns of the bins of a pair (`stacked_bins`).
+# Whether a row is an outlier of its box plot (`stack_frame`'s `outlier`).
+OUTLIER = "__outlier"
+# Columns of the bins of a pair (`stacked_bins`); `OUTLIER` too, whether the
+# bin holds an outlier.
 KEY = "__key"
 ROWS = "__rows"
 TOP = "__top"
@@ -106,6 +109,7 @@ def stack_frame(
     symbol: pl.Expr,
     boxes: tuple[list[int], list[int]],
     selected: list[pl.Expr],
+    outlier: pl.Expr | None = None,
 ) -> tuple[pl.LazyFrame, Coordinates]:
     """Return the drawn rows of a pair with what their stacks need, and how their keys hold their coordinates.
 
@@ -135,12 +139,15 @@ def stack_frame(
         Width and height of the marker of each symbol level (`marker_boxes`).
     selected : list of polars.Expr
         Conditions of the rows the bins count; the stacks hold every drawn row.
+    outlier : polars.Expr or None
+        Whether each row is an outlier of its box plot, over the columns of
+        `files`; None for none.
 
     Returns
     -------
     tuple
         The rows, with `index`, the columns of `files`, `KEYS`, `PX`, `PY`,
-        `PANEL`, `SERIES`, `WX`, `WY` and `SELECTED`; and the
+        `PANEL`, `SERIES`, `WX`, `WY`, `SELECTED` and `OUTLIER`; and the
         `ddviz.compute.stacks.Coordinates` of their keys.
     """
     raw = scan_columns(files, index, numbers=False)
@@ -191,6 +198,7 @@ def stack_frame(
             pl.lit(pl.Series(widths, dtype=pl.Int64)).gather(symbol).alias(WX),
             pl.lit(pl.Series(heights, dtype=pl.Int64)).gather(symbol).alias(WY),
             pl.all_horizontal(pl.lit(True), *selected).alias(SELECTED),
+            (pl.lit(False) if outlier is None else outlier).alias(OUTLIER),
         )
     )
     return frame, coordinates
@@ -212,18 +220,24 @@ def _bin_rows(
         frame.filter(pl.col(SELECTED))
         .with_columns(key.alias(KEY))
         .group_by(KEY)
-        .agg(pl.len().cast(pl.Int64).alias(ROWS), pl.col(index).max().alias(TOP))
+        .agg(
+            pl.len().cast(pl.Int64).alias(ROWS),
+            pl.col(index).max().alias(TOP),
+            pl.col(OUTLIER).any(),
+        )
     )
 
 
 def _merge(frames: list[pl.DataFrame]) -> pl.DataFrame:
     """Return bins of several parts as one, summed where parts share a bin, by key."""
     if not frames:
-        return pl.DataFrame(schema={KEY: pl.Int64, ROWS: pl.Int64, TOP: pl.Int64})
+        return pl.DataFrame(
+            schema={KEY: pl.Int64, ROWS: pl.Int64, TOP: pl.Int64, OUTLIER: pl.Boolean}
+        )
     return (
         pl.concat(frames)
         .group_by(KEY)
-        .agg(pl.col(ROWS).sum(), pl.col(TOP).max())
+        .agg(pl.col(ROWS).sum(), pl.col(TOP).max(), pl.col(OUTLIER).any())
         .sort(KEY)
     )
 
@@ -257,8 +271,8 @@ def stacked_bins(
     Returns
     -------
     polars.DataFrame
-        `KEY`, its rows (`ROWS`) and the largest row index (`TOP`), of the
-        selected rows, sorted by key.
+        `KEY`, its rows (`ROWS`), the largest row index (`TOP`) and whether
+        one is an outlier (`OUTLIER`), of the selected rows, sorted by key.
     """
     points = []
     for rows, stacks, part in stack_groups(frame, x, y, coordinates):
@@ -269,7 +283,7 @@ def stacked_bins(
                 engine="streaming"
             )
         )
-        for placed in ranked(rows, stacks, part, index, x, y, [SERIES, SELECTED]):
+        for placed in ranked(rows, stacks, part, index, x, y, [SERIES, SELECTED, OUTLIER]):
             points.append(
                 _bin_rows(placed, grid, x, y, index, pl.col(DX), pl.col(DY))
             )

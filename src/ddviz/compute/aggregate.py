@@ -33,7 +33,14 @@ from ddviz.compute.refstats import group_stats
 from ddviz.compute.rowfilter import filter_columns, filter_conditions
 from ddviz.compute.selection import selection_columns, selection_filter
 from ddviz.compute.smooth import bin_query, fit_lines
-from ddviz.compute.stacked import ROWS, TOP, marker_boxes, stack_frame, stacked_bins
+from ddviz.compute.stacked import (
+    OUTLIER,
+    ROWS,
+    TOP,
+    marker_boxes,
+    stack_frame,
+    stacked_bins,
+)
 from ddviz.compute.stacks import pair_axes
 from ddviz.shared.axisscale import (
     values,
@@ -53,9 +60,6 @@ from ddviz.shared.scatter import (
 KEY = "__key"
 COUNT = "__n"
 INDEX = "__idx"
-# Whether a row is an outlier of its box plot, or any row of a pair whose
-# panels draw points.
-_OUTLIER = "__outlier"
 
 # Rows a pair's bins are aggregated from at a time (`_binned`). The peak of a
 # streaming group_by with many groups grows with its rows: binning x against
@@ -150,8 +154,9 @@ class Aggregation:
     bins : polars.DataFrame or None
         One row per non-empty bin, sorted by `KEY`: the key, the number of
         rows in the bin (`COUNT`), the representative row's index (`INDEX`,
-        the largest row index in the bin) and its hover columns. None when
-        only the selection was aggregated.
+        the largest row index in the bin), whether the bin holds an outlier
+        of a box plot over points (`OUTLIER`) and its hover columns. None
+        when only the selection was aggregated.
     selected : polars.DataFrame or None
         For a spec with a selection, the bins of the selected rows in every
         panel (`KEY` and `COUNT`), sorted by key.
@@ -798,9 +803,7 @@ def _pair(
             grid.n_series,
             jitter(INDEX, JITTER_X),
         )
-        groups = drawn.box_groups(x_col)
-        stats = _group_stats(boxes_of[x_col, y_col], groups)
-        outlier = is_outlier(y, drawn.group(x_col), fences(stats, groups.size))
+        outlier = _is_outlier(drawn, boxes_of, x_col, y_col)
     # Positions on the axes: the log10 of a value on a log axis; the
     # outliers above are of the values themselves.
     x = position(x, x_col in spec.log_x)
@@ -823,8 +826,10 @@ def _pair(
             )
             # The group, like the key, reads the drawn facet levels: only
             # the rows kept above have one.
-            .select(key.alias(KEY), pl.col(INDEX), outlier.alias(_OUTLIER))
-            .filter(pl.col(_OUTLIER))
+            # Whether a row is an outlier of its box plot, or any row of a
+            # pair whose panels draw points.
+            .select(key.alias(KEY), pl.col(INDEX), outlier.alias(OUTLIER))
+            .filter(pl.col(OUTLIER))
             .group_by(KEY)
             .agg(pl.len().alias(COUNT), pl.col(INDEX).max())
         )
@@ -840,12 +845,17 @@ def _pair(
 
 def _stacked(
     drawn: _Drawn,
+    boxes_of: dict[tuple[str, str], Boxes],
     xi: int,
     yj: int,
     extra: list[pl.Expr],
     extra_columns: list[str],
 ) -> pl.DataFrame:
-    """Return the bins of a pair with a categorical axis drawing points (`ddviz.compute.stacked`)."""
+    """Return the bins of a pair with a categorical axis drawing points (`ddviz.compute.stacked`).
+
+    Under box plots, `OUTLIER` marks the bins holding an outlier of its box;
+    the page draws them at the points' opacity, the rest faded.
+    """
     spec, grid, axes, levels = drawn.spec, drawn.grid, drawn.axes, drawn.found.levels
     x_ranges, y_ranges = drawn.found.x_ranges, drawn.found.y_ranges
     x_col, y_col = spec.x[xi], spec.y[yj]
@@ -873,12 +883,26 @@ def _stacked(
         drawn.index("symbol"),
         drawn.marker_box,
         extra,
+        _is_outlier(drawn, boxes_of, x_col, y_col)
+        if (x_col, y_col) in spec.box_pairs()
+        else None,
     )
     return stacked_bins(frame, x, y, grid, INDEX, coordinates).select(
         KEY,
         pl.col(ROWS).cast(pl.UInt32).alias(COUNT),
         pl.col(TOP).cast(pl.get_index_type()).alias(INDEX),
+        OUTLIER,
     )
+
+
+def _is_outlier(
+    drawn: _Drawn, boxes_of: dict[tuple[str, str], Boxes], x_col: str, y_col: str
+) -> pl.Expr:
+    """Return whether each row of a pair of box plots is an outlier of its box, of the values themselves."""
+    groups = drawn.box_groups(x_col)
+    stats = _group_stats(boxes_of[x_col, y_col], groups)
+    y = pl.col(y_col).cast(pl.Float64)
+    return is_outlier(y, drawn.group(x_col), fences(stats, groups.size))
 
 
 def _all_pairs(
@@ -899,11 +923,10 @@ def _all_pairs(
         for xi in range(drawn.axes.nx):
             x_col, y_col = spec.x[xi], spec.y[yj]
             if {x_col, y_col} & categorical and spec.draws_points(x_col, y_col):
-                found.append(_stacked(drawn, xi, yj, extra, extra_columns))
+                found.append(_stacked(drawn, boxes_of, xi, yj, extra, extra_columns))
             else:
-                found.append(
-                    _pair(drawn, boxes_of, n_rows, xi, yj, extra, extra_columns)
-                )
+                pair = _pair(drawn, boxes_of, n_rows, xi, yj, extra, extra_columns)
+                found.append(pair.with_columns(pl.lit(False).alias(OUTLIER)))
     return pl.concat(found).sort(KEY)
 
 

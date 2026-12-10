@@ -22,7 +22,9 @@ const SELECTION_DIM = 0.25;
 // returns per series an ImageBitmap whose tiles are the panels, or null.
 // The lines of a result's color levels (`source.line_images`) come as
 // `lines` of the array, each at its color level's first series, so that
-// they take the series' colors.
+// they take the series' colors; the masks of the outliers of its box plots
+// over points (`source.outlier_images`) as `outliers`, per series, as they
+// are.
 export async function loadImages(source, meta = source) {
   const response = await fetch(`/api/images/${source.task}`);
   if (!response.ok) throw new Error(`images of task ${source.task}: ${response.status}`);
@@ -36,10 +38,14 @@ export async function loadImages(source, meta = source) {
         s % shapes === 0 ? blob(source.line_images[s / shapes]) : null,
       )
     : null;
+  const outlierBlobs = source.outlier_images?.some((span) => span) ? source.outlier_images.map(blob) : null;
   for (;;) {
     const version = colorsNow();
     const bitmaps = await decode(blobs, meta);
     if (lineBlobs) bitmaps.lines = await decode(lineBlobs, meta);
+    if (outlierBlobs) {
+      bitmaps.outliers = await Promise.all(outlierBlobs.map((mask) => mask && createImageBitmap(mask)));
+    }
     if (version === colorsNow()) return bitmaps;
     closeImages(bitmaps);
   }
@@ -49,6 +55,7 @@ export async function loadImages(source, meta = source) {
 export function closeImages(bitmaps) {
   bitmaps?.forEach((bitmap) => bitmap?.close());
   bitmaps?.lines?.forEach((bitmap) => bitmap?.close());
+  bitmaps?.outliers?.forEach((bitmap) => bitmap?.close());
 }
 
 // The canvas sits between plotly's two SVG layers: above the panels' grid and
@@ -223,7 +230,11 @@ function paintLines(ctx, full, base, { meta, bitmaps, legend, composites }) {
 // are drawn again on top (`paintSelection`). The points under box plots, or
 // under bars in front of them (`barsInFront`), fade too by
 // `POINTS_UNDER_BOXES`, once in a panel under both, so that the boxes and the
-// bars stand out: their panels take a composite of their own.
+// bars stand out: their panels take a composite of their own. Under box
+// plots alone, the pixels of the outliers' markers (the masks
+// `bitmaps.outliers`, `loadImages`) keep the points' opacity, so that showing
+// the boxes leaves them as they are; under bars in front too, they fade with
+// the rest, as without the boxes.
 function paintPoints(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend, composites } = state;
   const dim = selection ? SELECTION_DIM : 1;
@@ -231,11 +242,23 @@ function paintPoints(ctx, full, base, state) {
   const order = legend.pointOrder(meta.grid.n_series).reverse();
   const points = composites.take("points", compositeKey(bitmaps, order, alpha));
   const front = barsInFront(state);
-  const fades = (panel) => underBoxes(panel) || (front && Boolean(panel.points && panel.hist));
-  const faded = meta.panels.some(fades)
-    ? composites.take("faded", compositeKey(bitmaps, order, (s) => alpha(s) * POINTS_UNDER_BOXES))
+  const underBars = (panel) => front && Boolean(panel.points && panel.hist);
+  const lifts = (panel) => underBoxes(panel) && !underBars(panel);
+  const fadedAlpha = (s) => alpha(s) * POINTS_UNDER_BOXES;
+  const faded = meta.panels.some(underBars)
+    ? composites.take("faded", compositeKey(bitmaps, order, fadedAlpha))
     : null;
-  drawTiles(ctx, full, base, meta, (panel) => (fades(panel) ? faded : points));
+  let lifted = null;
+  if (meta.panels.some(lifts)) {
+    const masks = bitmaps.outliers ?? [];
+    const parts = (s) =>
+      masks[s] ? [[fadedAlpha(s), masks[s], false], [alpha(s), masks[s], true]] : fadedAlpha(s);
+    lifted = composites.take("lifted", compositeKey(bitmaps, order, parts));
+  }
+  drawTiles(ctx, full, base, meta, (panel) => {
+    if (lifts(panel)) return lifted;
+    return underBars(panel) ? faded : points;
+  });
 }
 
 // Paints the selected rows over the boxes, at the legend's opacity: their

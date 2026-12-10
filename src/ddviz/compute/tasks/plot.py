@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from ddviz.compute.aggregate import COUNT, INDEX, KEY, Aggregation, aggregate
+from ddviz.compute.aggregate import COUNT, INDEX, KEY, OUTLIER, Aggregation, aggregate
 from ddviz.compute.codes import text_codes
 from ddviz.compute.hoverfit import fit_hover
 from ddviz.compute.progress import Emit
@@ -17,6 +17,7 @@ from ddviz.compute.tasks.images import (
     write_gradient,
     write_images,
     write_lines,
+    write_outliers,
 )
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import AxisGrid
@@ -137,6 +138,17 @@ def _write_points(
     return write_images(out, keys, agg.grid, agg.layout.ncol, colors, shapes, sizes)
 
 
+def _outlier_images(
+    spec: ScatterSpec, agg: Aggregation, out: Path, keys: np.ndarray
+) -> list:
+    """Append the masks of the outliers of the box plots over points to the images file (`write_outliers`); return where each lies, or none without them."""
+    if len(keys) == 0:
+        return []
+    shapes = spec.marker_shapes(agg.levels["symbol"])
+    sizes = spec.marker_sizes(agg.levels["symbol"])
+    return write_outliers(out, keys, agg.grid, agg.layout.ncol, shapes, sizes)
+
+
 def _line_images(
     spec: ScatterSpec, agg: Aggregation, out: Path, colors: list[str]
 ) -> list:
@@ -198,6 +210,9 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         colors,
     )
     line_images = _line_images(spec, agg, out, colors)
+    outlier_images = _outlier_images(
+        spec, agg, out, keys[shown & bins[OUTLIER].to_numpy()]
+    )
 
     emit({"type": "progress", "stage": "write"})
     hover = list(dict.fromkeys(spec.hover))
@@ -241,6 +256,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         columns=columns,
         images=images,
         line_images=line_images,
+        outlier_images=outlier_images,
         rows=_drawn_rows(spec, bins, agg.hists),
         hover_files=kept is not None,
         hover_dropped=[c for c in hover if kept is None or c not in kept],
