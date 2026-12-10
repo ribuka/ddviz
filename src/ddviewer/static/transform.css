@@ -55,6 +55,7 @@
 }
 
 .viewer-transform-dialog {
+  /* The default width; a dialog's own class may set another. */
   width: min(640px, calc(100vw - 32px));
   font: inherit;
 }
@@ -181,6 +182,11 @@
   align-items: flex-start;
 }
 
+/* Its fields need less than the 640px of the other dialogs; its two values stay side by side. */
+.viewer-duplicate-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+
 .viewer-duplicate-dialog [data-action="add"] {
   margin-bottom: 10px;
   font: inherit;
@@ -191,8 +197,16 @@
   gap: 12px;
 }
 
+/* The two values share the width: each name on one line, its field shrinking
+   below its default width (20 characters) so that they fit 440px with any font. */
 .viewer-duplicate-labels label {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.viewer-duplicate-labels input[type="text"] {
+  min-width: 0;
 }
 
 .viewer-column-field {
