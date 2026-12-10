@@ -11,6 +11,22 @@ How to run, write, and debug the browser tests in `tests/e2e`, and the traps the
 - To debug a failure, add `--tracing retain-on-failure --headed` and open the trace with `uv run -m playwright show-trace test-results/<test>/trace.zip`.
 - CI runs the E2E job on ubuntu-latest and uploads `test-results/` as an artifact when it fails.
 
+## Rewrite the recorded durations of the shards
+
+CI's 6 E2E jobs deal the tests by the seconds in `tests/e2e/durations.json` (`docs/spec.md`, "E2E テスト"). A test missing from the file counts as the median, so a PR that adds E2E tests need not rewrite it.
+
+- When the E2E jobs' pytest times drift apart (the longest shard well above the others), rewrite the file from a local run of the whole suite on a clean `main`-based branch:
+
+```bash
+# Run every E2E test with every duration (over 20 minutes)
+uv run -m pytest -m e2e --durations=0 --durations-min=0 -q > tmp/<task-name>/e2e-durations.txt
+# Write tests/e2e/durations.json from that output
+uv run scripts/e2e_durations.py tmp/<task-name>/e2e-durations.txt
+```
+
+- Local and CI speeds differ, but the deal uses only the ratios: local values are fine.
+- Commit the file with the change, and compare the E2E jobs' pytest times on the PR's CI with `main`'s.
+
 ## Wait for the layout to settle before the next drag
 
 - After a drop, wait until what it starts has finished (drawing, a filter card's summary) before the next drag: `place` waits with `wait_idle`, and `drop_on_filters` waits for the card and its summary.
