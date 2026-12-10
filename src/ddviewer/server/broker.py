@@ -2,7 +2,7 @@
 
 Three pools of children (`ddcommon.workers.runner.WorkerPool`):
 ``"table"`` (the table's columns and its reads), ``"stats"`` (a column's
-summary) and ``"transform"`` (making a transform and checking the types of
+summary, and the page's check of an expression filter of the rows) and ``"transform"`` (making a transform and checking the types of
 an expression). The page sends a read and a summary at the same time, and
 submitting a task to a pool kills the task running in it, so a summary
 never kills a read (as ddviz's #544), and neither kills a transform. A newer

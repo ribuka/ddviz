@@ -1,8 +1,9 @@
 /*
  * The dialogs of the transforms (expression_dialog.js, duplicate_dialog.js
  * and join_dialog.js with their column fields column_field.js,
- * save_dialog.js), which the title bar's `…` menu opens, and the message
- * shown once above the table (transform_notice.js).
+ * save_dialog.js), which the title bar's `…` menu opens, the expression
+ * filtering the rows (row_filter.js) and the message shown once above the
+ * table (transform_notice.js).
  */
 .viewer-transform-dialog {
   /* The default width; a dialog's own class may set another. */
@@ -272,4 +273,34 @@
   background: none;
   border: 0;
   cursor: pointer;
+}
+
+/* The expression filtering the rows, above the message shown once
+   (row_filter.js): its text, cut with an ellipsis on one line, and Edit
+   and Clear. */
+.viewer-row-filter {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--viewer-accent-soft);
+  border-bottom: 1px solid var(--viewer-border);
+}
+
+.viewer-row-filter[hidden] {
+  display: none;
+}
+
+.viewer-row-filter-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-row-filter button {
+  flex: none;
+  font: inherit;
 }

@@ -118,11 +118,11 @@ def test_stats_count_the_column(serve: Callable, table_file: Path) -> None:
     ],
 )
 def test_a_body_that_is_not_the_request_is_400(serve: Callable, table_file: Path, url: str, body: bytes, detail: str) -> None:
-    """The package's check names what is wrong, in ``detail``."""
+    """The package's check names what is wrong, in ``error`` (what the page's table reads)."""
     with serve(table_file) as client:
         response = client.post(url, content=body)
     assert response.status_code == 400
-    assert detail in response.json()["detail"]
+    assert detail in response.json()["error"]
 
 
 @pytest.mark.parametrize(
@@ -137,7 +137,7 @@ def test_a_request_that_does_not_fit_the_table_is_400(serve: Callable, table_fil
     with serve(table_file) as client:
         response = client.post(url, json=body)
     assert response.status_code == 400
-    assert detail in response.json()["detail"]
+    assert detail in response.json()["error"]
 
 
 def test_a_file_that_cannot_be_read_is_500(serve: Callable, tmp_path: Path) -> None:

@@ -23,7 +23,7 @@ OTHER_CHOICE = (
     'choose "Open with", pick ddviewer and check "Always".'
 )
 # The table page's items in a browser and in the window (`—` a separator).
-BROWSER_ITEMS = ["Add column by expression…", "Flag duplicates…", "Join…", "—", "Save as…"]
+BROWSER_ITEMS = ["Add column by expression…", "Flag duplicates…", "Join…", "Filter rows by expression…", "—", "Save as…"]
 WINDOW_ITEMS = [
     "Open file…",
     "Open folder…",

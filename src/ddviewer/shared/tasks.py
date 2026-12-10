@@ -2,7 +2,8 @@
 
 A task of the table (`TableTask`) answers one request of the large table
 (`awesome_datatable_large`): its columns (``info``), a range of cells
-(``read``) or a column's summary (``stats``). A task of a column by
+(``read``) or a column's summary (``stats``), or checks an expression
+filter of the rows (``filter-check``, Issue #579). A task of a column by
 expression, or of a replacement of a column (Issue #578), checks its types
 (`ExpressionCheckTask`) or writes its values (`ExpressionWriteTask`); that of a flag of duplicates writes its values
 (`DuplicateWriteTask`); those of a join read the joined table
@@ -25,8 +26,8 @@ from typing import Literal
 
 from ddviewer.shared.transforms import Transform
 
-Op = Literal["info", "read", "stats"]
-OPS: tuple[Op, ...] = ("info", "read", "stats")
+Op = Literal["info", "read", "stats", "filter-check"]
+OPS: tuple[Op, ...] = ("info", "read", "stats", "filter-check")
 #: The ``op`` of the tasks of a column by expression.
 EXPRESSION_CHECK = "expression-check"
 EXPRESSION_WRITE = "expression-write"
@@ -45,7 +46,7 @@ class TableTask:
 
     Parameters
     ----------
-    op : {"info", "read", "stats"}
+    op : {"info", "read", "stats", "filter-check"}
         What to answer.
     files : tuple of str
         Absolute paths of the dataset's Parquet files, read as one table in
@@ -54,7 +55,8 @@ class TableTask:
         The process's folder for the reader's caches of sorts and filters.
     request : dict
         The request as the page sent it (``ReadRequest`` or
-        ``ColumnStatsRequest`` as JSON); empty for ``info``.
+        ``ColumnStatsRequest`` as JSON, or ``{"expr"}`` for
+        ``filter-check``); empty for ``info``.
     transforms : tuple of Transform
         The transforms whose columns the table has after the files'
         (`ddviewer.shared.transforms`), in the order made; empty for the
