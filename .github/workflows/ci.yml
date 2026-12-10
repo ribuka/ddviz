@@ -61,7 +61,7 @@ jobs:
         # nproc shows the vCPUs the -n 4 assumes (4 on standard runners of public repositories).
         run: |
           nproc
-          uv run -m pytest -n 4 --durations=20
+          uv run -m pytest -n 4 --dist worksteal --durations=20
 
   # The JS unit tests need Chrome but not the app; they run beside the E2E jobs.
   js:

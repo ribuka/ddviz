@@ -869,7 +869,16 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 - 理由：リリースのワークフロー（`.github/workflows/release.yml`）と版を上げる手順は `VERSION` だけを書き換える。`pyproject.toml` にも版を書くと、2 つがずれる。
 - main で `VERSION` が変わると、リリースのワークフローがタグ `v<版>` を付け、exe を添付してから GitHub のリリースを公開する（「リリースの exe」）。
 - リモートは GitHub の private のリポジトリ `ribuka/ddviz`（2026-10-30 作成）。main への push とプルリクエストで CI（`.github/workflows/ci.yml`）が動く。
-- CI の Test のジョブは `uv run -m pytest -n 4 --durations=20` を動かす（2026-12-10。PR #592。それまでは `-n 2`、2026-11-30。PR #395）。pytest-xdist の 4 並列で、どのテストが遅いかを見るため、遅い順に 20 件の所要時間を出す。ランナーの vCPU 数を確かめるため、同じステップで先に `nproc` を出す。
+- CI の Test のジョブは `uv run -m pytest -n 4 --dist worksteal --durations=20` を動かす（2026-12-10。PR #592。それまでは `-n 2`、2026-11-30。PR #395。`--dist worksteal` は 2026-12-10、Issue #596）。pytest-xdist の 4 並列で、どのテストが遅いかを見るため、遅い順に 20 件の所要時間を出す。ランナーの vCPU 数を確かめるため、同じステップで先に `nproc` を出す。
+  - 配り方を `--dist worksteal`（pytest-xdist 3.2 から）にした理由：既定の `--dist load` はテストを先に塊で各 worker に配るので、長いテストが残った worker だけが終盤に動き、ほかが手待ちになる。`worksteal` は手の空いた worker がほかの worker の残りのテストを取りにいく。手元の検証コマンド（`-n 2`）と `pyproject.toml` の `addopts` には足さない（CI の手待ちを減らすのが目的で、手元の `-n 2` は別に計測して決めた値のため）。
+  - 計測（2026-12-10、Issue #596）：main f99bdf2（#594 の PR #602 と #595 の PR #605 を含む）の run 48487059159 と、PR #606（head 623a272）の run 48487264301 を、それぞれ push の 1 回と `gh run rerun` の 2 回で 3 回ずつ動かした。件数はどれも 3292 件が通り 23 件スキップ。
+
+    | | pytest の時間 | 中央値 | Test のジョブ | 中央値 |
+    |---|---|---|---|---|
+    | main（`--dist load`） | 728.40・559.40・700.02 秒 | 700.02 秒 | 739・572・712 秒 | 712 秒 |
+    | PR（`--dist worksteal`） | 560.15・673.83・499.79 秒 | 560.15 秒（main の 80%） | 573・686・520 秒 | 573 秒 |
+
+    中央値が短くなったので採った。どちらも回によって 170 秒ほどばらつき、3 回ずつの比べ方にとどまる。main は f99bdf2 を含む run が 1 回しか無かったので、同じ run を 2 回動かし直して 3 回にした（それより前の main は #594・#595 を含まない）。
   - 4 並列にした理由：リポジトリが公開になり、`ubuntu-latest` は 4 vCPU になった（PR #592 の run 48403513377 で `nproc` は 4）。`-n 2` は private で 2 vCPU だったときに決めた値で、CPU を半分しか使っていなかった。Test は CI 全体を決めるジョブで（2026-11-29〜12-09 の直近 20 ランのうち 19 回で最後に終わり、ジョブの中央値 656 秒、うち pytest のステップ 644 秒）、次に長い `E2E (5/6)` の中央値は 468 秒だった。手元（Windows 11、`-n 2`、main 490dbe3）の 3243 件の所要時間の合計は 1829 秒で、`tests/server` の 5 ファイル（`test_join.py` 31%、`test_app.py` 16%、`test_selection_flags.py` 13%、`test_flags.py` 11%、`test_duplicate_flags.py` 7%）で 78% を占める。
   - 計測（2026-12-10、PR #592 の run 48403513377、1 回）：Test のジョブは 465 秒（pytest は 3220 件が通り 23 件スキップ、447.67 秒）。変更前の main は直近 4 回の pytest が 479〜714 秒（直前の run 48399029818 は 714 秒）。CI 全体は 488 秒で、最後に終わったのは `E2E (5/6)`（488 秒）。Test のジョブは回によって 250 秒ほどばらつく（直近 20 回の最小 454 秒、最大 706 秒）ので、1 回の比べ方にとどまる。
   - この run では `tests/server/test_table_routes.py::test_a_read_whose_selection_ends_meanwhile_answers_cancelled` で `PytestUnraisableExceptionWarning`（後片付けで `BrokenPipeError`）が 1 件出た。テストは通り、直近 4 回の main には出ていない。
