@@ -91,3 +91,12 @@ def test_a_filter_reading_a_column_removed_is_dropped_with_its_message(viewer_pa
     _expect_rows(page, ROWS)
     expect(page.locator("#row-filter")).to_be_hidden()
     expect(page.locator("#notice")).to_contain_text("The expression filter was cleared: Column not found: twice")
+
+
+def test_a_filter_that_fails_on_the_values_is_dropped_with_its_message(viewer_page: Page) -> None:
+    """A strict cast of text passes the dialog's check (it reads no row) but fails on the rows: the table keeps every row, the line stays hidden, and the message tells why."""
+    page = viewer_page
+    _filter(page, 'pl.col("s").cast(pl.Int64) > 0')
+    expect(page.locator("#notice")).to_contain_text("The expression filter was cleared: The expression filter cannot be used: ")
+    expect(page.locator("#row-filter")).to_be_hidden()
+    _expect_rows(page, ROWS)

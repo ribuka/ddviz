@@ -158,6 +158,22 @@ def test_a_refused_expression_is_400_on_a_read_and_a_summary_and_not_ok_in_the_c
     assert check["message"].startswith(message)
 
 
+def test_an_expression_that_fails_on_the_values_passes_the_check_but_is_400_on_a_read(table: tuple[str, ...], tmp_path: Path) -> None:
+    """A strict cast of text that is no number gives true or false over no row, so the check passes; filtering the rows fails, and the read refuses it with polars' message (400, so that the page's table drops the filter), not as a failed child (500). The table is read again without it."""
+    text = 'pl.col("b").cast(pl.Int64) > 0'
+
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
+        check = client.post("/api/table/filter/check", json={"expr": text}).json()
+        return check, _read(client, text), _read(client, None)
+
+    check, (status, answer), unfiltered = run_served(table, tmp_path / "cache", test)
+    assert check == {"ok": True}
+    assert status == 400
+    assert answer["error"].startswith("The expression filter cannot be used: ")
+    assert "conversion" in answer["error"]
+    assert unfiltered["total_rows"] == 9
+
+
 def test_the_check_tells_where_a_column_not_found_is_in_the_text_as_written(table: tuple[str, ...], tmp_path: Path) -> None:
     """The place is that of its ``pl.col(...)`` in the text with its leading lines, which the table drops."""
 

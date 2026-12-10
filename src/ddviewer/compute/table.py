@@ -28,6 +28,8 @@ page's dialog checks the expression with the same reader (``filter-check``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import polars as pl
 from awesome_datatable_large import ColumnStatsRequest, ReadRequest, View, ViewFilters
 from awesome_datatable_large.reader import LargeTableReader
@@ -211,8 +213,8 @@ def answer(data: dict) -> dict:
         ``{"error": <message>}`` for a request that does not fit the table: a
         view of an unknown column, a sort or filter the column's kind does
         not take, a bound that cannot be read, an expression filter refused
-        (`RowFilter`, or a result that is not true or false), a column past
-        the last.
+        (`RowFilter`, a result that is not true or false, or, for a read,
+        an expression that fails on the values), a column past the last.
 
     Raises
     ------
@@ -236,7 +238,7 @@ def answer(data: dict) -> dict:
             reader.expression_filter(request.view)
         except ValueError as error:
             return {"error": str(error)}
-        return {"response": reader.read(request).to_json()}
+        return _filtered(request.view, lambda: reader.read(request).to_json())
     asked = ColumnStatsRequest.from_json(task.request)
     total = reader.info().total_columns
     try:
@@ -246,4 +248,25 @@ def answer(data: dict) -> dict:
         reader.expression_filter(asked.view)
     except ValueError as error:
         return {"error": str(error)}
+    # A summary does not filter by the expression (the component's rule):
+    # only its check above can refuse it.
     return {"response": reader.column_stats(asked).to_json()}
+
+
+def _filtered(view: View, answer: Callable[[], dict]) -> dict:
+    """Return ``{"response": answer()}`` of a read; with an expression filter, a polars error refuses it as the filter's.
+
+    The check of the expression (`LargeTableReader.expression_filter`)
+    evaluates it over no row, so an expression that fails on the values (a
+    strict ``cast`` of a text that is no number) is only found while the
+    rows are filtered. Refused (400), the page's table drops the filter as
+    when the check refuses it, so that what the page tells is what it shows.
+    """
+    try:
+        return {"response": answer()}
+    except pl.exceptions.PolarsError as error:
+        if view.filters.expression is None:
+            raise
+        lines = str(error).strip().splitlines()
+        message = lines[0] if lines else type(error).__name__
+        return {"error": f"The expression filter cannot be used: {message}"}

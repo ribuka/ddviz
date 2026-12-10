@@ -195,6 +195,9 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 理由：Issue の受け入れ条件の「polars で同じ式で絞った行と同じ」。式の列が NaN を null にするのは ddviz の式のフラグと同じ値を作るためで、行を選ぶだけのフィルタは polars の `filter` と同じ行を出すほうが、ユーザーが polars で確かめた結果と合う。
 - 子：表の読み手（`LargeTableReader`）に `compile_expression` として `ddviewer.compute.table.RowFilter` を渡す（`ddcommon.compute.largetable.reader_without_copy` の引数。UI のプロセスは polars を import しない）。`RowFilter` は、構文と許可リスト（`check_expression`）→ 読む列が表にあるか（無ければ `Column not found: <列>`、位置はその `pl.col(...)`）→ polars の式を組む（`ddcommon.compute.flagexpr.flag_expression`。型を揃えない。組めなければ `The expression filter cannot be used: <polars の文の最初の行>`）。その後、部品が表のスキーマの空の表に式を当てて、当てられなければ `The expression filter cannot be used: <polars の文の最初の行>`、Boolean でなければ `The expression filter must give true or false (it gives <型>).`（部品の文）。
   - 読み出しと集計：子は `read`・`stats` の前に部品の `expression_filter` で式を確かめ、断れば表に合わない要求と同じ 400 `{"error": <文>}` を返す（上の「表の読み出し」）。部品の `read` は断る式で `ValueError` を投げ、そのままでは子の失敗の 500 になり、ページの部品は 400 でしか式を外さないため。
+  - 値で失敗する式（文字列の列の数でない値の strict な `cast` など）は、空の表に当てる検査を通り、行を絞るときに初めて失敗する。式のフィルタのある読み出しで polars が失敗したら、子は 400 `{"error": "The expression filter cannot be used: <polars の文の最初の行>"}` を返す（PR #620 のレビュー）。ページの部品は式を外して前の状態に戻り、ページは帯を消して文を出す（下の「表の作り直し」と同じ）。
+    - 理由：500 だと部品は前の状態に戻るが `onError` を呼ばず、帯が新しい式を出したまま、表は前の行を出すことになる。
+    - 集計は式のフィルタで絞らない（部品の取り決め）ので、値で失敗することは無い。
 - 検査の経路：`POST /api/table/filter/check`（本文 `{"expr"}`）→ 200 `{"ok": true}` か `{"ok": false, "message", "start", "end"}`（式の列の検査と同じ形）。本文が `{"expr": <文字列>}` でなければ 400 `{"error"}`。段は、書いたままの文の `RowFilter`（位置は書いたままの文の位置。空と空白だけは `check_expression` の文）→ 部品の `expression_filter`（結果の型）。
   - 式の列の検査（`POST /api/transforms/expression/check`）は使わない：`Name` が要る、加工の読める列しか読めない（足した式の列と重複のフラグを読めない）、加工を作っている間は 409 になる。
   - プールは `stats`。待機プロセスは増やさない。
@@ -208,7 +211,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 - 表の作り直し：加工を足す・外すと表を作り直す（並べ替えと列ごとのフィルタは初期に戻る。上の「加工」の「画面」）。式のフィルタは、作り直した表にすぐかけ直す。
   - かけ直しが断られたら（式が読む足した列を外したなど）、部品が式を外して前の状態に戻り、ページは帯を消して、表の上の案内の帯に `The expression filter was cleared: <部品に渡った文>` を出す（例：`Column not found: twice`）。`Apply` が断られたときも同じ。
 - 保存：`Save as…` は今のまま全行を書く（式のフィルタは反映しない。列ごとのフィルタと同じく、部品に今の view を外から読む API が無い）。
-- 確かめ：`tests/ddviewer/server/test_viewer_row_filter_api.py`（`(pl.col("a") > 1) | (pl.col("b") == "x")`、`pl.col("a") > pl.col("c")`、文字列の式、行の残らない式、式の列と重複のフラグを読む式で、表の読み出しの行番号と値を `pl.scan_parquet(...).filter(...)` と比べる。NaN と null を含み、行グループをまたぐ。列ごとのフィルタとの AND と並べ替え、断る式の 400 と検査の文、読む列を外した後の 400、加工を作っている間の検査）、`tests/js/test_viewer_transforms.py`（ダイアログと帯）、`tests/e2e/test_viewer_row_filter.py`（`…` メニューから式をかけて行数が変わり帯が出る。式の列を足してもかかったまま。`Clear` で戻る。式が読む足した列を外すと式が外れ、文が出る）、`tests/e2e/test_viewer_menu.py`（メニューの項目）。
+- 確かめ：`tests/ddviewer/server/test_viewer_row_filter_api.py`（`(pl.col("a") > 1) | (pl.col("b") == "x")`、`pl.col("a") > pl.col("c")`、文字列の式、行の残らない式、式の列と重複のフラグを読む式で、表の読み出しの行番号と値を `pl.scan_parquet(...).filter(...)` と比べる。NaN と null を含み、行グループをまたぐ。列ごとのフィルタとの AND と並べ替え、断る式の 400 と検査の文、値で失敗する式（検査は通り、読み出しは 400）、読む列を外した後の 400、加工を作っている間の検査）、`tests/js/test_viewer_transforms.py`（ダイアログと帯）、`tests/e2e/test_viewer_row_filter.py`（`…` メニューから式をかけて行数が変わり帯が出る。式の列を足してもかかったまま。`Clear` で戻る。式が読む足した列を外すと式が外れ、文が出る。値で失敗する式も外れ、文が出る）、`tests/e2e/test_viewer_menu.py`（メニューの項目）。
 
 ## パッケージの中の置き場所（2026-12-07 決定。Issue #551。5-2）
 
