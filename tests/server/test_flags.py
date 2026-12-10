@@ -278,10 +278,8 @@ def _check_uses(client: TestClient, expected: pl.DataFrame) -> None:
     assert [level for level, _ in found["levels"]] == ["< 10", ">= 10"]
 
 
-def test_a_flag_is_used_as_any_column_and_its_parts_come_back(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
-) -> None:
-    """The flag plots on Color, filters, shows in the table and is saved; its count is the cut column's until converted, then its own; its parts removed are written again."""
+def test_a_flag_is_used_as_any_column(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """The flag plots on Color, filters, shows in the table and is saved; its count is the cut column's until converted, then its own."""
     expected = _read(data)
     with serve([data]) as client:
         assert _create(client, "t", "ge", 10) == FLAG
@@ -290,6 +288,16 @@ def test_a_flag_is_used_as_any_column_and_its_parts_come_back(
         assert listed[FLAG]["nonnull"] == listed["t"]["nonnull"]
         _check_uses(client, expected)
         assert _listed(client)[FLAG]["nonnull"] == 5
+
+
+def test_the_parts_of_a_flag_come_back_and_it_is_saved_in_the_drawing_settings(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The parts of the flag written when it is first used, removed, are written again for every use; its kind is categorical and the file of the drawing settings holds its definition."""
+    expected = _read(data)
+    with serve([data]) as client:
+        assert _create(client, "t", "ge", 10) == FLAG
+        plot_body(client, {**XY, "color": FLAG})
         for part in (tmp_path / "cache").rglob("c*.parquet"):
             part.unlink()
         _check_uses(client, expected)
@@ -623,20 +631,30 @@ TYPED = [
 TYPE_KEYS = ("dtype", "numeric", "temporal", "joined", "flag")
 
 
+@pytest.mark.parametrize(("expr", "column"), TYPED, ids=[str(i) for i in range(len(TYPED))])
 def test_a_flag_by_expression_is_listed_of_the_type_it_keeps(
-    serve: Callable[..., AbstractContextManager[TestClient]], typed: Path
+    serve: Callable[..., AbstractContextManager[TestClient]], typed: Path, expr: str, column: str | None
 ) -> None:
     """A flag of a number or temporal result is listed as a column of the input of its type, a flag still; any other as a string (Issue #534)."""
     with serve([typed]) as client:
-        for i, (expr, _) in enumerate(TYPED):
-            response = client.post("/api/flags/expression", json={"expr": expr, "name": f"f{i}"})
-            assert response.status_code == 200, response.text
+        response = client.post("/api/flags/expression", json={"expr": expr, "name": "f"})
+        assert response.status_code == 200, response.text
         listed = _listed(client)
         string = {"dtype": "String", "numeric": False, "temporal": None, "joined": False, "flag": True}
-        for i, (expr, column) in enumerate(TYPED):
-            found = {k: listed[f"f{i}"][k] for k in TYPE_KEYS}
-            expected = string if column is None else {**{k: listed[column][k] for k in TYPE_KEYS}, "flag": True}
-            assert found == expected, expr
+        found = {k: listed["f"][k] for k in TYPE_KEYS}
+        expected = string if column is None else {**{k: listed[column][k] for k in TYPE_KEYS}, "flag": True}
+        assert found == expected
+
+
+def test_a_flag_by_expression_of_integers_or_datetimes_is_listed_so(
+    serve: Callable[..., AbstractContextManager[TestClient]], typed: Path
+) -> None:
+    """A flag of integers is listed as Int64 numbers, one of datetimes as datetimes (Issue #534)."""
+    with serve([typed]) as client:
+        for i in (0, 4):
+            response = client.post("/api/flags/expression", json={"expr": TYPED[i][0], "name": f"f{i}"})
+            assert response.status_code == 200, response.text
+        listed = _listed(client)
         assert {k: listed["f0"][k] for k in TYPE_KEYS[:3]} == {"dtype": "Int64", "numeric": True, "temporal": None}
         assert listed["f4"]["temporal"] == "datetime"
 

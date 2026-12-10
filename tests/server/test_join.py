@@ -159,13 +159,16 @@ def _texts(values: list) -> list[str | None]:
 
 
 def _check_saved(saved: dict[str, pl.DataFrame], expected: pl.DataFrame, added: list[str]) -> None:
-    """Check the saved Parquet and CSV files against the expected rows."""
-    parquet, csv = saved["parquet"], saved["csv"]
-    assert parquet["index"].to_list() == list(range(expected.height))
-    for column in added:
-        assert parquet[column].to_list() == expected[column].to_list(), column
-        texts = [None if v is None else str(v) for v in expected[column].to_list()]
-        assert csv[column].to_list() == texts, column
+    """Check the saved Parquet or CSV file, whichever `saved` holds, against the expected rows."""
+    if "parquet" in saved:
+        parquet = saved["parquet"]
+        assert parquet["index"].to_list() == list(range(expected.height))
+        for column in added:
+            assert parquet[column].to_list() == expected[column].to_list(), column
+    if "csv" in saved:
+        for column in added:
+            texts = [None if v is None else str(v) for v in expected[column].to_list()]
+            assert saved["csv"][column].to_list() == texts, column
 
 
 KEYS_ONE = [{"left": "lot", "right": "lot"}]
@@ -186,10 +189,8 @@ def test_a_join_by_keys_adds_the_matching_rows(
 ) -> None:
     """Each row takes the joined table's row of the same keys; the others and null keys get nulls.
 
-    The rows, their order and their numbers stay. With one key, the table
-    and the saved files hold the same values before and after the columns
-    are converted, and the joined columns plot, filter and summarize as any
-    column: the number of keys does not change those.
+    The rows, their order and their numbers stay. The tests below check,
+    with one key, what the number of keys does not change.
     """
     expected = _expected(left, right, [k["left"] for k in keys])
     with serve([left]) as client:
@@ -237,29 +238,63 @@ def test_a_join_by_keys_adds_the_matching_rows(
         assert values["x"] == shown(expected["x"].to_list())
         for column in added:
             assert values[column] == shown(expected[column].to_list()), column
-        # The rest does not depend on the number of keys.
-        if len(keys) > 1:
-            return
-        unconverted = {f: _save(client, task, f) for f in ("parquet", "csv")}
-        _check_saved(unconverted, expected, added)
 
-        # The filter pane converts each column; the table then reads the parts.
-        for column in added:
-            summary = client.get("/api/summary", params={"column": column})
-            assert summary.status_code == 200, summary.text
+
+def _join_and_read(client: TestClient, right: Path) -> tuple[int, dict]:
+    """Join `right` by ``lot``, draw x and y and read the table, which converts the columns added; return the drawn task and the table's values."""
+    _join(client, right, "key", KEYS_ONE)
+    task = plot_body(client, XY)["meta"]["task"]
+    return task, table_values(selected_table(client, task))
+
+
+def _summarize(client: TestClient, added: list[str]) -> None:
+    """Summarize each column added, as the filter pane does."""
+    for column in added:
+        summary = client.get("/api/summary", params={"column": column})
+        assert summary.status_code == 200, summary.text
+
+
+def test_the_table_of_a_join_by_keys_holds_the_same_values_after_the_filter_pane(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """After the filter pane summarizes the columns added, the table holds the same values, and the levels are those of the joined table."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        _, values = _join_and_read(client, right)
+        _summarize(client, ADDED_ONE)
         levels = client.get("/api/filter-levels", params={"column": "vendor"}).json()
         assert {v for v, _ in levels["levels"]} == set(expected["vendor"].drop_nulls())
-        task = plot_body(client, XY)["meta"]["task"]
-        assert table_values(selected_table(client, task)) == values
-        converted = {f: _save(client, task, f) for f in ("parquet", "csv")}
-        _check_saved(converted, expected, added)
-        for f in ("parquet", "csv"):
-            assert converted[f].equals(unconverted[f])
+        assert table_values(selected_table(client, plot_body(client, XY)["meta"]["task"])) == values
 
-        # The joined columns on X, Color and a filter.
+
+@pytest.mark.parametrize("file_format", ["parquet", "csv"])
+def test_the_files_saved_of_a_join_by_keys_are_the_same_after_the_filter_pane(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path, file_format: str
+) -> None:
+    """The Parquet and CSV files saved hold the joined rows, and the same after the filter pane summarizes the columns added."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        task, _ = _join_and_read(client, right)
+        before = _save(client, task, file_format)
+        _check_saved({file_format: before}, expected, ADDED_ONE)
+        _summarize(client, ADDED_ONE)
+        task = plot_body(client, XY)["meta"]["task"]
+        after = _save(client, task, file_format)
+        _check_saved({file_format: after}, expected, ADDED_ONE)
+        assert after.equals(before)
+
+
+def test_the_columns_of_a_join_by_keys_plot_and_filter_as_any_column(
+    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
+) -> None:
+    """The joined columns on X, Color and a filter draw the rows matched."""
+    expected = _expected(left, right, ["lot"])
+    with serve([left]) as client:
+        _join_and_read(client, right)
+        _summarize(client, ADDED_ONE)
         both = [{"column": "_joined", "levels": ["both"]}]
         meta = plot_body(client, {"x": ["score"], "y": ["y"], "color": "vendor"}, filters=both)["meta"]
-        assert meta["rows"] == matched
+        assert meta["rows"] == (expected["_joined"] == "both").sum()
 
 
 def test_keys_of_types_with_a_common_type_match(
