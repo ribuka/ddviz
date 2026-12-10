@@ -24,6 +24,7 @@ import uvicorn
 import webview
 from webview.dom import DOMEventHandler
 
+from ddcommon.desktop.jsapi import after_this_thread
 from ddcommon.desktop.offline import OfflineGuard
 from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
@@ -358,23 +359,6 @@ class DrawFiles(Protocol):
         """Write the file's content at `target` with the input's paths from there; raise `OSError`."""
 
 
-def _after_this_thread(action: Callable[[], None], name: str) -> None:
-    """Run `action` in a thread of its own, named `name`, once the calling thread has ended.
-
-    pywebview runs a call from a page's JS API in a thread of its own and,
-    after the call returns, hands its result to the page in that thread.
-    What leaves the page waits for that thread, so the page that called is
-    still there to receive the result.
-    """
-    caller = threading.current_thread()
-
-    def run() -> None:
-        caller.join()
-        action()
-
-    threading.Thread(target=run, name=name, daemon=True).start()
-
-
 class _App:
     """Runs the UI server in a thread and points the window at it.
 
@@ -449,7 +433,7 @@ class _App:
         """Run a call from the chooser's JS API: an input it opens loads its page once this thread has ended.
 
         pywebview hands the call's result to the chooser in this thread
-        after the call returns (`_after_this_thread`); the input's page
+        after the call returns (`after_this_thread`); the input's page
         loaded before that would get the result in place of the chooser,
         which logs a `JavascriptException` (Issue #589).
         """
@@ -812,7 +796,7 @@ class _App:
     def _show(self, url: str) -> None:
         """Load the input's page at `url`; in a call from the chooser's JS API, once its thread has ended (`answering`)."""
         if getattr(self._answering, "active", False):
-            _after_this_thread(lambda: self._window.load_url(url), "show")
+            after_this_thread(lambda: self._window.load_url(url), "show")
         else:
             self._window.load_url(url)
 
@@ -999,7 +983,7 @@ class _Api:
         only after that thread has ended, while the graph's page is still
         there to receive it.
         """
-        _after_this_thread(self.app.new, "new")
+        after_this_thread(self.app.new, "new")
 
     def quit(self) -> None:
         """Close the window (`_App.quit`)."""
