@@ -15,7 +15,8 @@ import logging
 import secrets
 import socket
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
 
@@ -347,6 +348,23 @@ class DrawFiles(Protocol):
         """Write the file's content at `target` with the input's paths from there; raise `OSError`."""
 
 
+def _after_this_thread(action: Callable[[], None], name: str) -> None:
+    """Run `action` in a thread of its own, named `name`, once the calling thread has ended.
+
+    pywebview runs a call from a page's JS API in a thread of its own and,
+    after the call returns, hands its result to the page in that thread.
+    What leaves the page waits for that thread, so the page that called is
+    still there to receive the result.
+    """
+    caller = threading.current_thread()
+
+    def run() -> None:
+        caller.join()
+        action()
+
+    threading.Thread(target=run, name=name, daemon=True).start()
+
+
 class _App:
     """Runs the UI server in a thread and points the window at it.
 
@@ -382,6 +400,9 @@ class _App:
         self._choosing = threading.Lock()
         # One `New` at a time.
         self._renewing = threading.Lock()
+        # Set in the thread of a call from the chooser's JS API (`answering`):
+        # the input's page loads once that thread has ended.
+        self._answering = threading.local()
         # Whether the window shows the open input's page, which `New` leaves.
         self._serving = False
         # How many times the chooser was loaded, and the load whose drops are
@@ -412,6 +433,21 @@ class _App:
         """
         if self._paths:
             self._open(self._paths, self._recursive)
+
+    @contextmanager
+    def answering(self) -> Generator[None]:
+        """Run a call from the chooser's JS API: an input it opens loads its page once this thread has ended.
+
+        pywebview hands the call's result to the chooser in this thread
+        after the call returns (`_after_this_thread`); the input's page
+        loaded before that would get the result in place of the chooser,
+        which logs a `JavascriptException` (Issue #589).
+        """
+        self._answering.active = True
+        try:
+            yield
+        finally:
+            self._answering.active = False
 
     def choose(self, kind: str, recursive: bool) -> None:
         """Ask for Parquet files or a folder with the OS dialog, then start the server for them.
@@ -757,11 +793,18 @@ class _App:
                 _log.info("serving on port %d", port)
                 self._serving = True
                 self.port = port
-                self._window.load_url(f"http://127.0.0.1:{port}/?token={token}")
+                self._show(f"http://127.0.0.1:{port}/?token={token}")
         except Exception:  # noqa: BLE001 - logged; the run fails and the window closes
             _log.exception("failed to start")
             self.failed = True
             self._window.destroy()
+
+    def _show(self, url: str) -> None:
+        """Load the input's page at `url`; in a call from the chooser's JS API, once its thread has ended (`answering`)."""
+        if getattr(self._answering, "active", False):
+            _after_this_thread(lambda: self._window.load_url(url), "show")
+        else:
+            self._window.load_url(url)
 
     def _serve(self, server: uvicorn.Server, sock: socket.socket) -> None:
         """Run the server; when it ends without the window closing or `New`, close the window."""
@@ -917,16 +960,18 @@ class _Api:
         self._preferences = preferences
 
     def choose(self, kind: str, recursive: bool) -> None:
-        """Open the OS dialog for files or a folder (`_App.choose`)."""
-        self.app.choose(kind, bool(recursive))
+        """Open the OS dialog for files or a folder (`_App.choose`); an input it opens loads once this call is answered."""
+        with self.app.answering():
+            self.app.choose(kind, bool(recursive))
 
     def forget_draw(self) -> None:
         """Drop the drawing settings kept for the next input (`_App.forget_draw`)."""
         self.app.forget_draw()
 
     def forget_join(self) -> None:
-        """Open the input waiting for its table joined without the join (`_App.forget_join`)."""
-        self.app.forget_join()
+        """Open the input waiting for its table joined without the join (`_App.forget_join`), loading it once this call is answered."""
+        with self.app.answering():
+            self.app.forget_join()
 
     def save_draw_file(self, text: str) -> dict | None:
         """Save a file of the drawing settings with the OS dialog (`_App.save_draw_file`)."""
@@ -944,13 +989,7 @@ class _Api:
         only after that thread has ended, while the graph's page is still
         there to receive it.
         """
-        caller = threading.current_thread()
-
-        def renew() -> None:
-            caller.join()
-            self.app.new()
-
-        threading.Thread(target=renew, name="new", daemon=True).start()
+        _after_this_thread(self.app.new, "new")
 
     def quit(self) -> None:
         """Close the window (`_App.quit`)."""
