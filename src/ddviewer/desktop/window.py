@@ -50,14 +50,17 @@ FILE_TYPES = ("Parquet (*.parquet)", "All files (*.*)")
 SAVE_TYPES = ("Parquet (*.parquet)",)
 #: How many of the logs of the Viewer's processes are kept, this run's among them.
 KEPT_LOGS = 20
-#: The Viewer's static files; the start screen inlines the association menu's.
+#: The Viewer's static files; the start screen inlines the colors' and the
+#: association menu's, the loading screen the colors'.
 STATIC = Path(__file__).parents[1] / "static"
 
+# The colors are the variables of ``static/theme.css`` (Issue #575).
 _STYLE = """html,body{height:100%}body{margin:0;display:flex;align-items:center;
-justify-content:center;font-family:system-ui,sans-serif;color:#333}
+justify-content:center;font-family:system-ui,sans-serif}
 main{display:flex;flex-direction:column;align-items:center;gap:12px}
 .buttons{display:flex;gap:12px}button{font:inherit;padding:8px 16px}
-#message{margin:0;min-height:1.2em;color:#b3261e}#menu{position:fixed;top:8px;right:8px}"""
+#message{margin:0;min-height:1.2em;color:var(--viewer-danger)}#menu{position:fixed;top:8px;right:8px}"""
+_THEME_CSS = "__THEME_CSS__"
 _MENU_CSS = "__MENU_CSS__"
 _MENU_JS = "__MENU_JS__"
 
@@ -65,7 +68,7 @@ _MENU_JS = "__MENU_JS__"
 # or a folder; `window.ddviewerMessage` shows why a folder picked cannot be
 # opened (`_App.choose`); the menu at the top right is the table page's.
 _START = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{TITLE}</title><style>{_STYLE}</style><style>{_MENU_CSS}</style></head><body>
+<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_STYLE}</style><style>{_MENU_CSS}</style></head><body>
 <div id="menu"></div><main>
 <div class="buttons"><button type="button" data-kind="file">Open file…</button>
 <button type="button" data-kind="folder">Open folder…</button></div>
@@ -81,7 +84,7 @@ mountAssociationMenu(document.getElementById("menu"));
 
 # Shown while the server of a dataset given on the command line starts.
 _LOADING = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>{TITLE}</title><style>{_STYLE}</style></head><body><main>Opening…</main></body></html>"""
+<title>{TITLE}</title><style>{_THEME_CSS}</style><style>{_STYLE}</style></head><body><main>Opening…</main></body></html>"""
 
 #: The server's access log, which the run's log records: the table's requests and their status.
 ACCESS_LOGGER = "uvicorn.access"
@@ -116,8 +119,13 @@ class WithoutQuery(logging.Filter):
         return True
 
 
+def _with_theme(html: str) -> str:
+    """Inline the colors' style (``static/theme.css``) in a page without a server."""
+    return html.replace(_THEME_CSS, (STATIC / "theme.css").read_text(encoding="utf-8"), 1)
+
+
 def start_page() -> str:
-    """Return the start screen, with the association menu's script and style inlined (the page has no server).
+    """Return the start screen, with the colors' style and the association menu's script and style inlined (the page has no server).
 
     Returns
     -------
@@ -126,7 +134,18 @@ def start_page() -> str:
     """
     css = (STATIC / "association_menu.css").read_text(encoding="utf-8")
     js = (STATIC / "association_menu.js").read_text(encoding="utf-8")
-    return _START.replace(_MENU_CSS, css, 1).replace(_MENU_JS, js, 1)
+    return _with_theme(_START).replace(_MENU_CSS, css, 1).replace(_MENU_JS, js, 1)
+
+
+def loading_page() -> str:
+    """Return the page shown while the server of a dataset given on the command line starts, with the colors' style inlined.
+
+    Returns
+    -------
+    str
+        The HTML.
+    """
+    return _with_theme(_LOADING)
 
 
 def _dialog(window: webview.Window, kind: str) -> str | None:
@@ -496,7 +515,7 @@ def _run(app: _App) -> bool:
     webview.settings["ALLOW_FILE_URLS"] = False
     window = webview.create_window(
         TITLE,
-        html=start_page() if app.path is None else _LOADING,
+        html=start_page() if app.path is None else loading_page(),
         js_api=_Api(app),
         width=1280,
         height=860,

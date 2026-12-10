@@ -78,8 +78,35 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - その下の左に列の索引の欄（幅 280 CSS px。畳まない）、右の残り全部に表。窓の大きさに合わせて広がる。表のスクロールの箱の高さは部品の `--dt-max-height` を `100%` にして表の欄に合わせる（ddviz の表と同じ）。
   - 3 つのボタンとメニューのボタンは窓のとき（サーバーが `<html class="desktop">` を付けたページ）だけ出す。`--port` のブラウザでは出さない。`Transform` は HTTP だけで動くので、窓でもブラウザでも出す。
   - 理由：ダイアログとプロセスの起動は窓の JS API に閉じ込める（ddviz の「窓への依存の閉じ込め」と同じ）。表と索引は HTTP だけで動き、ブラウザでも使える。索引と表を同時に見られ、表を最大にできる。
-- 見た目の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。
+- 表と列の索引の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。まわりの色は下の「色と OS のダークモード」。
 - ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
+
+### 色と OS のダークモード（2026-12-10 決定。Issue #575）
+
+- Viewer の画面全体（表の画面、スタート画面、`Opening…` の画面）は OS の色の設定（ライト・ダーク）に従う。アプリの中で切り替える設定は作らない。
+  - 理由：表の部品（`large_table.css` の `@media (prefers-color-scheme: dark)`）と窓のタイトルバーはすでに OS に従っていて、まわりだけ明るいと中途半端に見える（ユーザー判断）。切り替えは部品の `data-dt-theme` で後から足せる。
+- Viewer 自身の色は `static/theme.css` の `:root` の CSS 変数（`--viewer-*`）にまとめ、ほかの CSS は変数だけで書く。`@media (prefers-color-scheme: dark)` では変数の値だけを替える。部品の `--dt-*` は上書きしない（部品が自分で従う）。
+- `:root` に `color-scheme: light dark` を置き、標準のボタン・入力欄・ラジオ・スクロールバーも OS に従わせる。`body` の背景と文字、`<dialog>` の背景と文字も変数で明示する。
+- 変数は役割ごとに 1 つ。ダークの値は表の部品のダークの値に揃える（表とまわりの暗さを揃えるため）。
+
+| 変数 | 役割 | ライト | ダーク（出どころ） |
+| --- | --- | --- | --- |
+| `--viewer-fg` | 文字 | `#000` | `#e6edf3`（`--dt-fg`） |
+| `--viewer-muted` | 弱い文字（開いているパス、join の情報、`Added columns…` の種類） | `#555` | `#9aa5b1`（`--dt-muted`） |
+| `--viewer-disabled` | 使えないメニューの項目 | `#999` | `#6e7681`（部品に無い。弱い文字より暗くする） |
+| `--viewer-bg` | 面の背景 | `#fff` | `#0d1117`（`--dt-bg`） |
+| `--viewer-raised-bg` | 浮く要素（メニュー、候補の一覧、ダイアログ）の背景 | `#fff` | `#1c2128`（`--dt-menu-bg`） |
+| `--viewer-border` | 枠線と区切りの線 | `#d0d0d0` | `#30363d`（`--dt-border`） |
+| `--viewer-accent` | アクセント（待つ間の輪） | `#1a73e8` | `#4c9aff`（`--dt-accent`） |
+| `--viewer-accent-soft` | 項目のホバーと選択の背景 | `#e8f0fe` | `#1b2a40`（`--dt-accent-soft`） |
+| `--viewer-danger` | エラーの文 | `#b00020` | `#f47067`（`--dt-danger`） |
+| `--viewer-notice-bg`・`--viewer-notice-border` | 表の上の案内の帯の背景と下の線 | `#fef7e0`・`#f0d78c` | `#272115`・`#4d3b11`（部品に無い。黄みの暗い色） |
+| `--viewer-shadow` | 浮く要素の影 | `0 2px 8px rgb(0 0 0 / 18%)` | `0 4px 16px rgb(0 0 0 / 50%)`（`--dt-menu-shadow`） |
+
+- ライトの値：面の背景・浮く要素の背景・案内の帯・文字・アクセントは Issue #575 の前の値のまま。役割ごとに 1 つにしたので、前は場所ごとに違った灰色をまとめた：弱い文字（`#444`・`#555`・`#666` → `#555`）、線（`#c8c8c8`・`#d0d0d0`・`#ddd`・`#eee` → `#d0d0d0`）、エラー（スタート画面の `#b3261e` → `#b00020`）、スタート画面と `Opening…` の文字（`#333` → `#000`）。
+- スタート画面と `Opening…` の画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page`・`loading_page` が `theme.css` の中身を埋めて使う。表の画面は `index.html` が最初に `/static/theme.css` を読む。
+  - 理由：同じファイルを埋めれば、変数を 2 か所に書かずに済む。`viewer.css` の一部を切り出して埋めるより、ファイルを分ける方が壊れにくい。
+- 確かめ方：`tests/ddviewer/test_viewer_theme.py`（変数の定義の外に `#xxx`・`rgb(` が無いこと、どの変数にもダークの値があること）、`tests/e2e/test_viewer_colors.py`（ダークで面の相対輝度 0.1 以下・文字とのコントラスト比 4.5 以上・標準の入力欄とボタンの背景 0.2 以下、ライトで前の色のまま）。
 
 ## 表の読み出し（2026-12-07 決定。Issue #551。5-2）
 
@@ -125,7 +152,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | モジュール | 中身 |
 | --- | --- |
 | `__main__.py` | 引数、`--port`、`--worker`、2 つ目以降のパスの起動、開けないパスのメッセージ |
-| `desktop/window.py` | 窓、スタート画面、ダイアログ、窓の JS API（`_Api`。join の結合する表を選ぶ `choose_join` は Issue #560、保存の書く先を選ぶ `choose_save` は Issue #561）、ログ（`RunLog`）、アクセスログからトークンを落とす |
+| `desktop/window.py` | 窓、スタート画面、`Opening…` の画面、ダイアログ、窓の JS API（`_Api`。join の結合する表を選ぶ `choose_join` は Issue #560、保存の書く先を選ぶ `choose_save` は Issue #561）、ログ（`RunLog`）、アクセスログからトークンを落とす |
 | `desktop/launch.py` | 自分の起動と ddviz の起動のコマンド、ddviz.exe が無いときの文 |
 | `desktop/cache.py` | プロセスごとのキャッシュのフォルダの作成と掃除、プロセスが動いているか |
 | `desktop/appdir.py` | アプリの名前（`ddviewer`）、`%LOCALAPPDATA%\ddviewer`、メッセージボックス |
@@ -148,7 +175,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `compute/duplicates.py` | 重複のフラグの書き出し（`polars_helpers.flag_duplicates_on_disk`。Issue #559） |
 | `compute/join.py` | 結合する表を読む（`LargeTableReader` の `info`）、キーと型と重複の確かめ、キーの join の書き出し（`polars_helpers.merge_on_disk`）、同じ名前の列を比べる、行の順の join の足す列（Issue #560） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、色の変数の `theme.css`（スタート画面と `Opening…` の画面も中に埋めて使う。Issue #575）、メニューの `association_menu.js`・`association_menu.css`（スタート画面も中に埋めて使う）、加工の `transform_menu.js`・`expression_dialog.js`・`added_columns_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
 
 ## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
 
