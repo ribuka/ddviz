@@ -8,7 +8,9 @@ submitting a task to a pool kills the task running in it, so a summary
 never kills a read (as ddviz's #544), and neither kills a transform. A newer
 read kills an older one: the page uses the answer of the latest ``seq``
 only. The transforms' routes keep a transform from being killed
-(`ddviewer.server.transforms`).
+(`ddviewer.server.transforms`). The ``table`` pool reuses its child: the
+child that answered a read answers the next one with the reader it keeps
+(`ddviewer.compute.table`), unless a newer read or a cancel killed it.
 
 ddviz's ``TaskBroker`` is not shared: it has six pools, the progress events
 and the heavy tasks' slots, none of which the Viewer needs.
@@ -25,9 +27,12 @@ from typing import IO, Literal
 
 from ddcommon.workers.jobs import WorkerJob
 from ddcommon.workers.runner import WorkerPool, worker_command
+from ddviewer.workers.worker import REUSE
 
 Pool = Literal["table", "stats", "transform"]
 POOLS: tuple[Pool, ...] = ("table", "stats", "transform")
+#: The pools whose child answers task after task.
+REUSED: tuple[Pool, ...] = ("table",)
 #: The children's entry point, run with ``-m`` outside the exe (`worker_command`).
 WORKER_MODULE = "ddviewer.workers.worker"
 ENDS = ("done", "error", "cancelled")
@@ -72,12 +77,19 @@ class TableBroker:
         log : file object
             Where the children's stderr goes.
         make_pool : callable, optional
-            Builds a pool like `WorkerPool`.
+            Builds a pool like `WorkerPool`, with its keyword ``reuse``.
         """
         self._loop = asyncio.get_running_loop()
         command = worker_command(WORKER_MODULE)
         self._pools = {
-            pool: make_pool(self._root / pool, self._on_event(pool), job, log, command)
+            pool: make_pool(
+                self._root / pool,
+                self._on_event(pool),
+                job,
+                log,
+                [*command, REUSE] if pool in REUSED else command,
+                reuse=pool in REUSED,
+            )
             for pool in POOLS
         }
 

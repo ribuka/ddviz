@@ -8,14 +8,25 @@ from pathlib import Path
 
 from ddcommon.workers.runner import worker_command
 from ddviewer.server.broker import WORKER_MODULE, TableBroker
+from ddviewer.workers.worker import REUSE
 
 
 class _FakePool:
     """A pool whose task runs until the test ends it, a newer task replaces it, or a cancel kills it."""
 
-    def __init__(self, root: Path, on_event: Callable[[int, dict], None], job: object, log: object, command: list[str]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        on_event: Callable[[int, dict], None],
+        job: object,
+        log: object,
+        command: list[str],
+        *,
+        reuse: bool,
+    ) -> None:
         self.root = root
         self.command = command
+        self.reuse = reuse
         self._on_event = on_event
         self._next = 0
         self.running: int | None = None
@@ -46,8 +57,8 @@ def _started(tmp_path: Path) -> tuple[TableBroker, dict[str, _FakePool]]:
     """Return a broker started on fake pools, and the pools by name."""
     pools: dict[str, _FakePool] = {}
 
-    def make(root: Path, *rest: object) -> _FakePool:
-        pools[root.name] = _FakePool(root, *rest)
+    def make(root: Path, *rest: object, reuse: bool) -> _FakePool:
+        pools[root.name] = _FakePool(root, *rest, reuse=reuse)
         return pools[root.name]
 
     broker = TableBroker(tmp_path)
@@ -62,14 +73,16 @@ async def _until(condition: Callable[[], bool]) -> None:
 
 
 def test_the_pools_are_the_table_the_stats_and_the_transform_with_the_viewer_s_children(tmp_path: Path) -> None:
-    """Three pools, whose children run the Viewer's entry point."""
+    """Three pools, whose children run the Viewer's entry point; the table's child is reused, told so by its argument."""
 
     async def main() -> dict[str, _FakePool]:
         return _started(tmp_path)[1]
 
     pools = asyncio.run(main())
     assert sorted(pools) == ["stats", "table", "transform"]
-    assert all(p.command == worker_command(WORKER_MODULE) for p in pools.values())
+    assert (pools["table"].reuse, pools["table"].command) == (True, [*worker_command(WORKER_MODULE), REUSE])
+    for name in ("stats", "transform"):
+        assert (pools[name].reuse, pools[name].command) == (False, worker_command(WORKER_MODULE))
 
 
 def test_a_task_s_end_reaches_its_request(tmp_path: Path) -> None:

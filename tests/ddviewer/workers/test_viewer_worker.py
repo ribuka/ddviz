@@ -1,4 +1,4 @@
-"""Tests of the Viewer's child process: started for real, it answers one task of the table."""
+"""Tests of the Viewer's child process: started for real, it answers one task of the table, or task after task."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from ddcommon.workers.runner import worker_command
 from ddviewer.server.broker import WORKER_MODULE
 from ddviewer.shared.dataset import dataset_files
 from ddviewer.shared.tasks import TableTask
+from ddviewer.workers.worker import REUSE
 
 
-def _run_child(task: dict) -> tuple[list[dict], int]:
-    """Start a child, give it `task` once it is ready, and return its messages and exit code."""
+def _run_child(*tasks: dict, args: tuple[str, ...] = ()) -> tuple[list[dict], int]:
+    """Start a child with `args`, give it `tasks` once it is ready, close its stdin, and return its messages and exit code."""
     process = subprocess.Popen(
-        worker_command(WORKER_MODULE),
+        [*worker_command(WORKER_MODULE), *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
@@ -24,7 +25,7 @@ def _run_child(task: dict) -> tuple[list[dict], int]:
         encoding="utf-8",
     )
     first = json.loads(process.stdout.readline())
-    out, _ = process.communicate(json.dumps(task) + "\n", timeout=60)
+    out, _ = process.communicate("".join(json.dumps(task) + "\n" for task in tasks), timeout=60)
     return [first, *(json.loads(line) for line in out.splitlines())], process.returncode
 
 
@@ -72,3 +73,27 @@ def test_the_child_ends_without_a_task() -> None:
     )
     assert process.stdout.splitlines() == ['{"type": "ready"}']
     assert process.returncode == 0
+
+
+def test_a_reused_child_answers_task_after_task_until_stdin_closes(hive_folder: Path, tmp_path: Path) -> None:
+    """With `REUSE`, the child answers each task, a failed one too, and exits 0 once stdin is closed."""
+    broken = tmp_path / "broken.parquet"
+    broken.write_bytes(b"not parquet")
+    request = {"seq": 9, "rows": [1, 4], "columns": [0, 1]}
+    tasks = (
+        _task(hive_folder, tmp_path / "cache", "info"),
+        _task(broken, tmp_path / "cache", "info"),
+        _task(hive_folder, tmp_path / "cache", "read", request),
+    )
+    messages, code = _run_child(*tasks, args=(REUSE,))
+    assert [m["type"] for m in messages] == ["ready", "done", "error", "done"]
+    assert messages[-1]["answer"]["response"]["cells"] == [["1", "2", "3"]]
+    assert code == 0
+
+
+def test_a_child_without_reuse_answers_one_task_only(hive_folder: Path, tmp_path: Path) -> None:
+    """Without `REUSE`, the child exits after its first task, the next left unread."""
+    task = _task(hive_folder, tmp_path / "cache", "info")
+    messages, code = _run_child(task, task)
+    assert [m["type"] for m in messages] == ["ready", "done"]
+    assert code == 0

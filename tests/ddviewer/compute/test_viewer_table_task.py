@@ -7,9 +7,10 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from ddviewer.compute.table import answer
+from ddviewer.compute.table import answer, table_reader
 from ddviewer.shared.dataset import dataset_files
 from ddviewer.shared.tasks import TableTask
+from ddviewer.shared.transforms import Transform
 
 
 def _task(path: Path, cache: Path, op: str, request: dict | None = None) -> dict:
@@ -95,3 +96,42 @@ def test_a_file_that_is_not_parquet_raises(tmp_path: Path) -> None:
     path.write_bytes(b"not parquet")
     with pytest.raises(Exception, match=r"(?i)parquet|magic|eof|file"):
         answer(_task(path, tmp_path / "cache", "info"))
+
+
+def _added(table_file: Path, transform_id: int) -> Transform:
+    """Write a column ``e<id>`` (``n`` times the id) beside `table_file` and return its transform."""
+    path = table_file.parent / f"added-{transform_id}.parquet"
+    name = f"e{transform_id}"
+    pl.read_parquet(table_file).select((pl.col("n") * transform_id).alias(name)).write_parquet(path)
+    definition = {"name": name, "expr": f'pl.col("n") * {transform_id}'}
+    return Transform(transform_id, "expression", definition, (name,), ("n",), str(path))
+
+
+def test_tasks_of_the_same_table_read_with_the_same_reader(table_file: Path, tmp_path: Path) -> None:
+    """The process keeps the reader: a task of the same files, cache folder and transforms reads with it."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    files = tuple(dataset_files(str(table_file)))
+    added = (_added(table_file, 2),)
+    first = table_reader(TableTask("info", files, str(cache), {}, added))
+    request = {"seq": 1, "rows": [0, 2], "columns": [3, 4]}
+    assert table_reader(TableTask("read", files, str(cache), request, added)) is first
+    answered = answer(TableTask("read", files, str(cache), request, added).to_dict())
+    assert answered["response"]["cells"] == [["0", "2"]]
+
+
+def test_adding_or_removing_a_transform_makes_a_new_reader(table_file: Path, tmp_path: Path) -> None:
+    """A new key makes a new reader, which reads the table as the task has it; the reader before is not kept."""
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    files = tuple(dataset_files(str(table_file)))
+    plain = table_reader(TableTask("info", files, str(cache)))
+    one = (_added(table_file, 2),)
+    two = (*one, _added(table_file, 3))
+    with_one = table_reader(TableTask("info", files, str(cache), {}, one))
+    with_two = table_reader(TableTask("info", files, str(cache), {}, two))
+    without = table_reader(TableTask("info", files, str(cache)))
+    assert len({id(plain), id(with_one), id(with_two), id(without)}) == 4
+    assert [len(r.info().columns) for r in (plain, with_one, with_two, without)] == [3, 4, 5, 3]
+    info = answer(TableTask("info", files, str(cache), {}, one).to_dict())["response"]
+    assert [c["name"] for c in info["columns"]] == ["n", "name", "kind", "e2"]

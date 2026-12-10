@@ -106,7 +106,8 @@ class _Running:
         self.out = out
         self.process = process
         self.cancelled = False
-        # Whether it reported done or error: its worker may still be exiting.
+        # Whether it reported done or error: its worker may still be exiting,
+        # or, in a pool that reuses its workers, wait for the next task.
         self.finished = False
 
     def live(self) -> bool:
@@ -122,6 +123,11 @@ class WorkerPool:
     Once closed, the pool starts no worker: a task submitted then ends
     cancelled at once.
 
+    A pool that reuses its workers hands the next task to the worker that
+    answered the last one while that worker is alive, and keeps the
+    standby for when it is not (it was killed by a newer task or a cancel,
+    or it exited). Its workers must keep reading tasks after answering one.
+
     Parameters
     ----------
     root : pathlib.Path
@@ -136,6 +142,10 @@ class WorkerPool:
         Where the workers' stderr goes.
     command : list of str
         Command starting a worker (`worker_command`).
+    reuse : bool, optional
+        Whether a worker that answered a task (``done`` or ``error``) takes
+        the next one. False (the default) leaves it to exit and hands every
+        task to a new worker.
     """
 
     def __init__(
@@ -145,12 +155,15 @@ class WorkerPool:
         job: WorkerJob,
         log: IO[bytes],
         command: list[str],
+        *,
+        reuse: bool = False,
     ) -> None:
         self._root = root
         self._on_event = on_event
         self._job = job
         self._log = log
         self._command = command
+        self._reuse = reuse
         self._lock = threading.Lock()
         self._next_id = 0
         self._running: _Running | None = None
@@ -214,23 +227,42 @@ class WorkerPool:
             if self._running is not None and self._running.live():
                 self._cancel(self._running)
             out = self._root / str(task_id)
-            process, self._standby = self._standby, self._spawn()
+            process = self._answered()
+            if process is None:
+                process, self._standby = self._standby, self._spawn()
             running = _Running(task_id, out, process)
             self._running = running
             _hand(process, {**task, "out": str(out)})
         threading.Thread(target=self._read, args=(running,), daemon=True).start()
         return task_id
 
+    def _answered(self) -> subprocess.Popen | None:
+        """Return the worker that answered the last task, when the pool reuses it and it is alive."""
+        running = self._running
+        if not self._reuse or running is None or not running.finished:
+            return None
+        return running.process if running.process.poll() is None else None
+
     def _read(self, running: _Running) -> None:
-        """Forward the protocol messages of a task until its worker exits."""
+        """Forward the protocol messages of a task until it ends.
+
+        It ends when its worker exits or, in a pool that reuses its workers,
+        when it reports ``done`` or ``error``: the worker's next lines are the
+        next task's, which its own reader forwards.
+        """
         for line in running.process.stdout:
             message = json.loads(line)
-            # Under the lock, so that a task is either cancelled or finished.
+            # Under the lock, so that a task is either cancelled or finished,
+            # and a reused worker gets its next task only once this reader
+            # reads no more of its lines.
             with self._lock:
                 if message["type"] == "ready" or running.cancelled:
                     continue
                 running.finished |= message["type"] in ("done", "error")
                 self._on_event(running.task_id, message)
+                answered = running.finished and self._reuse
+            if answered:
+                return
         code = running.process.wait()
         if not running.finished and not running.cancelled:
             self._on_event(
@@ -242,7 +274,7 @@ class WorkerPool:
             )
 
     def close(self) -> None:
-        """Kill the standby and running workers; later tasks end cancelled."""
+        """Kill the standby worker and the last task's (running, or kept to be reused); later tasks end cancelled."""
         with self._lock:
             self._closed = True
             for process in (self._standby, self._running and self._running.process):
