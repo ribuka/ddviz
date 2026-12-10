@@ -59,3 +59,28 @@ def test_a_flag_of_duplicates_is_added_and_filters_the_duplicated_rows(viewer_pa
 
     notice.get_by_role("button", name="Close").click()
     expect(notice).to_be_hidden()
+
+
+def test_the_dialog_is_440px_wide_with_its_values_on_one_line_and_join_stays_640px(viewer_page: Page) -> None:
+    """In a window 1200px wide, Flag duplicates… is 440px wide with no horizontal scroll and its two values side by side, each 80px wide or more; Join… stays 640px (Issue #574)."""
+    page = viewer_page
+    page.set_viewport_size({"width": 1200, "height": 700})
+    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("menuitem", name="Flag duplicates…").click()
+    dialog = page.locator(".viewer-duplicate-dialog")
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate("(d) => getComputedStyle(d).width") == "440px"
+    assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth")
+    duplicated = dialog.locator("[data-field='duplicated']").bounding_box()
+    unique = dialog.locator("[data-field='unique']").bounding_box()
+    assert duplicated is not None and unique is not None
+    assert duplicated["y"] == unique["y"]
+    assert duplicated["width"] >= 80 and unique["width"] >= 80
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+
+    page.get_by_role("button", name="Transform").click()
+    page.get_by_role("menuitem", name="Join…").click()
+    join = page.locator(".viewer-join-dialog")
+    expect(join).to_be_visible()
+    assert join.evaluate("(d) => getComputedStyle(d).width") == "640px"

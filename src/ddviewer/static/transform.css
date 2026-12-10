@@ -55,6 +55,7 @@
 }
 
 .viewer-transform-dialog {
+  /* The default width; a dialog's own class may set another. */
   width: min(640px, calc(100vw - 32px));
   font: inherit;
 }
@@ -179,6 +180,11 @@
   display: flex;
   gap: 6px;
   align-items: flex-start;
+}
+
+/* Its fields need less than the 640px of the other dialogs; its two values stay side by side. */
+.viewer-duplicate-dialog {
+  width: min(440px, calc(100vw - 32px));
 }
 
 .viewer-duplicate-dialog [data-action="add"] {
