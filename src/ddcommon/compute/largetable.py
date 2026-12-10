@@ -12,7 +12,7 @@ then never starts it again.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import polars as pl
 from awesome_datatable_large.reader import LargeTableReader
@@ -23,6 +23,7 @@ def reader_without_copy(
     *,
     cache_dir: str | os.PathLike[str],
     cache_key: str | None = None,
+    compile_expression: Callable[[str], pl.Expr] | None = None,
 ) -> LargeTableReader:
     """Return a reader whose sorted reads read the table itself, never a copy of it.
 
@@ -34,6 +35,10 @@ def reader_without_copy(
         The folder of the caches of sorts and filters.
     cache_key : str or None
         The key of the data of a lazy frame; None with a list of files.
+    compile_expression : callable or None
+        Turns the text of a view's expression filter into a polars
+        expression, as `LargeTableReader` takes it; None rejects every
+        expression filter.
 
     Returns
     -------
@@ -41,7 +46,7 @@ def reader_without_copy(
         The reader, whose copy was stopped (``close``) before it was
         written: a sorted read then reads the table itself.
     """
-    reader = LargeTableReader(source, cache_dir=cache_dir, cache_key=cache_key)
+    reader = LargeTableReader(source, cache_dir=cache_dir, cache_key=cache_key, compile_expression=compile_expression)
     # `prebuild_copy=False` would make the copy in the first sorted read;
     # after `close`, no read makes it (the component's README, "close").
     reader.close()

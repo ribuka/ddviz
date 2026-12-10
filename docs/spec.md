@@ -522,7 +522,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `shared` | `names.py` | 足す列の空いている名前（`free_name`。`base` が空いていればそれ、無ければ `first`・`first_2`…の最初の空き。2026-12-07 に ddviz の `shared/joined.py` から移した：Issue #559）、結合で足す列の名前（`joined_names`・`INDICATOR`・`SUFFIX`。同じく移した：Issue #560） |
 | `compute` | `flagexpr.py` | 検査を通った式の木から polars の式を作る（`flag_expression`）、結果の型（`kept_type`）、NaN を null にして型を付けた値（`typed`）、polars の文の最初の段落（`first_paragraph`）（2026-12-07。Issue #558） |
 | `compute` | `temporal.py` | 日時の型の種類（`temporal_kind`。同上） |
-| `compute` | `largetable.py` | 並べ替えた順の写しを作らない大規模用の部品の読み手（`reader_without_copy`。2026-12-10。Issue #577。下の「大規模用の部品の並べ替えた順の写し」） |
+| `compute` | `largetable.py` | 並べ替えた順の写しを作らない大規模用の部品の読み手（`reader_without_copy`。2026-12-10。Issue #577。下の「大規模用の部品の並べ替えた順の写し」）。式のフィルタの `compile_expression` を部品に渡せる（Viewer の行のフィルタ。Issue #579） |
 | `compute` | `joinkeys.py` | キーの結合の分ける数（`bucket_count`。`ONE_BUCKET_ROWS`・`BUCKETS`）、キーのハッシュでディスクに分ける（`hash_pieces`）、結合する表のキーの重複を数える（`duplicate_keys`）、キーと重ならない列の名前（`free_column`）（2026-12-07 に ddviz の `compute/join.py` から移した：Issue #560） |
 
 - `ddcommon/static/`（Python のパッケージではない。2026-12-10。Issue #577）：両方のアプリのページが使う JS・CSS。今はタイトルバーの段の高さとボタンの幅を受け取る `caption.js` と、段とメニューの `titlebar.css`（色は `--titlebar-*` の変数。決めなければ ddviz の明るい色）。両方の UI のサーバーが `/common/` で配り（`ddcommon.server.static`）、窓の外で読み込むページ（ddviz の起動中・選択の画面、Viewer のスタート画面と `Opening…` の画面）は `ddcommon.desktop.titlebar` が中身を埋める。exe には `SHARED_DATAS` で `ddcommon/static` に入れる（「リリースの exe」）。JS の単体テストは `/common/` も配り（`tests/js/conftest.py`）、JS の複雑さの検査（`tests/test_js_complexity.py`）も対象にする。

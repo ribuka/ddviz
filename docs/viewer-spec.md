@@ -98,14 +98,14 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 
 - `Open file…`、`Open folder…`、`Open in ddviz`（窓だけ）
 - —
-- `Add column by expression…`、`Flag duplicates…`、`Join…`
+- `Add column by expression…`、`Flag duplicates…`、`Join…`、`Filter rows by expression…`（Issue #579。下の「行のフィルタ」）
 - —
 - `Save as…`
 - —
 - 関連付けの 1 項目（窓だけ。下の「.parquet との関連付け」）
 
 - スタート画面の項目：`Open file…`、`Open folder…`、—、関連付けの 1 項目。加工と保存は出さない。スタート画面の `Open file…`・`Open folder…` はその窓で開く（`choose`）、表の画面のものは新しいプロセスで開く（`open_new`）。
-- 窓だけの項目を除いた後に端に来る区切り線と、続く区切り線は出さない（`shownItems`。`--port` の表の画面は `Add column by expression…`、`Flag duplicates…`、`Join…`、—、`Save as…`）。
+- 窓だけの項目を除いた後に端に来る区切り線と、続く区切り線は出さない（`shownItems`。`--port` の表の画面は `Add column by expression…`、`Flag duplicates…`、`Join…`、`Filter rows by expression…`、—、`Save as…`）。
 - 操作は Issue #558 の `Transform` のメニューと同じ：クリックか Enter・Space で選び、Esc（`…` にフォーカスを戻す）と外側の押下で閉じ、開くと有効な最初の項目にフォーカスを移す。`setOff(name, reason)` で理由つきで無効にできる（理由は `title`）。加工か保存が走っている間は加工と保存の項目を無効にする（`setRunning`）。開いている間に変わっても追従する。
 - 部品は `static/app_menu.js`（`mountAppMenu`、`PopupMenu`、関連付けの項目の `associationItem`）と、関連付けの結果のダイアログの `app_menu.css`。スタート画面（サーバーの無い `html=` のページ）は `ddviewer.desktop.window.start_page` が中身を埋めて使うので、`app_menu.js` は何も import しない。
 - なくしたもの：ツールバー（`header.viewer-toolbar`）、`Transform` のボタンとメニュー（`transform_menu.js`）、関連付けの 2 項目のメニュー（`association_menu.js`）、`Added columns…` のダイアログ（`added_columns_dialog.js`）。
@@ -146,9 +146,10 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - `POST /api/table/read`（`ReadRequest`）→ `ReadResponse` か `{"seq": n, "cancelled": true}`。
   - `POST /api/table/stats`（`ColumnStatsRequest`）→ `ColumnStatsResponse` か取り消し。
   - `POST /api/table/cancel`（`CancelRequest`）→ 本文の無い 204（部品は読まない）。
-  - 本文は部品の `from_json` で検査し、誤りは 400 `{"detail": "<誤り>"}`。表に合わない要求（無い列の並べ替え、列の種類が取らないフィルタ、読めない境界、無い列の集計）は子が 400 の文を返す。子の失敗（読めないファイルなど）は 500 `{"detail": "<子の文>"}`。
+  - 本文は部品の `from_json` で検査し、誤りは 400 `{"error": "<誤り>"}`。表に合わない要求（無い列の並べ替え、列の種類が取らないフィルタ、読めない境界、無い列の集計、断る式のフィルタ（下の「行のフィルタ」））は子が 400 の文を返す。子の失敗（読めないファイルなど）は 500 `{"detail": "<子の文>"}`。
+    - 400 の本文の鍵は `error`（2026-12-10 決定。Issue #579。それまでは `detail`）：部品は 400 の答えの `error` を読み、式のフィルタを断られたときにその文を `onError` に渡す（ddviz の表の経路と同じ鍵）。
   - ページは `mountLargeTable(element, { infoUrl, readUrl, statsUrl, cancelUrl })` にこの 4 つを渡す。部品の静的ファイル（`STATIC_DIR`）はサーバーの `/large/` から、Viewer のページの JS・CSS は `/static/` から配る。
-- 子のプールは 2 つ：`table`（info と read）と `stats`（集計）。5-5 で 3 つ目の `transform`（加工）を足した（下の「加工」。Issue #558）。
+- 子のプールは 2 つ：`table`（info と read）と `stats`（集計。式のフィルタの検査も。Issue #579）。5-5 で 3 つ目の `transform`（加工）を足した（下の「加工」。Issue #558）。
   - 理由：部品は読み出しと集計を同時に送り、プールにタスクを渡すとそのプールで走っているタスクを kill するため（ddviz の #544 と同じ）。読み出し同士は、新しい読み出しが古いものを kill してよい（部品は最新の `seq` の応答しか使わない）。待機プロセスが 2 つ常駐する（約 50MB ずつ）のは受け入れる。
   - `table` の子は常駐する（2026-12-10 決定。Issue #568）：`table` のプールは答えた子を使い回す（`WorkerPool(reuse=True)`。子は `--reuse` を付けて起動する。仕組みは [ddviz の仕様](spec.md) の「UI のサーバーと使い捨てプロセスの通信」の「答えた子の使い回し」）。最初の読み出しの後は、`table` の待機プロセスに加えて、読み手を持った子が 1 つ常駐する（メモリは下の「計測（2026-12-10。Issue #568）」）。新しい読み出しが走っている読み出しを kill すると、次の読み出しは待機プロセスが受けて読み手を作り直し、その子が次から使い回される。`stats`・`transform` のプールは使い捨てのまま。
     - 理由：横長の表（10 万列）は、読み手を作るときのフッタの解析が 1 回約 0.4 秒かかり（下の「計測（2026-12-07。Issue #558）」）、子をタスクごとに起動すると読み出しのたびにかかった。解析は子のプロセスの中でしか使い回せず、スキーマだけを渡しても値を読むときにフッタ（行グループの位置）が要る。待機の子に先に読み手を作らせる案は、続けて読むと待機の子の起動が間に合わず効かない。
@@ -159,7 +160,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 確かめたこと（2026-12-07、Windows 11 Pro 10.0.26200）：9000 万行のファイルの文字列の列の並べ替え（そのままなら約 2.0 秒で 200）を読み出し、0.4 秒後に窓の終了処理（`_App.stop`）を呼んだ。終了は 1.17 秒で返り、読み出しは 500（取り消し）、子のプロセスもプロセスのキャッシュのフォルダも残らなかった。
 - 子への受け渡しは `ddviewer.server.broker.TableBroker`。ddviz の `TaskBroker` は移さない。
   - 理由：ddviz の `TaskBroker` は 6 つのプール・進捗のイベント・重い処理の枠を持ち、Viewer に要らない。
-- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。タスクは `ddviewer.compute.tasks.answer` が `op` で振り分ける（表の `info`・`read`・`stats` と、式の列の `expression-check`・`expression-write`、重複のフラグの `duplicate-write`（Issue #559）。2026-12-07。Issue #558。入口は `ddviewer.shared` を import できない：`tests/test_layers.py`）。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。`--reuse`（`ddviewer.workers.worker.REUSE`）を付けて起動した子（`table` のプールの子）は、`done`・`error` の後も次の行を読み、標準入力が閉じたら終わる（2026-12-10。Issue #568）。
+- 子の入口 `ddviewer.workers.worker` は ddviz の `ddviz.workers.worker` と同じ取り決め（`ready`、標準入力から 1 行のタスク、`done`・`error`）で、子が起動した後に `ddviewer.compute` を import する。タスクは `ddviewer.compute.tasks.answer` が `op` で振り分ける（表の `info`・`read`・`stats`・`filter-check`（Issue #579）と、式の列の `expression-check`・`expression-write`、重複のフラグの `duplicate-write`（Issue #559）。2026-12-07。Issue #558。入口は `ddviewer.shared` を import できない：`tests/test_layers.py`）。答えは `done` に載せる（`{"type": "done", "answer": {"response": ...}}` か、表に合わない要求の `{"answer": {"error": ...}}`）。プールが足す `out` は使わない。`--reuse`（`ddviewer.workers.worker.REUSE`）を付けて起動した子（`table` のプールの子）は、`done`・`error` の後も次の行を読み、標準入力が閉じたら終わる（2026-12-10。Issue #568）。
   - 理由：答えは 1 つの JSON で、ddviz のように結果のファイルを書いて読む手間が要らない。
 - 子は、開くパスの Parquet ファイルの一覧（`ddcommon.shared.inputs` で求めた絶対パス。UI のサーバーが起動時に 1 回求めてタスクに入れる）を `LargeTableReader` に渡して答える。並べ替えとフィルタのキャッシュはプロセスのフォルダ（下の「キャッシュの置き場所」）に残り、後のタスクが使う。
   - 読み手の使い回し（2026-12-10 決定。Issue #568）：子は最後に作った読み手を 1 つだけ、キー（ファイルの一覧・`cache_dir`・加工の `cache_key`。加工が無ければ `None`）とともにプロセスの中に持つ（`ddviewer.compute.table.table_reader`）。次のタスクのキーが同じならその読み手で答え、違えば作り直して持ち替える（前の読み手は捨てる）。`table` の子は使い回される（上の「子のプール」）ので、`info` と `read` は同じ読み手で答え、スキーマと行数を読み直さない。使い捨ての `stats` の子は、今までどおりタスクごとに読み手を作る。
@@ -181,6 +182,37 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 項目：`Transform column…`（Issue #578。下の「列の置き換え」）、`Remove`。`Transform column…` はどの列でも有効（列の名前をまだ知らない間だけ無効）。`Remove` は足した列と置き換えた列にだけ有効で、ほかの列では無効（`title` に `Only added or transformed columns can be removed.`。Issue #578 で置き換えた列も外せるようにしたので文を変えた。それまでは `Only added columns can be removed.`）。操作は `…` メニューと同じ（`PopupMenu`）。
   - `Remove` は、その列を足した加工か、その列を最後に置き換えた加工を外す（`DELETE /api/transforms/{id}`。join の列なら join で足した列をすべて。置き換えた列なら最後の置き換えだけを外し、前の値に戻る）。確かめは出さない（`Added columns…` の `Remove` と同じ。作り直せる）。外せたら案内を消し、表と索引を作り直して加工の一覧を読み直す。409・404 の文と届かなかったときの文は表の上の案内の帯に出す。
 
+## 行のフィルタ（2026-12-10 ユーザー判断・決定。Issue #579）
+
+- `…` メニューの `Filter rows by expression…` で polars の式を書き、表の表示をその式に合う行だけにする。列ごとのフィルタでは書けない `or` や列どうしの比べ合い（`pl.col("a") > pl.col("b")`）のため（ユーザー判断）。
+- 形：表の部品の view の式のフィルタ（ribuka/awesome-datatable#59。依存の v0.2.1 に入っている）で表示だけ絞る。行の数と順を変える加工にはしない（ユーザー判断）。
+  - 理由：行番号と足した列のファイルが、元の表と同じ行の数と順に頼る（上の「加工の一覧」）。行を減らす加工は土台を作り直すことになる。
+- 式：書き方と許可リストは式の列と同じ（`ddcommon.shared.flagexpr.check_expression`。`.alias` は書けない。10,000 文字まで）。式のフィルタは 1 つ（複数の条件は 1 つの式の中で `&`・`|`）。
+  - 読める列は表の全列：元の列と足した列のすべて（式の列と重複のフラグも）。加工の読める列の制限（上の「transform のプールと 1 度に 1 つ」）は無い。
+    - 理由：式のフィルタは表示だけで、ほかの加工が頼る列を作らない（外す順の制約が生まれない）。
+  - 結果は Boolean でなければ断る。結果が null の行は出さない。列ごとのフィルタとは AND。並べ替えは絞った後の行に効く。列のメニューの集計は式のフィルタで変わらない（部品の取り決め）。
+- 値（NaN）：式はそのまま `LazyFrame.filter` に当てる（部品が当てる）。読む float の列の NaN を null にしない（式の列と違う。列の置き換えと同じ）。polars は NaN をどの数よりも大きいとして比べるので、`pl.col("a") > 1` は `a` が NaN の行を残す。
+  - 理由：Issue の受け入れ条件の「polars で同じ式で絞った行と同じ」。式の列が NaN を null にするのは ddviz の式のフラグと同じ値を作るためで、行を選ぶだけのフィルタは polars の `filter` と同じ行を出すほうが、ユーザーが polars で確かめた結果と合う。
+- 子：表の読み手（`LargeTableReader`）に `compile_expression` として `ddviewer.compute.table.RowFilter` を渡す（`ddcommon.compute.largetable.reader_without_copy` の引数。UI のプロセスは polars を import しない）。`RowFilter` は、構文と許可リスト（`check_expression`）→ 読む列が表にあるか（無ければ `Column not found: <列>`、位置はその `pl.col(...)`）→ polars の式を組む（`ddcommon.compute.flagexpr.flag_expression`。型を揃えない。組めなければ `The expression filter cannot be used: <polars の文の最初の行>`）。その後、部品が表のスキーマの空の表に式を当てて、当てられなければ `The expression filter cannot be used: <polars の文の最初の行>`、Boolean でなければ `The expression filter must give true or false (it gives <型>).`（部品の文）。
+  - 読み出しと集計：子は `read`・`stats` の前に部品の `expression_filter` で式を確かめ、断れば表に合わない要求と同じ 400 `{"error": <文>}` を返す（上の「表の読み出し」）。部品の `read` は断る式で `ValueError` を投げ、そのままでは子の失敗の 500 になり、ページの部品は 400 でしか式を外さないため。
+  - 値で失敗する式（文字列の列の数でない値の strict な `cast` など）は、空の表に当てる検査を通り、行を絞るときに初めて失敗する。式のフィルタのある読み出しで polars が失敗したら、子は 400 `{"error": "The expression filter cannot be used: <polars の文の最初の行>"}` を返す（PR #620 のレビュー）。ページの部品は式を外して前の状態に戻り、ページは帯を消して文を出す（下の「表の作り直し」と同じ）。
+    - 理由：500 だと部品は前の状態に戻るが `onError` を呼ばず、帯が新しい式を出したまま、表は前の行を出すことになる。
+    - 集計は式のフィルタで絞らない（部品の取り決め）ので、値で失敗することは無い。
+- 検査の経路：`POST /api/table/filter/check`（本文 `{"expr"}`）→ 200 `{"ok": true}` か `{"ok": false, "message", "start", "end"}`（式の列の検査と同じ形）。本文が `{"expr": <文字列>}` でなければ 400 `{"error"}`。段は、書いたままの文の `RowFilter`（位置は書いたままの文の位置。空と空白だけは `check_expression` の文）→ 部品の `expression_filter`（結果の型）。
+  - 式の列の検査（`POST /api/transforms/expression/check`）は使わない：`Name` が要る、加工の読める列しか読めない（足した式の列と重複のフラグを読めない）、加工を作っている間は 409 になる。
+  - プールは `stats`。待機プロセスは増やさない。
+    - 理由：`transform` のプールは、加工を作る子を kill するか 409 で断ることになる。`table` のプールは、走っている読み出し（並べ替えなど）を kill する。4 つ目のプールは待機プロセスが 1 つ増える。`stats` の集計は列のメニューを開いたときだけ走り、ダイアログ（modal）を開いている間は列のメニューを開けない。
+    - 集計と検査は互いに kill する。kill された検査は 409 `{"detail": "cancelled"}`（ダイアログは文に出し、打ち直すと検査し直す）。
+    - `stats` の子は使い捨てなので、検査のたびに読み手を作る（スキーマと行数を読む。10 万列の表で約 0.4 秒。下の「計測（2026-12-07。Issue #558）」）。打つのが止まってから 300ms 後の検査なので受け入れる。
+- 画面：
+  - `…` メニューの `Join…` の下に `Filter rows by expression…`（スタート画面には出さない）。加工ではないので、加工が走っている間も無効にしない（`runs` を付けない）。
+  - ダイアログ（modal）：式の列と同じ部品（`static/expression_dialog.js` の `ExpressionDialog`、`mode: "filter"`。クラスは `viewer-filter-dialog`）。見出しは `Filter rows by expression`、式の欄と誤りの欄、`Name` の欄は無い。ボタンは `Apply`・`Clear`・`Cancel`。開くと今の式が入っていて、あればすぐ検査する。`Clear` は式のフィルタがあるときだけ有効。打つたびの検査（300ms 待つ）、誤りの位置のクリック、Ctrl+Enter（`Apply`）、Escape は式の列と同じ。`Apply` は検査が通ったときだけ有効で、閉じて部品の `setExpressionFilter(<式>)` を呼ぶ。`Clear` は閉じて `setExpressionFilter(null)`。
+  - 表の上の帯（`#row-filter`。`static/row_filter.js` の `mountRowFilter`）：式のフィルタがかかっている間、タイトルバーの段の下に `Rows filtered by: <式>`（前後の空白を除いた式。1 行に収まらなければ末尾を省き、全体は `title`）と `Edit`（ダイアログを開く）・`Clear` を出し続ける。1 度だけの案内（上の「加工」の「画面」）とは別の帯で、両方あれば式のフィルタの帯が上。色は `--viewer-accent-soft` の面と `--viewer-border` の下線。
+- 表の作り直し：加工を足す・外すと表を作り直す（並べ替えと列ごとのフィルタは初期に戻る。上の「加工」の「画面」）。式のフィルタは、作り直した表にすぐかけ直す。
+  - かけ直しが断られたら（式が読む足した列を外したなど）、部品が式を外して前の状態に戻り、ページは帯を消して、表の上の案内の帯に `The expression filter was cleared: <部品に渡った文>` を出す（例：`Column not found: twice`）。`Apply` が断られたときも同じ。
+- 保存：`Save as…` は今のまま全行を書く（式のフィルタは反映しない。列ごとのフィルタと同じく、部品に今の view を外から読む API が無い）。
+- 確かめ：`tests/ddviewer/server/test_viewer_row_filter_api.py`（`(pl.col("a") > 1) | (pl.col("b") == "x")`、`pl.col("a") > pl.col("c")`、文字列の式、行の残らない式、式の列と重複のフラグを読む式で、表の読み出しの行番号と値を `pl.scan_parquet(...).filter(...)` と比べる。NaN と null を含み、行グループをまたぐ。列ごとのフィルタとの AND と並べ替え、断る式の 400 と検査の文、値で失敗する式（検査は通り、読み出しは 400）、読む列を外した後の 400、加工を作っている間の検査）、`tests/js/test_viewer_transforms.py`（ダイアログと帯）、`tests/e2e/test_viewer_row_filter.py`（`…` メニューから式をかけて行数が変わり帯が出る。式の列を足してもかかったまま。`Clear` で戻る。式が読む足した列を外すと式が外れ、文が出る。値で失敗する式も外れ、文が出る）、`tests/e2e/test_viewer_menu.py`（メニューの項目）。
+
 ## パッケージの中の置き場所（2026-12-07 決定。Issue #551。5-2）
 
 [ddviz 仕様](spec.md) の「パッケージ構成」のサブパッケージの規則に従い、使うものだけを作る。
@@ -194,7 +226,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `desktop/appdir.py` | アプリの名前（`ddviewer`）、`%LOCALAPPDATA%\ddviewer`、メッセージボックス |
 | `desktop/association.py` | `.parquet` の関連付け（HKCU）：書く値、外すもの、メニューの状態、レジストリの取り決め（`Registry`）と `winreg` の実装（`WinRegistry`）、エクスプローラーへの知らせ（Issue #553） |
 | `server/app.py` | `create_app`：トークン（Cookie の名前）、ページ、静的ファイル、子の Job（メモリの上限）、終了時に子を止める |
-| `server/api_table.py` | 表の 4 つの経路（`TableAnswers`。表の列を持ち、加工が変わったら捨てる） |
+| `server/api_table.py` | 表の 4 つの経路と式のフィルタの検査の経路（`TableAnswers`。表の列を持ち、加工が変わったら捨てる。検査は Issue #579） |
 | `server/api_transforms.py` | 加工の経路（下の「加工」。Issue #558。重複のフラグと加工が読める列の経路は Issue #559、join の経路は Issue #560、保存の経路は Issue #561） |
 | `server/transforms.py` | 加工の一覧、1 度に 1 つ、加工を作る流れ（`_make`。検査、子での書き出し、取り消しと後始末）、式の列・重複のフラグ・join の作成、結合する表の読み込み、外すときの依存、保存（`Transforms`。Issue #558・#559・#560・#561） |
 | `server/duplicates.py` | 重複のフラグの検査（列、値の文字、同じ定義、行数の上限）と既定の名前・値の文字（Issue #559） |
@@ -206,12 +238,12 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 | `shared/tasks.py` | 子に渡すタスクの形（`TableTask`、式の列の `ExpressionCheckTask`・`ExpressionWriteTask`、重複のフラグの `DuplicateWriteTask`（Issue #559）、join の `JoinSourceTask`・`JoinTask`（Issue #560）、保存の `SaveTask`（Issue #561）） |
 | `shared/transforms.py` | 加工の 1 件の形（`Transform`。ファイルを持たない行の順の join の列は `JoinedFiles`。Issue #560）、足した列のファイルとその作業フォルダ（`work_folder`。Issue #559）の名前、`cache_key`（Issue #558）、表の読むファイルの一覧（`read_files`。Issue #561） |
 | `compute/tasks.py` | 子のタスクを `op` で振り分ける（子の入口が `ddviewer.shared` を import できないため。Issue #558） |
-| `compute/table.py` | `LargeTableReader` で表のタスクに答える（加工があれば加工した表で） |
+| `compute/table.py` | `LargeTableReader` で表のタスクに答える（加工があれば加工した表で）。式のフィルタの式を作る `RowFilter` とその検査（Issue #579） |
 | `compute/transforms.py` | 加工した表の LazyFrame（`table_frame`）、式の列の型の検査と書き出し（Issue #558）、保存の書き出し（Issue #561） |
 | `compute/duplicates.py` | 重複のフラグの書き出し（`polars_helpers.flag_duplicates_on_disk`。Issue #559） |
 | `compute/join.py` | 結合する表を読む（`LargeTableReader` の `info`）、キーと型と重複の確かめ、キーの join の書き出し（`polars_helpers.merge_on_disk`）、同じ名前の列を比べる、行の順の join の足す列（Issue #560） |
 | `workers/worker.py` | 子の入口 |
-| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、色の変数の `theme.css`（スタート画面と `Opening…` の画面も中に埋めて使う。Issue #575）、タイトルバーの `…` メニューと関連付けの項目の `app_menu.js`・`app_menu.css`（スタート画面も中に埋めて使う。Issue #577）、列の右クリックのメニューの `column_menu.js`、足した列の説明の `added_columns.js`（Issue #577）、加工の `expression_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
+| `static/` | ページの `index.html`・`viewer.js`・`viewer.css`、色の変数の `theme.css`（スタート画面と `Opening…` の画面も中に埋めて使う。Issue #575）、タイトルバーの `…` メニューと関連付けの項目の `app_menu.js`・`app_menu.css`（スタート画面も中に埋めて使う。Issue #577）、列の右クリックのメニューの `column_menu.js`、足した列の説明の `added_columns.js`（Issue #577）、加工の `expression_dialog.js`・`transform_send.js`・`transform.css`（Issue #558）、重複のフラグの `duplicate_dialog.js`、列を選ぶ欄の `column_field.js`、表の上の 1 度だけの案内の `transform_notice.js`（Issue #559）、表の上の式のフィルタの帯の `row_filter.js`（Issue #579）、join の `join_dialog.js`（Issue #560）、保存の `save_dialog.js`（Issue #561） |
 
 ## 加工（2026-12-06 ユーザー判断・2026-12-07 決定。Issue #558。5-5 の 1）
 
@@ -293,7 +325,7 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
 ### 画面（2026-12-07 決定。Issue #558）
 
 - 加工の項目はタイトルバーの `…` メニュー（上の「`…` メニュー」）に置く。列に紐づけない（2026-12-10 ユーザー判断。Issue #577。それまではツールバーの `Transform` のボタンのメニュー `static/transform_menu.js`）。窓でも `--port` のブラウザでも出す（加工は HTTP だけで動き、E2E で確かめられる）。
-- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、区切り線、`Save as…`（Issue #561）。項目は `mountAppMenu(bar, items)` の `items` の `{name, text, open, runs}`。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。
+- メニューの項目：`Add column by expression…`、`Flag duplicates…`（Issue #559）、`Join…`（Issue #560）、`Filter rows by expression…`（加工ではない。下の「行のフィルタ」。Issue #579）、区切り線、`Save as…`（Issue #561）。項目は `mountAppMenu(bar, items)` の `items` の `{name, text, open, runs}`。項目ごとに理由を付けて無効にできる（`setOff(name, reason)`。理由は `title`。Issue #560）。
 - `Add column by expression…` のダイアログ（modal。`static/expression_dialog.js`）：上から `Name` の欄、式の欄（`<textarea>`、等幅、6 行、`wrap="off"`、`spellcheck="false"`、例を `placeholder` に）、誤りの欄、ボタンの行（待ちの表示、`Create`、`Cancel`）。
   - 打つたびに（300ms 待ってから）`POST /api/transforms/expression/check` を送り、`ok: false` なら誤りの欄に文を出す。`ok: true` のときだけ `Create` を有効にする。打つとすぐ `Create` を無効にする。古い答えは捨てる。
   - 誤りの位置（2026-12-07 ユーザー判断。Issue #558）：答えが来たときには式の欄の範囲を選ばない。位置のある誤りの文をクリックしたときだけ、式の欄のその範囲を選ぶ（ddviz の式のフラグのダイアログと同じ。PR #406 のレビュー）。

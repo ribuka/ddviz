@@ -5,21 +5,29 @@
  * /api/transforms/expression`); the made column is added at the table's
  * right end. The same dialog, without the name, replaces a column's values
  * (`Transform column…`, `POST /api/transforms/replace/check` and `POST
- * /api/transforms/replace`); the column keeps its name and place.
+ * /api/transforms/replace`); the column keeps its name and place. Without
+ * the name too, it filters the table's rows (`Filter rows by expression…`,
+ * checked by `POST /api/table/filter/check`): Apply hands the expression
+ * to the page, which sets it on the table, and Clear removes it.
  */
 import { abortTransform, failureText, makeTransform, refusalText, send } from "/static/transform_send.js";
 
 // How long typing pauses before the expression is checked.
 export const CHECK_WAIT_MS = 300;
 const PLACEHOLDER = 'pl.col("price") * pl.col("quantity")';
-// What tells a column by expression and a replacement apart: their title,
-// their button, their routes, and the body they send.
+// What tells a column by expression, a replacement and a filter of the
+// rows apart: their title, their button, whether they have a name, the
+// expression they start with (given what `open` got), their routes (a
+// filter makes nothing on the server: `createUrl` null), and the body they
+// send.
 const MODES = {
   expression: {
     label: "Add column by expression",
     className: "viewer-expression-dialog",
     title: () => "Add column by expression",
     button: "Create",
+    named: true,
+    start: () => "",
     checkUrl: "/api/transforms/expression/check",
     createUrl: "/api/transforms/expression",
     body: ({ name, expr }) => ({ expr, name }),
@@ -29,9 +37,22 @@ const MODES = {
     className: "viewer-replace-dialog",
     title: (column) => `Transform "${column}"`,
     button: "Apply",
+    named: false,
+    start: (column) => columnExpression(column),
     checkUrl: "/api/transforms/replace/check",
     createUrl: "/api/transforms/replace",
     body: ({ column, expr }) => ({ column, expr }),
+  },
+  filter: {
+    label: "Filter rows by expression",
+    className: "viewer-filter-dialog",
+    title: () => "Filter rows by expression",
+    button: "Apply",
+    named: false,
+    start: (current) => current ?? "",
+    checkUrl: "/api/table/filter/check",
+    createUrl: null,
+    body: ({ expr }) => ({ expr }),
   },
 };
 
@@ -62,12 +83,13 @@ function element(tag, attributes = {}, text = "") {
 }
 
 // Returns the dialog's elements, the dialog added to the body; a
-// replacement's has no name (`name` null).
+// replacement's and a filter's have no name (`name` null), and only a
+// filter's has Clear (`clear` null else).
 function build(mode) {
-  const { label, className } = MODES[mode];
+  const { label, className, named } = MODES[mode];
   const dialog = element("dialog", { class: `viewer-transform-dialog ${className}`, "aria-label": label });
   const nameLabel = element("label", {}, "Name");
-  const name = mode === "replace" ? null : element("input", { type: "text", spellcheck: "false", autocomplete: "off", "data-field": "name" });
+  const name = named ? element("input", { type: "text", spellcheck: "false", autocomplete: "off", "data-field": "name" }) : null;
   if (name) nameLabel.append(name);
   const expr = element("textarea", { rows: "6", wrap: "off", spellcheck: "false", placeholder: PLACEHOLDER, "aria-label": "Expression", "data-field": "expr" });
   const problem = element("p", { class: "viewer-transform-problem", role: "status" });
@@ -76,18 +98,23 @@ function build(mode) {
   waiting.append(element("span", { class: "viewer-transform-spinner", "aria-hidden": "true" }), abort);
   waiting.hidden = true;
   const create = element("button", { type: "button", "data-action": "create" }, MODES[mode].button);
+  const clear = mode === "filter" ? element("button", { type: "button", "data-action": "clear" }, "Clear") : null;
   const cancel = element("button", { type: "button", "data-action": "cancel" }, "Cancel");
   const row = element("div", { class: "viewer-transform-buttons" });
-  row.append(waiting, create, cancel);
+  row.append(waiting, create, ...(clear ? [clear] : []), cancel);
   const title = element("h2", {}, MODES[mode].title());
   dialog.append(title, ...(name ? [nameLabel] : []), expr, problem, row);
   document.body.append(dialog);
-  return { dialog, title, name, expr, problem, waiting, abort, create, cancel };
+  return { dialog, title, name, expr, problem, waiting, abort, create, clear, cancel };
 }
 
 // The dialog: open() shows it empty. With `mode` "replace", it has no name,
 // its button is Apply, and open(column) shows it for `column` with the
-// expression `pl.col("<column>")`, checked at once. `created({id,
+// expression `pl.col("<column>")`, checked at once. With `mode` "filter",
+// it has no name, its buttons are Apply, Clear (on only when a filter is
+// in use) and Cancel, and open(current) shows it with the filter in use
+// (null for none), checked at once; Apply closes it and calls
+// `applied(text)`, Clear closes it and calls `cleared()`. `created({id,
 // columns})` is called after the server made the column and the dialog
 // closed; `running(on)` when a column starts and stops being made. The name
 // and the expression
@@ -97,9 +124,11 @@ function build(mode) {
 // never moves the caret while it is typed). While Create waits, the fields
 // and the buttons are off and Escape does not close it; Abort cancels it.
 export class ExpressionDialog {
-  constructor({ created, running = () => {}, mode = "expression" }) {
+  constructor({ created = () => {}, running = () => {}, mode = "expression", applied = () => {}, cleared = () => {} }) {
     this.created = created;
     this.running = running;
+    this.applied = applied;
+    this.cleared = cleared;
     this.mode = MODES[mode];
     // The column a replacement replaces.
     this.column = null;
@@ -114,7 +143,7 @@ export class ExpressionDialog {
 
   // Listens to the fields, the keys and the buttons; returns nothing.
   wire() {
-    const { dialog, name, expr, problem, abort, create, cancel } = this.parts;
+    const { dialog, name, expr, problem, abort, create, clear, cancel } = this.parts;
     name?.addEventListener("input", () => this.schedule());
     expr.addEventListener("input", () => this.schedule());
     name?.addEventListener("keydown", (event) => {
@@ -136,25 +165,31 @@ export class ExpressionDialog {
     });
     problem.addEventListener("click", () => this.selectPlace());
     create.addEventListener("click", () => this.create());
+    clear?.addEventListener("click", () => {
+      this.close();
+      this.cleared();
+    });
     cancel.addEventListener("click", () => this.close());
     abort.addEventListener("click", () => this.abort());
   }
 
   // Shows the dialog with empty fields and the name focused; for a
   // replacement, of `column`, with the expression of the column as it is,
-  // focused and checked. Returns nothing.
-  open(column = null) {
-    const { dialog, title, name, expr } = this.parts;
-    this.column = column;
-    title.textContent = this.mode.title(column);
+  // focused and checked; for a filter, with the filter in use (`target`,
+  // null for none), focused and checked when there is one. Returns nothing.
+  open(target = null) {
+    const { dialog, title, name, expr, clear } = this.parts;
+    this.column = target;
+    title.textContent = this.mode.title(target);
     if (name) name.value = "";
-    expr.value = name ? "" : columnExpression(column);
+    expr.value = this.mode.start(target);
+    if (clear) clear.disabled = target === null;
     this.tell("", null);
     this.parts.create.disabled = true;
     this.seq += 1;
     dialog.showModal();
     (name ?? expr).focus();
-    if (!name) this.schedule();
+    if (!name && expr.value !== "") this.schedule();
   }
 
   // Returns the body of the check and of the making, from the fields.
@@ -241,10 +276,16 @@ export class ExpressionDialog {
   }
 
   // Makes the column, when Create is on: closes the dialog and calls
-  // `created` when made; else tells why and stays open. Returns nothing.
+  // `created` when made; else tells why and stays open. A filter makes
+  // nothing on the server: it closes and calls `applied`. Returns nothing.
   async create() {
     const { expr, create } = this.parts;
     if (create.disabled || this.creating) {
+      return;
+    }
+    if (this.mode.createUrl === null) {
+      this.close();
+      this.applied(expr.value);
       return;
     }
     clearTimeout(this.timer);

@@ -7,8 +7,11 @@
  * window has; those items show only there), the index's `Added columns
  * only`, the right-click menu of a column (column_menu.js) whose Transform
  * column… replaces its values by an expression and whose Remove removes the
- * transform that added or last replaced a column, and the message shown
- * once above the table.
+ * transform that added or last replaced a column, the expression filter of
+ * the rows (its Filter rows by expression… dialog and the line above the
+ * table that tells it; set again on the table made again after a
+ * transform, and dropped with a message when the table refuses it), and the
+ * message shown once above the table.
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
@@ -18,6 +21,7 @@ import { mountColumnMenu } from "/static/column_menu.js";
 import { DuplicateDialog, noticeText } from "/static/duplicate_dialog.js";
 import { ExpressionDialog } from "/static/expression_dialog.js";
 import { JoinDialog, joinNoticeText, joinOff } from "/static/join_dialog.js";
+import { mountRowFilter } from "/static/row_filter.js";
 import { SaveDialog, savedText } from "/static/save_dialog.js";
 import { mountTransformNotice } from "/static/transform_notice.js";
 import { failureText, refusalText, send } from "/static/transform_send.js";
@@ -41,16 +45,24 @@ let byColumn = new Map();
 let names = [];
 // The `Added columns only` checkbox, above the index.
 const addedOnly = document.getElementById("added-only");
+// The expression filtering the rows (as the table keeps it: no surrounding
+// white space), or null.
+let rowFilter = null;
 
-// Mounts the table and its index; returns their handles. An added column's
-// index item tells, in its title, the transform that added it.
+// Mounts the table and its index, the table filtered by `rowFilter`;
+// returns their handles. An added column's index item tells, in its title,
+// the transform that added it.
 function mountTable() {
   const table = mountLargeTable(document.getElementById("table"), {
     infoUrl: "/api/table/info",
     readUrl: "/api/table/read",
     statsUrl: "/api/table/stats",
     cancelUrl: "/api/table/cancel",
+    onError: filterRefused,
   });
+  if (rowFilter !== null) {
+    table.setExpressionFilter(rowFilter);
+  }
   // The table always fills its area, so the index always jumps (docs/viewer-spec.md).
   const index = mountColumnIndex(document.getElementById("index"), table, {
     jumpable: true,
@@ -65,7 +77,8 @@ function mountTable() {
 let shown = mountTable();
 
 // Makes the table and its index again, as the transforms changed its
-// columns: its sort, filters and scroll start over. Returns the new table.
+// columns: its sort, column filters and scroll start over, and the expression
+// filter of the rows is set on it again. Returns the new table.
 function remount() {
   shown.index.destroy();
   shown.table.destroy();
@@ -158,6 +171,7 @@ const menu = mountAppMenu(document.getElementById("titlebar"), [
   { name: "expression", text: "Add column by expression…", runs: true, open: () => expressionDialog.open() },
   { name: "duplicate", text: "Flag duplicates…", runs: true, open: () => duplicateDialog.open() },
   { name: "join", text: "Join…", runs: true, open: () => joinDialog.open() },
+  { name: "filter", text: "Filter rows by expression…", open: () => filterDialog.open(rowFilter) },
   "separator",
   { name: "save", text: "Save as…", runs: true, open: () => saveDialog.open() },
   "separator",
@@ -165,6 +179,32 @@ const menu = mountAppMenu(document.getElementById("titlebar"), [
 ]);
 // The message shown once: the next transform, or a removal, clears it.
 const notice = mountTransformNotice(document.getElementById("notice"));
+// The line telling the expression filtering the rows, above the message.
+const filterLine = mountRowFilter(document.getElementById("row-filter"), {
+  edit: () => filterDialog.open(rowFilter),
+  clear: () => setRowFilter(null),
+});
+
+// Filters the table's rows by the expression `text` (null or a blank text:
+// every row) and tells it above the table; returns nothing.
+function setRowFilter(text) {
+  rowFilter = text === null || text.trim() === "" ? null : text.trim();
+  if (rowFilter === null) {
+    filterLine.hide();
+  } else {
+    filterLine.show(rowFilter);
+  }
+  shown.table.setExpressionFilter(rowFilter);
+}
+
+// The table refused the expression filter (it reads a column removed, for
+// one) and went back without it: drops it and tells why above the table.
+// Returns nothing.
+function filterRefused(message) {
+  rowFilter = null;
+  filterLine.hide();
+  notice.show(`The expression filter was cleared: ${message}`);
+}
 
 // Turns the menu's items off while a transform runs, and clears the
 // message when one starts; returns nothing.
@@ -195,6 +235,11 @@ const joinDialog = new JoinDialog({
     showAdded(made.columns);
   },
   running,
+});
+const filterDialog = new ExpressionDialog({
+  mode: "filter",
+  applied: setRowFilter,
+  cleared: () => setRowFilter(null),
 });
 const saveDialog = new SaveDialog({
   saved: (written) => notice.show(savedText(written)),

@@ -1,4 +1,4 @@
-"""JS: the Viewer's dialog of a column by expression (Issue #558): older checks dropped, the keys, the dialog while a column is made, and Abort; the dialog of a flag of duplicates, its column fields and the message shown once (Issue #559). The `…` menu and the added columns are in test_viewer_menu.py."""
+"""JS: the Viewer's dialog of a column by expression (Issue #558): older checks dropped, the keys, the dialog while a column is made, and Abort; the dialog of the expression filter of the rows and the line that tells it (Issue #579); the dialog of a flag of duplicates, its column fields and the message shown once (Issue #559). The `…` menu and the added columns are in test_viewer_menu.py."""
 
 from __future__ import annotations
 
@@ -224,6 +224,125 @@ def test_apply_replaces_the_column_and_closes_the_dialog(replace: Page) -> None:
     _answer(page, 1, 200, {"id": 2, "columns": ['a "b"']})
     expect(page.locator(".viewer-replace-dialog")).to_be_hidden()
     assert page.evaluate("() => window.__created") == [{"id": 2, "columns": ['a "b"']}]
+
+
+# --- the expression filter of the rows (Issue #579)
+
+
+@pytest.fixture
+def row_filter(viewer_js_page: Page) -> Page:
+    """Make the dialog of the expression filter, its `applied` and `cleared` calls noted in `window.__applied` and `window.__cleared`; open it with `window.__dialog.open(<filter in use or null>)`."""
+    page = viewer_js_page
+    page.evaluate(STUB)
+    page.evaluate(
+        """async () => {
+          const { ExpressionDialog } = await import("/static/expression_dialog.js");
+          window.__applied = [];
+          window.__cleared = 0;
+          window.__dialog = new ExpressionDialog({
+            mode: "filter",
+            applied: (text) => window.__applied.push(text),
+            cleared: () => { window.__cleared += 1; },
+          });
+        }"""
+    )
+    return page
+
+
+def test_the_filter_dialog_without_a_filter_is_empty_and_clear_is_off(row_filter: Page) -> None:
+    """No name; the expression is empty and focused, and not checked; Apply and Clear are off."""
+    page = row_filter
+    page.evaluate("() => window.__dialog.open(null)")
+    dialog = page.locator(".viewer-filter-dialog")
+    expect(dialog.get_by_role("heading")).to_have_text("Filter rows by expression")
+    expect(page.locator("[data-field='name']")).to_have_count(0)
+    expr = page.locator("[data-field='expr']")
+    expect(expr).to_have_value("")
+    expect(expr).to_be_focused()
+    expect(dialog.get_by_role("button", name="Apply")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Clear")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_enabled()
+    assert page.evaluate("() => window.__requests") == []
+
+
+def test_apply_hands_the_expression_checked_to_the_page_and_closes(row_filter: Page) -> None:
+    """The expression typed is checked by the table's route; once it passed, Apply closes the dialog and gives the text, and sends nothing more."""
+    page = row_filter
+    page.evaluate("() => window.__dialog.open(null)")
+    page.locator("[data-field='expr']").fill('pl.col("a") > 1')
+    (check,) = _requests(page, 1)
+    assert check == {"url": "/api/table/filter/check", "method": "POST", "body": {"expr": 'pl.col("a") > 1'}}
+    _answer(page, 0, 200, {"ok": True})
+    apply = page.get_by_role("button", name="Apply")
+    expect(apply).to_be_enabled()
+    apply.click()
+    expect(page.locator(".viewer-filter-dialog")).to_be_hidden()
+    assert page.evaluate("() => window.__applied") == ['pl.col("a") > 1']
+    assert page.evaluate("() => window.__requests.length") == 1
+
+
+def test_a_refused_expression_is_told_and_keeps_apply_off(row_filter: Page) -> None:
+    """The check's message and place are told below the expression; Apply stays off."""
+    page = row_filter
+    page.evaluate("() => window.__dialog.open(null)")
+    page.locator("[data-field='expr']").fill('pl.col("zz") > 1')
+    _requests(page, 1)
+    place = {"start": {"line": 1, "column": 0}, "end": {"line": 1, "column": 12}}
+    _answer(page, 0, 200, {"ok": False, "message": "Column not found: zz", **place})
+    expect(page.locator(".viewer-transform-problem")).to_have_text("Column not found: zz")
+    expect(page.get_by_role("button", name="Apply")).to_be_disabled()
+
+
+def test_the_dialog_opens_with_the_filter_in_use_checked_and_clear_removes_it(row_filter: Page) -> None:
+    """The expression in use is in the field and checked at once; Clear is on, closes the dialog and asks the page to remove the filter."""
+    page = row_filter
+    page.evaluate("""() => window.__dialog.open('pl.col("b") == "x"')""")
+    expect(page.locator("[data-field='expr']")).to_have_value('pl.col("b") == "x"')
+    (check,) = _requests(page, 1)
+    assert check["body"] == {"expr": 'pl.col("b") == "x"'}
+    clear = page.locator(".viewer-filter-dialog").get_by_role("button", name="Clear")
+    expect(clear).to_be_enabled()
+    clear.click()
+    expect(page.locator(".viewer-filter-dialog")).to_be_hidden()
+    assert page.evaluate("() => [window.__cleared, window.__applied]") == [1, []]
+
+
+def test_cancel_closes_the_filter_dialog_and_changes_nothing(row_filter: Page) -> None:
+    """Neither `applied` nor `cleared` is called."""
+    page = row_filter
+    page.evaluate("""() => window.__dialog.open('pl.col("b") == "x"')""")
+    page.get_by_role("button", name="Cancel").click()
+    expect(page.locator(".viewer-filter-dialog")).to_be_hidden()
+    assert page.evaluate("() => [window.__cleared, window.__applied]") == [0, []]
+
+
+def test_the_line_of_the_filter_tells_it_and_its_buttons_call_the_page(viewer_js_page: Page) -> None:
+    """Hidden until shown; it tells the expression (whole in the title); Edit and Clear call the page; hide hides it."""
+    page = viewer_js_page
+    page.evaluate(
+        """async () => {
+          const { mountRowFilter } = await import("/static/row_filter.js");
+          const container = document.createElement("div");
+          container.id = "row-filter";
+          document.body.append(container);
+          window.__calls = [];
+          window.__line = mountRowFilter(container, {
+            edit: () => window.__calls.push("edit"),
+            clear: () => window.__calls.push("clear"),
+          });
+        }"""
+    )
+    line = page.locator("#row-filter")
+    expect(line).to_be_hidden()
+    page.evaluate("""() => window.__line.show('(pl.col("a") > 1) | (pl.col("b") == "x")')""")
+    text = line.locator(".viewer-row-filter-text")
+    expect(text).to_have_text('Rows filtered by: (pl.col("a") > 1) | (pl.col("b") == "x")')
+    expect(text).to_have_attribute("title", '(pl.col("a") > 1) | (pl.col("b") == "x")')
+    line.get_by_role("button", name="Edit").click()
+    line.get_by_role("button", name="Clear").click()
+    assert page.evaluate("() => window.__calls") == ["edit", "clear"]
+    page.evaluate("() => window.__line.hide()")
+    expect(line).to_be_hidden()
 
 
 # --- the flag of duplicates (Issue #559)

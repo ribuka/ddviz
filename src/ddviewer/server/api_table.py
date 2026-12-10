@@ -7,8 +7,18 @@ killed by a newer one of its pool or by ``POST /api/table/cancel``
 (``CancelRequest``, answered 204 without a body, which the page does not
 read) answers ``{"seq": n, "cancelled": true}``. A body that is not the
 request (checked with the package's ``from_json``), or a request that does
-not fit the table, is 400 ``{"detail": <the error>}``; a child that fails is
+not fit the table (an expression filter refused among them), is 400
+``{"error": <the error>}``, which the page's table reads (it drops an
+expression filter refused and tells the page why); a child that fails is
 500 ``{"detail": <its message>}``.
+
+``POST /api/table/filter/check`` (``{"expr"}``, Issue #579) answers whether
+the rows can be filtered by an expression, as a read would check it:
+``{"ok": true}`` or ``{"ok": false, "message", "start", "end"}``. It runs
+in the ``stats`` pool: not in ``transform``'s, so that it neither waits for
+nor kills a transform being made, nor in ``table``'s, so that it does not
+kill a read. A summary and a check kill each other; the one killed answers
+409 ``{"detail": "cancelled"}``.
 """
 
 from __future__ import annotations
@@ -46,6 +56,11 @@ def _detail(error: object, status: int) -> JSONResponse:
     return JSONResponse({"detail": str(error)}, status_code=status)
 
 
+def _bad_request(error: object) -> JSONResponse:
+    """Return the answer of a request refused, ``{"error": <error>}`` with 400, as the page's table reads it."""
+    return JSONResponse({"error": str(error)}, status_code=400)
+
+
 def _answer(end: dict, seq: int) -> dict | JSONResponse:
     """Return the answer of a read or summary from its task's last message."""
     if end["type"] == "cancelled":
@@ -54,7 +69,7 @@ def _answer(end: dict, seq: int) -> dict | JSONResponse:
         return _detail(end["message"], 500)
     answer = end["answer"]
     if "error" in answer:
-        return _detail(answer["error"], 400)
+        return _bad_request(answer["error"])
     return answer["response"]
 
 
@@ -103,7 +118,7 @@ class TableAnswers:
             body = await _body(request)
             seq = parse(body).seq
         except ValueError as error:
-            return _detail(error, 400)
+            return _bad_request(error)
         end = await self._broker.run(pool, self._make_task(op, body).to_dict(), seq)
         return _answer(end, seq)
 
@@ -120,13 +135,28 @@ class TableAnswers:
         try:
             asked = CancelRequest.from_json(await _body(request))
         except ValueError as error:
-            return _detail(error, 400)
+            return _bad_request(error)
         await self._broker.cancel(asked.seq)
         return Response(status_code=204)
 
+    async def check_filter(self, request: Request) -> dict | JSONResponse:
+        """Return whether the rows can be filtered by an expression: ``{"ok": true}``, or ``{"ok": false, "message", "start", "end"}``."""
+        try:
+            body = await _body(request)
+        except ValueError as error:
+            return _bad_request(error)
+        if not isinstance(body, dict) or not isinstance(body.get("expr"), str):
+            return _bad_request('the body must be {"expr": <text>}')
+        end = await self._broker.run("stats", self._make_task("filter-check", {"expr": body["expr"]}).to_dict(), None)
+        if end["type"] == "cancelled":
+            return _detail("cancelled", 409)
+        if end["type"] == "error":
+            return _detail(end["message"], 500)
+        return end["answer"]["response"]
+
 
 def table_router(answers: TableAnswers) -> APIRouter:
-    """Return the four routes of the large table.
+    """Return the four routes of the large table, and the check of an expression filter.
 
     Parameters
     ----------
@@ -143,4 +173,5 @@ def table_router(answers: TableAnswers) -> APIRouter:
     router.add_api_route("/api/table/read", answers.read, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/stats", answers.stats, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/cancel", answers.cancel, methods=["POST"], response_model=None)
+    router.add_api_route("/api/table/filter/check", answers.check_filter, methods=["POST"], response_model=None)
     return router
