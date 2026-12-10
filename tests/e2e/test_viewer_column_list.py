@@ -69,10 +69,15 @@ def test_the_list_opens_above_its_field_when_it_does_not_fit_below(viewer_page: 
     page = viewer_page
     dialog = _open_dialog(page, "Join…")
     # Four more keys put the last one's field low in the dialog: only + Add key and the buttons are below it.
+    # Each new key's field has the focus and its list open over + Add key: Escape closes it.
     for _ in range(4):
         dialog.get_by_role("button", name="+ Add key").click()
+        expect(page.locator(OPEN_LIST)).to_have_count(1)
+        page.keyboard.press("Escape")
+        expect(page.locator(OPEN_LIST)).to_have_count(0)
     field = dialog.locator("[data-field='column']").nth(8)
     expect(field).to_be_focused()
+    field.press("ArrowDown")
     expect(page.locator(f"{OPEN_LIST} [role='option']")).to_have_count(len(COLUMNS))
     size = page.viewport_size
     assert size is not None
