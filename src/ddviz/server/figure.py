@@ -572,6 +572,11 @@ class FigureMeta(TypedDict):
     # lines.
     line_aggregation: str | None
     line_images: list[list[int] | None]
+    # Where the mask of the outliers of the box plots over points of each
+    # series lies in the images file (none for a series without them; empty
+    # without box plots over points), as ``images``: the page draws those
+    # pixels of the points at their opacity, the rest faded.
+    outlier_images: list[list[int] | None]
     # The color of each series.
     colors: list[str]
     # Where the PNG of each series lies in the images file
@@ -911,6 +916,7 @@ def _meta(
         line_width=spec.line_width,
         line_aggregation=None if spec.line_width is None else spec.line_aggregation,
         line_images=manifest.line_images,
+        outlier_images=manifest.outlier_images,
         colors=manifest.colors,
         images=manifest.images,
         ncol=layout.ncol,

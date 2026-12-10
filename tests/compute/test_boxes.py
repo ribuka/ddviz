@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import struct
+import zlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,9 +12,11 @@ import polars as pl
 import pytest
 
 from ddviz.compute import boxes
-from ddviz.compute.aggregate import COUNT, INDEX, aggregate
+from ddviz.compute.aggregate import COUNT, INDEX, OUTLIER, aggregate
 from ddviz.compute.boxes import GROUP, VALUE, BoxGroups, box_stats
 from ddviz.compute.selection import selection_filter
+from ddviz.compute.tasks.plot import run_plot
+from ddviz.shared.manifest import IMAGES, PlotManifest
 from ddviz.shared.scatter import Filter, ScatterSpec, Selection, View
 
 
@@ -290,3 +294,87 @@ def test_box_groups_key_works_on_polars_expressions() -> None:
     frame = pl.DataFrame({"r": [1], "c": [2], "l": [3], "s": [4]})
     key = groups.key(pl.col("r"), pl.col("c"), pl.col("l"), pl.col("s"))
     assert frame.select(key).item() == groups.key(1, 2, 3, 4) == 119
+
+
+def test_box_plots_over_points_mark_the_bins_of_their_outliers(
+    box_spec: ScatterSpec, scatter_frame: pl.DataFrame
+) -> None:
+    """With the points, a bin whose top row is an outlier of its box (beyond 1.5 IQR) is marked, and the marked bins hold every outlier (Issue #604)."""
+    agg = aggregate(replace(box_spec, points=True))
+    rows = _drawn(scatter_frame)
+    outlier = np.zeros(scatter_frame.height, dtype=bool)
+    for facet in ["p", "q"]:
+        for color in ["a", "b", "c"]:
+            box = rows.filter(pl.col("facet") == facet, pl.col("color") == color)
+            values = box["y"].to_numpy()
+            q1, q3 = np.quantile(values, [0.25, 0.75])
+            fence = 1.5 * (q3 - q1)
+            beyond = (values < q1 - fence) | (values > q3 + fence)
+            outlier[box[INDEX].to_numpy()[beyond]] = True
+    marked = agg.bins[OUTLIER].to_numpy()
+    assert marked.any()
+    assert (marked | ~outlier[agg.bins[INDEX].to_numpy()]).all()
+    counts = agg.bins[COUNT].to_numpy()
+    assert counts[marked].sum() >= outlier.sum()
+    assert counts[~marked].sum() <= rows.height - outlier.sum()
+
+
+@pytest.mark.parametrize(("points", "box"), [(True, False), (False, True)])
+def test_points_or_box_plots_alone_mark_no_outliers(
+    box_spec: ScatterSpec, points: bool, box: bool
+) -> None:
+    """Only points under box plots mark their outliers: points alone have no boxes, and box plots alone draw nothing but their outliers, at full opacity."""
+    agg = aggregate(replace(box_spec, points=points, box=box))
+    assert not agg.bins[OUTLIER].any()
+
+
+def _mask_rows(png: bytes) -> set[int]:
+    """Return the rows holding a pixel of a 1-bit mask PNG."""
+    chunks, pos = {}, 8
+    while pos < len(png):
+        (length,) = struct.unpack(">I", png[pos : pos + 4])
+        kind = png[pos + 4 : pos + 8]
+        chunks[kind] = chunks.get(kind, b"") + png[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+    _, height = struct.unpack(">II", chunks[b"IHDR"][:8])
+    raw = np.frombuffer(zlib.decompress(chunks[b"IDAT"]), np.uint8).reshape(height, -1)
+    return set(np.flatnonzero(raw[:, 1:].any(axis=1)).tolist())
+
+
+@pytest.mark.parametrize("box", [True, False])
+def test_the_mask_of_the_outliers_covers_their_markers_only(
+    tmp_path: Path, box: bool
+) -> None:
+    """Under box plots, the mask of the outliers covers the 5 rows of the 100's marker and none of the zeros', which the points' image holds too; without box plots there is no mask."""
+    path = tmp_path / "boxes.parquet"
+    pl.DataFrame({"g": ["a"] * 6, "y": [0.0] * 5 + [100.0]}).write_parquet(path)
+    spec = ScatterSpec(
+        files={c: [str(path)] for c in ["g", "y"]},
+        x=["g"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=400,
+        height=300,
+        hover=["g", "y"],
+        categorical=["g"],
+        points=True,
+        box=box,
+    )
+    out = tmp_path / "out"
+    out.mkdir()
+    run_plot(spec, out, lambda _: None)
+    manifest = PlotManifest.read(out)
+    if not box:
+        assert manifest.outlier_images == []
+        return
+    data = (out / IMAGES).read_bytes()
+    (mask,) = manifest.outlier_images
+    (points,) = manifest.images
+    assert mask is not None and points is not None
+    outliers = _mask_rows(data[mask[0] : mask[0] + mask[1]])
+    drawn = _mask_rows(data[points[0] : points[0] + points[1]])
+    assert len(outliers) == 5
+    assert outliers < drawn
+    assert len(drawn - outliers) == 5

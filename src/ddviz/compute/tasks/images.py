@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 import polars as pl
@@ -61,19 +62,68 @@ def write_images(
         ``[offset, length]`` of each series' PNG in the file, or None for a
         series without bins.
     """
+    with open(out / IMAGES, "wb") as file:
+        return _write_masks(file, keys, grid, ncol, colors, shapes, sizes)
+
+
+def write_outliers(
+    out: Path,
+    keys: np.ndarray,
+    grid: BinGrid,
+    ncol: int,
+    shapes: list[str | None],
+    sizes: list[int],
+) -> list[list[int] | None]:
+    """Append the masks of the outliers of box plots over points to the images file, one per series; return where each lies.
+
+    A mask covers the markers of the bins holding an outlier, as the
+    points' images draw them (`write_images`): the page draws those pixels
+    of the points at their opacity, the rest faded under the boxes.
+
+    Parameters
+    ----------
+    out : pathlib.Path
+        Directory of the task, whose images file the points' images were
+        written into (`write_images`, `write_gradient`).
+    keys : numpy.ndarray
+        Keys of the bins holding an outlier.
+    grid, ncol, shapes, sizes
+        As `write_images` takes them.
+
+    Returns
+    -------
+    list
+        ``[offset, length]`` of each series' PNG in the file, or None for a
+        series without outliers.
+    """
+    with open(out / IMAGES, "ab") as file:
+        return _write_masks(
+            file, keys, grid, ncol, ["#000000"] * grid.n_series, shapes, sizes
+        )
+
+
+def _write_masks(
+    file: BinaryIO,
+    keys: np.ndarray,
+    grid: BinGrid,
+    ncol: int,
+    colors: list[str],
+    shapes: list[str | None],
+    sizes: list[int],
+) -> list[list[int] | None]:
+    """Write a mask PNG per series of `keys` at the end of `file` (`write_images`); return where each lies."""
     images: list[list[int] | None] = [None] * grid.n_series
     pixel = pixels(keys, grid)
-    offset = 0
-    with open(out / IMAGES, "wb") as file:
-        for s, at in by_series(keys, grid):
-            layer = spread(
-                series_layer(pixel[at], grid),
-                marker(shapes[s % len(shapes)], sizes[s % len(sizes)]),
-            )
-            png = encode_mask(atlas(layer, ncol), colors[s])
-            file.write(png)
-            images[s] = [offset, len(png)]
-            offset += len(png)
+    offset = file.tell()
+    for s, at in by_series(keys, grid):
+        layer = spread(
+            series_layer(pixel[at], grid),
+            marker(shapes[s % len(shapes)], sizes[s % len(sizes)]),
+        )
+        png = encode_mask(atlas(layer, ncol), colors[s])
+        file.write(png)
+        images[s] = [offset, len(png)]
+        offset += len(png)
     return images
 
 

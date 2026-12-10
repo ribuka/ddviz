@@ -149,44 +149,45 @@ def test_the_slots_keep_their_own_composites_and_prune_frees_the_unused(
     assert take(page, "lines", order=[1])["drew"] == 1
 
 
-# Takes slot "clipped" with series 0 drawn at opacity 1 inside a clip over
-# the left half of the images (x 0..2) and at 0.5 inside one over the right
-# half drawn as the whole image less the left half (the even-odd rule);
-# `same` reuses the clips of the previous call, else new ones of the same
-# shape are made. Returns as `TAKE` does.
-CLIPPED = """({ same }) => {
+# Takes slot "masked" with series 0 drawn at opacity 1 on the pixels of a
+# mask over the left half of the images (x 0..2) and at 0.5 off them;
+# `same` reuses the mask of the previous call, else a new one of the same
+# pixels is made. Returns as `TAKE` does.
+MASKED = """({ same }) => {
   const { module, bitmaps, drawn, composites } = window.composite;
-  if (!same || !window.clips) {
-    const left = new Path2D();
-    left.rect(0, 0, 2, 2);
-    const right = new Path2D();
-    right.rect(0, 0, 4, 2);
-    right.rect(0, 0, 2, 2);
-    window.clips = [left, right];
+  if (!same || !window.mask) {
+    window.mask = new OffscreenCanvas(4, 2);
+    window.mask.getContext("2d").fillRect(0, 0, 2, 2);
   }
-  const [left, right] = window.clips;
+  const { mask } = window;
   const before = drawn.count;
-  const key = module.compositeKey(bitmaps, [0], () => [[1, left], [0.5, right]]);
-  const canvas = composites.take("clipped", key);
+  const key = module.compositeKey(bitmaps, [0], () => [[1, mask, true], [0.5, mask, false]]);
+  const canvas = composites.take("masked", key);
   const again = canvas === window.last;
   window.last = canvas;
   const { data } = canvas.getContext("2d").getImageData(0, 0, 4, 1);
-  return { drew: drawn.count - before, same: again, left: Array.from(data.slice(0, 4)), right: Array.from(data.slice(12, 16)) };
+  return {
+    drew: drawn.count - before,
+    same: again,
+    left: Array.from(data.slice(0, 4)),
+    right: Array.from(data.slice(12, 16)),
+  };
 }"""
 
 
-def test_a_series_is_drawn_once_per_clip_at_its_opacity(page: Page) -> None:
-    """A series given [opacity, clip] pairs is drawn inside each clip (by the even-odd rule) at its opacity: red at 1 on the left half, at 0.5 on the right."""
-    found = page.evaluate(CLIPPED, {"same": False})
+def test_a_series_is_drawn_once_per_masked_part_at_its_opacity(page: Page) -> None:
+    """A series given [opacity, mask, inside] parts is drawn on the mask's pixels for one inside and off them for one outside, each at its opacity: red at 1 on the left half, at 0.5 on the right."""
+    found = page.evaluate(MASKED, {"same": False})
     assert found["drew"] == 2
     assert found["left"] == [255, 0, 0, 255]
+    assert found["right"][0] == 255
     assert found["right"][3] == pytest.approx(128, abs=2)
 
 
-def test_the_same_clips_keep_the_composite_and_new_ones_draw_again(page: Page) -> None:
-    """The key holds the clips themselves: the same paths keep the composite, new paths (a new result's) draw it again."""
-    page.evaluate(CLIPPED, {"same": False})
-    kept = page.evaluate(CLIPPED, {"same": True})
+def test_the_same_masks_keep_the_composite_and_new_ones_draw_again(page: Page) -> None:
+    """The key holds the masks themselves: the same mask keeps the composite, a new one (a new result's) draws it again."""
+    page.evaluate(MASKED, {"same": False})
+    kept = page.evaluate(MASKED, {"same": True})
     assert kept["same"]
     assert kept["drew"] == 0
-    assert page.evaluate(CLIPPED, {"same": False})["drew"] == 2
+    assert page.evaluate(MASKED, {"same": False})["drew"] == 2

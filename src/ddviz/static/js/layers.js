@@ -3,8 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
-import { toPosition } from "./axisscale.js";
-import { BAND, POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
+import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
 import { drawEcdfs } from "./ecdf.js";
@@ -23,7 +22,9 @@ const SELECTION_DIM = 0.25;
 // returns per series an ImageBitmap whose tiles are the panels, or null.
 // The lines of a result's color levels (`source.line_images`) come as
 // `lines` of the array, each at its color level's first series, so that
-// they take the series' colors.
+// they take the series' colors; the masks of the outliers of its box plots
+// over points (`source.outlier_images`) as `outliers`, per series, as they
+// are.
 export async function loadImages(source, meta = source) {
   const response = await fetch(`/api/images/${source.task}`);
   if (!response.ok) throw new Error(`images of task ${source.task}: ${response.status}`);
@@ -37,10 +38,14 @@ export async function loadImages(source, meta = source) {
         s % shapes === 0 ? blob(source.line_images[s / shapes]) : null,
       )
     : null;
+  const outlierBlobs = source.outlier_images?.some((span) => span) ? source.outlier_images.map(blob) : null;
   for (;;) {
     const version = colorsNow();
     const bitmaps = await decode(blobs, meta);
     if (lineBlobs) bitmaps.lines = await decode(lineBlobs, meta);
+    if (outlierBlobs) {
+      bitmaps.outliers = await Promise.all(outlierBlobs.map((mask) => mask && createImageBitmap(mask)));
+    }
     if (version === colorsNow()) return bitmaps;
     closeImages(bitmaps);
   }
@@ -50,6 +55,7 @@ export async function loadImages(source, meta = source) {
 export function closeImages(bitmaps) {
   bitmaps?.forEach((bitmap) => bitmap?.close());
   bitmaps?.lines?.forEach((bitmap) => bitmap?.close());
+  bitmaps?.outliers?.forEach((bitmap) => bitmap?.close());
 }
 
 // The canvas sits between plotly's two SVG layers: above the panels' grid and
@@ -225,9 +231,10 @@ function paintLines(ctx, full, base, { meta, bitmaps, legend, composites }) {
 // under bars in front of them (`barsInFront`), fade too by
 // `POINTS_UNDER_BOXES`, once in a panel under both, so that the boxes and the
 // bars stand out: their panels take a composite of their own. Under box
-// plots alone, the outliers keep the points' opacity (`outlierClips`), so
-// that showing the boxes leaves them as they are; under bars in front too,
-// they fade with the rest, as without the boxes.
+// plots alone, the pixels of the outliers' markers (the masks
+// `bitmaps.outliers`, `loadImages`) keep the points' opacity, so that showing
+// the boxes leaves them as they are; under bars in front too, they fade with
+// the rest, as without the boxes.
 function paintPoints(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend, composites } = state;
   const dim = selection ? SELECTION_DIM : 1;
@@ -243,129 +250,15 @@ function paintPoints(ctx, full, base, state) {
     : null;
   let lifted = null;
   if (meta.panels.some(lifts)) {
-    const { inside, outside } = outlierClips(meta, front);
+    const masks = bitmaps.outliers ?? [];
     const parts = (s) =>
-      outside[s] ? [[fadedAlpha(s), inside[s]], [alpha(s), outside[s]]] : fadedAlpha(s);
+      masks[s] ? [[fadedAlpha(s), masks[s], false], [alpha(s), masks[s], true]] : fadedAlpha(s);
     lifted = composites.take("lifted", compositeKey(bitmaps, order, parts));
   }
   drawTiles(ctx, full, base, meta, (panel) => {
     if (lifts(panel)) return lifted;
     return underBars(panel) ? faded : points;
   });
-}
-
-// The clips of `outlierClips` per meta, by whether the bars lie in front.
-const clipsOf = new WeakMap();
-
-// Returns the clips of the outliers of `meta` in its panels with points under
-// box plots alone (`paintPoints`; `front` as `barsInFront`), in its images'
-// space (tiles as panels, row 0 of a tile the bottom bin): per series,
-// `outside` a Path2D over its outliers, or null for none, and `inside` one
-// over the rest of those panels' tiles (both by the even-odd rule). The
-// points come as pixels, so the statistics (`boxes`) find them: a point
-// beyond the whiskers is an outlier by their definition. A pixel of a series
-// is an outlier's where every level whose markers may cover it
-// (`levelReach`) has it beyond its whiskers past the radius of the marker
-// (`ddviz.shared.shapes.marker`): a pixel the marker of a point within the
-// whiskers of some level may cover stays faded. A clip at the whisker would
-// light up the outer half of the marker of the point at its end (a whisker
-// ends at a row) on every box; past the radius, an outlier nearer the
-// whisker than the marker's width keeps a part faded instead.
-function outlierClips(meta, front) {
-  let byFront = clipsOf.get(meta);
-  if (!byFront) clipsOf.set(meta, (byFront = new Map()));
-  if (!byFront.has(front)) byFront.set(front, buildOutlierClips(meta, front));
-  return byFront.get(front);
-}
-
-// Builds the clips `outlierClips` returns for `meta` and `front`.
-function buildOutlierClips(meta, front) {
-  const { width: w, height: h, n_series: nSeries } = meta.grid;
-  const inside = Array.from({ length: nSeries }, () => new Path2D());
-  const outside = Array(nSeries).fill(null);
-  meta.panels.forEach((panel, p) => {
-    if (!underBoxes(panel) || (front && panel.hist)) return;
-    const sx = (p % meta.ncol) * w;
-    const sy = Math.floor(p / meta.ncol) * h;
-    for (const path of inside) path.rect(sx, sy, w, h);
-    for (const [s, spans] of boxSpans(meta, panel)) {
-      for (const [left, right, rows] of columnRuns(spans)) {
-        for (const [bottom, top] of rowGaps(rows, h)) {
-          for (const path of [inside[s], (outside[s] ??= new Path2D())]) {
-            path.rect(sx + left, sy + bottom, right - left, top - bottom);
-          }
-        }
-      }
-    }
-  });
-  return { inside, outside };
-}
-
-// Returns per series the spans of its boxes in `panel` of `meta`, in its
-// tile's bins: the columns [left, right) its level's markers may cover
-// (`levelReach`) and the rows [bottom, top) the markers of its points within
-// the whiskers may cover (all of them when a whisker has no bin).
-function boxSpans(meta, panel) {
-  const { width: w, height: h } = meta.grid;
-  const sizes = meta.symbol?.sizes.length ? meta.symbol.sizes : [meta.marker_size];
-  const [x0, x1] = meta.x_ranges[panel.x];
-  const [y0, y1] = meta.y_ranges[panel.y];
-  const log = meta.y_log[panel.y];
-  // The bin of a value (`ddviz.compute.aggregate._bin_expr`, before its
-  // clip to the tile).
-  const bin = (v) => Math.floor((toPosition(log, v) - y0) * (h / (y1 - y0)));
-  const spans = new Map();
-  for (const [level, s, , low, , , , high] of panel.boxes) {
-    const radius = Math.floor(sizes[s % sizes.length] / 2);
-    const [left, right] = levelReach(level, radius, x0, x1, w);
-    const bottom = bin(low) - radius;
-    const top = bin(high) + radius + 1;
-    const rows = bottom <= top ? [bottom, top] : [0, h];
-    if (!spans.has(s)) spans.set(s, []);
-    spans.get(s).push({ left, right, rows });
-  }
-  return spans;
-}
-
-// Returns the columns [left, right) of a tile `w` bins wide over x positions
-// `x0`..`x1` that the markers (of `radius` bins) of the points of `level` may
-// cover: a point lies at the center of its band, its marker `radius` bins
-// around its bin, or in a stack whose markers lie within `BAND` of the
-// center (`ddviz.compute.stacks`). Where the bands are narrow, the markers
-// of two levels may meet.
-function levelReach(level, radius, x0, x1, w) {
-  const scale = w / (x1 - x0);
-  const center = (level - x0) * scale;
-  const left = Math.min(Math.floor(center - BAND * scale), Math.floor(center) - radius);
-  const right = Math.max(Math.floor(center + BAND * scale), Math.floor(center) + radius) + 1;
-  return [Math.max(left, 0), Math.min(right, w)];
-}
-
-// Returns the runs of columns of `spans` (`boxSpans`) as [left, right, rows]:
-// the columns between two edges of the spans, and the rows of the spans that
-// cover them, for the columns some span covers.
-function columnRuns(spans) {
-  const edges = [...new Set(spans.flatMap(({ left, right }) => [left, right]))].sort((a, b) => a - b);
-  const runs = [];
-  for (let i = 0; i + 1 < edges.length; i += 1) {
-    const [left, right] = [edges[i], edges[i + 1]];
-    const rows = spans.filter((span) => span.left <= left && span.right >= right).map((span) => span.rows);
-    if (rows.length) runs.push([left, right, rows]);
-  }
-  return runs;
-}
-
-// Returns the rows [bottom, top) of a tile `h` bins high that none of `rows`
-// (each [bottom, top)) covers.
-function rowGaps(rows, h) {
-  const gaps = [];
-  let from = 0;
-  for (const [bottom, top] of [...rows].sort((a, b) => a[0] - b[0])) {
-    if (Math.min(bottom, h) > from) gaps.push([from, Math.min(bottom, h)]);
-    from = Math.max(from, top);
-  }
-  if (from < h) gaps.push([from, h]);
-  return gaps;
 }
 
 // Paints the selected rows over the boxes, at the legend's opacity: their

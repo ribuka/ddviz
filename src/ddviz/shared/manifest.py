@@ -135,6 +135,11 @@ class PlotManifest:
         the images file, after those of the series
         (`ddviz.compute.tasks.images.write_lines`), or None for a level
         without lines; empty without lines.
+    outlier_images : list
+        ``[offset, length]`` of the mask of the outliers of the box plots
+        over points of each series in the images file, after those of the
+        lines (`ddviz.compute.tasks.images.write_outliers`), or None for a
+        series without them; empty without box plots over points.
     rows : int
         Number of rows drawn.
     hover_files : bool
@@ -189,6 +194,7 @@ class PlotManifest:
     images: list[list[int] | None]
     rows: int
     line_images: list[list[int] | None] = field(default_factory=list)
+    outlier_images: list[list[int] | None] = field(default_factory=list)
     hover_files: bool = True
     hover_dropped: list[str] = field(default_factory=list)
     hover_bytes: int = 0
@@ -240,6 +246,7 @@ class PlotManifest:
             columns=[HoverColumn(**c) for c in data["columns"]],
             images=data["images"],
             line_images=data["line_images"],
+            outlier_images=data["outlier_images"],
             rows=data["rows"],
             hover_files=data["hover_files"],
             hover_dropped=data["hover_dropped"],

@@ -10,16 +10,16 @@
 // Returns the key of a composite of `bitmaps` (an image per series, or null)
 // drawn in `order` (series, bottom first) at `alpha(s)`: the images and the
 // series drawn with their opacities, or null when none is drawn. `alpha(s)`
-// is an opacity, or a list of [opacity, clip] pairs: the series is drawn
-// once per pair, only inside its clip (a Path2D in the images' space, filled
-// by the even-odd rule, or null for the whole image).
+// is an opacity, or a list of [opacity, mask, inside] parts: the series is
+// drawn once per part, only on the pixels of `mask` (an image of the images'
+// size, by its alpha) with `inside`, or only off them without.
 export function compositeKey(bitmaps, order, alpha) {
   const layers = [];
   for (const s of order) {
     if (!bitmaps[s]) continue;
     const value = alpha(s);
-    for (const [opacity, clip] of typeof value === "number" ? [[value, null]] : value) {
-      if (opacity > 0) layers.push([s, opacity, clip]);
+    for (const [opacity, mask, inside] of typeof value === "number" ? [[value, null, true]] : value) {
+      if (opacity > 0) layers.push([s, opacity, mask, inside]);
     }
   }
   return layers.length ? { bitmaps, layers } : null;
@@ -71,19 +71,37 @@ export class Composites {
 }
 
 // Draws the composite of `key` on `canvas` (made, or made again, at the
-// images' size) and returns the canvas.
+// images' size) and returns the canvas. A masked part is cut out of its
+// series' image on a scratch canvas first.
 function paint({ bitmaps, layers }, canvas) {
   const { width, height } = bitmaps[layers[0][0]];
   const target = canvas?.width === width && canvas.height === height ? canvas : new OffscreenCanvas(width, height);
   const ctx = target.getContext("2d");
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
-  for (const [s, opacity, clip] of layers) {
-    ctx.save();
-    if (clip) ctx.clip(clip, "evenodd");
+  let scratch = null;
+  for (const [s, opacity, mask, inside] of layers) {
+    let image = bitmaps[s];
+    if (mask) {
+      scratch ??= new OffscreenCanvas(width, height);
+      image = cut(scratch, image, mask, inside);
+    }
     ctx.globalAlpha = opacity;
-    ctx.drawImage(bitmaps[s], 0, 0);
-    ctx.restore();
+    ctx.drawImage(image, 0, 0);
   }
+  if (scratch) scratch.width = 0;
   return target;
+}
+
+// Draws on `scratch` the pixels of `image` on those of `mask` with `inside`,
+// or off them without, and returns it.
+function cut(scratch, image, mask, inside) {
+  const ctx = scratch.getContext("2d");
+  ctx.globalCompositeOperation = "source-over";
+  ctx.clearRect(0, 0, scratch.width, scratch.height);
+  ctx.drawImage(image, 0, 0);
+  ctx.globalCompositeOperation = inside ? "destination-in" : "destination-out";
+  ctx.drawImage(mask, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  return scratch;
 }
