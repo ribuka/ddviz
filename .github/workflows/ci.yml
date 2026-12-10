@@ -41,8 +41,13 @@ jobs:
         run: uv run -m ty check --output-format github
 
   test:
-    name: Test
+    name: Test (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    # Each job runs every other test, in the order collected (TEST_SHARD, tests/shards.py).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     steps:
       - uses: actions/checkout@v6
@@ -58,10 +63,27 @@ jobs:
         run: uv sync --frozen
 
       - name: Test
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/2
         # nproc shows the vCPUs the -n 4 assumes (4 on standard runners of public repositories).
         run: |
           nproc
           uv run -m pytest -n 4 --dist worksteal --durations=20
+
+  # The ruleset of main requires a check named "Test": it passes only when both shards passed.
+  test-result:
+    name: Test
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check the shards
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "Test shards: $RESULT"
+          test "$RESULT" = success
 
   # The JS unit tests need Chrome but not the app; they run beside the E2E jobs.
   js:
