@@ -23,9 +23,13 @@ from ddcommon.desktop.ports import browsable_socket
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
-from tests.shards import keep_shard
+from tests.shards import by_durations, keep_shard
 
 TOKEN = "secret-of-the-e2e-run"
+# The seconds of each E2E test (setup, call and teardown), by node id, that
+# deal the tests into CI's shards (`tests/shards.py`). `scripts/e2e_durations.py`
+# writes it from a local run (`.agents/docs/e2e.md`).
+DURATIONS = Path(__file__).with_name("durations.json")
 # Records the time of the last mouse press on the plot, the presses plotly
 # counts for its double click, which `wait_apart` waits from.
 LAST_PRESS = """addEventListener("mousedown", (event) => {
@@ -34,8 +38,8 @@ LAST_PRESS = """addEventListener("mousedown", (event) => {
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Keep one shard of the E2E tests when `E2E_SHARD` is `<i>/<n>` (CI's matrix; `tests/shards.py`)."""
-    keep_shard(config, items, "E2E_SHARD", lambda item: item.get_closest_marker("e2e") is not None)
+    """Keep one shard of the E2E tests, dealt by `DURATIONS`, when `E2E_SHARD` is `<i>/<n>` (CI's matrix; `tests/shards.py`)."""
+    keep_shard(config, items, "E2E_SHARD", lambda item: item.get_closest_marker("e2e") is not None, by_durations(DURATIONS))
 
 
 def is_local(url: str) -> bool:
