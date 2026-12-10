@@ -3,6 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
+import { toPosition } from "./axisscale.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
@@ -223,7 +224,10 @@ function paintLines(ctx, full, base, { meta, bitmaps, legend, composites }) {
 // are drawn again on top (`paintSelection`). The points under box plots, or
 // under bars in front of them (`barsInFront`), fade too by
 // `POINTS_UNDER_BOXES`, once in a panel under both, so that the boxes and the
-// bars stand out: their panels take a composite of their own.
+// bars stand out: their panels take a composite of their own. Under box
+// plots alone, the outliers keep the points' opacity (`outlierClips`), so
+// that showing the boxes leaves them as they are; under bars in front too,
+// they fade with the rest, as without the boxes.
 function paintPoints(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend, composites } = state;
   const dim = selection ? SELECTION_DIM : 1;
@@ -231,11 +235,82 @@ function paintPoints(ctx, full, base, state) {
   const order = legend.pointOrder(meta.grid.n_series).reverse();
   const points = composites.take("points", compositeKey(bitmaps, order, alpha));
   const front = barsInFront(state);
-  const fades = (panel) => underBoxes(panel) || (front && Boolean(panel.points && panel.hist));
-  const faded = meta.panels.some(fades)
-    ? composites.take("faded", compositeKey(bitmaps, order, (s) => alpha(s) * POINTS_UNDER_BOXES))
+  const underBars = (panel) => front && Boolean(panel.points && panel.hist);
+  const lifts = (panel) => underBoxes(panel) && !underBars(panel);
+  const fadedAlpha = (s) => alpha(s) * POINTS_UNDER_BOXES;
+  const faded = meta.panels.some(underBars)
+    ? composites.take("faded", compositeKey(bitmaps, order, fadedAlpha))
     : null;
-  drawTiles(ctx, full, base, meta, (panel) => (fades(panel) ? faded : points));
+  let lifted = null;
+  if (meta.panels.some(lifts)) {
+    const { inside, outside } = outlierClips(meta, front);
+    const parts = (s) =>
+      outside[s] ? [[fadedAlpha(s), inside[s]], [alpha(s), outside[s]]] : fadedAlpha(s);
+    lifted = composites.take("lifted", compositeKey(bitmaps, order, parts));
+  }
+  drawTiles(ctx, full, base, meta, (panel) => {
+    if (lifts(panel)) return lifted;
+    return underBars(panel) ? faded : points;
+  });
+}
+
+// The clips of `outlierClips` per meta, by whether the bars lie in front.
+const clipsOf = new WeakMap();
+
+// Returns the clips of the outliers of `meta` in its panels with points under
+// box plots alone (`paintPoints`; `front` as `barsInFront`), in its images'
+// space (tiles as panels, row 0 of a tile the bottom bin): per series,
+// `outside` a Path2D over its outliers, or null for none, and `inside` one
+// over the rest of those panels' tiles (both by the even-odd rule). A series'
+// outliers lie in each level's band (out to the middles between the levels)
+// in the bins beyond each whisker of its box, past the radius of its marker
+// (`ddviz.shared.shapes.marker`). The points come as pixels, so the
+// statistics (`boxes`) find them: a point beyond the whiskers is an outlier
+// by their definition. A clip at the whisker would light up the outer half
+// of the marker of the point at its end (a whisker ends at a row) on every
+// box; past the radius, an outlier nearer the whisker than the marker's width
+// keeps a part faded instead.
+function outlierClips(meta, front) {
+  let byFront = clipsOf.get(meta);
+  if (!byFront) clipsOf.set(meta, (byFront = new Map()));
+  if (!byFront.has(front)) byFront.set(front, buildOutlierClips(meta, front));
+  return byFront.get(front);
+}
+
+// Builds the clips `outlierClips` returns for `meta` and `front`.
+function buildOutlierClips(meta, front) {
+  const { width: w, height: h, n_series: nSeries } = meta.grid;
+  const sizes = meta.symbol?.sizes.length ? meta.symbol.sizes : [meta.marker_size];
+  const inside = Array.from({ length: nSeries }, () => new Path2D());
+  const outside = Array(nSeries).fill(null);
+  const add = (s, x, y, width, height) => {
+    for (const path of [inside[s], (outside[s] ??= new Path2D())]) path.rect(x, y, width, height);
+  };
+  meta.panels.forEach((panel, p) => {
+    if (!underBoxes(panel) || (front && panel.hist)) return;
+    const [x0, x1] = meta.x_ranges[panel.x];
+    const [y0, y1] = meta.y_ranges[panel.y];
+    const log = meta.y_log[panel.y];
+    // The column of a position within the tile, and the bin of a value
+    // (`ddviz.compute.aggregate._bin_expr`, before its clip to the tile).
+    const column = (v) => Math.min(Math.max((v - x0) * (w / (x1 - x0)), 0), w);
+    const bin = (v) => Math.floor((toPosition(log, v) - y0) * (h / (y1 - y0)));
+    const sx = (p % meta.ncol) * w;
+    const sy = Math.floor(p / meta.ncol) * h;
+    for (const path of inside) path.rect(sx, sy, w, h);
+    for (const [level, s, , low, , , , high] of panel.boxes) {
+      const left = column(level - 0.5);
+      const width = column(level + 0.5) - left;
+      if (!(width > 0)) continue;
+      const radius = Math.floor(sizes[s % sizes.length] / 2);
+      // The bins under the low whisker's, and over the high whisker's.
+      const below = Math.min(bin(low) - radius, h);
+      if (below > 0) add(s, sx + left, sy, width, below);
+      const above = Math.max(bin(high) + radius + 1, 0);
+      if (above < h) add(s, sx + left, sy + above, width, h - above);
+    }
+  });
+  return { inside, outside };
 }
 
 // Paints the selected rows over the boxes, at the legend's opacity: their

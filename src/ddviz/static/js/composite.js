@@ -9,12 +9,18 @@
 
 // Returns the key of a composite of `bitmaps` (an image per series, or null)
 // drawn in `order` (series, bottom first) at `alpha(s)`: the images and the
-// series drawn with their opacities, or null when none is drawn.
+// series drawn with their opacities, or null when none is drawn. `alpha(s)`
+// is an opacity, or a list of [opacity, clip] pairs: the series is drawn
+// once per pair, only inside its clip (a Path2D in the images' space, filled
+// by the even-odd rule, or null for the whole image).
 export function compositeKey(bitmaps, order, alpha) {
   const layers = [];
   for (const s of order) {
-    const opacity = alpha(s);
-    if (bitmaps[s] && opacity > 0) layers.push([s, opacity]);
+    if (!bitmaps[s]) continue;
+    const value = alpha(s);
+    for (const [opacity, clip] of typeof value === "number" ? [[value, null]] : value) {
+      if (opacity > 0) layers.push([s, opacity, clip]);
+    }
   }
   return layers.length ? { bitmaps, layers } : null;
 }
@@ -23,7 +29,7 @@ export function compositeKey(bitmaps, order, alpha) {
 export function sameKey(a, b) {
   if (a === b) return true;
   if (!a || !b || a.bitmaps !== b.bitmaps || a.layers.length !== b.layers.length) return false;
-  return a.layers.every(([s, opacity], i) => s === b.layers[i][0] && opacity === b.layers[i][1]);
+  return a.layers.every((layer, i) => layer.every((item, j) => item === b.layers[i][j]));
 }
 
 // The composites of a drawing, one per slot (a layer it draws: the lines,
@@ -72,9 +78,12 @@ function paint({ bitmaps, layers }, canvas) {
   const ctx = target.getContext("2d");
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
-  for (const [s, opacity] of layers) {
+  for (const [s, opacity, clip] of layers) {
+    ctx.save();
+    if (clip) ctx.clip(clip, "evenodd");
     ctx.globalAlpha = opacity;
     ctx.drawImage(bitmaps[s], 0, 0);
+    ctx.restore();
   }
   return target;
 }
