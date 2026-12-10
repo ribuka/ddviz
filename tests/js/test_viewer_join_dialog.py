@@ -5,7 +5,14 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.js.test_viewer_transforms import STUB, _answer, _pick, _requests
+from tests.js.test_viewer_transforms import (
+    OPEN_LIST,
+    STUB,
+    _answer,
+    _pick,
+    _requests,
+    close_with_a_list_open,
+)
 
 pytestmark = pytest.mark.js
 
@@ -74,7 +81,7 @@ def test_join_turns_on_once_loaded_and_picked_and_rows_hide_the_keys(join: Page)
     create = page.get_by_role("button", name="Join", exact=True)
     expect(create).to_be_disabled()
     page.locator("[data-field='column']").nth(0).fill("m")
-    expect(page.locator(".viewer-column-list:not([hidden])")).to_have_count(0)
+    expect(page.locator(OPEN_LIST)).to_have_count(0)
     _load(page)
     _pick(page, 0, "n", "n")
     expect(create).to_be_disabled()
@@ -123,6 +130,12 @@ def test_the_window_s_dialogs_put_the_path_picked_and_load_it(join: Page) -> Non
     assert page.evaluate("() => window.__kinds") == ["folder"]
 
 
+@pytest.mark.parametrize("how", ["cancel", "escape", "close"])
+def test_no_list_stays_open_once_the_dialog_is_closed(join: Page, how: str) -> None:
+    """Closed by Cancel, by Escape (the first closes the list, the second the dialog) or by its code with a list open, the dialog leaves no list shown (Issue #573)."""
+    close_with_a_list_open(join, ".viewer-join-dialog", how)
+
+
 def test_while_joining_escape_stays_abort_cancels_and_a_refusal_keeps_join_off(join: Page) -> None:
     """The fields are off and Abort sends the cancel; a 400 tells its detail and keeps Join off until a field changes; a 200 closes it and gives what the server made."""
     page = join
@@ -153,6 +166,7 @@ def test_while_joining_escape_stays_abort_cancels_and_a_refusal_keeps_join_off(j
     made = {"id": 2, "columns": ["_joined", "k"], "rows": 12, "matched": 3, "skipped": ["lot"]}
     _answer(page, len(sent) - 1, 200, made)
     expect(page.locator(".viewer-join-dialog")).to_be_hidden()
+    expect(page.locator(OPEN_LIST)).to_have_count(0)
     assert page.evaluate("() => window.__created") == [made]
     assert page.evaluate("() => window.__running") == [True, False, True, False]
 

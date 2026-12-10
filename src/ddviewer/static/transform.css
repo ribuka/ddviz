@@ -210,7 +210,6 @@
 }
 
 .viewer-column-field {
-  position: relative;
   flex: 1;
 }
 
@@ -220,25 +219,27 @@
   font: inherit;
 }
 
-/* The columns offered: over the fields below, scrolling within itself. */
+/* The columns offered: a popover out of the dialog, right below its text box
+   (above it when it does not fit below) and as wide, scrolling within itself.
+   The text box's anchor-name and the list's position-anchor are set by
+   column_field.js, one name per field. */
 .viewer-column-list {
-  position: absolute;
-  top: calc(100% + 2px);
-  right: 0;
-  left: 0;
-  z-index: 10;
+  position: fixed;
+  inset: auto;
+  top: anchor(bottom);
+  left: anchor(left);
+  box-sizing: border-box;
+  width: anchor-size(width);
   max-height: 220px;
-  margin: 0;
+  margin: 2px 0 0;
+  position-try-fallbacks: flip-block;
   padding: 2px 0;
   overflow: auto;
+  color: inherit;
   list-style: none;
   background: #fff;
   border: 1px solid #c8c8c8;
   box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
-}
-
-.viewer-column-list[hidden] {
-  display: none;
 }
 
 .viewer-column-list [role="option"] {

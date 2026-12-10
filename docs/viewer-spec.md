@@ -259,6 +259,11 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
       - 確かめ：`tests/e2e/test_viewer_duplicate_flag.py`（窓の幅 1200px）で、ダイアログの `width` が 440px、横のスクロールが無く、2 つの値の欄の上端が同じで幅がどちらも 80px 以上、`Join…` の `width` が 640px なこと。
   - 列を選ぶ欄（`static/column_field.js`。join のダイアログでも使う）：打った文字を含む列名（大文字小文字を区別しない）を、表の列の順で最初の 100 件まで候補の一覧に出す（10 万列の表でも打つたびに固まらない）。選べない列は候補に出さない。クリックか、↑↓で印を付けて Enter で選ぶ（印が無く候補が 1 つならそれ）。Escape は一覧だけを閉じる（ダイアログは閉じない）。欄の文字が選べる列の名前と同じなら、その列を選んだことにする。
     - 列の一覧が届く前に打ち始めても、届いたときに欄にフォーカスがあれば候補を出す。
+    - 候補の一覧の出し方（2026-12-10。Issue #573）：一覧はダイアログの外（最上位のレイヤー）に出す。`popover="manual"` にし、開くとき `showPopover()`、閉じるとき `hidePopover()`。位置は CSS の anchor positioning で入力欄に付ける（入力欄に `anchor-name`、一覧に `position-anchor`。名前は欄ごとに別で、`column_field.js` が付ける）。入力欄の真下（2px の隙間）に、入力欄と同じ幅（`anchor-size(width)`）で出し、下に入らないときは `position-try-fallbacks: flip-block` で入力欄の上に出す。最大の高さ（220px）、中のスクロール、キー操作、最初の 100 件は前と同じ。
+      - 理由：前は一覧をダイアログの中に `position: absolute` で置いていたので、ダイアログの下端を越えると見切れ、ダイアログにスクロールバーが出た（ユーザーが窓で確認。列が 12 の表で、候補が 4 行ほどしか見えなかった）。ダイアログを `overflow: visible` にする直し方は、窓の下端で窓からはみ出し、背の高いダイアログがスクロールできなくなるので採らない（ユーザー判断）。位置は CSS で決まるので、位置を求める JS は要らない（WebView2 と CI の Chrome は anchor positioning に対応している Chromium）。
+      - 上にも下にも入らない低い窓では、一覧は下に出て窓の下端で切れる（高さは縮めない）。
+      - ダイアログを閉じると（`Cancel`・Escape・作った後・コードからの `close()`）、欄のフォーカスが外れて一覧も閉じる。
+      - 確かめ：`tests/e2e/test_viewer_column_list.py`（`desktop=False` のサーバー）で、窓の高さ 600px で `Join…` と `Flag duplicates…` の最初の欄の一覧（12 列）を中でスクロールした後、最後の候補の中央の `elementFromPoint` がその候補で、ダイアログの `scrollHeight` が `clientHeight` を超えないこと。`Join…` にキーの行を 4 つ足した最後の行の欄で、下に入らず上に入る高さ（測った配置から求める）まで窓を低くすると、一覧の下端が欄の上端より上にあり、窓の中にあること。閉じた後に `:popover-open` の一覧が無いことは `tests/js/test_viewer_transforms.py` と `tests/js/test_viewer_join_dialog.py`。
   - `Create` は、全部の行で列を選んであり、同じ列が 2 回無く、値の文字（前後の空白を除いて）が空でなく同じでないときだけ有効。Enter（候補の一覧を開いている間は効かない）は `Create` と同じ。Escape と `Cancel` は作らずに閉じる。
   - 待つ間・`Abort`・成功・断りの扱いは式の列のダイアログと同じ（成功したら閉じ、表と索引を作り直し、足した列へ移る。断られたら、欄を変えるまで `Create` は無効）。
   - 成功したら、ダイアログを閉じた後に、表の上に `To see only the duplicated rows, filter "<名前>" by "<重複の値>" in its column menu.` を 1 度だけ出す（上の「画面」の「表の上の 1 度だけの案内」）。重複のフラグの列は String なので、表の部品のフィルタは文字の検索（`Search`）になる。
