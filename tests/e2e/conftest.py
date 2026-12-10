@@ -6,7 +6,6 @@ aborted, and fails the test with its URL (`context`, Issue #377).
 
 from __future__ import annotations
 
-import os
 import tempfile
 import threading
 from collections.abc import Generator, Iterator
@@ -24,6 +23,7 @@ from ddcommon.desktop.ports import browsable_socket
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
+from tests.shards import keep_shard
 
 TOKEN = "secret-of-the-e2e-run"
 # Records the time of the last mouse press on the plot, the presses plotly
@@ -34,19 +34,8 @@ LAST_PRESS = """addEventListener("mousedown", (event) => {
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Keep one shard of the E2E tests when `E2E_SHARD` is `<i>/<n>` (CI's matrix).
-
-    The tests are dealt in turn, in the order collected: the slow ones of a
-    file go to different shards.
-    """
-    shard = os.environ.get("E2E_SHARD")
-    if not shard:
-        return
-    index, count = (int(part) for part in shard.split("/"))
-    e2e = [item for item in items if item.get_closest_marker("e2e")]
-    dropped = {item for i, item in enumerate(e2e) if i % count != index - 1}
-    config.hook.pytest_deselected(items=[item for item in items if item in dropped])
-    items[:] = [item for item in items if item not in dropped]
+    """Keep one shard of the E2E tests when `E2E_SHARD` is `<i>/<n>` (CI's matrix; `tests/shards.py`)."""
+    keep_shard(config, items, "E2E_SHARD", lambda item: item.get_closest_marker("e2e") is not None)
 
 
 def is_local(url: str) -> bool:

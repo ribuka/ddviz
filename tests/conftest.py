@@ -1,5 +1,8 @@
 """Shared fixtures: a small scatter dataset as a Parquet file, columns of times with a time zone and no time zone data of the OS, and the launch arguments of the tests' browser.
 
+`TEST_SHARD` (`<i>/<n>`, CI's matrix of the Test jobs) keeps one shard of the
+tests marked neither `e2e` nor `js` (`tests/shards.py`).
+
 The browser of the E2E and JS tests (pytest-playwright's session `browser`)
 draws 2D canvases in software (`CANVAS_ARGUMENT`), as on CI, whose runners
 have no GPU (Issue #392).
@@ -17,12 +20,18 @@ import polars as pl
 import pytest
 
 from ddviz.shared.scatter import ScatterSpec
+from tests.shards import keep_shard
 
 # Chrome draws 2D canvases on the GPU where there is one, and a canvas read
 # back with `getImageData` goes on in software: the first drawing's pixels
 # differ from the later ones' and from CI's. The tests that compare canvas
 # pixels assume software drawing (`tests/e2e/test_canvas_raster.py`).
 CANVAS_ARGUMENT = "--disable-accelerated-2d-canvas"
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keep one shard of the tests marked neither `e2e` nor `js` when `TEST_SHARD` is `<i>/<n>` (CI's matrix)."""
+    keep_shard(config, items, "TEST_SHARD", lambda item: not item.get_closest_marker("e2e") and not item.get_closest_marker("js"))
 
 
 @pytest.fixture(scope="session")
