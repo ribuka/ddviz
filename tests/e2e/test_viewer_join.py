@@ -9,8 +9,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Page, expect
 
-from ddviewer.server.app import create_app
-from tests.e2e.conftest import TOKEN, served
+from tests.e2e.conftest import pick_column, viewer_opened
 
 pytestmark = pytest.mark.e2e
 
@@ -31,19 +30,8 @@ def viewer_page(page: Page, tmp_path: Path) -> Iterator[Page]:
     """Open the Viewer's page, as ``--port`` serves it, on a file of 20 rows: ``key`` 0 to 19 and ``n`` the same."""
     path = tmp_path / "table.parquet"
     pl.DataFrame({"key": list(range(ROWS)), "n": list(range(ROWS))}).write_parquet(path)
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    with served(create_app(str(path), cache, TOKEN, 0, desktop=False)) as url:
-        page.set_viewport_size({"width": 1100, "height": 700})
-        page.goto(f"{url}/?token={TOKEN}")
-        yield page
-        page.close()
-
-
-def _pick(page: Page, row: int, column: str) -> None:
-    """Type `column` in the column field `row` (from 0) and pick it from its list."""
-    page.locator("[data-field='column']").nth(row).fill(column)
-    page.locator(".viewer-column-list:not([hidden]) [role='option']", has_text=column).first.click()
+    with viewer_opened(page, path, tmp_path) as opened:
+        yield opened
 
 
 def _cell(page: Page, row: int, column: int) -> object:
@@ -67,8 +55,8 @@ def test_a_join_by_keys_is_shown_read_by_other_transforms_and_removed(viewer_pag
     dialog.locator("[data-field='path']").fill(str(joined_path))
     dialog.get_by_role("button", name="Load").click()
     expect(dialog.locator("[data-field='info']")).to_have_text("11 rows, 2 columns")
-    _pick(page, 0, "key")
-    _pick(page, 1, "k")
+    pick_column(page, 0, "key")
+    pick_column(page, 1, "k")
     dialog.get_by_role("button", name="Join", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(page.locator(".dt-large-index-count")).to_have_text("4 of 4 columns")

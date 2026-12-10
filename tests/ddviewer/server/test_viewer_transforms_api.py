@@ -1,4 +1,4 @@
-"""Tests of the transforms' routes (Issue #558; the flags of duplicates, Issue #559; a join, `test_viewer_join_api.py`; a save, `test_viewer_save_api.py`), with a broker that answers the tasks with the children's code in this process.
+"""Tests of the transforms' routes (Issue #558; the flags of duplicates, Issue #559; a join, `test_viewer_join_api.py`; a save, `test_viewer_save_api.py`), with a broker that answers the tasks with the children's code in this process (`InProcessBroker` of `conftest.py`).
 
 A test may hold the writing of a column until it lets it go, to send other
 requests meanwhile, and may put a transform in the server's list itself (a
@@ -7,82 +7,37 @@ readable one, as a join's will be).
 
 from __future__ import annotations
 
-import asyncio
-import threading
-from collections.abc import Callable, Generator
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 from pathlib import Path
 
 import polars as pl
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ddviewer.compute.tasks import answer
 from ddviewer.server import duplicates
-from ddviewer.server.api_table import TableAnswers, table_router
-from ddviewer.server.api_transforms import transforms_router
 from ddviewer.server.transforms import Transforms
-from ddviewer.shared.tasks import (
-    DUPLICATE_WRITE,
-    EXPRESSION_WRITE,
-    JOIN,
-    SAVE,
-    TableTask,
-)
+from ddviewer.shared.tasks import DUPLICATE_WRITE, EXPRESSION_WRITE
 from ddviewer.shared.transforms import (
     Transform,
     partial_file,
     transform_file,
     work_folder,
 )
-
-#: Runs a request while the test sends others.
-THREADS = ThreadPoolExecutor(1)
-#: How long a test waits for a request held, in seconds.
-WAIT = 30
-
-
-class _InProcess:
-    """A broker that answers each task with the children's code; a write waits for `release` when `hold` is set."""
-
-    def __init__(self) -> None:
-        self.hold = False
-        self.release = threading.Event()
-        self.writing = threading.Event()
-        self.ops: list[tuple[str, str]] = []
-        self._cancelled = threading.Event()
-
-    async def run(self, pool: str, task: dict, seq: int | None) -> dict:
-        self.ops.append((pool, task["op"]))
-        if task["op"] in (EXPRESSION_WRITE, DUPLICATE_WRITE, JOIN, SAVE) and self.hold:
-            # A child half way: its partial file is there (a save's own
-            # temporary name), and the working folder of a flag of
-            # duplicates or a join.
-            partial = Path(task["path"]) if task["op"] == SAVE else partial_file(task["path"])
-            partial.parent.mkdir(parents=True, exist_ok=True)
-            partial.write_bytes(b"half")
-            if task["op"] in (DUPLICATE_WRITE, JOIN):
-                (work_folder(task["path"]) / "duplicates").mkdir(parents=True)
-                (work_folder(task["path"]) / "duplicates" / "0.parquet").write_bytes(b"half")
-            self.writing.set()
-            while not self.release.is_set() and not self._cancelled.is_set():
-                await asyncio.sleep(0.01)
-            if self._cancelled.is_set():
-                return {"type": "cancelled"}
-            partial.unlink()
-        return {"type": "done", "answer": answer(task)}
-
-    async def cancel_pool(self, pool: str) -> None:
-        self.ops.append((pool, "cancel"))
-        if self.writing.is_set():
-            self._cancelled.set()
+from tests.ddviewer.server.conftest import (
+    THREADS,
+    WAIT,
+    InProcessBroker,
+    no_transform_files,
+    run_served,
+    table_state,
+)
 
 
 @pytest.fixture
 def table(tmp_path: Path) -> tuple[str, ...]:
-    """Write a file of 12 rows in row groups of 5: ``n`` 0 to 11, ``x`` floats with NaN, ``s`` text."""
+    """Write a file of 12 rows in row groups of 5: ``n`` 0 to 11, ``x`` floats with NaN, ``s`` text.
+
+    It overrides the ``table`` of `conftest.py`, whose ``x`` has no NaN, so that these tests read NaN.
+    """
     path = tmp_path / "data" / "t.parquet"
     path.parent.mkdir()
     pl.DataFrame(
@@ -91,52 +46,13 @@ def table(tmp_path: Path) -> tuple[str, ...]:
     return (str(path),)
 
 
-@contextmanager
-def _serve(files: tuple[str, ...], cache: Path) -> Generator[tuple[TestClient, _InProcess, Transforms]]:
-    """Serve the table's and the transforms' routes until the block ends; give the client, its broker and the server's list."""
-    cache.mkdir(exist_ok=True)
-    broker = _InProcess()
-    holder: list[Transforms] = []
-
-    def make_task(op: str, request: dict) -> TableTask:
-        return TableTask(op, files, str(cache), request, holder[0].current())
-
-    answers = TableAnswers(broker, make_task)
-    transforms = Transforms(broker, files, cache, answers.info, answers.forget)
-    holder.append(transforms)
-    app = FastAPI()
-    app.include_router(table_router(answers))
-    app.include_router(transforms_router(transforms, files[0]))
-    with TestClient(app) as client:
-        yield client, broker, transforms
-
-
-def _state(client: TestClient) -> tuple[dict, list[str]]:
-    """Return the list of the transforms and the table's columns."""
-    listed = client.get("/api/transforms").json()
-    info = client.get("/api/table/info").json()
-    return listed, [c["name"] for c in info["columns"]]
-
-
-def _run(files: tuple[str, ...], cache: Path, test: Callable) -> object:
-    """Run a test with the client, the broker and the list of a server, and return what it returns."""
-    with _serve(files, cache) as served:
-        return test(*served)
-
-
-def _no_files(cache: Path) -> bool:
-    """Return whether the transforms' folder holds no file and no folder."""
-    folder = cache / "transforms"
-    return not folder.exists() or not any(folder.iterdir())
-
-
 def test_a_column_by_expression_is_made_listed_and_read(table: tuple[str, ...], tmp_path: Path) -> None:
     """200 with its id and column; the list shows it; the table has it last; a second one gets the next id."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> None:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> None:
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("x") * 2', "name": " y "})
         assert (made.status_code, made.json()) == (200, {"id": 1, "columns": [" y "]})
-        listed, columns = _state(client)
+        listed, columns = table_state(client)
         assert listed == {"transforms": [{"id": 1, "kind": "expression", "columns": [" y "], "name": " y ", "expr": 'pl.col("x") * 2'}]}
         assert columns == ["n", "x", "s", " y "]
         read = (client.post("/api/table/read", json={"seq": 1, "rows": [3, 7], "columns": [3, 4]})).json()
@@ -145,7 +61,7 @@ def test_a_column_by_expression_is_made_listed_and_read(table: tuple[str, ...], 
         assert again.json() == {"id": 2, "columns": ["z"]}
         assert ("transform", "expression-check") in broker.ops
 
-    _run(table, tmp_path / "cache", test)
+    run_served(table, tmp_path / "cache", test)
     assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet", "2.parquet"]
 
 
@@ -170,9 +86,9 @@ def test_a_wrong_column_is_told_and_refused_leaving_the_table_as_it_was(
 ) -> None:
     """The check answers ``ok: false`` and the create 400, with the same message and place; the list and the table do not change."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> None:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> None:
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 10', "name": "m"})
-        before = _state(client)
+        before = table_state(client)
         check = client.post("/api/transforms/expression/check", json={"expr": expr, "name": name})
         assert check.status_code == 200
         told = check.json()
@@ -184,10 +100,10 @@ def test_a_wrong_column_is_told_and_refused_leaving_the_table_as_it_was(
         made = client.post("/api/transforms/expression", json={"expr": expr, "name": name})
         assert made.status_code == 400
         assert made.json() == {"detail": told["message"], "start": told["start"], "end": told["end"]}
-        assert _state(client) == before
+        assert table_state(client) == before
         return told["message"]
 
-    told = _run(table, tmp_path / "cache", test)
+    told = run_served(table, tmp_path / "cache", test)
     typed = expr in ('pl.col("n") - "a"', 'pl.col("n").clip(1, 2, 3)')
     if typed:
         assert told.startswith("Types do not match (polars): ")
@@ -199,34 +115,34 @@ def test_a_wrong_column_is_told_and_refused_leaving_the_table_as_it_was(
 def test_a_check_that_passes_is_ok(table: tuple[str, ...], tmp_path: Path) -> None:
     """``{"ok": true}``, and nothing is made."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> dict:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> dict:
         found = (client.post("/api/transforms/expression/check", json={"expr": 'pl.col("s").str.len_chars()', "name": "k"})).json()
         assert (client.get("/api/transforms")).json() == {"transforms": []}
         return found
 
-    assert _run(table, tmp_path / "cache", test) == {"ok": True}
-    assert _no_files(tmp_path / "cache")
+    assert run_served(table, tmp_path / "cache", test) == {"ok": True}
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_a_value_that_fails_is_refused_leaving_no_file(table: tuple[str, ...], tmp_path: Path) -> None:
     """400 ``Could not make the column: …`` with polars' first paragraph; no transform, no file."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
-        before = _state(client)
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
+        before = table_state(client)
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("s").cast(pl.Int64)', "name": "k"})
-        return made.status_code, made.json(), before, _state(client)
+        return made.status_code, made.json(), before, table_state(client)
 
-    status, body, before, after = _run(table, tmp_path / "cache", test)
+    status, body, before, after = run_served(table, tmp_path / "cache", test)
     assert status == 400
     assert body["detail"].startswith("Could not make the column: ")
     assert after == before
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_one_transform_at_a_time(table: tuple[str, ...], tmp_path: Path) -> None:
     """While a column is written, another create, a remove and a check are refused with 409 (``Another transform is running.``)."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> list:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> list:
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 1', "name": "a"})
         broker.hold = True
         first = THREADS.submit(client.post, "/api/transforms/expression", json={"expr": 'pl.col("n") + 2', "name": "b"})
@@ -238,10 +154,10 @@ def test_one_transform_at_a_time(table: tuple[str, ...], tmp_path: Path) -> None
         ]
         broker.release.set()
         made = first.result(WAIT)
-        listed, _ = _state(client)
+        listed, _ = table_state(client)
         return [(r.status_code, r.json()) for r in refused], made.json(), [t["columns"] for t in listed["transforms"]]
 
-    refused, made, columns = _run(table, tmp_path / "cache", test)
+    refused, made, columns = run_served(table, tmp_path / "cache", test)
     assert refused == [(409, {"detail": "Another transform is running."})] * 3
     assert made == {"id": 2, "columns": ["b"]}
     assert columns == [["a"], ["b"]]
@@ -250,29 +166,29 @@ def test_one_transform_at_a_time(table: tuple[str, ...], tmp_path: Path) -> None
 def test_a_cancel_refuses_the_create_and_leaves_no_file(table: tuple[str, ...], tmp_path: Path) -> None:
     """The create is 409 ``cancelled``; its partial file is gone; the list and the table are as before; a cancel with nothing running does nothing."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         idle = client.post("/api/transforms/cancel")
-        before = _state(client)
+        before = table_state(client)
         broker.hold = True
         made = THREADS.submit(client.post, "/api/transforms/expression", json={"expr": 'pl.col("n") + 2', "name": "b"})
         assert broker.writing.wait(WAIT)
         assert partial_file(transform_file(tmp_path / "cache", 1)).exists()
         cancel = client.post("/api/transforms/cancel")
         refused = made.result(WAIT)
-        return idle, cancel, refused, before, _state(client), broker.ops
+        return idle, cancel, refused, before, table_state(client), broker.ops
 
-    idle, cancel, refused, before, after, ops = _run(table, tmp_path / "cache", test)
+    idle, cancel, refused, before, after, ops = run_served(table, tmp_path / "cache", test)
     assert (idle.status_code, idle.content) == (204, b"")
     assert ops.count(("transform", "cancel")) == 1
     assert (cancel.status_code, refused.status_code, refused.json()) == (204, 409, {"detail": "cancelled"})
     assert after == before
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_a_cancel_before_the_write_refuses_the_create(table: tuple[str, ...], tmp_path: Path) -> None:
     """A cancel that comes while the expression is checked makes no column."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         run = broker.run
 
         async def cancelled_while_checking(pool: str, task: dict, seq: int | None) -> dict:
@@ -282,9 +198,9 @@ def test_a_cancel_before_the_write_refuses_the_create(table: tuple[str, ...], tm
 
         broker.run = cancelled_while_checking
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 2', "name": "b"})
-        return made.status_code, made.json(), _state(client), broker.ops
+        return made.status_code, made.json(), table_state(client), broker.ops
 
-    status, body, (listed, columns), ops = _run(table, tmp_path / "cache", test)
+    status, body, (listed, columns), ops = run_served(table, tmp_path / "cache", test)
     assert (status, body) == (409, {"detail": "cancelled"})
     assert (listed, columns) == ({"transforms": []}, ["n", "x", "s"])
     assert ("transform", "expression-write") not in ops
@@ -293,7 +209,7 @@ def test_a_cancel_before_the_write_refuses_the_create(table: tuple[str, ...], tm
 def test_a_cancel_while_the_write_is_handed_to_the_pool_refuses_the_create(table: tuple[str, ...], tmp_path: Path) -> None:
     """A cancel that kills nothing (the write not running yet) still makes the create 409 ``cancelled``, and the column written is removed."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         run = broker.run
 
         async def cancelled_while_handed(pool: str, task: dict, seq: int | None) -> dict:
@@ -303,41 +219,41 @@ def test_a_cancel_while_the_write_is_handed_to_the_pool_refuses_the_create(table
 
         broker.run = cancelled_while_handed
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 2', "name": "b"})
-        return made.status_code, made.json(), _state(client), broker.ops
+        return made.status_code, made.json(), table_state(client), broker.ops
 
-    status, body, (listed, columns), ops = _run(table, tmp_path / "cache", test)
+    status, body, (listed, columns), ops = run_served(table, tmp_path / "cache", test)
     assert (status, body) == (409, {"detail": "cancelled"})
     assert ("transform", "expression-write") in ops
     assert (listed, columns) == ({"transforms": []}, ["n", "x", "s"])
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_a_removed_column_leaves_the_table_and_its_file_goes(table: tuple[str, ...], tmp_path: Path) -> None:
     """204; the list is empty, the table has the file's columns only, and the transform's file is removed."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 1', "name": "a"})
         assert transform_file(tmp_path / "cache", 1).exists()
         removed = client.delete("/api/transforms/1")
         read = (client.post("/api/table/read", json={"seq": 1, "rows": [0, 2], "columns": [0, 3]})).json()
-        return removed, _state(client), read
+        return removed, table_state(client), read
 
-    removed, (listed, columns), read = _run(table, tmp_path / "cache", test)
+    removed, (listed, columns), read = run_served(table, tmp_path / "cache", test)
     assert (removed.status_code, removed.content) == (204, b"")
     assert (listed, columns) == ({"transforms": []}, ["n", "x", "s"])
     assert read["cells"] == [["0", "1"], ["nan", "0.25"], ["v0", "v1"]]
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_an_unknown_id_is_404(table: tuple[str, ...], tmp_path: Path) -> None:
     """No transform of that id: 404, and the list does not change."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 1', "name": "a"})
         removed = client.delete("/api/transforms/7")
         return removed.status_code, removed.json(), (client.get("/api/transforms")).json()
 
-    status, body, listed = _run(table, tmp_path / "cache", test)
+    status, body, listed = run_served(table, tmp_path / "cache", test)
     assert (status, body) == (404, {"detail": "Transform 7 was not found."})
     assert [t["id"] for t in listed["transforms"]] == [1]
 
@@ -349,19 +265,19 @@ def test_a_column_another_transform_reads_is_removed_after_it(table: tuple[str, 
     joined_path.parent.mkdir(parents=True)
     pl.DataFrame({"j": [i * 100 for i in range(12)]}).write_parquet(joined_path)
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         joined = Transform(1, "expression", {"name": "j", "expr": "-"}, ("j",), ("n",), str(joined_path), readable=True)
         transforms._list.append(joined)
         transforms._last_id = 1
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("j") + 1', "name": "k"})
         read = (client.post("/api/table/read", json={"seq": 1, "rows": [0, 3], "columns": [4, 5]})).json()
         refused = client.delete("/api/transforms/1")
-        after_refusal = _state(client)
+        after_refusal = table_state(client)
         later = client.delete("/api/transforms/2")
         first = client.delete("/api/transforms/1")
-        return made.json(), read, refused, after_refusal, later.status_code, first.status_code, _state(client)
+        return made.json(), read, refused, after_refusal, later.status_code, first.status_code, table_state(client)
 
-    made, read, refused, (listed, columns), later, first, after = _run(table, cache, test)
+    made, read, refused, (listed, columns), later, first, after = run_served(table, cache, test)
     assert made == {"id": 2, "columns": ["k"]}
     assert read["cells"] == [["1", "101", "201"]]
     assert (refused.status_code, refused.json()) == (409, {"detail": '"k" reads "j". Remove it first.'})
@@ -374,14 +290,14 @@ def test_a_column_another_transform_reads_is_removed_after_it(table: tuple[str, 
 def test_a_flag_of_duplicates_is_made_listed_and_read(table: tuple[str, ...], tmp_path: Path) -> None:
     """200 with its id and column; the list shows its columns and values; the table has it last; a blank name takes the next free one."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> None:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> None:
         made = client.post("/api/transforms/duplicate", json={"columns": ["x"], "labels": None, "name": None})
         assert (made.status_code, made.json()) == (200, {"id": 1, "columns": ["duplicated"]})
         again = client.post("/api/transforms/duplicate", json={"columns": ["x", "n"], "labels": [" twice ", "once"], "name": "  "})
         assert again.json() == {"id": 2, "columns": ["duplicated_2"]}
         named = client.post("/api/transforms/duplicate", json={"columns": ["s"], "name": " d "})
         assert named.json() == {"id": 3, "columns": [" d "]}
-        listed, columns = _state(client)
+        listed, columns = table_state(client)
         assert listed["transforms"][:2] == [
             {"id": 1, "kind": "duplicate", "columns": ["duplicated"], "name": "duplicated", "subset": ["x"], "labels": ["duplicated", "unique"]},
             {"id": 2, "kind": "duplicate", "columns": ["duplicated_2"], "name": "duplicated_2", "subset": ["x", "n"], "labels": ["twice", "once"]},
@@ -392,7 +308,7 @@ def test_a_flag_of_duplicates_is_made_listed_and_read(table: tuple[str, ...], tm
         assert read["cells"] == [["unique", "duplicated", "unique"], ["once", "once", "once"], ["unique"] * 3]
         assert ("transform", DUPLICATE_WRITE) in broker.ops
 
-    _run(table, tmp_path / "cache", test)
+    run_served(table, tmp_path / "cache", test)
     assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet", "2.parquet", "3.parquet"]
 
 
@@ -403,14 +319,14 @@ def test_the_columns_a_transform_may_read_leave_out_the_unreadable_ones(table: t
     joined_path.parent.mkdir(parents=True)
     pl.DataFrame({"j": list(range(12))}).write_parquet(joined_path)
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> dict:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> dict:
         transforms._list.append(Transform(1, "expression", {"name": "j", "expr": "-"}, ("j",), (), str(joined_path), readable=True))
         transforms._last_id = 1
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") + 1', "name": "m"})
         client.post("/api/transforms/duplicate", json={"columns": ["j"]})
         return client.get("/api/transforms/columns").json()
 
-    assert _run(table, cache, test) == {"columns": ["n", "x", "s", "j"]}
+    assert run_served(table, cache, test) == {"columns": ["n", "x", "s", "j"]}
 
 
 @pytest.mark.parametrize(
@@ -437,14 +353,14 @@ def test_a_wrong_flag_of_duplicates_is_refused_leaving_the_table_as_it_was(
 ) -> None:
     """400 with what is wrong; the list, the table and the transforms' files do not change."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
         client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 10', "name": "m"})
         client.post("/api/transforms/duplicate", json={"columns": ["n", "s"]})
-        before = _state(client)
+        before = table_state(client)
         made = client.post("/api/transforms/duplicate", json=body)
-        return made.status_code, made.json(), before, _state(client)
+        return made.status_code, made.json(), before, table_state(client)
 
-    status, answered, before, after = _run(table, tmp_path / "cache", test)
+    status, answered, before, after = run_served(table, tmp_path / "cache", test)
     assert (status, answered) == (400, {"detail": message})
     assert after == before
     assert sorted(p.name for p in (tmp_path / "cache" / "transforms").iterdir()) == ["1.parquet", "2.parquet"]
@@ -454,15 +370,15 @@ def test_a_flag_over_more_rows_than_the_limit_is_refused(table: tuple[str, ...],
     """With the limit at 11 rows, the table's 12 are refused before any task, and nothing changes; at 12 rows it is made."""
     monkeypatch.setattr(duplicates, "MAX_ROWS", 11)
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
-        before = _state(client)
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
+        before = table_state(client)
         refused = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
-        after = _state(client)
+        after = table_state(client)
         monkeypatch.setattr(duplicates, "MAX_ROWS", 12)
         made = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
         return refused.status_code, refused.json(), before, after, made.status_code, broker.ops
 
-    status, answered, before, after, made, ops = _run(table, tmp_path / "cache", test)
+    status, answered, before, after, made, ops = run_served(table, tmp_path / "cache", test)
     assert (status, answered) == (400, {"detail": "A flag of duplicates takes at most 11 rows (12 rows)."})
     assert after == before
     assert ops.count(("transform", DUPLICATE_WRITE)) == 1
@@ -479,22 +395,22 @@ def test_a_flag_the_child_cannot_make_is_refused_leaving_no_file(
 
     monkeypatch.setattr("ddviewer.compute.duplicates.plh.flag_duplicates_on_disk", full)
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
-        before = _state(client)
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
+        before = table_state(client)
         made = client.post("/api/transforms/duplicate", json={"columns": ["n"]})
-        return made.status_code, made.json(), before, _state(client)
+        return made.status_code, made.json(), before, table_state(client)
 
-    status, answered, before, after = _run(table, tmp_path / "cache", test)
+    status, answered, before, after = run_served(table, tmp_path / "cache", test)
     assert (status, answered) == (400, {"detail": "Could not make the flag of duplicates: No space left on device"})
     assert after == before
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
 
 
 def test_a_cancel_refuses_the_flag_and_leaves_no_file_and_no_working_folder(table: tuple[str, ...], tmp_path: Path) -> None:
     """While the flag is written (its partial file and working folder there), another transform is 409 busy; a cancel makes it 409 ``cancelled`` and leaves nothing under ``transforms``."""
 
-    def test(client: TestClient, broker: _InProcess, transforms: Transforms) -> tuple:
-        before = _state(client)
+    def test(client: TestClient, broker: InProcessBroker, transforms: Transforms) -> tuple:
+        before = table_state(client)
         broker.hold = True
         made = THREADS.submit(client.post, "/api/transforms/duplicate", json={"columns": ["n", "x"]})
         assert broker.writing.wait(WAIT)
@@ -504,10 +420,10 @@ def test_a_cancel_refuses_the_flag_and_leaves_no_file_and_no_working_folder(tabl
         busy = client.post("/api/transforms/duplicate", json={"columns": ["s"]})
         cancel = client.post("/api/transforms/cancel")
         refused = made.result(WAIT)
-        return busy, cancel, refused, before, _state(client)
+        return busy, cancel, refused, before, table_state(client)
 
-    busy, cancel, refused, before, after = _run(table, tmp_path / "cache", test)
+    busy, cancel, refused, before, after = run_served(table, tmp_path / "cache", test)
     assert (busy.status_code, busy.json()) == (409, {"detail": "Another transform is running."})
     assert (cancel.status_code, refused.status_code, refused.json()) == (204, 409, {"detail": "cancelled"})
     assert after == before
-    assert _no_files(tmp_path / "cache")
+    assert no_transform_files(tmp_path / "cache")
