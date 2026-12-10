@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import threading
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
@@ -13,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ddviewer.server.app import create_app
+from tests.ddviewer.server.conftest import snapshot
 
 TOKEN = "secret-of-the-run"
 PORT = 8123
@@ -198,20 +198,11 @@ def test_the_browser_s_page_has_no_window_mark(serve: Callable, table_file: Path
     assert "<title>ddviewer</title>" in page
 
 
-def _snapshot(folder: Path) -> dict[str, tuple[int, int, str]]:
-    """Return each file under `folder` by its relative path: its size, modification time and SHA-256."""
-    return {
-        str(f.relative_to(folder)): (f.stat().st_size, f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest())
-        for f in sorted(folder.rglob("*"))
-        if f.is_file()
-    }
-
-
 def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_opened_files_as_they_were(
     serve: Callable, hive_folder: Path, tmp_path: Path
 ) -> None:
     """The children check and write the column, the table reads it, removing it gives the files' columns back, and no file under the opened path changes (Issue #558)."""
-    before = _snapshot(hive_folder)
+    before = snapshot(hive_folder)
     with serve(hive_folder) as client:
         check = client.post("/api/transforms/expression/check", json={"expr": 'pl.col("n") * 1.5', "name": "m"}).json()
         made = client.post("/api/transforms/expression", json={"expr": 'pl.col("n") * 1.5', "name": "m"}).json()
@@ -225,7 +216,7 @@ def test_a_column_by_expression_is_made_and_removed_by_the_children_leaving_the_
     assert read["cells"] == [["0", "1", "2", "3", "4"], ["0", "1.5", "3", "4.5", "6"]]
     assert [c["name"] for c in after["columns"]] == ["n"]
     assert not any((tmp_path / "cache" / "transforms").iterdir())
-    assert _snapshot(hive_folder) == before
+    assert snapshot(hive_folder) == before
 
 
 
@@ -233,7 +224,7 @@ def test_a_flag_of_duplicates_is_made_and_removed_by_the_children_leaving_the_op
     serve: Callable, hive_folder: Path, tmp_path: Path
 ) -> None:
     """A child flags the duplicates with polars-helpers, the table reads the flag, removing it gives the files' columns back, and no file under the opened path changes (Issue #559)."""
-    before = _snapshot(hive_folder)
+    before = snapshot(hive_folder)
     with serve(hive_folder) as client:
         made = client.post("/api/transforms/duplicate", json={"columns": ["n"], "labels": ["d", "u"]}).json()
         info = client.get("/api/table/info").json()
@@ -245,7 +236,7 @@ def test_a_flag_of_duplicates_is_made_and_removed_by_the_children_leaving_the_op
     assert read["cells"] == [["0", "1", "2", "3", "4"], ["u"] * 5]
     assert [c["name"] for c in after["columns"]] == ["n"]
     assert not any((tmp_path / "cache" / "transforms").iterdir())
-    assert _snapshot(hive_folder) == before
+    assert snapshot(hive_folder) == before
 
 
 def _joined_folder(tmp_path: Path) -> Path:
@@ -270,7 +261,7 @@ def test_a_join_is_made_and_removed_by_the_children_leaving_both_paths_as_they_w
 ) -> None:
     """A child reads the joined table (its folder names no column) and joins it, the table reads the columns added, removing it gives the files' columns back, and no file under either path changes (Issue #560)."""
     joined = _joined_folder(tmp_path)
-    before = _snapshot(hive_folder), _snapshot(joined)
+    before = snapshot(hive_folder), snapshot(joined)
     with serve(hive_folder) as client:
         source = client.post("/api/transforms/join/source", json={"path": str(joined)}).json()
         made = client.post("/api/transforms/join", json={"kind": kind, "keys": keys}).json()
@@ -285,4 +276,4 @@ def test_a_join_is_made_and_removed_by_the_children_leaving_both_paths_as_they_w
     assert [c["name"] for c in after["columns"]] == ["n"]
     folder = tmp_path / "cache" / "transforms"
     assert not folder.exists() or not any(folder.iterdir())
-    assert (_snapshot(hive_folder), _snapshot(joined)) == before
+    assert (snapshot(hive_folder), snapshot(joined)) == before
