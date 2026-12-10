@@ -1,13 +1,14 @@
 """The transforms of a Viewer: what each one is, where its added columns are, and the key of the table they make.
 
-A transform adds columns to the table, with the rows of the table in the
-same order: in a Parquet file of their own under the process's cache folder
+A transform adds columns to the table, or replaces the values of one (a
+replacement, Issue #578), with the rows of the table in the same order: in
+a Parquet file of their own under the process's cache folder
 (``transforms/<id>.parquet``), or, for a join by rows, read from the joined
 table's files as they are (`JoinedFiles`), whose rows are the table's. The
 UI server keeps the list of the transforms in the order made, for the life
 of the process; the children read the table as the dataset's files with
-each transform's columns beside them
-(`ddviewer.compute.transforms.table_frame`). Nothing here imports polars.
+each transform's columns beside them, and each replaced column's values
+swapped in place (`ddviewer.compute.transforms.table_frame`). Nothing here imports polars.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-Kind = Literal["expression", "duplicate", "join"]
+Kind = Literal["expression", "duplicate", "join", "replace"]
 #: The folder of the transforms' files under the process's cache folder.
 FOLDER = "transforms"
 
@@ -59,7 +60,7 @@ class Transform:
     ----------
     id : int
         Its number in the order made, from 1; never given again in the process.
-    kind : {"expression", "duplicate", "join"}
+    kind : {"expression", "duplicate", "join", "replace"}
         What it is.
     definition : dict
         What made it, as the page wrote it: ``{"name", "expr"}`` for a
@@ -67,17 +68,21 @@ class Transform:
         of duplicates (the columns chosen, and the values of the rows
         duplicated and of the others); ``{"path", "by", "keys"}`` for a
         join (the joined table as given, ``"key"`` or ``"rows"``, and the
-        pairs of keys ``{"left", "right"}``).
+        pairs of keys ``{"left", "right"}``); ``{"column", "expr"}`` for a
+        replacement (the column replaced and the expression of its values).
     columns : tuple of str
-        The columns it adds, in their order.
+        The columns it adds, in their order; the column it replaces, for a
+        replacement.
     reads : tuple of str
-        The columns of the table it reads.
+        The columns of the table it reads; a replacement counts the column
+        it replaces among them.
     file : str or None
         Absolute path of the Parquet file of its columns; None when they
         are read from `joined`.
     readable : bool
         Whether other transforms may read its columns. A column by
-        expression and a flag of duplicates are not; a join is.
+        expression and a flag of duplicates are not; a join is; a
+        replacement is as the column it replaces was.
     joined : JoinedFiles or None
         Where its columns are read from when it has no file (a join by
         rows).
@@ -135,7 +140,8 @@ class Transform:
             ``{"id", "kind", "columns"}`` and the keys of its definition
             (``name`` and ``expr`` for a column by expression; ``name``,
             ``subset`` and ``labels`` for a flag of duplicates; ``path``,
-            ``by`` and ``keys`` for a join).
+            ``by`` and ``keys`` for a join; ``column`` and ``expr`` for a
+            replacement).
         """
         return {"id": self.id, "kind": self.kind, "columns": list(self.columns), **self.definition}
 

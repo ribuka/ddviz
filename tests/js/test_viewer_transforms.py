@@ -177,6 +177,55 @@ def test_a_column_made_closes_the_dialog_and_a_refusal_keeps_it_open(dialog: Pag
     assert page.evaluate("() => window.__created") == [{"id": 1, "columns": ["k"]}]
 
 
+# --- the replacement of a column (Issue #578)
+
+
+@pytest.fixture
+def replace(viewer_js_page: Page) -> Page:
+    """Open the dialog of a replacement of the column ``a "b"``, its `created` calls noted in `window.__created`."""
+    page = viewer_js_page
+    page.evaluate(STUB)
+    page.evaluate(
+        """async () => {
+          const { ExpressionDialog } = await import("/static/expression_dialog.js");
+          window.__created = [];
+          window.__dialog = new ExpressionDialog({ created: (made) => window.__created.push(made), mode: "replace" });
+          window.__dialog.open('a "b"');
+        }"""
+    )
+    return page
+
+
+def test_a_replacement_starts_with_the_column_as_it_is_and_checks_it(replace: Page) -> None:
+    """The title names the column; there is no name; the expression is ``pl.col("<column>")``, focused and checked at once; Apply is on once the check passed."""
+    page = replace
+    dialog = page.locator(".viewer-replace-dialog")
+    expect(dialog.get_by_role("heading")).to_have_text('Transform "a "b""')
+    expect(page.locator("[data-field='name']")).to_have_count(0)
+    expr = page.locator("[data-field='expr']")
+    expect(expr).to_have_value('pl.col("a \\"b\\"")')
+    expect(expr).to_be_focused()
+    apply = page.get_by_role("button", name="Apply")
+    expect(apply).to_be_disabled()
+    (check,) = _requests(page, 1)
+    assert check == {"url": "/api/transforms/replace/check", "method": "POST", "body": {"column": 'a "b"', "expr": 'pl.col("a \\"b\\"")'}}
+    _answer(page, 0, 200, {"ok": True})
+    expect(apply).to_be_enabled()
+
+
+def test_apply_replaces_the_column_and_closes_the_dialog(replace: Page) -> None:
+    """Apply sends the column and the expression; a 200 closes the dialog and gives the column replaced."""
+    page = replace
+    _requests(page, 1)
+    _answer(page, 0, 200, {"ok": True})
+    page.get_by_role("button", name="Apply").click()
+    made = _requests(page, 2)[1]
+    assert (made["url"], made["body"]) == ("/api/transforms/replace", {"column": 'a "b"', "expr": 'pl.col("a \\"b\\"")'})
+    _answer(page, 1, 200, {"id": 2, "columns": ['a "b"']})
+    expect(page.locator(".viewer-replace-dialog")).to_be_hidden()
+    assert page.evaluate("() => window.__created") == [{"id": 2, "columns": ['a "b"']}]
+
+
 # --- the flag of duplicates (Issue #559)
 
 #: The columns a transform may read, as ``GET /api/transforms/columns`` answers.

@@ -126,7 +126,7 @@ def test_added_columns_only_and_the_right_click_remove(viewer_page: Page, joined
     # The table scrolled to ``w``: the file's ``key`` is right-clicked in the index.
     remove = _remove_item(page, _index_item(page, "key"))
     expect(remove).to_be_disabled()
-    expect(remove).to_have_attribute("title", "Only added columns can be removed.")
+    expect(remove).to_have_attribute("title", "Only added or transformed columns can be removed.")
     page.keyboard.press("Escape")
     expect(only).to_be_enabled()
     only.check()

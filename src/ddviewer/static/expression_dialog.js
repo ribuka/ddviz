@@ -3,15 +3,43 @@
  * name and one polars expression, checked as they are typed (`POST
  * /api/transforms/expression/check`) and made (`POST
  * /api/transforms/expression`); the made column is added at the table's
- * right end.
+ * right end. The same dialog, without the name, replaces a column's values
+ * (`Transform column…`, `POST /api/transforms/replace/check` and `POST
+ * /api/transforms/replace`); the column keeps its name and place.
  */
 import { abortTransform, failureText, makeTransform, refusalText, send } from "/static/transform_send.js";
 
 // How long typing pauses before the expression is checked.
 export const CHECK_WAIT_MS = 300;
-const CHECK_URL = "/api/transforms/expression/check";
-const CREATE_URL = "/api/transforms/expression";
 const PLACEHOLDER = 'pl.col("price") * pl.col("quantity")';
+// What tells a column by expression and a replacement apart: their title,
+// their button, their routes, and the body they send.
+const MODES = {
+  expression: {
+    label: "Add column by expression",
+    className: "viewer-expression-dialog",
+    title: () => "Add column by expression",
+    button: "Create",
+    checkUrl: "/api/transforms/expression/check",
+    createUrl: "/api/transforms/expression",
+    body: ({ name, expr }) => ({ expr, name }),
+  },
+  replace: {
+    label: "Transform column",
+    className: "viewer-replace-dialog",
+    title: (column) => `Transform "${column}"`,
+    button: "Apply",
+    checkUrl: "/api/transforms/replace/check",
+    createUrl: "/api/transforms/replace",
+    body: ({ column, expr }) => ({ column, expr }),
+  },
+};
+
+// Returns the expression a replacement of `column` starts with: the
+// column as it is (`pl.col("<column>")`, the name written as a string).
+export function columnExpression(column) {
+  return `pl.col(${JSON.stringify(column)})`;
+}
 
 // Returns the offset in `text` of a place `{line, column}` (the line from 1,
 // the column in characters from 0), kept within the text.
@@ -33,40 +61,49 @@ function element(tag, attributes = {}, text = "") {
   return made;
 }
 
-// Returns the dialog's elements, the dialog added to the body.
-function build() {
-  const dialog = element("dialog", { class: "viewer-transform-dialog viewer-expression-dialog", "aria-label": "Add column by expression" });
+// Returns the dialog's elements, the dialog added to the body; a
+// replacement's has no name (`name` null).
+function build(mode) {
+  const { label, className } = MODES[mode];
+  const dialog = element("dialog", { class: `viewer-transform-dialog ${className}`, "aria-label": label });
   const nameLabel = element("label", {}, "Name");
-  const name = element("input", { type: "text", spellcheck: "false", autocomplete: "off", "data-field": "name" });
-  nameLabel.append(name);
+  const name = mode === "replace" ? null : element("input", { type: "text", spellcheck: "false", autocomplete: "off", "data-field": "name" });
+  if (name) nameLabel.append(name);
   const expr = element("textarea", { rows: "6", wrap: "off", spellcheck: "false", placeholder: PLACEHOLDER, "aria-label": "Expression", "data-field": "expr" });
   const problem = element("p", { class: "viewer-transform-problem", role: "status" });
   const waiting = element("span", { class: "viewer-transform-waiting" });
   const abort = element("button", { type: "button", "data-action": "abort" }, "Abort");
   waiting.append(element("span", { class: "viewer-transform-spinner", "aria-hidden": "true" }), abort);
   waiting.hidden = true;
-  const create = element("button", { type: "button", "data-action": "create" }, "Create");
+  const create = element("button", { type: "button", "data-action": "create" }, MODES[mode].button);
   const cancel = element("button", { type: "button", "data-action": "cancel" }, "Cancel");
   const row = element("div", { class: "viewer-transform-buttons" });
   row.append(waiting, create, cancel);
-  dialog.append(element("h2", {}, "Add column by expression"), nameLabel, expr, problem, row);
+  const title = element("h2", {}, MODES[mode].title());
+  dialog.append(title, ...(name ? [nameLabel] : []), expr, problem, row);
   document.body.append(dialog);
-  return { dialog, name, expr, problem, waiting, abort, create, cancel };
+  return { dialog, title, name, expr, problem, waiting, abort, create, cancel };
 }
 
-// The dialog: open() shows it empty. `created({id, columns})` is called
-// after the server made the column and the dialog closed; `running(on)`
-// when a column starts and stops being made. The name and the expression
+// The dialog: open() shows it empty. With `mode` "replace", it has no name,
+// its button is Apply, and open(column) shows it for `column` with the
+// expression `pl.col("<column>")`, checked at once. `created({id,
+// columns})` is called after the server made the column and the dialog
+// closed; `running(on)` when a column starts and stops being made. The name
+// and the expression
 // are checked once typing paused; Create is on only while the latest check
 // passed, and an older answer is dropped. What is wrong is told below the
 // expression; clicking it selects its place in the expression (an answer
 // never moves the caret while it is typed). While Create waits, the fields
 // and the buttons are off and Escape does not close it; Abort cancels it.
 export class ExpressionDialog {
-  constructor({ created, running = () => {} }) {
+  constructor({ created, running = () => {}, mode = "expression" }) {
     this.created = created;
     this.running = running;
-    this.parts = build();
+    this.mode = MODES[mode];
+    // The column a replacement replaces.
+    this.column = null;
+    this.parts = build(mode);
     this.seq = 0;
     this.timer = 0;
     this.creating = false;
@@ -78,9 +115,9 @@ export class ExpressionDialog {
   // Listens to the fields, the keys and the buttons; returns nothing.
   wire() {
     const { dialog, name, expr, problem, abort, create, cancel } = this.parts;
-    name.addEventListener("input", () => this.schedule());
+    name?.addEventListener("input", () => this.schedule());
     expr.addEventListener("input", () => this.schedule());
-    name.addEventListener("keydown", (event) => {
+    name?.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing) {
         event.preventDefault();
         this.create();
@@ -103,16 +140,27 @@ export class ExpressionDialog {
     abort.addEventListener("click", () => this.abort());
   }
 
-  // Shows the dialog with empty fields and the name focused; returns nothing.
-  open() {
-    const { dialog, name, expr } = this.parts;
-    name.value = "";
-    expr.value = "";
+  // Shows the dialog with empty fields and the name focused; for a
+  // replacement, of `column`, with the expression of the column as it is,
+  // focused and checked. Returns nothing.
+  open(column = null) {
+    const { dialog, title, name, expr } = this.parts;
+    this.column = column;
+    title.textContent = this.mode.title(column);
+    if (name) name.value = "";
+    expr.value = name ? "" : columnExpression(column);
     this.tell("", null);
     this.parts.create.disabled = true;
     this.seq += 1;
     dialog.showModal();
-    name.focus();
+    (name ?? expr).focus();
+    if (!name) this.schedule();
+  }
+
+  // Returns the body of the check and of the making, from the fields.
+  body() {
+    const { name, expr } = this.parts;
+    return this.mode.body({ name: name?.value, column: this.column, expr: expr.value });
   }
 
   // Closes the dialog unless a column is being made; returns nothing.
@@ -157,10 +205,10 @@ export class ExpressionDialog {
   // Create on. An answer to an older check is dropped. Returns nothing.
   async check() {
     const seq = ++this.seq;
-    const { name, expr, create } = this.parts;
+    const { create } = this.parts;
     let answer;
     try {
-      answer = await send("POST", CHECK_URL, { expr: expr.value, name: name.value });
+      answer = await send("POST", this.mode.checkUrl, this.body());
     } catch (error) {
       if (seq === this.seq) this.tell(failureText(error), null);
       return;
@@ -185,7 +233,7 @@ export class ExpressionDialog {
   busy(on) {
     const { name, expr, create, cancel, waiting, abort } = this.parts;
     for (const field of [name, expr, cancel]) {
-      field.disabled = on;
+      if (field) field.disabled = on;
     }
     create.disabled = true;
     waiting.hidden = !on;
@@ -195,7 +243,7 @@ export class ExpressionDialog {
   // Makes the column, when Create is on: closes the dialog and calls
   // `created` when made; else tells why and stays open. Returns nothing.
   async create() {
-    const { name, expr, create } = this.parts;
+    const { expr, create } = this.parts;
     if (create.disabled || this.creating) {
       return;
     }
@@ -207,7 +255,7 @@ export class ExpressionDialog {
     this.running(true);
     let answer;
     try {
-      answer = await makeTransform(CREATE_URL, { expr: expr.value, name: name.value });
+      answer = await makeTransform(this.mode.createUrl, this.body());
     } finally {
       this.creating = false;
       this.busy(false);
