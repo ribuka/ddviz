@@ -21,9 +21,9 @@
   display: flex;
   flex-direction: column;
   padding: 4px 0;
-  background: #fff;
-  border: 1px solid #c8c8c8;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  background: var(--viewer-raised-bg);
+  border: 1px solid var(--viewer-border);
+  box-shadow: var(--viewer-shadow);
 }
 
 .viewer-menu-list[hidden] {
@@ -35,18 +35,19 @@
   font: inherit;
   text-align: left;
   white-space: nowrap;
+  color: var(--viewer-fg);
   background: none;
   border: 0;
 }
 
 .viewer-menu-list button:not(:disabled):hover,
 .viewer-menu-list button:focus-visible {
-  background: #e8f0fe;
+  background: var(--viewer-accent-soft);
   outline: none;
 }
 
 .viewer-menu-list button:disabled {
-  color: #999;
+  color: var(--viewer-disabled);
 }
 
 /* The message keeps its line break (the note on the app chosen before). */

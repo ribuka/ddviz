@@ -21,9 +21,9 @@
   display: flex;
   flex-direction: column;
   padding: 4px 0;
-  background: #fff;
-  border: 1px solid #c8c8c8;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  background: var(--viewer-raised-bg);
+  border: 1px solid var(--viewer-border);
+  box-shadow: var(--viewer-shadow);
 }
 
 .viewer-transform-list[hidden] {
@@ -35,23 +35,24 @@
   font: inherit;
   text-align: left;
   white-space: nowrap;
+  color: var(--viewer-fg);
   background: none;
   border: 0;
 }
 
 .viewer-transform-list button:not(:disabled):hover,
 .viewer-transform-list button:focus-visible {
-  background: #e8f0fe;
+  background: var(--viewer-accent-soft);
   outline: none;
 }
 
 .viewer-transform-list button:disabled {
-  color: #999;
+  color: var(--viewer-disabled);
 }
 
 .viewer-transform-separator {
   margin: 4px 0;
-  border-top: 1px solid #ddd;
+  border-top: 1px solid var(--viewer-border);
 }
 
 .viewer-transform-dialog {
@@ -88,7 +89,7 @@
 .viewer-transform-problem {
   min-height: 1.4em;
   margin: 6px 0;
-  color: #b00020;
+  color: var(--viewer-danger);
   white-space: pre-wrap;
 }
 
@@ -118,8 +119,8 @@
 .viewer-transform-spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid #c8c8c8;
-  border-top-color: #1a73e8;
+  border: 2px solid var(--viewer-border);
+  border-top-color: var(--viewer-accent);
   border-radius: 50%;
   animation: viewer-transform-spin 0.8s linear infinite;
 }
@@ -144,7 +145,7 @@
   gap: 10px;
   align-items: center;
   padding: 6px 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--viewer-border);
 }
 
 .viewer-added-what {
@@ -153,7 +154,7 @@
 }
 
 .viewer-added-kind {
-  color: #666;
+  color: var(--viewer-muted);
   font-size: 12px;
 }
 
@@ -165,7 +166,7 @@
 
 .viewer-added-none {
   padding: 6px 0;
-  color: #666;
+  color: var(--viewer-muted);
 }
 
 /* The rows of the columns of a flag of duplicates: a column field and its ×. */
@@ -235,11 +236,11 @@
   position-try-fallbacks: flip-block;
   padding: 2px 0;
   overflow: auto;
-  color: inherit;
+  color: var(--viewer-fg);
   list-style: none;
-  background: #fff;
-  border: 1px solid #c8c8c8;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  background: var(--viewer-raised-bg);
+  border: 1px solid var(--viewer-border);
+  box-shadow: var(--viewer-shadow);
 }
 
 .viewer-column-list [role="option"] {
@@ -252,7 +253,7 @@
 
 .viewer-column-list [role="option"]:hover,
 .viewer-column-list [aria-selected="true"] {
-  background: #e8f0fe;
+  background: var(--viewer-accent-soft);
 }
 
 /* The joined table's path with its buttons, the kind, and the pairs of keys. */
@@ -275,7 +276,7 @@
 .viewer-join-info {
   min-height: 1.4em;
   margin: 6px 0;
-  color: #444;
+  color: var(--viewer-muted);
 }
 
 .viewer-join-kinds {
@@ -338,8 +339,8 @@
   gap: 8px;
   align-items: center;
   padding: 6px 10px;
-  background: #fef7e0;
-  border-bottom: 1px solid #f0d78c;
+  background: var(--viewer-notice-bg);
+  border-bottom: 1px solid var(--viewer-notice-border);
 }
 
 .viewer-notice[hidden] {
@@ -355,6 +356,7 @@
   flex: none;
   padding: 0 6px;
   font: inherit;
+  color: inherit;
   background: none;
   border: 0;
   cursor: pointer;

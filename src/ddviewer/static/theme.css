@@ -1,0 +1,51 @@
+/*
+ * The Viewer's colors, which follow the OS's light or dark setting (Issue
+ * #575). Every color of the Viewer's own CSS is one of these variables; the
+ * dark values are those of the table's component (its --dt-* variables in
+ * dark), so the table and what is around it look alike. The table's page
+ * links this file first; the start screen and the loading screen inline it
+ * (ddviewer.desktop.window). The component's own colors are not set here.
+ */
+:root {
+  /* The standard buttons, fields, radios, scrollbars and dialogs follow the OS too. */
+  color-scheme: light dark;
+  --viewer-fg: #000;
+  --viewer-muted: #555;
+  --viewer-disabled: #999;
+  --viewer-bg: #fff;
+  --viewer-raised-bg: #fff;
+  --viewer-border: #d0d0d0;
+  --viewer-accent: #1a73e8;
+  --viewer-accent-soft: #e8f0fe;
+  --viewer-danger: #b00020;
+  --viewer-notice-bg: #fef7e0;
+  --viewer-notice-border: #f0d78c;
+  --viewer-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --viewer-fg: #e6edf3;
+    --viewer-muted: #9aa5b1;
+    --viewer-disabled: #6e7681;
+    --viewer-bg: #0d1117;
+    --viewer-raised-bg: #1c2128;
+    --viewer-border: #30363d;
+    --viewer-accent: #4c9aff;
+    --viewer-accent-soft: #1b2a40;
+    --viewer-danger: #f47067;
+    --viewer-notice-bg: #272115;
+    --viewer-notice-border: #4d3b11;
+    --viewer-shadow: 0 4px 16px rgb(0 0 0 / 50%);
+  }
+}
+
+body {
+  color: var(--viewer-fg);
+  background: var(--viewer-bg);
+}
+
+dialog {
+  color: var(--viewer-fg);
+  background: var(--viewer-raised-bg);
+}
