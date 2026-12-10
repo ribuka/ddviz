@@ -78,19 +78,14 @@ def test_a_flag_of_that_name_of_another_kind_leaves_nothing_out(
         assert meta["y_auto"] == [pytest.approx(padded(0.0, OUTLIER))]
 
 
-def _exclude_the_outlier(client: TestClient) -> dict:
-    """Paint x 11 (y 1000) out of the ranges and return the meta of the plot drawn then."""
-    first = plot_body(client, XY)["meta"]
-    _paint(client, first["task"], [10.5, 11.5], [500.0, 1500.0], EXCLUDE)
-    return plot_body(client, XY)["meta"]
-
-
 def test_views_and_overviews_reuse_the_ranges_of_the_same_rows_left_out_only(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """An overview or a view of the same filter finds the ranges again when it leaves out other rows (asked otherwise); the same rows reuse the result."""
+    """An overview or a view of the same filter finds the ranges again when it leaves out other rows (asked otherwise, or the flag painted over); the same rows reuse the result."""
     with serve([data]) as client:
-        excluded = _exclude_the_outlier(client)
+        first = plot_body(client, XY)["meta"]
+        _paint(client, first["task"], [10.5, 11.5], [500.0, 1500.0], EXCLUDE)
+        excluded = plot_body(client, XY)["meta"]
         assert excluded["y_auto"] == [pytest.approx(padded(0.0, 10.0))]
         # The same size, filter and rows left out: the result drawn stands.
         assert _again(client, "/api/overview")["task"] == excluded["task"]
@@ -102,34 +97,15 @@ def test_views_and_overviews_reuse_the_ranges_of_the_same_rows_left_out_only(
         assert view["y_auto"] == view["y_ranges"] == [pytest.approx(padded(0.0, 10.0))]
         narrowed = _again(client, "/api/overview")
         assert narrowed["y_auto"] == [pytest.approx(padded(0.0, 10.0))]
-
-
-def test_the_ranges_of_a_flag_painted_over_are_found_again(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
-) -> None:
-    """Painted over (x 10 left out too), the flag's parts change, and an overview or a view does not reuse the ranges of the parts before."""
-    with serve([data]) as client:
-        _exclude_the_outlier(client)
-        # A view and an overview found the ranges of the parts before.
-        _again(client, "/api/view", x_ranges=[[0.0, 5.0]], y_ranges=[None])
-        narrowed = _again(client, "/api/overview")
+        # Painted over (x 10 left out too): the parts change, and the
+        # ranges of the parts before are not reused.
         _paint(client, narrowed["task"], [9.5, 10.5], [9.5, 10.5], EXCLUDE)
         repainted = _again(client, "/api/overview")
         assert repainted["task"] != narrowed["task"]
         assert repainted["y_auto"] == [pytest.approx(padded(0.0, 9.0))]
         zoomed = _again(client, "/api/view", x_ranges=[[0.0, 5.0]], y_ranges=[None])
         assert zoomed["y_ranges"] == [pytest.approx(padded(0.0, 9.0))]
-
-
-def test_rows_painted_back_count_in_the_ranges_again(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
-) -> None:
-    """Rows left out painted back to the base value count again: the overview finds the ranges of every row."""
-    with serve([data]) as client:
-        excluded = _exclude_the_outlier(client)
-        _paint(client, excluded["task"], [9.5, 10.5], [9.5, 10.5], EXCLUDE)
-        # An overview found the ranges with x 10 and 11 left out.
-        _again(client, "/api/overview")
+        # Painted back: every row counts again.
         back = _again(client, "/api/overview", range_exclude=False)
         _paint(client, back["task"], [8.5, 11.5], [-100.0, 1500.0], INCLUDE)
         included = _again(client, "/api/overview")

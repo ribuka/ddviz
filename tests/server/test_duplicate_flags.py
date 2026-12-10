@@ -292,25 +292,19 @@ def test_the_flag_is_summarized_searched_shown_and_saved_as_the_column_of_its_va
         assert {c["name"]: c["nonnull"] for c in client.get("/api/columns").json()["columns"]}[FLAG] == ROWS
 
 
-def test_an_expression_does_not_read_the_flag(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
-    """An expression reading the flag is refused."""
-    with serve([data]) as client:
-        assert _create(client, columns=["id"]) == "duplicated"
-        check = client.post("/api/flags/check", json={"expr": 'pl.col("duplicated") == "unique"', "name": "e"}).json()
-        assert check["ok"] is False
-        assert check["message"] == "フラグ列 duplicated は式で読めません。元の列で書いてください"
-
-
-def test_a_join_names_around_the_flag_and_its_column_makes_a_flag_of_duplicates(
+def test_an_expression_does_not_read_the_flag_and_a_join_names_around_it(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path, tmp_path: Path
 ) -> None:
-    """A join by rows names a column like the flag ``_joined``; a joined column makes a flag of duplicates as any."""
+    """An expression reading the flag is refused; a join by rows names a column like the flag ``_joined``; a joined column makes a flag of duplicates as any."""
     right = write_parquet_file(
         tmp_path / "right.parquet",
         pl.DataFrame({"w": [i % 3 for i in range(ROWS)], "duplicated": [f"r{i}" for i in range(ROWS)]}),
     )
     with serve([data]) as client:
         assert _create(client, columns=["id"]) == "duplicated"
+        check = client.post("/api/flags/check", json={"expr": 'pl.col("duplicated") == "unique"', "name": "e"}).json()
+        assert check["ok"] is False
+        assert check["message"] == "フラグ列 duplicated は式で読めません。元の列で書いてください"
         assert client.post("/api/join/source", json={"paths": [str(right)]}).status_code == 200
         answer = client.post("/api/join", json={"kind": "rows"})
         assert answer.status_code == 200, answer.text
