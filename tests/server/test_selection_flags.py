@@ -160,9 +160,12 @@ def test_a_flag_painted_has_the_rows_selected(serve: Callable[..., AbstractConte
 def test_painting_over_keeps_the_place_and_takes_the_new_value(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """Painted over under its name (on Color, so the step reads it), the flag keeps its place and takes the new value."""
+    """Painted over under its name (on Color, so the step reads it), the flag keeps its place and takes the new value; its summary read before is made again."""
     with serve([data]) as client:
         _paint_first(client)
+        # Summarized before: painting over must drop the summary kept.
+        summary = client.get("/api/summary", params={"column": "selection"}).json()
+        assert dict(map(tuple, summary["levels"])) == {"selected": 3, "unselected": 9}
         before = [c["name"] for c in _listed(client)["columns"]]
         _paint_over(client)
         listed = _listed(client)

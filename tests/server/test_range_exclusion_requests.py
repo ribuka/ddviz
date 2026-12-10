@@ -110,6 +110,8 @@ def test_the_ranges_of_a_flag_painted_over_are_found_again(
     """Painted over (x 10 left out too), the flag's parts change, and an overview or a view does not reuse the ranges of the parts before."""
     with serve([data]) as client:
         _exclude_the_outlier(client)
+        # A view and an overview found the ranges of the parts before.
+        _again(client, "/api/view", x_ranges=[[0.0, 5.0]], y_ranges=[None])
         narrowed = _again(client, "/api/overview")
         _paint(client, narrowed["task"], [9.5, 10.5], [9.5, 10.5], EXCLUDE)
         repainted = _again(client, "/api/overview")
@@ -126,6 +128,8 @@ def test_rows_painted_back_count_in_the_ranges_again(
     with serve([data]) as client:
         excluded = _exclude_the_outlier(client)
         _paint(client, excluded["task"], [9.5, 10.5], [9.5, 10.5], EXCLUDE)
+        # An overview found the ranges with x 10 and 11 left out.
+        _again(client, "/api/overview")
         back = _again(client, "/api/overview", range_exclude=False)
         _paint(client, back["task"], [8.5, 11.5], [-100.0, 1500.0], INCLUDE)
         included = _again(client, "/api/overview")
