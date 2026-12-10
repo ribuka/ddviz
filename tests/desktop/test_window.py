@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import importlib.metadata
 import json
+import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import AsyncGenerator, Callable
@@ -1046,6 +1048,71 @@ def test_forgetting_the_settings_drops_the_input_waiting_for_its_join(tmp_path: 
         assert _initial_draw(window) is None
     finally:
         app.stop()
+
+
+def _answered(window: _FakeWindow, call: Callable[[], None]) -> str | None:
+    """Run `call` as pywebview runs a call from the page's JS API; return the URL shown when its result is handed back.
+
+    pywebview hands the result to the page in the thread of the call, after
+    the call returns.
+    """
+    shown: list[str | None] = []
+
+    def bridge() -> None:
+        call()
+        shown.append(window.url)
+
+    thread = threading.Thread(target=bridge)
+    thread.start()
+    thread.join()
+    return shown[0]
+
+
+def _loaded(window: _FakeWindow) -> str:
+    """Wait until the window loads a URL, and return it."""
+    deadline = time.monotonic() + 10
+    while window.url is None:
+        assert time.monotonic() < deadline, "the window loaded no URL"
+        time.sleep(0.01)
+    return window.url
+
+
+def test_files_chosen_through_the_api_load_once_the_call_is_answered(tmp_path: Path) -> None:
+    """The chooser gets the result of `choose` before the input's page loads (Issue #589).
+
+    Loaded earlier, the input's page would get the result in place of the
+    chooser, and pywebview logs a `JavascriptException`.
+    """
+    (data,) = _files(tmp_path, "data.parquet")
+    window = _FakeWindow(chosen=[str(data)])
+    api = _Api(None)
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    try:
+        assert _answered(window, lambda: api.choose("file", False)) is None
+        assert _get(_loaded(window))[0] == [str(data)]
+    finally:
+        api.app.stop()
+    _covered_once(window)
+    assert not api.app.failed
+
+
+def test_without_the_join_through_the_api_the_input_loads_once_the_call_is_answered(
+    tmp_path: Path,
+) -> None:
+    """The chooser gets the result of `forget_join` before the input's page loads (Issue #589)."""
+    (data, gone) = _files(tmp_path, "data.parquet", "gone.parquet")
+    _draw_file(tmp_path / "graph.json", [data], join=[gone])
+    gone.unlink()
+    window = _FakeWindow()
+    api = _Api(None)
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    api.app.drop(_drop(tmp_path / "graph.json"))
+    try:
+        assert _answered(window, api.forget_join) is None
+        assert _get(_loaded(window))[0] == [str(data)]
+    finally:
+        api.app.stop()
+    _covered_once(window)
 
 
 def test_another_draw_file_replaces_the_one_waiting_for_its_join(tmp_path: Path) -> None:
