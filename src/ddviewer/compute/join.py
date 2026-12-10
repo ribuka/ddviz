@@ -194,7 +194,7 @@ def _same_values(table: pl.LazyFrame, joined: pl.LazyFrame, pairs: dict[str, str
 
 def _join_by_keys(task: JoinTask, partial: Path, work: Path) -> dict:
     """Merge the table's keys with the joined table, write ``_joined`` and the columns added to `partial`, and return the answer."""
-    left_scan = pl.scan_parquet(list(task.files))
+    left_scan = table_frame(task.files, task.transforms)
     right_scan = pl.scan_parquet(list(task.right_files))
     right_types = right_scan.collect_schema()
     lefts, rights = _key_columns(task.keys, left_scan.collect_schema(), right_types)

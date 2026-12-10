@@ -3,8 +3,8 @@
 A task of the table (`TableTask`) answers one request of the large table
 (`awesome_datatable_large`): its columns (``info``), a range of cells
 (``read``) or a column's summary (``stats``). A task of a column by
-expression checks its types (`ExpressionCheckTask`) or writes its values
-(`ExpressionWriteTask`); that of a flag of duplicates writes its values
+expression, or of a replacement of a column (Issue #578), checks its types
+(`ExpressionCheckTask`) or writes its values (`ExpressionWriteTask`); that of a flag of duplicates writes its values
 (`DuplicateWriteTask`); those of a join read the joined table
 (`JoinSourceTask`) and join it (`JoinTask`); that of a save writes the
 table to a file (`SaveTask`). Each task's ``op`` names it;
@@ -126,11 +126,16 @@ class ExpressionCheckTask:
     expr : str
         The expression as written (`ddcommon.shared.flagexpr`), which the
         server checked.
+    replace : bool
+        Whether the expression replaces a column's values: they are then
+        checked as the expression gives them, not as a column by expression
+        keeps them.
     """
 
     files: tuple[str, ...]
     transforms: tuple[Transform, ...]
     expr: str
+    replace: bool = False
 
     def to_dict(self) -> dict:
         """Return the task as a JSON object, with ``op`` `EXPRESSION_CHECK`."""
@@ -139,6 +144,7 @@ class ExpressionCheckTask:
             "files": list(self.files),
             "transforms": [t.to_dict() for t in self.transforms],
             "expr": self.expr,
+            "replace": self.replace,
         }
 
     @classmethod
@@ -148,12 +154,13 @@ class ExpressionCheckTask:
             files=tuple(data["files"]),
             transforms=tuple(Transform.from_dict(t) for t in data["transforms"]),
             expr=data["expr"],
+            replace=data["replace"],
         )
 
 
 @dataclass(frozen=True)
 class ExpressionWriteTask:
-    """Write the values of a column by expression over every row of the table.
+    """Write the values of a column by expression, or of a replacement of a column, over every row of the table.
 
     Parameters
     ----------
@@ -164,10 +171,14 @@ class ExpressionWriteTask:
     expr : str
         The expression as written, which the server checked.
     name : str
-        The column's name.
+        The column's name: the column replaced, for a replacement.
     path : str
         Absolute path of the Parquet file to write: first under its partial
         name (`ddviewer.shared.transforms.partial_file`), then renamed.
+    replace : bool
+        Whether the expression replaces the column `name`: its values are
+        then written as the expression gives them (as polars'
+        ``with_columns``), not as a column by expression keeps them.
     """
 
     files: tuple[str, ...]
@@ -175,6 +186,7 @@ class ExpressionWriteTask:
     expr: str
     name: str
     path: str
+    replace: bool = False
 
     def to_dict(self) -> dict:
         """Return the task as a JSON object, with ``op`` `EXPRESSION_WRITE`."""
@@ -185,6 +197,7 @@ class ExpressionWriteTask:
             "expr": self.expr,
             "name": self.name,
             "path": self.path,
+            "replace": self.replace,
         }
 
     @classmethod
@@ -196,6 +209,7 @@ class ExpressionWriteTask:
             expr=data["expr"],
             name=data["name"],
             path=data["path"],
+            replace=data["replace"],
         )
 
 

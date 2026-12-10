@@ -247,7 +247,8 @@ export class JoinDialog {
   }
 
   // Reads the columns of the table's files (those a transform may read,
-  // without the columns the transforms added) and gives them to the left
+  // without the columns the transforms added; a column of the files
+  // replaced is still one of them) and gives them to the left
   // fields, or tells why it cannot; returns nothing.
   async loadTableColumns() {
     let readable;
@@ -263,7 +264,9 @@ export class JoinDialog {
       this.parts.problem.textContent = refusalText(refused);
       return;
     }
-    const added = new Set(listed.data.transforms.flatMap((transform) => transform.columns));
+    const added = new Set(
+      listed.data.transforms.filter((transform) => transform.kind !== "replace").flatMap((transform) => transform.columns),
+    );
     this.tableColumns = readable.data.columns.filter((column) => !added.has(column));
     for (const { left } of this.pairs) {
       left.setColumns(this.tableColumns);

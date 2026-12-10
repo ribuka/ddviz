@@ -1,9 +1,9 @@
 /*
- * The columns the transforms added (docs/viewer-spec.md, "加工"), from the
- * listing of the transforms (`GET /api/transforms`, in the order made, each
- * with its columns, its kind and what made it): which transform added a
- * column, and the line an added column's item of the column index adds to
- * its title.
+ * The columns the transforms added or replaced (docs/viewer-spec.md, "加工"),
+ * from the listing of the transforms (`GET /api/transforms`, in the order
+ * made, each with its columns, its kind and what made it): which transform
+ * added or last replaced a column, and the line such a column's item of the
+ * column index adds to its title.
  */
 
 // How each kind of transform is told: its name, and the text of what made
@@ -15,6 +15,7 @@ export const KINDS = {
     text: (transform) => `${transform.subset.join(", ")} (${transform.labels.join(" / ")})`,
   },
   join: { label: "Join", text: joinText },
+  replace: { label: "Transformed", text: (transform) => transform.expr },
 };
 
 // Returns what made a join: the joined table's path, and its keys
@@ -33,7 +34,8 @@ export function describeTransform(transform) {
   return `${kind.label}: ${kind.text(transform)}`;
 }
 
-// Returns the transform that added each column, by the column's name.
+// Returns the transform that added each column, or replaced it last (the
+// one `Remove` removes first), by the column's name.
 export function transformsByColumn(transforms) {
   const found = new Map();
   for (const transform of transforms) {

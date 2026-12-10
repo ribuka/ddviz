@@ -1,15 +1,18 @@
-"""The table with its transforms' columns, the tasks of a column by expression, and the save of the table.
+"""The table with its transforms' columns, the tasks of a column by expression or a replacement, and the save of the table.
 
 The table with transforms is the dataset's files with each transform's
-columns beside them, in the order made (`table_frame`): a transform's file,
-or the joined table's files of a join by rows, has the rows of the table in
-the same order. A column by expression reads its
-columns from that table, so that it may read the columns a readable
-transform added. Its values are those of ddviz's flags by expression
-(`ddcommon.compute.flagexpr`): a float column read takes NaN for null, and
-the result keeps its type when it is a number or temporal and is a string
-otherwise. A save writes that table, every row and column in its order, to
-a Parquet file (Issue #561).
+columns beside them, in the order made, and each replaced column's values
+swapped in place (`table_frame`): a transform's file, or the joined table's
+files of a join by rows, has the rows of the table in the same order. A
+column by expression reads its columns from that table, so that it may read
+the columns a readable transform added. Its values are those of ddviz's
+flags by expression (`ddcommon.compute.flagexpr`): a float column read
+takes NaN for null, and the result keeps its type when it is a number or
+temporal and is a string otherwise. A replacement of a column (Issue #578)
+reads that table too, and its values are those of polars' ``with_columns``
+of the expression: NaN kept, the type the expression gives. A save writes
+that table, every row and column in its order, to a Parquet file (Issue
+#561).
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from ddviewer.shared.transforms import Transform, partial_file
 
 
 def table_frame(files: Sequence[str], transforms: Sequence[Transform]) -> pl.LazyFrame:
-    """Return the table: the dataset's files read as one, with each transform's columns on their right.
+    """Return the table: the dataset's files read as one, with each transform's columns on their right and each replaced column's values swapped in.
 
     Parameters
     ----------
@@ -37,11 +40,31 @@ def table_frame(files: Sequence[str], transforms: Sequence[Transform]) -> pl.Laz
     Returns
     -------
     polars.LazyFrame
-        The files' columns, then each transform's. A slice and a choice of
+        The files' columns, then each added column's, in the order made; a
+        column replaced keeps its name and place and holds the values of
+        its last replacement (``with_columns``). A slice and a choice of
         columns reach each file's scan.
     """
-    scans = [pl.scan_parquet(list(files)), *(_columns(t) for t in transforms)]
-    return pl.concat(scans, how="horizontal") if transforms else scans[0]
+    # The last replacement of a column holds its values: those before it
+    # were read by it, and are read by no column of the table.
+    last = {t.definition["column"]: t for t in transforms if t.kind == "replace"}
+    added = [_columns(t) for t in transforms if t.kind != "replace"]
+    scans = [pl.scan_parquet(list(files)), *added, *(_replaced(t) for t in last.values())]
+    frame = pl.concat(scans, how="horizontal") if len(scans) > 1 else scans[0]
+    if not last:
+        return frame
+    held = {column: _held(t) for column, t in last.items()}
+    return frame.with_columns(pl.col(h).alias(column) for column, h in held.items()).drop(held.values())
+
+
+def _held(transform: Transform) -> str:
+    """Return the name a replacement's values are read under before they replace its column: no column's name begins with NUL."""
+    return f"\0replace {transform.id}"
+
+
+def _replaced(transform: Transform) -> pl.LazyFrame:
+    """Return a replacement's values, from its file, under the name `_held` gives."""
+    return pl.scan_parquet(transform.file).select(pl.col(transform.definition["column"]).alias(_held(transform)))
 
 
 def _columns(transform: Transform) -> pl.LazyFrame:
@@ -53,7 +76,7 @@ def _columns(transform: Transform) -> pl.LazyFrame:
 
 
 def check_expression_types(data: dict) -> dict:
-    """Answer the check of the types of a column by expression, run on a frame of the types of the columns it reads without a row.
+    """Answer the check of the types of a column by expression or a replacement, run on a frame of the types of the columns it reads without a row.
 
     polars resolves the type of ``str.split`` of a column that is no string
     without an error, and tells it only when run (ddviz's Issue #444).
@@ -78,14 +101,14 @@ def check_expression_types(data: dict) -> dict:
         # through with arguments polars does not take.
         values, columns = flag_expression(task.expr)
         empty = pl.LazyFrame(schema={c: schema[c] for c in columns})
-        typed(empty, values, "check").collect()
+        _values(empty, values, "check", replace=task.replace).collect()
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         return {"error": f"Types do not match (polars): {first_paragraph(error)}"}
     return {"response": {}}
 
 
 def write_expression_column(data: dict) -> dict:
-    """Answer the writing of a column by expression: its values over every row, in the table's order.
+    """Answer the writing of a column by expression or a replacement: its values over every row, in the table's order.
 
     The values are streamed to the file's partial name, then renamed, so
     that the file appears only once complete. An expression that fails on a
@@ -108,12 +131,17 @@ def write_expression_column(data: dict) -> dict:
     try:
         values, columns = flag_expression(task.expr)
         frame = table_frame(task.files, task.transforms).select(columns)
-        typed(frame, values, task.name).sink_parquet(partial)
+        _values(frame, values, task.name, replace=task.replace).sink_parquet(partial)
     except Exception as error:  # noqa: BLE001 - polars' error of any kind is the answer
         partial.unlink(missing_ok=True)
         return {"error": f"Could not make the column: {first_paragraph(error)}"}
     partial.replace(Path(task.path))
     return {"response": {}}
+
+
+def _values(frame: pl.LazyFrame, values: pl.Expr, name: str, *, replace: bool) -> pl.LazyFrame:
+    """Return the values of an expression over `frame` as the column `name`: as ``with_columns`` gives them for a replacement, else as a column by expression keeps them (`typed`)."""
+    return frame.select(values.alias(name)) if replace else typed(frame, values, name)
 
 
 def save_table(data: dict) -> dict:

@@ -5,9 +5,10 @@
  * in the list; its Save as… writes the table to a file), the window's
  * commands and the .parquet association (pywebview's JS API, which only the
  * window has; those items show only there), the index's `Added columns
- * only`, the right-click menu of a column (column_menu.js) whose Remove
- * removes an added column's transform, and the message shown once above the
- * table.
+ * only`, the right-click menu of a column (column_menu.js) whose Transform
+ * column… replaces its values by an expression and whose Remove removes the
+ * transform that added or last replaced a column, and the message shown
+ * once above the table.
  */
 import { mountColumnIndex } from "/large/column_index.js";
 import { mountLargeTable } from "/large/large_table.js";
@@ -33,7 +34,7 @@ function onWindow(call) {
 }
 
 // The transforms listed last (`GET /api/transforms`), and the transform
-// that added each column, by its name.
+// that added each column or replaced it last, by its name.
 let byColumn = new Map();
 // The names of the shown table's columns, in its order, once it has them
 // (the right-click menu finds a column's name by its position).
@@ -118,8 +119,8 @@ async function refreshTransforms() {
   await showIndex();
 }
 
-// Makes the table again and moves to the first of the `columns` added,
-// marking its header; reads the transforms again. Returns nothing.
+// Makes the table again and moves to the first of the `columns` added or
+// replaced, marking its header; reads the transforms again. Returns nothing.
 async function showAdded(columns) {
   const table = remount();
   refreshTransforms();
@@ -176,6 +177,11 @@ const expressionDialog = new ExpressionDialog({
   created: ({ columns }) => showAdded(columns),
   running,
 });
+const replaceDialog = new ExpressionDialog({
+  created: ({ columns }) => showAdded(columns),
+  running,
+  mode: "replace",
+});
 const duplicateDialog = new DuplicateDialog({
   created: ({ columns, duplicated }) => {
     notice.show(noticeText(columns[0], duplicated));
@@ -197,7 +203,9 @@ const saveDialog = new SaveDialog({
 
 addedOnly.addEventListener("change", showIndex);
 mountColumnMenu([document.getElementById("table"), document.getElementById("index")], {
+  nameOf: (position) => names[position],
   transformOf: (position) => byColumn.get(names[position]) ?? null,
+  transformColumn: (name) => replaceDialog.open(name),
   remove: removeTransform,
 });
 

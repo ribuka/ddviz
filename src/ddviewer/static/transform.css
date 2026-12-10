@@ -27,7 +27,8 @@
   font: inherit;
 }
 
-.viewer-expression-dialog textarea {
+.viewer-expression-dialog textarea,
+.viewer-replace-dialog textarea {
   box-sizing: border-box;
   width: 100%;
   font-family: ui-monospace, Consolas, monospace;

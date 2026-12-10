@@ -1,4 +1,4 @@
-"""The transforms of the Viewer's table: their list, making a column by expression, a flag of duplicates or a join, removing one, and saving the table.
+"""The transforms of the Viewer's table: their list, making a column by expression, a flag of duplicates, a join or a replacement of a column, removing one, and saving the table.
 
 The UI server keeps the list for the life of the process, in the order made
 (`ddviewer.shared.transforms.Transform`); each table task carries it, so
@@ -14,8 +14,12 @@ A transform reads the columns of the files and the columns of the readable
 transforms. A column by expression and a flag of duplicates are not
 readable, so that a transform depends on another one step at most (as
 ddviz's flags by expression do not read the flag columns); a join is, and
-its keys are columns of the files. The checks of a flag of duplicates are
-in `ddviewer.server.duplicates`, those of a join in `ddviewer.server.join`.
+its keys are columns of the files (replaced or not). A replacement of a
+column (Issue #578) is readable as the column it replaces was, and reads
+that column even when it is not readable. A transform may be removed while
+no later one reads its columns: a replacement counts as reading the column
+it replaces. The checks of a flag of duplicates are in
+`ddviewer.server.duplicates`, those of a join in `ddviewer.server.join`.
 
 A save (Issue #561) writes the table to a file chosen, in a child of the
 ``transform`` pool too: it is one of the "one at a time". The child writes
@@ -219,10 +223,14 @@ class Transforms:
         """Return the transforms as ``GET /api/transforms`` lists them (`Transform.listed`)."""
         return [t.listed() for t in self._list]
 
+    def _unreadable(self) -> set[str]:
+        """Return the columns a transform may not read: those of the transforms not readable."""
+        return {c for t in self._list if not t.readable for c in t.columns}
+
     async def _columns(self) -> tuple[list[str], set[str]]:
         """Return the table's columns, and those a transform may read."""
         taken = [c["name"] for c in (await self._info())["columns"]]
-        unreadable = {c for t in self._list if not t.readable for c in t.columns}
+        unreadable = self._unreadable()
         return taken, {c for c in taken if c not in unreadable}
 
     async def readable_columns(self) -> list[str]:
@@ -230,17 +238,22 @@ class Transforms:
         taken, readable = await self._columns()
         return [c for c in taken if c in readable]
 
-    async def _expression_problem(self, expr: str, name: str, *, making: bool) -> list[str]:
-        """Check a column by expression and return the columns it reads.
+    async def _expression_problem(self, expr: str, name: str | None, *, making: bool, column: str | None = None) -> list[str]:
+        """Check a column by expression, or a replacement of a column, and return the columns it reads.
 
-        In turn: the text (`check_expression`), the columns it reads, the
-        name (`name_problem`), and the types, in a child of the
-        ``transform`` pool (`ExpressionCheckTask`).
+        In turn: the text (`check_expression`), the column replaced, the
+        columns it reads, the name (`name_problem`), and the types, in a
+        child of the ``transform`` pool (`ExpressionCheckTask`).
 
         Parameters
         ----------
-        expr, name : str
-            The expression and the column's name, as written.
+        expr : str
+            The expression, as written.
+        name : str or None
+            The column's name, as written; None for a replacement.
+        column : str or None
+            The column a replacement replaces, which it may read even when
+            no transform may; None for a column by expression.
         making : bool
             Whether it is the check of the transform being made; a check of
             the page is refused if a transform began to be made meanwhile,
@@ -258,21 +271,25 @@ class Transforms:
         except ExpressionError as error:
             raise TransformError(400, error.message, _place(error.start), _place(error.end)) from error
         taken, readable = await self._columns()
-        for column in checked.columns:
-            if column in readable:
+        if column is not None:
+            if column not in taken:
+                raise TransformError(400, f"Column not found: {column}")
+            readable.add(column)
+        for read in checked.columns:
+            if read in readable:
                 continue
-            start, end = (_place(p) for p in checked.places[column])
-            if column in taken:
-                message = f'"{column}" is a column added by an expression or a flag of duplicates and cannot be read.'
+            start, end = (_place(p) for p in checked.places[read])
+            if read in taken:
+                message = f'"{read}" is a column added by an expression or a flag of duplicates and cannot be read.'
             else:
-                message = f"Column not found: {column}"
+                message = f"Column not found: {read}"
             raise TransformError(400, message, start, end)
-        problem = name_problem(name, taken)
+        problem = None if name is None else name_problem(name, taken)
         if problem is not None:
             raise TransformError(400, problem)
         if self._making and not making:
             raise TransformError(409, BUSY)
-        await self._run(ExpressionCheckTask(self._files, self.current(), expr).to_dict())
+        await self._run(ExpressionCheckTask(self._files, self.current(), expr, replace=column is not None).to_dict())
         return checked.columns
 
     async def _run(self, task: dict) -> dict:
@@ -309,10 +326,30 @@ class Transforms:
             409 `BUSY` while a transform is made; 409 `CANCELLED` when a
             newer check killed this one; 500 when the child failed.
         """
+        return await self._checked(lambda: self._expression_problem(expr, name, making=False))
+
+    async def check_replace(self, column: str, expr: str) -> dict:
+        """Return whether a replacement of a column can be made (``POST /api/transforms/replace/check``).
+
+        Returns
+        -------
+        dict
+            As `check_expression`; ``Column not found: <column>`` without a
+            place for a column not in the table.
+
+        Raises
+        ------
+        TransformError
+            As `check_expression`.
+        """
+        return await self._checked(lambda: self._expression_problem(expr, None, making=False, column=column))
+
+    async def _checked(self, problem: Callable[[], Awaitable[list[str]]]) -> dict:
+        """Return the answer of a check of the page: ``{"ok": true}``, or what `problem` refused with 400."""
         if self._making:
             raise TransformError(409, BUSY)
         try:
-            await self._expression_problem(expr, name, making=False)
+            await problem()
         except TransformError as error:
             if error.status != 400:
                 raise
@@ -419,6 +456,41 @@ class Transforms:
                 tuple(reads),
                 lambda path: ExpressionWriteTask(self._files, current, expr, name, path).to_dict(),
                 lambda _: Made((name,)),
+            )
+
+        return await self._make(plan)
+
+    async def create_replace(self, column: str, expr: str) -> dict:
+        """Replace a column's values by an expression's, keeping its name and place (``POST /api/transforms/replace``).
+
+        The expression is checked again, then its values written over every
+        row in a child of the ``transform`` pool (`_make`), as polars'
+        ``with_columns`` gives them. The column may be one of the files' or
+        one a transform added or replaced; the table, and every later
+        transform, then read the values written. A cancel, or an expression
+        that fails on a value, leaves no file and no transform.
+
+        Returns
+        -------
+        dict
+            ``{"id", "columns": [<column>]}``.
+
+        Raises
+        ------
+        TransformError
+            As `create_expression`; 400 ``Column not found: <column>``.
+        """
+
+        async def plan() -> Plan:
+            reads = await self._expression_problem(expr, None, making=True, column=column)
+            current = self.current()
+            return Plan(
+                "replace",
+                {"column": column, "expr": expr},
+                tuple(dict.fromkeys([column, *reads])),
+                lambda path: ExpressionWriteTask(self._files, current, expr, column, path, replace=True).to_dict(),
+                lambda _: Made((column,)),
+                readable=column not in self._unreadable(),
             )
 
         return await self._make(plan)
@@ -546,7 +618,8 @@ class Transforms:
                 raise TransformError(409, join.NO_SOURCE)
             info = await self._info()
             taken = tuple(c["name"] for c in info["columns"])
-            added = {c for t in self._list for c in t.columns}
+            # A column of the files replaced is still one of the files.
+            added = {c for t in self._list if t.kind != "replace" for c in t.columns}
             join.check_keys(keys, [c for c in taken if c not in added], [c["name"] for c in source.columns])
             if kind == "rows":
                 join.check_rows(info["total_rows"], source.rows)
@@ -690,17 +763,24 @@ class Transforms:
         TransformError
             409 `BUSY` while a transform is made; 404 for an id not in the
             list; 409 ``"<column>" reads "<its column>". Remove it first.``
-            while another transform reads its columns.
+            while a later transform reads its columns, or ``"<its column>"
+            is transformed later. Remove that first.`` while a later
+            replacement replaces one.
         """
         if self._making:
             raise TransformError(409, BUSY)
         found = next((t for t in self._list if t.id == transform_id), None)
         if found is None:
             raise TransformError(404, f"Transform {transform_id} was not found.")
-        for other in self._list:
+        # Only a later transform read the columns as `found` made them: an
+        # earlier one read them before (the values a replacement replaced).
+        for other in self._list[self._list.index(found) + 1 :]:
             read = [c for c in other.reads if c in found.columns]
-            if other is not found and read:
-                raise TransformError(409, f'"{other.columns[0]}" reads "{read[0]}". Remove it first.')
+            if not read:
+                continue
+            if other.columns[0] == read[0]:
+                raise TransformError(409, f'"{read[0]}" is transformed later. Remove that first.')
+            raise TransformError(409, f'"{other.columns[0]}" reads "{read[0]}". Remove it first.')
         self._list.remove(found)
         if found.file is not None:
             with contextlib.suppress(OSError):

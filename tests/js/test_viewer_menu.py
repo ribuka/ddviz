@@ -263,36 +263,58 @@ def test_the_start_screen_s_menu_opens_a_dataset_and_associates(start_screen: Pa
 # --- the right-click menu of a column and the added columns
 
 
+# Mounts the menu of a column on a header cell of `n` (position 0), an index
+# item of `m` (1) and a header cell whose name is not known yet (2): `m` was
+# added by the transform 3. What the items call back is noted in
+# `window.__removed` and `window.__transformed`.
+MOUNT_COLUMN_MENU = """async () => {
+  const { mountColumnMenu } = await import("/static/column_menu.js");
+  const area = document.createElement("div");
+  area.innerHTML = '<div class="dt-large-colhead" data-column="0">n</div>' +
+    '<div class="dt-large-index-item" data-column="1">m</div>' +
+    '<div class="dt-large-colhead" data-column="2">?</div>';
+  document.body.append(area);
+  window.__removed = [];
+  window.__transformed = [];
+  const added = { id: 3, columns: ["m"] };
+  mountColumnMenu([area], {
+    nameOf: (position) => ["n", "m"][position],
+    transformOf: (position) => (position === 1 ? added : null),
+    transformColumn: (name) => window.__transformed.push(name),
+    remove: (transform) => window.__removed.push(transform.id),
+  });
+}"""
+
+
 def test_the_column_s_menu_offers_remove_for_an_added_column_only(viewer_js_page: Page) -> None:
     """A right-click on an element with `data-column` opens the menu; `Remove` calls back with the column's transform, and is off with the reason for another column."""
     page = viewer_js_page
-    page.evaluate(
-        """async () => {
-          const { mountColumnMenu } = await import("/static/column_menu.js");
-          const area = document.createElement("div");
-          area.innerHTML = '<div class="dt-large-colhead" data-column="0">n</div>' +
-            '<div class="dt-large-index-item" data-column="1">m</div>';
-          document.body.append(area);
-          window.__removed = [];
-          const added = { id: 3, columns: ["m"] };
-          mountColumnMenu([area], {
-            transformOf: (position) => (position === 1 ? added : null),
-            remove: (transform) => window.__removed.push(transform.id),
-          });
-        }"""
-    )
-    page.locator(".dt-large-colhead").click(button="right")
+    page.evaluate(MOUNT_COLUMN_MENU)
+    page.locator(".dt-large-colhead").first.click(button="right")
     remove = page.get_by_role("menuitem", name="Remove")
     expect(remove).to_be_disabled()
-    expect(remove).to_have_attribute("title", "Only added columns can be removed.")
+    expect(remove).to_have_attribute("title", "Only added or transformed columns can be removed.")
     page.keyboard.press("Escape")
     expect(page.get_by_role("menu")).to_have_count(0)
     page.locator(".dt-large-index-item").click(button="right")
     expect(remove).to_be_enabled()
-    expect(remove).to_be_focused()
     remove.click()
     expect(page.get_by_role("menu")).to_have_count(0)
     assert page.evaluate("() => window.__removed") == [3]
+
+
+def test_the_column_s_menu_transforms_any_column_by_its_name(viewer_js_page: Page) -> None:
+    """`Transform column…` comes first and calls back with the column's name, for a column of the dataset and an added one; it is off while the name is not known."""
+    page = viewer_js_page
+    page.evaluate(MOUNT_COLUMN_MENU)
+    for target in [page.locator(".dt-large-colhead").first, page.locator(".dt-large-index-item")]:
+        target.click(button="right")
+        item = page.get_by_role("menuitem", name="Transform column…")
+        expect(item).to_be_focused()
+        item.click()
+    assert page.evaluate("() => window.__transformed") == ["n", "m"]
+    page.locator(".dt-large-colhead").nth(1).click(button="right")
+    expect(page.get_by_role("menuitem", name="Transform column…")).to_be_disabled()
 
 
 def test_a_right_click_elsewhere_keeps_the_browser_s_own(viewer_js_page: Page) -> None:
@@ -324,8 +346,9 @@ def test_a_right_click_elsewhere_keeps_the_browser_s_own(viewer_js_page: Page) -
             "Join: D:/j (by keys: n = k, s = t)",
         ),
         ({"kind": "join", "path": "D:/j", "by": "rows", "keys": []}, "Join: D:/j (by rows)"),
+        ({"kind": "replace", "column": "n", "expr": 'pl.col("n") * 2'}, 'Transformed: pl.col("n") * 2'),
     ],
-    ids=["expression", "duplicates", "join-by-keys", "join-by-rows"],
+    ids=["expression", "duplicates", "join-by-keys", "join-by-rows", "replace"],
 )
 def test_an_added_column_s_index_item_tells_its_transform(viewer_js_page: Page, transform: dict, line: str) -> None:
     """The line is the kind and what made it: the expression; the columns and the two values; the joined table's path and its keys, or by rows."""
@@ -349,3 +372,20 @@ def test_each_added_column_names_its_transform(viewer_js_page: Page) -> None:
         }"""
     )
     assert found == [[1, 2, 2, 2, None], 0]
+
+
+def test_a_replaced_column_names_its_last_replacement(viewer_js_page: Page) -> None:
+    """A column replaced maps to the last transform that replaced it (the one `Remove` removes first), a column of the dataset too."""
+    found = viewer_js_page.evaluate(
+        """async () => {
+          const { transformsByColumn } = await import("/static/added_columns.js");
+          const map = transformsByColumn([
+            { id: 1, kind: "expression", columns: ["m"] },
+            { id: 2, kind: "replace", columns: ["n"] },
+            { id: 3, kind: "replace", columns: ["m"] },
+            { id: 4, kind: "replace", columns: ["n"] },
+          ]);
+          return ["m", "n", "x"].map((name) => map.get(name)?.id ?? null);
+        }"""
+    )
+    assert found == [3, 4, None]
