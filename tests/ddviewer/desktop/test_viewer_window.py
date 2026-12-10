@@ -9,8 +9,9 @@ import logging
 import os
 import sys
 import threading
+import time
 import urllib.request
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import ClassVar
@@ -104,6 +105,66 @@ def test_a_dataset_given_opens_without_a_dialog(opened: list[str]) -> None:
     app = _app(["D:/other.parquet"], path="D:/data/a.parquet")
     app.start()
     assert (opened, app.window.dialogs) == (["D:/data/a.parquet"], [])
+
+
+def _answered(fake: _FakeWindow, call: Callable[[], None]) -> list[str]:
+    """Run `call` as pywebview runs a call from the page's JS API; return the URLs loaded when its result is handed back.
+
+    pywebview hands the result to the page in the thread of the call, after
+    the call returns.
+    """
+    loaded: list[list[str]] = []
+
+    def bridge() -> None:
+        call()
+        loaded.append(list(fake.urls))
+
+    thread = threading.Thread(target=bridge)
+    thread.start()
+    thread.join()
+    return loaded[0]
+
+
+def _loaded(fake: _FakeWindow) -> list[str]:
+    """Wait until the window loads a URL, and return the URLs loaded."""
+    deadline = time.monotonic() + 10
+    while not fake.urls:
+        assert time.monotonic() < deadline, "the window loaded no URL"
+        time.sleep(0.01)
+    return fake.urls
+
+
+def _serving(chosen: list[str] | None, path: str | None = None) -> window._App:
+    """Return the window's app over a fake window, whose datasets start a server of an empty app."""
+    app = window._App(path, lambda *a: FastAPI(), lambda p: None, 0.2)
+    app.window = _FakeWindow(chosen)
+    return app
+
+
+def test_the_file_picked_through_the_api_loads_once_the_call_is_answered(tmp_path: Path) -> None:
+    """The start screen gets the result of `choose` before the dataset's page loads (Issue #609).
+
+    Loaded earlier, the dataset's page would get the result in place of the
+    start screen, and pywebview logs a `JavascriptException`.
+    """
+    app = _serving([str(tmp_path / "a.parquet")])
+    try:
+        assert _answered(app.window, lambda: window._Api(app).choose("file")) == []
+        (url,) = _loaded(app.window)
+        assert url.startswith(f"http://127.0.0.1:{app.port}/?token=")
+    finally:
+        app.stop()
+
+
+def test_a_dataset_given_loads_its_page_at_once(tmp_path: Path) -> None:
+    """The command line's dataset is no call from the JS API: its page loads in `start`."""
+    app = _serving(None, path=str(tmp_path / "a.parquet"))
+    try:
+        app.start()
+        (url,) = app.window.urls
+        assert url.startswith(f"http://127.0.0.1:{app.port}/?token=")
+    finally:
+        app.stop()
 
 
 def test_the_menu_opens_the_pick_in_a_new_viewer(monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:

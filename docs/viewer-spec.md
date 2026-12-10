@@ -81,6 +81,13 @@ ddviz の仕組みを、`ddcommon` に移したもの（5-1）として使う。
   - 理由：ダイアログとプロセスの起動は窓の JS API に閉じ込める（ddviz の「窓への依存の閉じ込め」と同じ）。表と索引は HTTP だけで動き、ブラウザでも使える。索引と表を同時に見られ、表を最大にできる。
 - 表と列の索引の色は部品の `--dt-*` の CSS 変数の既定のまま（ddviz の画面の CSS は読まない）。まわりの色は下の「色と OS のダークモード」。
 - ページから窓への呼び出しは pywebview の JS API（`ddviewer.desktop.window._Api`）の 1 か所にまとめる：`choose(kind)`（スタート画面のダイアログ。`kind` は `"file"` か `"folder"`）、`open_new(kind)`（表の画面のダイアログ。選んだら新しいプロセスで開く）、`open_in_ddviz()`、`…` メニューの `association_state()`・`associate()`・`dissociate()`（下の「.parquet との関連付け」）。ファイルのダイアログは 1 つだけ選べ、種類は `Parquet (*.parquet)` と `All files (*.*)`。
+- スタート画面から開くデータのページの読み込み（2026-12-11 決定・実装。Issue #609。ddviz の同じ問題は [ddviz 仕様](spec.md) の「選択の画面から開く入力のページの読み込み」）：
+  - スタート画面の JS API（`_Api.choose`）からデータを開くとき、`_App._open` は今までどおり呼び出しの中でサーバーを起動し、表の画面の `load_url` だけを、呼び出しを受けた pywebview のスレッドが終わってから行う（`_App.answering` がそのスレッドに印を付け、`_App._show` が `ddcommon.desktop.jsapi.after_this_thread` で待つ）。引数で渡したデータ（`start`）は JS API の呼び出しではないので、今までどおりすぐ読み込む。
+  - 原因：pywebview は JS API の呼び出しを別のスレッドで動かし、戻った後に同じスレッドで `evaluate_js` で返り値をページのコールバックへ渡す（pywebview 6.2.1）。呼び出しの中で `load_url` すると、返り値は表の画面へ渡り、そこにはコールバックが無く `JavascriptException`（`... _returnValuesCallbacks.choose.<id> is not a function`）になる。スレッドの未処理の例外なので、`runlog` が CRITICAL でログに書く。
+  - 後に回すのはページの移動だけ。理由：呼び出し全体を別のスレッドへ移すと、OS のダイアログを開いている間にスタート画面の呼び出しが先に終わり、画面の振る舞いが変わる。開けない理由の文（`evaluate_js` で出す）は移動ではないので、今までどおり呼び出しの中で出す。
+  - 後に回す仕組み（`after_this_thread`）は ddviz と共有する（`ddcommon.desktop.jsapi`）。理由：同じ pywebview の振る舞いへの対処で、写して持つと片方の直しがもう片方に届かない。スレッドに印を付ける部分（`answering`）は、印を付ける呼び出しと移動する処理がアプリごとに違うので、それぞれの `_App` に置く。
+  - 後に回した `load_url` の間に窓が閉じられた場合は扱いを足さない。理由：pywebview 6.2.1 の WinForms の `load_url` は、閉じた窓（`BrowserView.instances` から消えた窓）には何もせずに戻る（ソースで確認し、下の実際の窓でも確かめた）。窓が閉じた後はプロセスが終わるので、待つスレッド（daemon）も残らない。
+  - 確かめたこと（2026-12-11）：`tests/ddviewer/desktop/test_viewer_window.py` で、`_Api.choose` を pywebview と同じ形（別のスレッドで呼び、戻った後に同じスレッドで窓の状態を読む）で呼ぶと、その時点では表の画面を読み込んでおらず、スレッドが終わった後に読み込むこと（変更の前は失敗した）。開発環境の本物の窓（`_run`。Windows 11 Pro 26200、pywebview 6.2.1、WebView2 158.0.4370.61。OS のダイアログだけを差し替えて Parquet ファイルを返し、`Open file…` のボタンは `evaluate_js` でクリック）で、変更の前は `_returnValuesCallbacks.choose.<id>` の `JavascriptException` がスレッドの未処理の例外になり、変更の後は出ないこと（3 回）。ダイアログの中で窓を閉じてから Parquet ファイルを返すと、後に回した `load_url` は閉じた窓に対して走り、例外を出さずに戻ること。未確認：exe と本物の OS のダイアログでの操作。
 
 ### タイトルバー（2026-12-10 ユーザー判断・決定。Issue #577）
 

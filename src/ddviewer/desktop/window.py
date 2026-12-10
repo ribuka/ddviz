@@ -31,12 +31,14 @@ import os
 import secrets
 import socket
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import uvicorn
 import webview
 
+from ddcommon.desktop.jsapi import after_this_thread
 from ddcommon.desktop.offline import OfflineGuard
 from ddcommon.desktop.ports import browsable_socket
 from ddcommon.desktop.runlog import RunLog
@@ -221,6 +223,9 @@ class _App:
         self._opened = threading.Lock()
         # One dialog at a time.
         self._choosing = threading.Lock()
+        # Set in the thread of a call from the start screen's JS API
+        # (`answering`): the dataset's page loads once that thread has ended.
+        self._answering = threading.local()
         # The port of the dataset's server; the only one the window may
         # navigate to (`OfflineGuard`).
         self.port: int | None = None
@@ -238,6 +243,21 @@ class _App:
         """
         if self._path is not None:
             self._open(self._path)
+
+    @contextmanager
+    def answering(self) -> Generator[None]:
+        """Run a call from the start screen's JS API: a dataset it opens loads its page once this thread has ended.
+
+        pywebview hands the call's result to the start screen in this thread
+        after the call returns (`after_this_thread`); the dataset's page
+        loaded before that would get the result in place of the start
+        screen, which logs a `JavascriptException` (Issue #609).
+        """
+        self._answering.active = True
+        try:
+            yield
+        finally:
+            self._answering.active = False
 
     def choose(self, kind: str) -> None:
         """Ask for a dataset on the start screen and open it in this window.
@@ -364,11 +384,21 @@ class _App:
             if server.started:
                 _log.info("serving %s on port %d", path, port)
                 self.port = port
-                self.window.load_url(f"http://127.0.0.1:{port}/?token={token}")
+                self._show(f"http://127.0.0.1:{port}/?token={token}")
         except Exception:  # noqa: BLE001 - logged; the run fails and the window closes
             _log.exception("failed to start")
             self.failed = True
             self.window.destroy()
+
+    def _show(self, url: str) -> None:
+        """Load the dataset's page at `url`; in a call from the start screen's JS API, once its thread has ended (`answering`).
+
+        pywebview loads nothing in a window closed meanwhile.
+        """
+        if getattr(self._answering, "active", False):
+            after_this_thread(lambda: self.window.load_url(url), "show")
+        else:
+            self.window.load_url(url)
 
     def _serve(self, server: uvicorn.Server, sock: socket.socket) -> None:
         """Run the server; when it ends without the window closing, close the window."""
@@ -417,8 +447,9 @@ class _Api:
         self._registry = registry
 
     def choose(self, kind: str) -> None:
-        """Open the dialog of the start screen and the dataset picked (`_App.choose`)."""
-        self._app.choose(str(kind))
+        """Open the dialog of the start screen and the dataset picked (`_App.choose`); its page loads once this call is answered."""
+        with self._app.answering():
+            self._app.choose(str(kind))
 
     def open_new(self, kind: str) -> None:
         """Open the dialog of the table's page and the dataset picked in a new process (`_App.open_new`)."""
