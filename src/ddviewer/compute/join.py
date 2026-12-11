@@ -26,10 +26,10 @@ from pathlib import Path
 
 import polars as pl
 import polars_helpers as plh
+from awesome_datatable_large.reader import LargeTableReader
 
 from ddcommon.compute.flagexpr import first_paragraph
 from ddcommon.compute.joinkeys import bucket_count, duplicate_keys
-from ddcommon.compute.largetable import reader_without_copy
 from ddcommon.shared.names import joined_names
 from ddviewer.compute.transforms import table_frame
 from ddviewer.shared.tasks import JoinSourceTask, JoinTask
@@ -67,7 +67,8 @@ def read_joined_table(data: dict) -> dict:
     """
     task = JoinSourceTask.from_dict(data)
     try:
-        info = reader_without_copy(list(task.files), cache_dir=task.cache_dir).info().to_json()
+        reader = LargeTableReader(list(task.files), cache_dir=task.cache_dir, copy_mode="never")
+        info = reader.info().to_json()
     except Exception as error:  # noqa: BLE001 - the error of any kind is the answer
         return {"error": f"Could not read the joined table: {first_paragraph(error)}"}
     columns = [{"name": c["name"], "type": c["type"]} for c in info["columns"]]

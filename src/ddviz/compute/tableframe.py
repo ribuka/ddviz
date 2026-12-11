@@ -110,7 +110,7 @@ def stand_in(name: str) -> pl.Expr:
     return pl.lit(None, pl.Boolean).map_batches(_never_read, return_dtype=pl.Boolean).alias(name)
 
 
-def table_frame(task: LargeTableTask, columns: list[str]) -> pl.LazyFrame | None:
+def table_frame(task: LargeTableTask, columns: list[str], copy: str | None = None) -> pl.LazyFrame | None:
     """Return columns of the table over every row of the input, in the order given.
 
     Parameters
@@ -121,6 +121,10 @@ def table_frame(task: LargeTableTask, columns: list[str]) -> pl.LazyFrame | None
         the others.
     columns : list of str
         The columns, each once.
+    copy : str or None
+        The copy of the input (`ddviz.compute.tablecopy.ready_copy`),
+        which the columns of the source files are read from instead of the
+        files; None reads the files.
 
     Returns
     -------
@@ -133,7 +137,7 @@ def table_frame(task: LargeTableTask, columns: list[str]) -> pl.LazyFrame | None
     others = [c for c in columns if c not in task.parts]
     frames = []
     if others:
-        frames.append(scan_source(task.source, others))
+        frames.append(scan_source(task.source, others) if copy is None else pl.scan_parquet(copy).select(others))
     if cached:
         frames.append(scan_columns(cached, numbers=False))
     frame = frames[0] if len(frames) == 1 else pl.concat(frames, how="horizontal")

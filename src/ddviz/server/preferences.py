@@ -145,6 +145,15 @@ ITEMS = (
         unit="日",
     ),
     PreferenceItem(
+        "cache.copy_max_gb",
+        "キャッシュ",
+        "表の写しを作るデータの大きさの上限",
+        "number",
+        "次の表の読み出しから反映",
+        unit="GB",
+        note="データの元のファイルの合計がこれより大きければ写しを作らない。0 なら作らない",
+    ),
+    PreferenceItem(
         "hover.max_temp_gb",
         "ホバー",
         "ホバー用一時ファイルの容量上限",

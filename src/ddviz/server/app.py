@@ -150,6 +150,7 @@ def create_app(
             await source.close()
             broker.close()
             await source.clear_table_caches()
+            await source.clear_table_copy()
             job.close()
             results.close()
             log.close()

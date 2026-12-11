@@ -33,6 +33,7 @@ def test_missing_file_and_keys_take_defaults(tmp_path: Path) -> None:
     cache = load_settings(path).cache
     assert cache.max_unused_days == 7
     assert cache.max_bytes == CacheSettings().max_bytes
+    assert cache.copy_max_gb == 30
 
 
 def test_cache_size_is_read_in_gigabytes(tmp_path: Path) -> None:
@@ -380,7 +381,7 @@ def test_the_local_file_wins_key_by_key_in_nested_tables(tmp_path: Path) -> None
 def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
     """All the settings, set in the local file over a shared file with others, take the local values."""
     shared = (
-        "[cache]\nmax_gb = 1\nmax_unused_days = 1\n"
+        "[cache]\nmax_gb = 1\nmax_unused_days = 1\ncopy_max_gb = 1\n"
         "[plot]\nmax_levels = 1\nmax_axis_levels = 1\n"
         "[plot.legend]\ninactive_opacity = 1\n[plot.image_copy]\ndpi = 300\n"
         "[columns]\nmax_listed = 1\nmax_history = 1\n[hover]\nmax_temp_gb = 1\n"
@@ -390,7 +391,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         'low_memory_action = "wait"\nlow_memory_wait_seconds = 1\n'
     )
     local = (
-        "[cache]\nmax_gb = 2.5\nmax_unused_days = 0.5\n"
+        "[cache]\nmax_gb = 2.5\nmax_unused_days = 0.5\ncopy_max_gb = 0.75\n"
         "[plot]\nmax_levels = 12\nmax_axis_levels = 34\n"
         "[plot.legend]\ninactive_opacity = 0.25\n[plot.image_copy]\ndpi = 96\n"
         "[columns]\nmax_listed = 56\nmax_history = 7\n[hover]\nmax_temp_gb = 0.25\n"
@@ -401,7 +402,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
     )
     settings = load_settings(_files(tmp_path, shared, local))
     assert settings == Settings(
-        cache=CacheSettings(max_gb=2.5, max_unused_days=0.5),
+        cache=CacheSettings(max_gb=2.5, max_unused_days=0.5, copy_max_gb=0.75),
         plot=PlotSettings(
             max_levels=12,
             max_axis_levels=34,
@@ -415,12 +416,13 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         server=ServerSettings(3, 2, 0.1, "wait_then_run", 9),
     )
     assert settings.cache.max_bytes == int(2.5 * 2**30)
+    assert settings.cache.copy_max_bytes == int(0.75 * 2**30)
     assert settings.hover.max_temp_bytes == 2**28
-    assert len(setting_keys()) == 16
+    assert len(setting_keys()) == 17
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "1.5", "30"])
-@pytest.mark.parametrize("key", ["max_gb", "max_unused_days"])
+@pytest.mark.parametrize("key", ["max_gb", "max_unused_days", "copy_max_gb"])
 def test_cache_limits_take_0_and_more(tmp_path: Path, key: str, value: str) -> None:
     """The cache's size and days take finite numbers from 0, fractions too."""
     path = _files(tmp_path, None, f"[cache]\n{key} = {value}\n")
@@ -428,7 +430,7 @@ def test_cache_limits_take_0_and_more(tmp_path: Path, key: str, value: str) -> N
 
 
 @pytest.mark.parametrize("value", ["-1", "-0.5", "inf", "nan", "true", '"10"'])
-@pytest.mark.parametrize("key", ["max_gb", "max_unused_days"])
+@pytest.mark.parametrize("key", ["max_gb", "max_unused_days", "copy_max_gb"])
 def test_cache_limits_must_be_finite_and_not_negative(
     tmp_path: Path, key: str, value: str
 ) -> None:

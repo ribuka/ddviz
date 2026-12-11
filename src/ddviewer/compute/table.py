@@ -8,7 +8,7 @@ and the transforms' key. A task of the same key reads with it; another key
 makes a new reader, which replaces it. The reader finds the caches of sorts
 and filters that earlier tasks made in the process's cache folder (it names
 them by the files and the view). The reader makes no copy of the table for
-sorted reads (`ddcommon.compute.largetable.reader_without_copy`). Without transforms the reader gets the
+sorted reads (``copy_mode="never"``). Without transforms the reader gets the
 list of files, as before them; with transforms, the table with their
 columns (`ddviewer.compute.transforms.table_frame`) and its key
 (`ddviewer.shared.transforms.cache_key`), which changes as a transform is
@@ -35,7 +35,6 @@ from awesome_datatable_large import ColumnStatsRequest, ReadRequest, View, ViewF
 from awesome_datatable_large.reader import LargeTableReader
 
 from ddcommon.compute.flagexpr import flag_expression
-from ddcommon.compute.largetable import reader_without_copy
 from ddcommon.shared.flagexpr import ExpressionError, Position, check_expression
 from ddviewer.compute.transforms import table_frame
 from ddviewer.shared.tasks import TableTask
@@ -87,9 +86,8 @@ def table_reader(task: TableTask) -> LargeTableReader:
         return _kept[1]
     reader = _new_reader(task, key[2])
     # The reader before is closed and dropped: one table at a time is read.
-    # Its copy of the table is never started
-    # (`reader_without_copy`); closing it here keeps that so should the
-    # readers ever make their copies (#587).
+    # It makes no copy of the table (``copy_mode="never"``); closing it here
+    # keeps that so should the readers ever make their copies.
     if _kept is not None:
         _kept[1].close()
     _kept = (key, reader)
@@ -100,13 +98,16 @@ def _new_reader(task: TableTask, transforms_key: str | None) -> LargeTableReader
     """Make the reader of a task's files, with its transforms' columns when it has any, filtering rows by `RowFilter`."""
     row_filter = RowFilter()
     if transforms_key is None:
-        reader = reader_without_copy(list(task.files), cache_dir=task.cache_dir, compile_expression=row_filter)
+        reader = LargeTableReader(
+            list(task.files), cache_dir=task.cache_dir, compile_expression=row_filter, copy_mode="never"
+        )
     else:
-        reader = reader_without_copy(
+        reader = LargeTableReader(
             table_frame(task.files, task.transforms),
             cache_dir=task.cache_dir,
             cache_key=transforms_key,
             compile_expression=row_filter,
+            copy_mode="never",
         )
     row_filter.columns = _columns(reader)
     return reader

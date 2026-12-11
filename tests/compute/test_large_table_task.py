@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import polars as pl
 import pytest
 from awesome_datatable.formatting import format_value
+from awesome_datatable_large import reader
 
 from ddviz.compute.rowfilter import filter_conditions
+from ddviz.compute.rowscan import scan_source
+from ddviz.compute.tablecopy import reading, ready_copy
 from ddviz.compute.tableframe import parse_dtype
+from ddviz.compute.tasks import largetable
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import Filter, ScatterSpec, Selection
-from ddviz.shared.tasks import SourceFiles, every_row_spec
+from ddviz.shared.tasks import SourceFiles, TableCopy, every_row_spec
 from tests.compute.conftest import KEEP_SELECTED, SELECTED, RunTable
 
 # Rows of the first file of the input; the second holds the others.
@@ -25,6 +32,8 @@ FIRST = 1000
 # second file, the file's name), and from parts (a flag column and a
 # column a join added, both converted).
 COLUMNS = ["x", "y", "n", "label", "filename", "flag", "joined_v"]
+# Seconds a copy may take to be made.
+TIMEOUT = 30
 
 
 @pytest.fixture
@@ -381,3 +390,127 @@ def test_reads_in_one_process_answer_their_own_columns_and_rows(
         response = found["response"]
         assert response["row_numbers"] == rows["i"][:4].to_list()
         assert response["cells"] == [_cells(rows[c][:4]) for c in columns]
+
+
+@pytest.fixture
+def table_copy(tmp_path: Path, table_input: tuple) -> Iterator[TableCopy]:
+    """Return where the copy of `table_input`'s source files is made; the maker of the process is stopped after the test."""
+    directory = tmp_path / "copy"
+    directory.mkdir()
+    yield TableCopy(str(directory), table_input[1])
+    ready_copy(None)
+
+
+def _made(copy: TableCopy) -> str:
+    """Wait for the copy to be made, and return its file."""
+    deadline = time.monotonic() + TIMEOUT
+    while (found := ready_copy(copy)) is None:
+        assert time.monotonic() < deadline, "the copy was not made"
+        time.sleep(0.05)
+    return found
+
+
+def _files(copy: TableCopy) -> dict[str, int]:
+    """Return the files of the copy's directory with their modification times."""
+    return {p.name: p.stat().st_mtime_ns for p in Path(copy.dir).iterdir()}
+
+
+def _read_every_row(run: RunTable, table: tuple, filters: list[Filter], copy: TableCopy) -> dict:
+    """Read every row of `COLUMNS` of the table of every row passing `filters`, with `copy`; return the response."""
+    spec, source, parts = table
+    files = {f.column: spec.files[f.column] for f in filters}
+    request = {"seq": 3, "rows": [0, 10**6], "columns": [0, len(COLUMNS)], "view": KEEP_SELECTED if filters else {}}
+    found = run(
+        "read",
+        every_row_spec(filters, files),
+        COLUMNS,
+        request,
+        parts=parts,
+        source=replace(source, dtypes={c: source.dtypes[c] for c in COLUMNS if c in source.dtypes and c != "filename"}),
+        selected=SELECTED if filters else "",
+        table="all:1",
+        copy=copy,
+    )
+    return found["response"]
+
+
+def test_the_reads_read_the_copy_once_made_and_no_condition_makes_it_again(
+    run_table_task: RunTable, table_input: tuple, table_copy: TableCopy, frame: pl.DataFrame
+) -> None:
+    """A read starts the copy of every column of the source files; once it is made, the reads read it, with the rows of the files; a new local filter and a new box read the same copy, never made again."""
+    every = frame.with_row_index("i")
+    _expected(_read_every_row(run_table_task, table_input, FILTERS, table_copy), every.filter(*filter_conditions(FILTERS)))
+    made = _made(table_copy)
+    files = _files(table_copy)
+    assert list(files) == [Path(made).name]
+    assert pl.scan_parquet(made).collect().equals(scan_source(table_copy.source, list(table_copy.source.dtypes)).collect())
+    other = [Filter("x", range=[0.0, 1.0])]
+    for filters in (FILTERS, other, []):
+        rows = every.filter(*filter_conditions(filters)) if filters else every
+        _expected(_read_every_row(run_table_task, table_input, filters, table_copy), rows)
+        assert largetable._kept is not None
+        assert largetable._kept[0][-1] == made
+    spec, _, parts = table_input
+    box = replace(spec, selection=replace(spec.selection, x_range=[0.0, 1.0]))
+    request = {"seq": 4, "rows": [0, 10**6], "columns": [0, len(COLUMNS)], "view": KEEP_SELECTED}
+    plain = replace(table_input[1], dtypes={c: table_input[1].dtypes[c] for c in ("x", "y", "n", "label")})
+    response = run_table_task("read", box, COLUMNS, request, parts=parts, source=plain, copy=table_copy)["response"]
+    _expected(response, _selected(frame).filter(pl.col("x") >= 0))
+    assert largetable._kept[0][-1] == made
+    assert _files(table_copy) == files
+
+
+@pytest.fixture
+def held_copy(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Make the copy in batches of 100 rows, its first batch read only once the event returned is set."""
+    monkeypatch.setattr(reader, "COPY_BATCH", 100)
+    first = threading.Event()
+    read_batch = reader.LargeTableReader._read_copy_batch
+
+    def held(self: reader.LargeTableReader, lazy: pl.LazyFrame, start: int) -> object:
+        if start == 0:
+            assert first.wait(TIMEOUT)
+        return read_batch(self, lazy, start)
+
+    monkeypatch.setattr(reader.LargeTableReader, "_read_copy_batch", held)
+    return first
+
+
+def test_the_copy_waits_while_a_read_of_the_table_runs(table_copy: TableCopy, held_copy: threading.Event) -> None:
+    """While a read of the table runs (`reading`), the copy takes no next batch; it is made once the read ends."""
+    assert ready_copy(table_copy) is None
+    with reading():
+        held_copy.set()
+        time.sleep(1)
+        assert ready_copy(table_copy) is None
+        assert not list(Path(table_copy.dir).glob("*.copy.parquet"))
+    _made(table_copy)
+
+
+def test_no_copy_stops_the_copy_being_made_and_removes_its_file(table_copy: TableCopy, held_copy: threading.Event) -> None:
+    """A task without a copy (the limit lowered) stops the copy being made: its temporary file goes, and no copy is left."""
+    assert ready_copy(table_copy) is None
+    deadline = time.monotonic() + TIMEOUT
+    while not _files(table_copy):
+        assert time.monotonic() < deadline, "the copy was not started"
+        time.sleep(0.05)
+    held_copy.set()
+    assert ready_copy(None) is None
+    assert _files(table_copy) == {}
+
+
+def test_a_new_maker_removes_the_unfinished_copy_a_killed_worker_left(table_copy: TableCopy) -> None:
+    """A worker killed in the copy leaves the component's temporary file; the maker of the next worker removes it, and makes the copy."""
+    left = Path(table_copy.dir) / "a.b.copy.0123456789abcdef.tmp"
+    left.write_bytes(b"part")
+    made = _made(table_copy)
+    assert list(_files(table_copy)) == [Path(made).name]
+
+
+def test_a_read_without_a_copy_writes_none(run_table_task: RunTable, table_input: tuple, table_copy: TableCopy, frame: pl.DataFrame) -> None:
+    """A read without a copy (an input larger than the limit) reads the source files, and makes no copy, of its own neither."""
+    every = frame.with_row_index("i")
+    _expected(_read_every_row(run_table_task, table_input, FILTERS, None), every.filter(*filter_conditions(FILTERS)))
+    time.sleep(0.5)
+    assert _files(table_copy) == {}
+    assert not list((Path(table_copy.dir).parent / "table-cache").glob("*.copy.parquet"))

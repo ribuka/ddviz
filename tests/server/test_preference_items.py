@@ -86,7 +86,7 @@ def test_the_settings_the_items_and_the_shipped_file_agree() -> None:
         "workers.max_memory_ratio",
     ]
     assert all(excluded.values())
-    assert len(items) == len(set(items)) == 10
+    assert len(items) == len(set(items)) == 11
 
 
 def test_a_new_setting_left_out_of_the_dialog_fails() -> None:
@@ -174,6 +174,7 @@ def test_the_state_has_the_items_and_the_values(store: SettingsStore) -> None:
         "table.idle_minutes": 5,
         "cache.max_gb": 10,
         "cache.max_unused_days": 30,
+        "cache.copy_max_gb": 30,
         "hover.max_temp_gb": 2,
     }
 

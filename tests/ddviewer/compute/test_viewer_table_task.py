@@ -54,7 +54,7 @@ def test_a_column_with_a_time_zone_reads_the_time_on_its_zones_clock(time_zone_f
 
 
 def test_a_sorted_read_goes_through_its_cache(table_file: Path, tmp_path: Path) -> None:
-    """A sort makes its cache of row numbers in the process's folder; a later task reads through it."""
+    """A sort makes its cache of row numbers in the process's folder, and no copy of the table (``copy_mode="never"``); a later task reads through it."""
     request = {"seq": 2, "rows": [0, 3], "columns": [0, 1], "view": {"sort": {"column": "n", "descending": True}, "filters": {}}}
     cache = tmp_path / "cache"
     first = answer(_task(table_file, cache, "read", request))["response"]
@@ -62,6 +62,7 @@ def test_a_sorted_read_goes_through_its_cache(table_file: Path, tmp_path: Path) 
     assert list(cache.iterdir())
     again = answer(_task(table_file, cache, "read", request))["response"]
     assert again["row_numbers"] == [24, 23, 22]
+    assert not list(cache.glob("*.copy.parquet"))
 
 
 def test_stats_count_a_column(table_file: Path, tmp_path: Path) -> None:

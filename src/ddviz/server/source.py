@@ -65,7 +65,7 @@ from ddviz.server.join import (
 )
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
-from ddviz.server.tablecache import clear_table_dir, table_dir
+from ddviz.server.tablecache import clear_table_dir, copy_dir, table_dir
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flags import (
@@ -104,6 +104,7 @@ from ddviz.shared.tasks import (
     SelectionFlagTask,
     SourceFiles,
     SummaryTask,
+    TableCopy,
 )
 
 # Files in the column cache's directory of an input: its columns, the rows
@@ -170,12 +171,16 @@ class Source:
         # the latest keeps its table.
         self._join_reads = 0
         self.files: list[Path] = []
+        # Bytes of the source files together, against ``cache.copy_max_gb``
+        # (`table_copy`).
+        self.files_bytes = 0
         # Rows of each source file.
         self.rows: list[int] = []
         # Columns whose type differs between the files, with the common type
         # they are read as (`ddviz.compute.tasks.columns.run_schema`).
         self.casts: list[dict] = []
         self._dtypes: dict[str, str] = {}
+        self._input_columns: list[str] = []
         # The columns added to an input of several files, with their kinds
         # (`ddviz.shared.generated`).
         self._generated: dict[str, str] = {}
@@ -292,6 +297,7 @@ class Source:
             ColumnCache, self._cache_root, paths, files
         )
         self.files = files
+        self.files_bytes = await asyncio.to_thread(lambda: sum(f.stat().st_size for f in files))
         stored = self.cache.dir / SCHEMA_JSON
         found = None
         if stored.exists():
@@ -310,8 +316,12 @@ class Source:
         self.casts = found["casts"]
         self._generated = found["generated"]
         self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
+        # The columns of the input itself, without those a join or a flag
+        # adds later: the columns of the table's copy (`table_copy`).
+        self._input_columns = list(self._dtypes)
         await asyncio.to_thread(self.evict, [])
         await self.clear_table_caches()
+        await self.clear_table_copy()
         self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
         stored = self.cache.dir / NONNULL
         if stored.exists():
@@ -351,6 +361,25 @@ class Source:
         """Empty the directory of the selection table's caches (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
         if self.cache is not None:
             await asyncio.to_thread(clear_table_dir, table_dir(self.cache.dir))
+
+    def table_copy(self) -> TableCopy | None:
+        """Return where the large table makes its copy of the input and its columns (`ddviz.compute.tablecopy`), its directory made if missing; call after Load.
+
+        Every column of the input is in the copy, those a join added or a
+        flag column are not. None when ``cache.copy_max_gb`` is 0 or the
+        source files together are larger.
+        """
+        limit = self._cache_limits().copy_max_bytes
+        if limit == 0 or self.files_bytes > limit:
+            return None
+        directory = copy_dir(self.cache.dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        return TableCopy(str(directory), self.source_files(self._input_columns))
+
+    async def clear_table_copy(self) -> None:
+        """Empty the directory of the large table's copy of the input (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
+        if self.cache is not None:
+            await asyncio.to_thread(clear_table_dir, copy_dir(self.cache.dir))
 
     async def numeric(self) -> dict[str, bool]:
         """Return whether each column is numeric."""

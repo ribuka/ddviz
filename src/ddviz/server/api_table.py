@@ -313,7 +313,10 @@ class TableAnswers:
         the rows' condition reads from the cache, which the conversion's
         eviction keeps then. The columns of the local filter of the table
         of every row are converted every time, since no plot converted
-        them.
+        them. The columns and the reads carry where the copy of the input is
+        made (`Source.table_copy`), which their worker starts and reads
+        once it is made; a summary runs in another worker, and reads the
+        source files.
         """
         source = self.source
         added = source.joined.names if source.joined is not None else {}
@@ -340,6 +343,7 @@ class TableAnswers:
             cache_dir=str(directory),
             version=source.columns_version,
             table=table.name(),
+            copy=None if op == "stats" else source.table_copy(),
         )
 
     async def _ended(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
