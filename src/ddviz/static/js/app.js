@@ -28,7 +28,7 @@ import {
   withoutColumns,
 } from "./flagdialog.js";
 import { DuplicateFlagDialog } from "./duplicateflagdialog.js";
-import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
+import { attachFlagExpressionKey, FlagExpressionDialog, TRANSFORM } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { countAxisName, countRange } from "./countaxis.js";
 import {
@@ -2483,7 +2483,7 @@ const transformDialog = new FlagExpressionDialog(document.getElementById("transf
     converting.hidden = true;
   },
   toasts,
-  transform: true,
+  mode: TRANSFORM,
 });
 
 function openTransform(column) {
