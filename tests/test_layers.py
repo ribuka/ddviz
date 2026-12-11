@@ -1,4 +1,4 @@
-"""Boundaries between the packages (ddcommon, ddviz, ddviewer), their subpackages and the processes."""
+"""Boundaries between the packages (ddcommon, ddviz), their subpackages and the processes."""
 
 from __future__ import annotations
 
@@ -11,12 +11,11 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
-# The packages each package may import: the shared one, ddcommon, imports
-# neither app, and the apps import ddcommon but not each other.
+# The packages each package may import: the shared one, ddcommon, does not
+# import the app, and the app imports ddcommon.
 PACKAGES = {
     "ddcommon": {"ddcommon"},
     "ddviz": {"ddcommon", "ddviz"},
-    "ddviewer": {"ddcommon", "ddviewer"},
 }
 # The subpackages each subpackage may import, besides itself; the same rule
 # holds within a package and across them (`ddviz.server` may import
@@ -30,7 +29,7 @@ ALLOWED = {
 }
 # Modules that may import more subpackages of their own package: the worker's
 # entry point imports the tasks once the worker has started.
-EXCEPTIONS = {"ddviz.workers.worker": {"compute"}, "ddviewer.workers.worker": {"compute"}}
+EXCEPTIONS = {"ddviz.workers.worker": {"compute"}}
 # The awesome-datatable modules (and the modules under them) a package must not
 # import. The reading side and awesome_datatable import polars, which the UI
 # process never loads; the worker's entry point counts as `workers` here.
@@ -126,29 +125,22 @@ def test_package_imports_only_lower_layers(module: str, path: Path) -> None:
     ("module", "source", "violates"),
     [
         ("ddcommon.desktop.x", "from ddviz.desktop.window import X", True),
-        ("ddcommon.shared.x", "import ddviewer.shared.x", True),
         ("ddcommon.shared.x", "import ddviz", True),
-        ("ddviz.server.x", "from ddviewer.server import x", True),
-        ("ddviewer.server.x", "import ddviz.server.app", True),
         ("ddviz.desktop.x", "from ddcommon.server.auth import TokenAuth", True),
         ("ddcommon.workers.x", "def f():\n    from ddviz.server import app", True),
         ("ddviz.shared.x", "from ddviz.server.app import COOKIE", True),
         ("ddviz.workers.worker", "from ddcommon.compute import x", True),
         ("ddviz.server.x", "from ddcommon.compute.flagexpr import kept_type", True),
-        ("ddviewer.server.x", "from ddcommon.compute.temporal import temporal_kind", True),
         ("ddcommon.compute.x", "from ddcommon.workers.runner import WorkerPool", True),
         ("ddcommon.compute.x", "from ddviz.compute.temporal import as_number", True),
         ("ddcommon.compute.x", "from ddcommon.shared.flagexpr import check_expression", False),
         ("ddviz.compute.x", "from ddcommon.compute.flagexpr import typed", False),
-        ("ddviewer.compute.x", "from ddcommon.compute.flagexpr import typed", False),
         ("ddviz.server.x", "from ddcommon.workers.runner import WorkerPool", False),
         ("ddviz.compute.x", "from ddcommon.shared.natural import natural_key", False),
         ("ddviz.workers.worker", "from ddviz.compute.tasks import run", False),
         ("ddviz.desktop.x", "from ddcommon.desktop import messages", False),
-        ("ddviewer.server.x", "from ddcommon.server.auth import TokenAuth", False),
-        ("ddviewer.workers.worker", "from ddviewer.compute.table import answer", False),
-        ("ddviewer.workers.worker", "from ddviewer.shared.tasks import TableTask", True),
-        ("ddviewer.workers.worker", "from ddviz.compute.tasks import run", True),
+        ("ddviz.server.x", "from ddcommon.server.auth import TokenAuth", False),
+        ("ddviz.workers.worker", "from ddviz.shared.flags import SAME_FLAG", True),
     ],
 )
 def test_import_violations(module: str, source: str, violates: bool) -> None:
@@ -205,12 +197,12 @@ def test_forbidden_imports(package: str, source: str, violates: bool) -> None:
 def test_ui_process_does_not_import_polars() -> None:
     """Every module of the UI process imports without polars, in a fresh interpreter.
 
-    The modules outside `compute` of every package, and the apps' entry
-    points. The large table's package is in the list before the UI process
+    The modules outside `compute` of every package, and the app's entry
+    point. The large table's package is in the list before the UI process
     uses it.
     """
     modules = [m for m, _ in _modules() if m.split(".")[1] != "compute"]
-    modules += ["ddviz.__main__", "ddviewer.__main__", "awesome_datatable_large"]
+    modules += ["ddviz.__main__", "awesome_datatable_large"]
     code = (
         "import importlib, sys\n"
         f"for m in {modules!r}:\n"

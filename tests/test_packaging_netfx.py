@@ -73,10 +73,10 @@ def netfx(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def dist(tmp_path: Path, netfx: Path) -> Path:
-    """Make a built folder with the Viewer's exe, the notices and copies of the support files."""
+    """Make a built folder with the exe, the notices and copies of the support files."""
     folder = tmp_path / "ddviz"
     folder.mkdir()
-    (folder / "ddviewer.exe").write_bytes(b"MZ")
+    (folder / "ddviz.exe").write_bytes(b"MZ")
     runtime = folder / "_internal" / "pythonnet" / "runtime"
     runtime.mkdir(parents=True)
     for dll in netfx.glob("*.dll"):

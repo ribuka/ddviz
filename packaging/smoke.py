@@ -1,19 +1,18 @@
-r"""Check that the built exes run: ``dist\ddviz\ddviz.exe`` and ``ddviewer.exe``.
+r"""Check that the built exe runs: ``dist\ddviz\ddviz.exe``.
 
 Run from the repository root with ``uv run packaging/smoke.py`` after
 ``packaging/build.py``, or ``uv run packaging/smoke.py <exe>`` for an exe
-elsewhere (an unzipped release). It checks that the notices and
-``ddviewer.exe`` are next to the exe, that the two exes share one
-``_internal``, that no WebView2 Runtime is, that the .NET Standard support files of
+elsewhere (an unzipped release). It checks that the notices are next to the
+exe, that it is the folder's only exe, on one ``_internal``, that no WebView2
+Runtime is, that the .NET Standard support files of
 ``packaging/netfx`` are next to pythonnet's ``Python.Runtime.dll``, and that
 ``licenses`` has pyarrow's ``NOTICE.txt`` and Python's ``LICENSE.txt``, that
 no distribution that the build leaves out (``packaging/excluded_packages.py``)
 is in ``_internal`` or ``licenses``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
 byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
-``awesome_datatable``'s templates beside them, and the Viewer's and the
-shared static files byte for byte as in ``src/ddviewer/static`` and
-``src/ddcommon/static``. It then
+``awesome_datatable``'s templates beside them, and the shared static files
+byte for byte as in ``src/ddcommon/static``. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -23,18 +22,9 @@ two tables by keys (polars-helpers, `ddviz.compute.join`), and has one write
 the parts of a flag of duplicates over two files (polars-helpers,
 `ddviz.compute.duplicateflags`), and has one read the selected rows of a
 box for the selection table, a column of times with a time zone among them
-(awesome_datatable_large's reader, `ddviz.compute.tasks.largetable`). It starts ``ddviewer.exe --worker`` for
-the table's columns, for its cells, for both in one child started with
-``--reuse`` (the ``table`` pool's, which answers task after task), for a
-column by expression written to a
-file and for the cells of the table with that column, and for a flag of
-duplicates (polars-helpers, `ddviewer.compute.duplicates`) and the cells of
-the table with it, and for a join by keys (polars-helpers,
-`ddviewer.compute.join`) and the cells of the table with it, and for the cells
-of columns of times with a time zone, and checks the answers
-(`ddviewer.compute.tasks`). The times with a time zone show that the exe has
-the ``tzdata`` package: Windows has no IANA time zone data of its own (Issue
-#567). Last, it copies the
+(awesome_datatable_large's reader, `ddviz.compute.tasks.largetable`). The
+times with a time zone show that the exe has the ``tzdata`` package: Windows
+has no IANA time zone data of its own (Issue #567). Last, it copies the
 folder under ``tmp\exe-smoke\``, marks the copy's DLLs as from the internet
 and checks that its ``ddviz.exe --check-desktop-runtime`` unblocks them and
 loads pythonnet and the WebView2 SDK (`desktop_check`). The window is not
@@ -57,28 +47,16 @@ from awesome_datatable_large import STATIC_DIR
 from bundled_licenses import normalized_name
 from excluded_packages import EXCLUDED
 
-from ddviewer.shared.tasks import (
-    DuplicateWriteTask,
-    ExpressionWriteTask,
-    JoinTask,
-    TableTask,
-)
-from ddviewer.shared.transforms import Transform, transform_file
-from ddviewer.workers.worker import REUSE
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
-from ddviz.workers.worker import REUSE as DDVIZ_REUSE
+from ddviz.workers.worker import REUSE
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
-#: The Viewer's exe, next to EXE.
-VIEWER = "ddviewer.exe"
-#: The static files of the Viewer and those both apps share (the title
-#: bar's row): their sources, and where they are in the exe.
-STATIC_FILES = (
-    (ROOT / "src" / "ddviewer" / "static", Path("_internal") / "ddviewer" / "static"),
-    (ROOT / "src" / "ddcommon" / "static", Path("_internal") / "ddcommon" / "static"),
-)
+#: The shared static files (the title bar's row): their sources, and where
+#: they are in the exe.
+COMMON_STATIC = ROOT / "src" / "ddcommon" / "static"
+COMMON_TARGET = Path("_internal") / "ddcommon" / "static"
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120
@@ -106,7 +84,7 @@ def run_worker(exe: Path, *tasks: dict, args: tuple[str, ...] = ()) -> list[dict
     Parameters
     ----------
     exe : pathlib.Path
-        The ddviz or the Viewer's exe.
+        The ddviz exe.
     *tasks : dict
         The tasks, as the exe's child takes them: one, unless ``args`` has
         the child answer task after task.
@@ -327,7 +305,7 @@ def check_large_table_reused(exe: Path, task: LargeTableTask, tmp: Path) -> None
     second = LargeTableTask(**{**vars(task), "request": {**task.request, "seq": 2, "rows": [1, 2]}})
     outs = [tmp / "reused-1", tmp / "reused-2"]
     tasks = [{**task_to_dict(t), "out": str(out)} for t, out in zip((task, second), outs, strict=True)]
-    messages = run_worker(exe, *tasks, args=(DDVIZ_REUSE,))
+    messages = run_worker(exe, *tasks, args=(REUSE,))
     if [m["type"] for m in messages if m["type"] != "progress"] != ["ready", "done", "done"]:
         raise RuntimeError(f"unexpected messages of ddviz's reused worker: {messages}")
     found = [json.loads((out / "manifest.json").read_text(encoding="utf-8")).get("response", {}) for out in outs]
@@ -337,159 +315,13 @@ def check_large_table_reused(exe: Path, task: LargeTableTask, tmp: Path) -> None
         raise RuntimeError(f"unexpected answers of ddviz's reused worker: {found}")
 
 
-def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask | DuplicateWriteTask | JoinTask) -> dict:
-    """Run one task in the Viewer's ``exe --worker`` and return its answer's ``response``.
-
-    Parameters
-    ----------
-    exe : pathlib.Path
-        The Viewer's exe.
-    task : TableTask, ExpressionWriteTask, DuplicateWriteTask or JoinTask
-        The task (`ddviewer.shared.tasks`).
-
-    Returns
-    -------
-    dict
-        The answer's ``response``.
-    """
-    messages = run_worker(exe, task.to_dict())
-    if [m["type"] for m in messages] != ["ready", "done"] or "response" not in messages[-1]["answer"]:
-        raise RuntimeError(f"unexpected messages of {exe}: {messages}")
-    return messages[-1]["answer"]["response"]
-
-
-def check_viewer(exe: Path, tmp: Path) -> None:
-    """Fail unless the Viewer's child answers the columns and the cells of a small file, adds a column by expression to it, flags the duplicates of the file read twice, and joins another file to it by keys.
-
-    The answers show that the bootloader started Python from the shared
-    ``_internal``, that ``ddviewer.__main__`` ran its child entry point, and
-    that polars, the expressions' modules (`ddcommon.compute`),
-    polars-helpers and the large table's reader read and write files inside
-    the exe. The window is not opened.
-
-    Parameters
-    ----------
-    exe : pathlib.Path
-        The Viewer's exe.
-    tmp : pathlib.Path
-        An empty directory to write into.
-    """
-    data = tmp / "viewer.parquet"
-    pq.write_table(pa.table({"n": pa.array([1, 2, None], pa.int64()), "g": ["a", None, "c"]}), data)
-    cache = tmp / "viewer-cache"
-    cache.mkdir()
-    files = (str(data),)
-    info = run_viewer_task(exe, TableTask("info", files, str(cache)))
-    names = [column["name"] for column in info["columns"]]
-    if (info["total_rows"], names) != (3, ["n", "g"]):
-        raise RuntimeError(f"unexpected columns of the Viewer: {info}")
-    request = {"seq": 1, "rows": [0, 3], "columns": [0, 2]}
-    read = run_viewer_task(exe, TableTask("read", files, str(cache), request))
-    if read["cells"] != [["1", "2", None], ["a", None, "c"]]:
-        raise RuntimeError(f"unexpected cells of the Viewer: {read}")
-    check_viewer_reused(exe, files, cache)
-    expr, path = 'pl.col("n") * 10', transform_file(cache, 1)
-    run_viewer_task(exe, ExpressionWriteTask(files, (), expr, "m", str(path)))
-    added = Transform(1, "expression", {"name": "m", "expr": expr}, ("m",), ("n",), str(path))
-    request = {"seq": 2, "rows": [0, 3], "columns": [0, 3]}
-    read = run_viewer_task(exe, TableTask("read", files, str(cache), request, (added,)))
-    if read["cells"] != [["1", "2", None], ["a", None, "c"], ["10", "20", None]]:
-        raise RuntimeError(f"unexpected cells of the Viewer's column by expression: {read}")
-    # The file twice: every row of one is a row of the other, its null too.
-    twice, path = (str(data), str(data)), transform_file(cache, 2)
-    run_viewer_task(exe, DuplicateWriteTask(twice, (), ("n", "g"), ("duplicated", "unique"), "d", str(path)))
-    definition = {"name": "d", "subset": ["n", "g"], "labels": ["duplicated", "unique"]}
-    flag = Transform(2, "duplicate", definition, ("d",), ("n", "g"), str(path))
-    request = {"seq": 3, "rows": [0, 6], "columns": [2, 3]}
-    read = run_viewer_task(exe, TableTask("read", twice, str(cache), request, (flag,)))
-    if read["cells"] != [["duplicated"] * 6]:
-        raise RuntimeError(f"unexpected cells of the Viewer's flag of duplicates: {read}")
-    check_viewer_join(exe, files, cache)
-
-
-def check_viewer_reused(exe: Path, files: tuple[str, ...], cache: Path) -> None:
-    """Fail unless the Viewer's child started to be reused (``--worker --reuse``, the ``table`` pool's) answers two tasks of the table in turn.
-
-    Parameters
-    ----------
-    exe : pathlib.Path
-        The Viewer's exe.
-    files : tuple of str
-        The small file of `check_viewer` (``n`` 1, 2, null and ``g``).
-    cache : pathlib.Path
-        The process's cache folder.
-    """
-    tasks = (
-        TableTask("info", files, str(cache)).to_dict(),
-        TableTask("read", files, str(cache), {"seq": 5, "rows": [1, 3], "columns": [0, 1]}).to_dict(),
-    )
-    messages = run_worker(exe, *tasks, args=(REUSE,))
-    if [m["type"] for m in messages] != ["ready", "done", "done"]:
-        raise RuntimeError(f"unexpected messages of the Viewer's reused child: {messages}")
-    info, read = (m["answer"].get("response", {}) for m in messages[1:])
-    if (info.get("total_rows"), read.get("cells")) != (3, [["2", None]]):
-        raise RuntimeError(f"unexpected answers of the Viewer's reused child: {messages}")
-
-
-def check_viewer_join(exe: Path, files: tuple[str, ...], cache: Path) -> None:
-    """Fail unless the Viewer's child joins a file by keys to the small file of `check_viewer`, and the table reads the columns it added.
-
-    Parameters
-    ----------
-    exe : pathlib.Path
-        The Viewer's exe.
-    files : tuple of str
-        The small file (``n`` 1, 2, null and ``g``).
-    cache : pathlib.Path
-        The process's cache folder.
-    """
-    joined = cache.parent / "viewer-joined.parquet"
-    pq.write_table(pa.table({"k": pa.array([2, 1, 5], pa.int32()), "v": ["two", "one", "five"]}), joined)
-    path, keys = transform_file(cache, 3), ({"left": "n", "right": "k"},)
-    made = run_viewer_task(exe, JoinTask(files, (), "key", keys, (str(joined),), 3, ("n", "g"), str(path)))
-    if (made["names"], made["matched"]) != ({"_joined": None, "v": "v"}, 2):
-        raise RuntimeError(f"unexpected join of the Viewer: {made}")
-    definition = {"path": str(joined), "by": "key", "keys": list(keys)}
-    join = Transform(3, "join", definition, ("_joined", "v"), ("n",), str(path), True)
-    request = {"seq": 4, "rows": [0, 3], "columns": [2, 4]}
-    read = run_viewer_task(exe, TableTask("read", files, str(cache), request, (join,)))
-    if read["cells"] != [["both", "both", "left_only"], ["one", "two", None]]:
-        raise RuntimeError(f"unexpected cells of the Viewer's join: {read}")
-
-
-def check_viewer_time_zones(exe: Path, tmp: Path) -> None:
-    """Fail unless the Viewer's child reads columns of times with a time zone as the time on the zone's clock.
-
-    The reader makes Python's times of them, which look the zone up: this
-    needs the ``tzdata`` package in the exe, as Windows has no IANA time
-    zone data of its own (Issue #567).
-
-    Parameters
-    ----------
-    exe : pathlib.Path
-        The Viewer's exe.
-    tmp : pathlib.Path
-        An empty directory to write into.
-    """
-    data = tmp / "viewer-zones.parquet"
-    tokyo = pa.array(UTC_TIMES, pa.timestamp("us", tz="Asia/Tokyo"))
-    new_york = pa.array(UTC_TIMES, pa.timestamp("ms", tz="America/New_York"))
-    pq.write_table(pa.table({"tokyo": tokyo, "new_york": new_york}), data)
-    cache = tmp / "viewer-zones-cache"
-    cache.mkdir()
-    request = {"seq": 1, "rows": [0, 2], "columns": [0, 2]}
-    read = run_viewer_task(exe, TableTask("read", (str(data),), str(cache), request))
-    if read["cells"] != [["2026-01-01 09:00:00", None], ["2025-12-31 19:00:00", None]]:
-        raise RuntimeError(f"unexpected cells of the Viewer's times with a time zone: {read}")
-
-
 def check_static_assets(folder: Path, static: Path, target: Path) -> None:
     """Fail unless a folder of static files is in the exe, byte for byte.
 
     Parameters
     ----------
     folder : pathlib.Path
-        The folder of the exes.
+        The folder of the exe.
     static : pathlib.Path
         The folder of the files' sources.
     target : pathlib.Path
@@ -505,7 +337,7 @@ def check_static_assets(folder: Path, static: Path, target: Path) -> None:
 
 
 def check_layout(folder: Path, netfx: Path = NETFX) -> None:
-    """Fail unless the folder has both exes on one ``_internal``, the notices, the .NET Standard support files and no WebView2 Runtime.
+    """Fail unless the folder has ``ddviz.exe`` as its only exe on one ``_internal``, the notices, the .NET Standard support files and no WebView2 Runtime.
 
     Parameters
     ----------
@@ -515,8 +347,9 @@ def check_layout(folder: Path, netfx: Path = NETFX) -> None:
         The folder of the support files whose copies must be next to
         pythonnet's ``Python.Runtime.dll``, byte for byte.
     """
-    if not (folder / VIEWER).is_file():
-        raise RuntimeError(f"missing: {folder / VIEWER}")
+    exes = sorted(p.name for p in folder.glob("*.exe"))
+    if exes != [EXE.name]:
+        raise RuntimeError(f"not {EXE.name} alone in {folder}: {exes}")
     others = sorted(p.name for p in folder.glob("_internal*") if p.name != "_internal")
     if others or not (folder / "_internal").is_dir():
         raise RuntimeError(f"not one _internal in {folder}: _internal and {others}")
@@ -614,8 +447,7 @@ def main(argv: list[str]) -> int:
     exe = Path(argv[0]).resolve() if argv else EXE
     check_layout(exe.parent)
     check_large_table_assets(exe.parent)
-    for static, target in STATIC_FILES:
-        check_static_assets(exe.parent, static, target)
+    check_static_assets(exe.parent, COMMON_STATIC, COMMON_TARGET)
     check_licenses(exe.parent)
     check_excluded(exe.parent)
     with tempfile.TemporaryDirectory(prefix="ddviz-smoke-") as tmp:
@@ -634,12 +466,10 @@ def main(argv: list[str]) -> int:
         check_join(exe, Path(tmp))
         check_duplicate_flag(exe, Path(tmp))
         check_large_table(exe, Path(tmp))
-        check_viewer(exe.parent / VIEWER, Path(tmp))
-        check_viewer_time_zones(exe.parent / VIEWER, Path(tmp))
     n_dlls = desktop_check.check_marked_copy(exe.parent, WORK)
     print(
-        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table;"
-        f" {VIEWER} ran the tasks of the table's columns and cells, times with a time zone among them; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
+        f"ok: {exe} ran a nonnull task, the tasks of the levels, a join, a flag of duplicates and a read of the table,"
+        f" times with a time zone among them; a copy with {n_dlls} marked DLLs unblocked them and loaded the window's DLLs",
         flush=True,
     )
     return 0

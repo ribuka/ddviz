@@ -60,7 +60,7 @@ COOKIE = "ddviz-token"
 
 
 def _mount_static(app: FastAPI) -> None:
-    """Serve the files of the page: the large table's, the app's and those both apps share."""
+    """Serve the files of the page: the large table's, the app's and the shared ones of ddcommon."""
     # The large table's script and stylesheet (`ddviz.server.api_table`);
     # mounted first, since the first mount whose path matches answers.
     app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")

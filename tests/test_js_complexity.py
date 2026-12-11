@@ -18,10 +18,9 @@ import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
 ROOT = Path(__file__).resolve().parents[1]
-# The JS of both apps: ddviz's modules, the Viewer's page and what both share.
+# The JS of the app: ddviz's modules and the shared ones of `ddcommon`.
 JS_DIRS = (
     ROOT / "src" / "ddviz" / "static" / "js",
-    ROOT / "src" / "ddviewer" / "static",
     ROOT / "src" / "ddcommon" / "static",
 )
 

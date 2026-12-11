@@ -5,7 +5,7 @@ a float column read takes NaN for null, and the result keeps its type when
 it is a number or temporal and is a string otherwise (`kept_type`, Issue
 #534). Those of a column transformed are polars' ``with_columns`` of the
 expression: NaN kept, of the type the expression gives (`values`, Issue
-#632), as the Viewer replaces a column.
+#632).
 """
 
 from __future__ import annotations

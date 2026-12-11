@@ -1,10 +1,10 @@
-/* The title bar's row and its menus, which ddviz and the Viewer share
+/* The title bar's row and its menus
    (docs/spec.md, "アプリメニュー"). Self-contained: the windows embed it in
    their own pages, which no server serves. The window sets
    --caption-buttons-width and --caption-row (caption.js).
 
    The colors are --titlebar-* variables, whose defaults are ddviz's light
-   colors; the Viewer sets them from its theme (light or dark). The menus are
+   colors. The menus are
    added to <body>, so the variables are set on :root. */
 
 /* Until caption.js has the window's geometry, the page is not drawn: drawn
@@ -30,7 +30,7 @@ html.desktop:not(.caption-known) body {
   user-select: none;
 }
 
-/* A browser (the Viewer's --port) has no caption buttons on the right. */
+/* A browser (--port) has no caption buttons on the right. */
 html:not(.desktop) #titlebar {
   padding-right: 0;
 }

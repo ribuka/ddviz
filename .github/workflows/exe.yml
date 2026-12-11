@@ -1,8 +1,7 @@
 name: Exe
 
-# Builds the folder for distribution (dist\ddviz: ddviz.exe and the Viewer's
-# ddviewer.exe, sharing one _internal), checks that ddviz.exe runs worker
-# tasks, that ddviewer.exe runs the tasks of its table, and that a copy with DLLs
+# Builds the folder for distribution (dist\ddviz: ddviz.exe alone, with its
+# _internal), checks that ddviz.exe runs worker tasks, and that a copy with DLLs
 # marked as from the internet unblocks them and loads pythonnet and the
 # WebView2 SDK, and keeps it zipped as ddviz-<VERSION>-win-x64.zip, an
 # artifact of the run for a day. The release workflow calls it with the tag
@@ -16,9 +15,7 @@ on:
     paths:
       - packaging/**
       - src/ddviz/__main__.py
-      - src/ddviewer/__main__.py
       - src/ddviz/desktop/**
-      - src/ddviewer/desktop/**
       - src/ddcommon/desktop/**
       - .github/workflows/exe.yml
       - .github/workflows/release.yml

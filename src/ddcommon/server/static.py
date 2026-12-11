@@ -1,6 +1,6 @@
-"""The static files both apps' pages share (``ddcommon/static``): the title bar's row and its menus.
+"""The static files of the title bar's row and its menus (``ddcommon/static``).
 
-Each app's UI server serves them at `URL` (`mount_common`); the windows'
+The app's UI server serves them at `URL` (`mount_common`); the windows'
 own pages, which no server serves, embed them
 (`ddcommon.desktop.titlebar.embedded_style`, `embedded_script`).
 """

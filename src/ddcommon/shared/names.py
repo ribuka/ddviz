@@ -1,11 +1,9 @@
 """The names of the columns an app adds: the first free one of a series (case-sensitive, like the schema), and the names of the columns a join adds.
 
-ddviz names its flags by `free_name` (`ddviz.server.flags`), and the Viewer
-its flags of duplicates (`ddviewer.server.duplicates`). A join of ddviz
-(`ddviz.server.source.Source.join`) and of the Viewer
-(`ddviewer.compute.join`) adds, after the columns of the table, in order:
+ddviz names its flags by `free_name` (`ddviz.server.flags`). A join of ddviz
+(`ddviz.server.source.Source.join`) adds, after the columns of the table, in order:
 ``_joined`` (by keys only: ``both`` or ``left_only`` per row), the columns
-of the joined table but its keys, and, for ddviz, its added columns
+of the joined table but its keys, and its added columns
 (``source_joined``, ``filename_joined``, for a joined table of several
 files). A name already taken (case-sensitive, like the schema) moves to the
 first free one of a series (a column left out takes no name):
@@ -69,7 +67,7 @@ def joined_names(
     generated : dict of str to str
         The added columns of the joined table to add, with their kinds
         (ddviz's ``source`` and ``filename``: `ddviz.shared.generated`);
-        empty for the Viewer.
+        empty when it has none.
     indicator : bool
         Whether ``_joined`` comes first (a join by keys).
 

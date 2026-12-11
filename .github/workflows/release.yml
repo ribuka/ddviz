@@ -2,8 +2,8 @@ name: Release
 
 # When VERSION changes on main, tags the commit v<VERSION>, builds the exe from
 # the tag (exe.yml, with its smoke test), then creates the release as a draft,
-# attaches ddviz-<VERSION>-win-x64.zip (the folder ddviz with ddviz.exe and the
-# Viewer's ddviewer.exe) and only then publishes it. If any step
+# attaches ddviz-<VERSION>-win-x64.zip (the folder ddviz with ddviz.exe) and
+# only then publishes it. If any step
 # fails, the release stays unpublished; run the workflow manually to retry: it
 # reuses the tag and a draft left by the failed run. A push for a published
 # release does nothing; a manual run rebuilds it from the tag and replaces the

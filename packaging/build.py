@@ -1,12 +1,12 @@
 r"""Build the ddviz folder for distribution: ``dist\ddviz``.
 
 Run from the repository root with ``uv run --group build packaging/build.py``.
-It builds ``ddviz.exe`` and the Viewer's ``ddviewer.exe`` with PyInstaller
-(one onedir: the two exes share its ``_internal``) and copies ``config`` (without
+It builds ``ddviz.exe`` with PyInstaller (one onedir, with its
+``_internal``) and copies ``config`` (without
 the local settings, ``settings.local.toml``, which the Preferences of the
 app write) and the notices of the WebView2 SDK and of the .NET Standard
 support files (``packaging/netfx``, which ddviz.spec puts next to pythonnet's
-``Python.Runtime.dll``) next to the exes, and the licenses of the bundled
+``Python.Runtime.dll``) next to the exe, and the licenses of the bundled
 third-party packages and of Python to ``licenses`` (`bundled_licenses`). It
 fails when a bundled package has no license document. The WebView2 Runtime is not
 bundled: the exe uses the one installed on the PC, or a fixed-version runtime
@@ -94,7 +94,7 @@ def copy_config(source: Path, target: Path) -> None:
 def busy_files(folder: Path) -> list[Path]:
     """List the files in ``folder`` that cannot be opened for writing.
 
-    A running ``ddviz.exe`` or ``ddviewer.exe`` keeps its exe and DLLs open, and PyInstaller's
+    A running ``ddviz.exe`` keeps its exe and DLLs open, and PyInstaller's
     ``--clean`` fails to delete them only after the whole build. Renaming the
     folder is no test: Windows allows it while the exe runs.
 
@@ -131,7 +131,7 @@ def main() -> int:
     busy = busy_files(DIST)
     if busy:
         print(
-            f"error: {DIST} is in use; close ddviz.exe and ddviewer.exe and build again. "
+            f"error: {DIST} is in use; close ddviz.exe and build again. "
             f"In use: {busy[0]}",
             file=sys.stderr,
             flush=True,
