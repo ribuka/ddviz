@@ -5,8 +5,9 @@ table with small row groups, which its sorted reads read from (about the
 size of the input: 28 GiB on 100 million rows by 60 columns; docs/spec.md,
 "大規模用の部品の並べ替えた順の写し"). Whether ddviz and the Viewer make it
 is not decided yet (#587), so both read as with v0.2.0: sorted reads read
-the table itself. The reader stops the copy when ``close`` is called, and
-then never starts it again.
+the table itself. The reader here never starts the copy: `close` right after
+making a reader is too late on a small table, whose copy the thread started
+in the reader's constructor can write before `close` is called (#623).
 """
 
 from __future__ import annotations
@@ -16,6 +17,19 @@ from collections.abc import Callable, Sequence
 
 import polars as pl
 from awesome_datatable_large.reader import LargeTableReader
+
+
+class _ReaderWithoutCopy(LargeTableReader):
+    """`LargeTableReader` whose copy of the table is never started.
+
+    The component starts the copy in `_start_copy` alone: from its
+    constructor, and from a sorted read that finds no copy. With
+    ``prebuild_copy=True`` (the default) such a read then reads the table
+    itself; ``prebuild_copy=False`` would make the copy in the read instead.
+    """
+
+    def _start_copy(self) -> None:
+        """Start nothing: sorted reads read the table itself."""
 
 
 def reader_without_copy(
@@ -43,11 +57,7 @@ def reader_without_copy(
     Returns
     -------
     awesome_datatable_large.reader.LargeTableReader
-        The reader, whose copy was stopped (``close``) before it was
-        written: a sorted read then reads the table itself.
+        The reader, which never starts the copy: a sorted read reads the
+        table itself.
     """
-    reader = LargeTableReader(source, cache_dir=cache_dir, cache_key=cache_key, compile_expression=compile_expression)
-    # `prebuild_copy=False` would make the copy in the first sorted read;
-    # after `close`, no read makes it (the component's README, "close").
-    reader.close()
-    return reader
+    return _ReaderWithoutCopy(source, cache_dir=cache_dir, cache_key=cache_key, compile_expression=compile_expression)
