@@ -223,3 +223,18 @@ def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> 
     assert "mode=all" in position.value.url
     # The table Load opened (Issue #629) was the first registration.
     assert asked == ["c150&mode=all&generation=2"]
+
+
+def test_the_table_of_load_jumps_at_once(loaded_page: Page) -> None:
+    """The table of every row that Load opens maximized (Issue #629) jumps from the start: a click in the column list scrolls the column right of the row numbers and lights its header, with no change of the filter or the height before."""
+    page = loaded_page
+    expect(page.locator("#table")).to_have_class(MAXIMIZED)
+    expect(page.locator("#columns .column-list")).to_have_class(JUMPABLE)
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+    search(page, "c150")
+    with page.expect_request(reads_column(152)), page.expect_request("**/api/table/position?*") as position:
+        page.locator("#columns .column").click()
+        lit = page.wait_for_function(LIT).json_value()
+    assert (lit["count"], lit["name"]) == (1, "c150")
+    assert abs(lit["left"] - lit["indexRight"]) <= 1
+    assert "generation=1" in position.value.url

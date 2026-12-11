@@ -2891,9 +2891,6 @@ try {
 } catch (error) {
   console.error(error);
 }
-// Load starts on the table of every row, over the whole builder (Issue
-// #629); a file of the drawing settings starts on its graph instead.
-if (!initialDraw) table.startAll(filters);
 // The empty graph with its element icons is the first committed state,
 // and the first step of undo and redo; with the drawing settings of a
 // file, their result is that step instead (`applyInitialDraw`).
@@ -2953,6 +2950,10 @@ const columnList = attachColumnList(
   (name) => table.jumpTo(name),
 );
 table.onJumpable = () => columnList.setJumpable(table.jumpable());
+// Load starts on the table of every row, over the whole builder (Issue
+// #629); a file of the drawing settings starts on its graph instead. After
+// `onJumpable`: the column list jumps the table from the start.
+if (!initialDraw) table.startAll(filters);
 // The Preferences dialog of the title bar (`titlebar.js`) calls this after a
 // save, with the values now in effect and the keys changed: the opacity of
 // the inactive series redraws the images drawn, without aggregating again,
