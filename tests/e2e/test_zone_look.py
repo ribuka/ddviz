@@ -225,7 +225,7 @@ def test_the_elements_fit_one_row_of_the_narrowest_left_pane(app_page: Page) -> 
     left = page.locator("#left").evaluate(
         "e => ({x: e.getBoundingClientRect().left, inner: e.clientWidth})"
     )
-    assert left["inner"] <= 211
+    assert left["inner"] <= 217
     wait_idle(page)
     buttons = page.locator("#elements .element")
     boxes = [buttons.nth(i).bounding_box() for i in range(buttons.count())]

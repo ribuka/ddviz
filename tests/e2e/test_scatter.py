@@ -1624,13 +1624,15 @@ def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
 def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     app_page: Page,
 ) -> None:
-    """Facet row is not rotated, as plotly's row labels, while Y is; the column list speaks English and fills the chosen kind's tab."""
+    """Facet row is not rotated, as plotly's row labels, while Y is; the column list speaks English, fills the chosen kind's tab and lists none on the tab 🚩 of the columns added, of which there are none."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     expect(page.locator(".column-search")).to_have_attribute("placeholder", "Search ...")
     expect(page.locator(".filter-drop")).to_have_text("Drop a column to filter")
     tabs = page.locator(".column-kinds button")
-    expect(tabs).to_have_text(["All", "Numeric", "Categorical"])
+    expect(tabs).to_have_text(["All", "Numeric", "Categorical", "🚩"])
+    expect(tabs.nth(3)).to_have_attribute("title", "足した列")
+    expect(tabs.nth(3)).to_have_attribute("aria-label", "足した列")
     on = {"background-color": "rgb(42, 111, 219)", "color": "rgb(255, 255, 255)"}
     for name, value in on.items():
         expect(tabs.nth(0)).to_have_css(name, value)
@@ -1639,6 +1641,9 @@ def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     for name, value in on.items():
         expect(tabs.nth(1)).to_have_css(name, value)
     expect(tabs.nth(0)).not_to_have_css("background-color", on["background-color"])
+    # Without a column added, the tab 🚩 lists none.
+    tabs.nth(3).click()
+    expect(page.locator("#columns .column")).to_have_count(0)
     tabs.nth(0).click()
 
     place(page, "x", "x")
@@ -1654,26 +1659,28 @@ def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
 
 
 def assert_kinds_fit(page: Page) -> None:
-    """Assert the column-kind buttons lie in one row inside the left pane's content."""
+    """Assert the four column-kind buttons lie in one row inside the left pane's content, without a horizontal scroll."""
+    buttons = page.locator(".column-kinds button")
+    expect(buttons).to_have_count(4)
     left = page.locator("#left").evaluate(
         "e => ({x: e.getBoundingClientRect().left, inner: e.clientWidth})"
     )
-    boxes = [
-        page.locator(".column-kinds button").nth(i).bounding_box() for i in range(3)
-    ]
+    boxes = [buttons.nth(i).bounding_box() for i in range(4)]
     assert len({round(box["y"]) for box in boxes}) == 1
     assert boxes[0]["x"] >= left["x"]
-    assert boxes[2]["x"] + boxes[2]["width"] <= left["x"] + left["inner"]
-    # The label is not clipped: the button is as wide as its text needs.
-    assert page.locator(".column-kinds button").nth(2).evaluate(
-        "b => b.scrollWidth <= b.clientWidth"
-    )
+    assert boxes[3]["x"] + boxes[3]["width"] <= left["x"] + left["inner"]
+    # The handle to resize stands over the pane's right edge; the column list and the row do not scroll.
+    for scrolled in ("#columns", ".column-kinds"):
+        assert page.locator(scrolled).evaluate("e => e.scrollWidth <= e.clientWidth"), scrolled
+    # No label is clipped: each button is as wide as its text needs.
+    assert buttons.evaluate_all("bs => bs.every((b) => b.scrollWidth <= b.clientWidth)")
 
 
 def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -> None:
-    """Dragged to its narrowest, the left pane still holds All, Numeric and Categorical in one row; folded by the activity bar, it is gone."""
+    """At its default width of 240px and dragged to its narrowest, the left pane holds All, Numeric, Categorical and 🚩 in one row (Issue #635); folded by the activity bar, it is gone."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
+    assert page.locator("#left").evaluate("e => parseFloat(getComputedStyle(e).width)") == 240
     assert_kinds_fit(page)
     handle = page.locator(".left-resize").bounding_box()
     x, y = handle["x"] + handle["width"] / 2, handle["y"] + 100
@@ -1682,7 +1689,7 @@ def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -
     page.mouse.move(x - 400, y, steps=5)
     page.mouse.up()
     width = page.locator("#left").evaluate("e => parseFloat(getComputedStyle(e).width)")
-    assert 210 <= width < 240
+    assert 216 <= width < 240
     assert_kinds_fit(page)
     tabs = page.locator(".column-kinds button")
     tabs.nth(2).click()

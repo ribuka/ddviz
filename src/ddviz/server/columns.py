@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Container
+
 from ddcommon.shared.natural import natural_key
 from ddviz.shared.keywords import keywords, matches
 
-KINDS = ("numeric", "categorical")
+# "added" keeps the columns added to the input: the flag columns, those a
+# join added and those transformed (the column list's tab 🚩, Issue #635).
+KINDS = ("numeric", "categorical", "added")
 ORDERS = ("file", "name", "count")
 
 # The schema last ranked by name and its ranks: the natural keys of 100,000
@@ -41,6 +45,15 @@ def _ranks_by_name(columns: list[dict]) -> list[int]:
     return _name_ranks[1]
 
 
+def _of_kind(column: dict, kind: str | None, transformed: Container[str]) -> bool:
+    """Return whether `column` is of `kind` (`KINDS`), every column for None; see `search_columns`."""
+    if kind is None:
+        return True
+    if kind == "added":
+        return column["flag"] or column["joined"] or column["name"] in transformed
+    return column["numeric"] == (kind == "numeric")
+
+
 def search_columns(
     columns: list[dict],
     query: str,
@@ -50,6 +63,7 @@ def search_columns(
     min_share: float | None = None,
     order: str = "file",
     exact: str | None = None,
+    transformed: Container[str] = (),
 ) -> dict:
     """Return the columns whose names hold every word of a query.
 
@@ -67,7 +81,10 @@ def search_columns(
     query : str
         Words to look for; an empty query matches every column.
     kind : str or None
-        ``"numeric"`` or ``"categorical"`` to keep only that kind, or None.
+        ``"numeric"`` or ``"categorical"`` to keep only that kind,
+        ``"added"`` to keep only the columns added to the input (``"flag"``
+        or ``"joined"`` true in the schema, or named in `transformed`), or
+        None.
     limit : int
         Largest number of columns to return.
     nonnull : dict, optional
@@ -85,6 +102,9 @@ def search_columns(
         A column named so (case-sensitive) among the matches comes first,
         so that `limit` never leaves it out: the join dialog takes only a
         name picked from the matches (`static/js/joindialog.js`).
+    transformed : container of str
+        The names of the columns transformed (`ddviz.server.source.Source.transforms`),
+        which the kind ``"added"`` keeps.
 
     Returns
     -------
@@ -109,7 +129,7 @@ def search_columns(
     shares = [None if c is None else c / nonnull["rows"] for c in counts]
     found = []
     for i, column in enumerate(columns):
-        if kind is not None and column["numeric"] != (kind == "numeric"):
+        if not _of_kind(column, kind, transformed):
             continue
         if not matches(column["name"], words):
             continue

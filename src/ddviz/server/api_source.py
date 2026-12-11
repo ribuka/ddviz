@@ -88,6 +88,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
                 min_share,
                 order,
                 exact,
+                {t.column for t in source.transforms},
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error

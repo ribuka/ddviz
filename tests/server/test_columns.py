@@ -99,3 +99,17 @@ def test_a_column_named_exactly_comes_first_past_the_limit(order: str) -> None:
     assert found["matched"] == 4
     assert search_columns(columns, "label", None, 2, exact="lab")["columns"][0]["name"] == "label_1"
     assert search_columns(columns, "label", None, 2)["columns"][0]["name"] == "label_1"
+
+
+def test_kind_added_keeps_the_flags_the_joined_and_the_transformed_columns() -> None:
+    """``added`` keeps a flag column, a joined column and a column named as transformed, of any type, with the words (Issue #635)."""
+    columns = [
+        {"name": "temp", "dtype": "Float64", "numeric": True, "joined": False, "flag": False},
+        {"name": "lot", "dtype": "String", "numeric": False, "joined": False, "flag": False},
+        {"name": "temp_w", "dtype": "Float64", "numeric": True, "joined": True, "flag": False},
+        {"name": "temp_ge_1", "dtype": "String", "numeric": False, "joined": False, "flag": True},
+    ]
+    found = search_columns(columns, "", "added", 10, transformed={"lot"})
+    assert [c["name"] for c in found["columns"]] == ["lot", "temp_w", "temp_ge_1"]
+    assert search_columns(columns, "", "added", 10)["matched"] == 2
+    assert [c["name"] for c in search_columns(columns, "TEMP", "added", 10)["columns"]] == ["temp_w", "temp_ge_1"]
