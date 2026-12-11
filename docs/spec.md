@@ -724,10 +724,12 @@ ddviz は awesome-datatable の大規模用の部品（パッケージ `awesome_
 
 awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の並べ替えた順の写し（キャッシュのフォルダの `*.copy.parquet`）を裏で作り始める（`prebuild_copy=True` が既定）。v0.2.0 には無かった。
 
-- 3 つの読み手（Viewer の `ddviewer.compute.table`・`ddviewer.compute.join`、ddviz の `ddviz.compute.tasks.largetable`）は `ddcommon.compute.largetable.reader_without_copy` で作る。作った後すぐ `close()` を呼ぶ。部品の取り決めでは、`close()` の後は写しを作り始めず、並べ替えた読み出しは表そのものを読む。そのため v0.2.0 と同じ動きのまま（並べ替えの速さも、ディスクとメモリの使い方も変わらない）。
-  - 理由：写しを作るかは、速さとディスク・メモリの使い方が変わる、使う人に見える変更で、Issue #587 で決める。上げるだけの変更（Issue #577）では変えない。`prebuild_copy=False` を渡すと、後の読み出しで写しを作る経路が残る。
-  - 作って閉じる分の時間は、手元で 1 回あたり約 0.3 ms（2026-12-10、Windows 11 Pro 26200）。写しのファイルは残らなかった。
-  - 確かめ方：`tests/ddcommon/compute/test_largetable.py`（並べ替えた読み出しの後にキャッシュのフォルダに `*.copy.parquet` が無いこと）。
+- 3 つの読み手（Viewer の `ddviewer.compute.table`・`ddviewer.compute.join`、ddviz の `ddviz.compute.tasks.largetable`）は `ddcommon.compute.largetable.reader_without_copy` で作る。これは `LargeTableReader` の子クラスで、写しを作り始める部品の `_start_copy` を何もしないものに置き換え、写しを作り始めない。`prebuild_copy` は既定の `True` のまま渡す。写しが無い並べ替えた読み出しは表そのものを読む。そのため v0.2.0 と同じ動きのまま（並べ替えの速さも、ディスクとメモリの使い方も変わらない）。（2026-12-11 に変更。Issue #623）
+  - 理由：写しを作るかは、速さとディスク・メモリの使い方が変わる、使う人に見える変更で、Issue #587 で決める。上げるだけの変更（Issue #577）では変えない。
+  - 作った後すぐ `close()` を呼ぶやり方（2026-12-10 から 12-11 まで）はやめた。理由：部品は写しを作るスレッドを `__init__` の中で始めるので、小さな表では `close()` より前に写しを書き終えることがある。CI でまれに `tests/ddcommon/compute/test_largetable.py` が落ちた（Issue #623）。手元で `close()` の前に 0.2 秒待たせると 10 回中 10 回で写しが残った（2026-12-11、Windows 11 Pro 26200）。
+  - `prebuild_copy=False` だけでは足りない。理由：部品の `_copy_for_read` は `close()` を見ず、最初の並べ替えた読み出しが写しを作る。
+  - 部品の上げ方：タグを上げるときは、写しを作り始めるのがまだ `_start_copy` だけか（`__init__` と `_copy_for_read` から呼ぶ）を部品のコードで確かめる。
+  - 確かめ方：`tests/ddcommon/compute/test_largetable.py`。読み手の裏のスレッドがすべて終わるまで `close()` を待たせ（混んだマシンと同じ順番）、並べ替えた読み出しの後に裏のスレッドが終わってから、キャッシュのフォルダに `*.copy.parquet` が無いことを見る。前のやり方ではこの 2 つのテストが毎回落ちる。
 - Viewer の子が読み手を持ち替えるとき（`table_reader` の `_kept`）は、古い読み手の `close()` を呼ぶ（まとめ役の指示。写しを作る読み手になっても、古い読み手の裏の作業が p95 と子のメモリの計測に混ざらないように）。
 
 ##### 共有部分と Viewer のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1）

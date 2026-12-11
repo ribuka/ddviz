@@ -87,7 +87,7 @@ def table_reader(task: TableTask) -> LargeTableReader:
         return _kept[1]
     reader = _new_reader(task, key[2])
     # The reader before is closed and dropped: one table at a time is read.
-    # Its copy of the table was stopped when it was made
+    # Its copy of the table is never started
     # (`reader_without_copy`); closing it here keeps that so should the
     # readers ever make their copies (#587).
     if _kept is not None:
