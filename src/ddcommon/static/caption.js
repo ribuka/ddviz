@@ -1,8 +1,8 @@
 // The geometry of the window's caption row, which the page's title bar
-// takes (docs/spec.md, "アプリメニュー"; ddviz and the Viewer share it).
+// takes (docs/spec.md, "アプリメニュー").
 //
 // A plain script without imports: the windows embed it in their own pages
-// (ddviz's chooser and loading page, the Viewer's start screen), which no
+// (ddviz's chooser and loading page), which no
 // server serves. It runs only under <html class="desktop">, the pages the
 // window shows, and must run before the page's content is drawn.
 //

@@ -1,12 +1,12 @@
-"""The third-party distributions that both exes leave out, and their top-level modules.
+"""The third-party distributions that the exe leaves out, and their top-level modules.
 
-``ddviz.spec`` passes `EXCLUDES` to both of its Analyses, and ``smoke.py``
+``ddviz.spec`` passes `EXCLUDES` to its Analysis, and ``smoke.py``
 checks with `EXCLUDED` that no distribution of it is in the built folder: one
 list for both, so that the check cannot miss a name the build leaves out.
-Neither exe uses these distributions: PyInstaller follows every import of the
+The exe uses none of these distributions: PyInstaller follows every import of the
 bundled libraries, their test modules and their optional imports too, and the
 build would bundle them, and copy their licenses, without these excludes.
-Issue #525 found where each comes from in the graphs of the two Analyses.
+Issue #525 found where each comes from in the import graph.
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ EXCLUDED = {
     # requests' and numpy's Fortran wrapper generator (numpy.f2py).
     "charset-normalizer": ("charset_normalizer",),
     # requests' and anyio's, which imports it inside a function only for a
-    # host name that is not ASCII; neither exe resolves host names with anyio.
+    # host name that is not ASCII; the exe resolves no host names with anyio.
     "idna": ("idna",),
 }
-#: The top-level modules to leave out, the excludes of both Analyses.
+#: The top-level modules to leave out, the Analysis's excludes.
 EXCLUDES = sorted(module for modules in EXCLUDED.values() for module in modules)

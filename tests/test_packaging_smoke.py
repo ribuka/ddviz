@@ -1,4 +1,4 @@
-"""Tests of the smoke test's checks of the distribution folder, of the Viewer's exe (its times with a time zone too), and of a copy of the exe with DLLs marked as from the internet.
+"""Tests of the smoke test's checks of the distribution folder and of a copy of the exe with DLLs marked as from the internet.
 
 The exe is replaced by a function in place of `subprocess.run`, so these run
 off Windows too (the mark is then a file named ``<dll>:Zone.Identifier``).
@@ -6,7 +6,6 @@ off Windows too (the mark is then a file named ``<dll>:Zone.Identifier``).
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
@@ -63,8 +62,7 @@ def layout(tmp_path: Path) -> tuple[Path, Path]:
     runtime = folder / "_internal" / "pythonnet" / "runtime"
     runtime.mkdir(parents=True)
     (runtime / "netstandard.dll").write_bytes(b"MZ netstandard")
-    for name in ("ddviz.exe", "ddviewer.exe"):
-        (folder / name).write_bytes(b"MZ")
+    (folder / "ddviz.exe").write_bytes(b"MZ")
     for name in (
         "LICENSE-WebView2-SDK.txt",
         "LICENSE-NETStandard.txt",
@@ -115,22 +113,32 @@ def _unblocking(zone_mark: ModuleType, calls: list[list[str]], change: bool = Fa
 # --- the layout of the distribution folder
 
 
-def test_check_layout_passes_with_both_exes_on_one_internal(smoke: ModuleType, layout: tuple) -> None:
-    """ddviz.exe and ddviewer.exe side by side, with one _internal, pass."""
+def test_check_layout_passes_with_the_exe_on_one_internal(smoke: ModuleType, layout: tuple) -> None:
+    """ddviz.exe alone, with one _internal, passes."""
     smoke.check_layout(*layout)
 
 
-def test_check_layout_fails_without_the_viewer(smoke: ModuleType, layout: tuple) -> None:
-    """A folder without ddviewer.exe fails, naming it."""
+@pytest.mark.parametrize(
+    ("remove", "add", "found"),
+    [("ddviz.exe", None, r"\[\]"), (None, "other.exe", "other.exe")],
+    ids=["without-ddviz", "a-second-exe"],
+)
+def test_check_layout_fails_unless_ddviz_exe_is_the_only_exe(
+    smoke: ModuleType, layout: tuple, remove: str | None, add: str | None, found: str
+) -> None:
+    """A folder without ddviz.exe, or with a second exe, fails, naming the exes it has."""
     folder, netfx = layout
-    (folder / "ddviewer.exe").unlink()
-    with pytest.raises(RuntimeError, match="missing: .*ddviewer.exe"):
+    if remove:
+        (folder / remove).unlink()
+    if add:
+        (folder / add).write_bytes(b"MZ")
+    with pytest.raises(RuntimeError, match=f"not ddviz.exe alone.*{found}"):
         smoke.check_layout(folder, netfx)
 
 
-@pytest.mark.parametrize("name", ["_internal-ddviewer", "_internal2"])
+@pytest.mark.parametrize("name", ["_internal-other", "_internal2"])
 def test_check_layout_fails_with_a_second_internal(smoke: ModuleType, layout: tuple, name: str) -> None:
-    """A second folder of the runtime and the libraries (the exes not sharing one) fails, naming it."""
+    """A second folder of the runtime and the libraries (the libraries not in one) fails, naming it."""
     folder, netfx = layout
     (folder / name).mkdir()
     with pytest.raises(RuntimeError, match=f"not one _internal.*{name}"):
@@ -145,172 +153,10 @@ def test_check_layout_fails_without_internal(smoke: ModuleType, layout: tuple, t
         smoke.check_layout(folder, tmp_path / "netfx")
 
 
-# --- running the Viewer's exe
-
-
-def _viewer_child(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, seen: list, change: Callable[[dict], dict] = lambda task: task
-) -> None:
-    """Stand in for ``ddviewer.exe --worker``: answer each task of the input (`change`d first) with the Viewer's own code."""
-    from ddviewer.compute.tasks import answer
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        seen.append((args, kwargs))
-        tasks = [json.loads(line) for line in kwargs["input"].splitlines()]
-        messages = [{"type": "ready"}, *({"type": "done", "answer": answer(change(task))} for task in tasks)]
-        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
-
-
-def test_check_viewer_passes_on_the_tables_answers(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The child gets the columns' task, the cells', both in one child that is reused, a column by expression's and the cells' with it, a flag of duplicates' and the cells' with it, a join's and the cells' with it, without a splash screen and with a limit."""
-    seen: list = []
-    _viewer_child(smoke, monkeypatch, seen)
-    smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-    child, reused = ["ddviewer.exe", "--worker"], ["ddviewer.exe", "--worker", "--reuse"]
-    assert [args for args, _ in seen] == [child, child, reused] + [child] * 6
-    tasks = [[json.loads(line) for line in kwargs["input"].splitlines()] for _, kwargs in seen]
-    assert [[task["op"] for task in given] for given in tasks] == [
-        ["info"], ["read"], ["info", "read"], ["expression-write"], ["read"], ["duplicate-write"], ["read"], ["join"], ["read"],
-    ]
-    assert [len(given[-1].get("transforms", [])) for given in tasks] == [0, 0, 0, 0, 1, 0, 1, 0, 1]
-    assert all(kwargs["timeout"] == 120 for _, kwargs in seen)
-    assert all(kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1" for _, kwargs in seen)
-
-
-@pytest.mark.parametrize(
-    ("returncode", "messages", "error"),
-    [
-        (1, [], "worker exited 1"),
-        (3221225781, [], "worker exited 3221225781"),
-        (0, [], "unexpected messages"),
-        (0, [{"type": "ready"}], "unexpected messages"),
-        (0, [{"type": "ready"}, {"type": "error", "message": "x"}], "unexpected messages"),
-        (0, [{"type": "ready"}, {"type": "done", "answer": {"error": "x"}}], "unexpected messages"),
-        (0, [{"type": "ready"}, {"type": "done", "answer": {"response": {"total_rows": 0, "columns": []}}}], "columns"),
-    ],
-    ids=["exit 1", "dll not found", "no output", "no answer", "error", "refused", "other columns"],
-)
-def test_check_viewer_fails_on_a_child_that_does_not_answer(
-    smoke: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    returncode: int,
-    messages: list[dict],
-    error: str,
-) -> None:
-    """A child that fails, says nothing or answers something else fails the check."""
-    stdout = "".join(json.dumps(m) + "\n" for m in messages)
-    monkeypatch.setattr(smoke.subprocess, "run", _proc(returncode, stdout, ""))
-    with pytest.raises(RuntimeError, match=error):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_other_cells(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A read whose cells are not the file's fails."""
-    columns = {"total_rows": 3, "columns": [{"name": "n"}, {"name": "g"}]}
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        response = columns if json.loads(kwargs["input"])["op"] == "info" else {"cells": []}
-        messages = [{"type": "ready"}, {"type": "done", "answer": {"response": response}}]
-        return subprocess.CompletedProcess(args, 0, "".join(json.dumps(m) + "\n" for m in messages), "")
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
-    with pytest.raises(RuntimeError, match="unexpected cells"):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_a_reused_child_that_answers_one_task(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A child started with ``--reuse`` that answers its first task only (and exits) fails."""
-    seen: list = []
-    _viewer_child(smoke, monkeypatch, seen)
-    answering = smoke.subprocess.run
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        first = kwargs["input"].splitlines(keepends=True)[0]
-        return answering(args, **{**kwargs, "input": first})
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
-    with pytest.raises(RuntimeError, match="reused child"):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_other_cells_of_the_column_by_expression(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A read of the table with the column by expression that lacks its values fails."""
-    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "transforms": []} if task["op"] == "read" else task)
-    with pytest.raises(RuntimeError, match="column by expression"):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_other_cells_of_the_flag_of_duplicates(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A flag of duplicates whose rows are not all duplicated (a child that swaps the two values) fails."""
-    swapped = ["unique", "duplicated"]
-    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "labels": swapped} if task["op"] == "duplicate-write" else task)
-    with pytest.raises(RuntimeError, match="flag of duplicates"):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_other_cells_of_the_join(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A join whose rows do not match (a child that joins on another key) fails."""
-    other = [{"left": "g", "right": "v"}]
-    _viewer_child(smoke, monkeypatch, [], lambda task: {**task, "keys": other} if task["op"] == "join" else task)
-    with pytest.raises(RuntimeError, match="join"):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-def test_check_viewer_fails_on_a_timeout(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A child that does not end in time fails."""
-
-    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
-
-    monkeypatch.setattr(smoke.subprocess, "run", run)
-    with pytest.raises(subprocess.TimeoutExpired):
-        smoke.check_viewer(Path("ddviewer.exe"), tmp_path)
-
-
-@pytest.mark.usefixtures("no_os_time_zones")
-def test_check_viewer_time_zones_passes_on_the_times_on_the_zones_clock(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The child gets one read of the columns with a time zone, and the Viewer's own code answers it with no time zone data of the OS (as on Windows)."""
-    seen: list = []
-    _viewer_child(smoke, monkeypatch, seen)
-    smoke.check_viewer_time_zones(Path("ddviewer.exe"), tmp_path)
-    assert [json.loads(kwargs["input"])["op"] for _, kwargs in seen] == ["read"]
-
-
-def test_check_viewer_time_zones_fails_on_other_cells(
-    smoke: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A read whose times are in UTC, not on the zone's clock, fails."""
-    cells = [["2026-01-01 00:00:00", None], ["2026-01-01 00:00:00", None]]
-    messages = [{"type": "ready"}, {"type": "done", "answer": {"response": {"cells": cells}}}]
-    monkeypatch.setattr(smoke.subprocess, "run", _proc(0, "".join(json.dumps(m) + "\n" for m in messages)))
-    with pytest.raises(RuntimeError, match="time zone"):
-        smoke.check_viewer_time_zones(Path("ddviewer.exe"), tmp_path)
-
-
-@pytest.mark.parametrize("which", [0, 1], ids=["viewer", "common"])
 @pytest.mark.parametrize("change", ["none", "missing", "changed"])
-def test_check_static_assets(smoke: ModuleType, tmp_path: Path, which: int, change: str) -> None:
-    """The exe must have each of the Viewer's and the shared static files, with the source's bytes."""
-    static, target = smoke.STATIC_FILES[which]
+def test_check_static_assets(smoke: ModuleType, tmp_path: Path, change: str) -> None:
+    """The exe must have each of the shared static files, with the source's bytes."""
+    static, target = smoke.COMMON_STATIC, smoke.COMMON_TARGET
     copies = tmp_path / "ddviz" / target
     copies.mkdir(parents=True)
     sources = sorted(static.iterdir())

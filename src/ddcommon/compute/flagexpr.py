@@ -1,7 +1,7 @@
 """The polars expression of an expression text checked, and the type its values keep (`ddcommon.shared.flagexpr`).
 
 ddviz's flags by expression (Issue #404) and filters by expression (Issue
-#633), and the Viewer's columns by expression, build their values here. The
+#633) build their values here. The
 expression is built by walking the
 tree `check_expression` allowed, calling the functions and methods it names
 on ``polars``: no text is evaluated. A float column a flag reads takes NaN for
@@ -101,7 +101,7 @@ class _Renamed(ast.NodeTransformer):
 
 
 def flag_expression(text: str, names: Mapping[str, str] | None = None) -> tuple[pl.Expr, list[str]]:
-    """Return the values of an expression (a flag by expression of ddviz, a column by expression of the Viewer), of the type polars gives them, with the columns it reads.
+    """Return the values of an expression (a flag or a filter by expression), of the type polars gives them, with the columns it reads.
 
     Parameters
     ----------

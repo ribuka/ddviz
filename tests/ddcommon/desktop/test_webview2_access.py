@@ -292,8 +292,8 @@ def test_the_exe_stops_with_the_command_when_the_access_is_denied(
     runtime.mkdir()
     monkeypatch.setattr(webview2_access, "ensure_access", lambda folder, build: False)
     _installed(monkeypatch, "156.0.4314.58")
-    assert choose_runtime("ddviewer", warnings.append, settings) is None
-    assert warnings == [denied_message(runtime, "ddviewer")]
+    assert choose_runtime("otherapp", warnings.append, settings) is None
+    assert warnings == [denied_message(runtime, "otherapp")]
     assert settings == {}
 
 
@@ -314,7 +314,7 @@ def test_the_exe_uses_the_installed_runtime_without_a_fixed_version(
     assert settings == {}
 
 
-@pytest.mark.parametrize("app", ["ddviz", "ddviewer"])
+@pytest.mark.parametrize("app", ["ddviz", "otherapp"])
 def test_the_exe_tells_how_to_get_a_runtime_when_there_is_none(
     monkeypatch: pytest.MonkeyPatch,
     warnings: list[str],

@@ -5,7 +5,6 @@
 - `docs/spec.md` holds design decisions (with their reasons) and verified facts. Read the relevant sections before changing code.
   - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update `docs/spec.md` in the same change.
   - For investigation, questions, or review requests, do NOT edit `docs/spec.md`. Report findings in your reply (or an Issue comment) instead.
-- `docs/viewer-spec.md` holds the decisions and verified facts of the Parquet Viewer (`ddviewer`), a separate app in this repository. Read the relevant sections before changing the Viewer, and write its decisions there, not in `docs/spec.md`. The rules for `docs/spec.md` above apply to it too.
 - This repository is in development (0.x); backward compatibility is NOT required.
   - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
 - Coding rules for every language (keeping the code easy to change): [.agents/docs/common/coding.md](.agents/docs/common/coding.md)
@@ -21,7 +20,7 @@
 - Always use `uv run -m`.
 - NEVER use `python -m`.
 - Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
-- Choose the package for new code from "パッケージ構成" in `docs/spec.md`: the three packages (`ddcommon` shared by both apps, `ddviz`, `ddviewer`), their subpackages and what each may import, and the module tables of `ddcommon`, `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
+- Choose the package for new code from "パッケージ構成" in `docs/spec.md`: the two packages (`ddcommon`, the base of the app, and `ddviz`), their subpackages and what each may import, and the module tables of `ddcommon`, `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
   - When adding a module to `ddcommon`, `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec.md`.
 
 ## JavaScript

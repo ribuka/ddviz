@@ -86,19 +86,19 @@ def test_a_file_held_without_write_sharing_is_busy(build: ModuleType, tmp_path: 
         assert build.busy_files(tmp_path) == [held]
 
 
-def test_a_busy_folder_stops_the_build_and_names_both_exes(
+def test_a_busy_folder_stops_the_build_and_names_the_exe(
     build: ModuleType,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    """A folder in use stops the build before PyInstaller and asks to close ddviz.exe and ddviewer.exe: either holds it."""
-    held = tmp_path / "ddviewer.exe"
+    """A folder in use stops the build before PyInstaller and asks to close ddviz.exe, which holds it."""
+    held = tmp_path / "ddviz.exe"
     monkeypatch.setattr(build, "busy_files", lambda folder: [held])
     monkeypatch.setattr(build.subprocess, "run", lambda *a, **k: pytest.fail("built"))
     assert build.main() == 1
     error = capsys.readouterr().err
-    assert "close ddviz.exe and ddviewer.exe and build again" in error
+    assert "close ddviz.exe and build again" in error
     assert str(held) in error
 
 

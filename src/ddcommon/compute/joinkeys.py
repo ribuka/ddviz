@@ -3,9 +3,8 @@
 A joined table of up to `ONE_BUCKET_ROWS` rows is merged, and its duplicate
 keys found, in one piece; a larger one in `BUCKETS` pieces split on disk by
 the hash of its keys (`hash_pieces`), so that a set of key values lies in
-one piece only. ddviz's join (`ddviz.compute.join`, and its dry run,
-`ddviz.compute.joinsummary`) and the Viewer's (`ddviewer.compute.join`)
-count the keys alike.
+one piece only. ddviz's join (`ddviz.compute.join`) and its dry run
+(`ddviz.compute.joinsummary`) count the keys alike.
 """
 
 from __future__ import annotations

@@ -9,8 +9,7 @@ buttons (hover, snap layouts) and ``WM_NCHITTEST`` gives the top edge. The
 rest of the row is the page's: ``app-region: drag`` makes WebView2 treat it as
 the caption (drag, double-click, system menu). Measured in Issue #172.
 
-ddviz and the Viewer both use it; each gives the colors of its row
-(`CaptionColors`). The page's side is ``ddcommon/static/caption.js`` and
+ddviz gives the colors of its row (`CaptionColors`). The page's side is ``ddcommon/static/caption.js`` and
 ``ddcommon/static/titlebar.css``, which the UI servers serve
 (`ddcommon.server.static`) and the windows' own pages embed
 (`embedded_style`, `embedded_script`).

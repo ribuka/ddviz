@@ -15,8 +15,7 @@ found through the same map (`run_join_equal`). The rows of the joined table
 some row of the input matches are found from the map too (`write_matched`),
 for the summary and the rows of both tables of a dry run
 (`ddviz.compute.joinsummary`, `ddviz.compute.joinrows`). The duplicate keys
-of the joined table are counted as the Viewer's join counts them
-(`ddcommon.compute.joinkeys`).
+of the joined table are counted by `ddcommon.compute.joinkeys`.
 """
 
 from __future__ import annotations
