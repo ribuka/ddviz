@@ -38,6 +38,7 @@ def join_id(
     keys: list[dict[str, str]],
     rows: list[int],
     paths: list[str],
+    orders: list[list[str]],
 ) -> str:
     """Return what tells a join apart from another: it names the parts the join writes.
 
@@ -64,6 +65,12 @@ def join_id(
         resolved paths, while the values of their added columns
         (``source``), and so a key on them and the rows it matches, hold
         the paths as given.
+    orders : list of list of str
+        The names of the files of the input and of the joined table in
+        reading order (``order`` of their ``source.json``): a join by keys
+        holds row numbers of the joined table, and a join by rows cuts the
+        joined table by the rows of the input's files before, so another
+        order of either makes another join.
 
     Returns
     -------
@@ -78,6 +85,7 @@ def join_id(
             "keys": keys,
             "rows": rows,
             "paths": paths,
+            "orders": orders,
         },
         sort_keys=True,
     )

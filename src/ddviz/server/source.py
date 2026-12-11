@@ -1104,7 +1104,8 @@ class Source:
         files = right.cache.identity["files"]
         rows = self.rows if kind == "rows" else []
         given = [str(Path(p).absolute()) for p in [*self.paths, *right.paths]]
-        return join_id(kind, right.cache.key, files, typed, rows, given)
+        orders = [self.cache.identity["order"], right.cache.identity["order"]]
+        return join_id(kind, right.cache.key, files, typed, rows, given, orders)
 
     def _join_task(self, keys: list[dict[str, str]], right: Source, id_: str) -> JoinTask:
         """Return the task writing the map and ``_joined`` of the join `id_` of `right` by `keys`, into the parts the join's id names."""

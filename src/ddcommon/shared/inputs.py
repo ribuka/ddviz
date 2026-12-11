@@ -1,41 +1,19 @@
 """The Parquet files of an input: one file, the files in a folder, or several files.
 
 The files of an input are read one after another as one table, so their
-order decides the row numbers (hover, selection, table). The order is the
-natural order of the paths relative to the folder (for several files, their
-common folder): numbers compare by value (``data_2`` before ``data_10``) and
-letters without case.
+order decides the row numbers (hover, selection, table). The list and its
+order come from polars-helpers (`polars_helpers.utils.list_parquet_files`):
+the natural order of the paths relative to the folder (for several files,
+their common folder), numbers before letters at the same place, numbers by
+value (``data_2`` before ``data_10``) and letters without case.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
 from pathlib import Path
 
-from ddcommon.shared.natural import natural_key
-
-SUFFIX = ".parquet"
-# Names other tools write next to the data and readers skip: Spark's
-# ``_SUCCESS``, Arrow's ``_metadata``, and hidden files.
-_HIDDEN = ("_", ".")
-
-
-def path_key(relative: str) -> tuple:
-    """Return the sort key of a relative path in natural order.
-
-    Parameters
-    ----------
-    relative : str
-        Path relative to the folder, with ``/`` between its parts.
-
-    Returns
-    -------
-    tuple
-        Per part, its natural key (`ddcommon.shared.natural.natural_key`); the
-        path itself last, so that the order is total.
-    """
-    return (tuple(natural_key(part) for part in relative.split("/")), relative)
+from polars_helpers.utils import list_parquet_files
 
 
 def unique(paths: list[Path]) -> list[Path]:
@@ -107,15 +85,18 @@ def parquet_files(paths: list[Path], recursive: bool = False) -> list[Path]:
         The input (`unique`): a Parquet file, a folder of them, or several
         Parquet files.
     recursive : bool
-        For a folder, also read the files in its subfolders.
+        For a folder, also read the files in its subfolders, and in the
+        folders that symbolic links and junctions there lead to.
 
     Returns
     -------
     list of pathlib.Path
-        A file itself, whatever its name; for a folder, its files ending in
-        ``.parquet`` (any case) in natural order, without those whose name
-        or folder starts with ``_`` or ``.``; several files in natural
-        order of their paths relative to their common folder.
+        The files as `polars_helpers.utils.list_parquet_files` lists them:
+        absolute but not resolved (a file reached through a link keeps the
+        path through it), in natural order. A file itself, whatever its
+        name; for a folder, its files ending in ``.parquet`` (any case)
+        without those whose name or folder starts with ``_`` or ``.``, and
+        ``[]`` when it has none.
 
     Raises
     ------
@@ -131,42 +112,11 @@ def parquet_files(paths: list[Path], recursive: bool = False) -> list[Path]:
             raise ValueError(
                 f"複数を選ぶときはファイルだけにしてください：{folders[0]}"
             )
-        base = input_base(paths)
-        return sorted(paths, key=lambda f: path_key(relative_name(f, base)))
-    path = paths[0]
-    if not path.is_dir():
-        return [path]
-    found = _folder_files(path, recursive)
-    return sorted(found, key=lambda f: path_key(relative_name(f, path)))
-
-
-def _folder_files(path: Path, recursive: bool) -> Iterator[Path]:
-    """Yield the Parquet files of a folder in the order they are found.
-
-    Parameters
-    ----------
-    path : pathlib.Path
-        The folder.
-    recursive : bool
-        Also look in its subfolders.
-
-    Yields
-    ------
-    pathlib.Path
-        Each file ending in ``.parquet`` (any case), without those whose
-        name or folder starts with ``_`` or ``.``.
-    """
-    for folder, dirs, names in os.walk(path):
-        dirs[:] = [d for d in dirs if recursive and not d.startswith(_HIDDEN)]
-        for name in names:
-            if name.lower().endswith(SUFFIX) and not name.startswith(_HIDDEN):
-                yield Path(folder) / name
+    return list_parquet_files(paths, recursive=recursive)
 
 
 def has_parquet_files(paths: list[str], recursive: bool) -> bool:
     """Return whether an input has a Parquet file to read, as `parquet_files` finds them.
-
-    Stops at the first file found, so that a large folder is not listed.
 
     Parameters
     ----------
@@ -178,13 +128,13 @@ def has_parquet_files(paths: list[str], recursive: bool) -> bool:
     Returns
     -------
     bool
-        For one folder, whether it has a file `parquet_files` reads; True
-        for anything else (files, several paths, a path that does not
+        For one folder, whether its list (`parquet_files`) is not empty;
+        True for anything else (files, several paths, a path that does not
         exist), which this does not check.
     """
     if len(paths) != 1 or not Path(paths[0]).is_dir():
         return True
-    return next(_folder_files(Path(paths[0]), recursive), None) is not None
+    return bool(list_parquet_files(paths, recursive=recursive))
 
 
 def input_name(paths: list[Path]) -> tuple[str, int]:
@@ -198,13 +148,17 @@ def input_name(paths: list[Path]) -> tuple[str, int]:
     Returns
     -------
     tuple of str and int
-        The name of the file or folder, and 0; for several files, the name
-        of the first in reading order and the number of the others.
+        The name of the file or folder, and 0, without looking at the
+        files; for several files, the name of the first in reading order
+        (`parquet_files`) and the number of the others. When they cannot be
+        listed (a file is gone), the first path given names them.
     """
     if len(paths) == 1:
         return paths[0].name, 0
-    base = input_base(paths)
-    first = min(paths, key=lambda f: path_key(relative_name(f, base)))
+    try:
+        first = list_parquet_files(paths)[0]
+    except (OSError, ValueError):
+        first = paths[0]
     return first.name, len(paths) - 1
 
 

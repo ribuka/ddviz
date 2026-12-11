@@ -89,8 +89,8 @@ def test_the_empty_string_is_a_level_and_null_is_not(tmp_path: Path) -> None:
 def test_the_keywords_match_in_any_case_and_order_literally(tmp_path: Path) -> None:
     """Every keyword, any case, any order, literally: regex characters are text; no match lists nothing."""
     path = _index(tmp_path, ["ABC-123", "abc", "123 abc", "a.c", "a+c", "x(1)"])
-    assert _values(search_index(path, "abc", "name")) == ["abc", "ABC-123", "123 abc"]
-    assert _values(search_index(path, "123 ABC", "name")) == ["ABC-123", "123 abc"]
+    assert _values(search_index(path, "abc", "name")) == ["123 abc", "abc", "ABC-123"]
+    assert _values(search_index(path, "123 ABC", "name")) == ["123 abc", "ABC-123"]
     assert _values(search_index(path, "a.c", "name")) == ["a.c"]
     assert _values(search_index(path, "a+c", "name")) == ["a+c"]
     assert _values(search_index(path, "(1)", "name")) == ["x(1)"]

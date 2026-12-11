@@ -10,15 +10,31 @@ def test_numbers_compare_by_value() -> None:
     assert sorted(["10_", "1_", "2_"], key=natural_key) == ["1_", "2_", "10_"]
 
 
-def test_letters_compare_without_case_and_text_comes_before_digits() -> None:
-    """Letters compare without case; at the same place, text sorts before digits."""
+def test_letters_compare_without_case_and_digits_come_before_text() -> None:
+    """Letters compare without case; at the same place, digits sort before text (Issue #590)."""
     names = ["b", "A2", "a10", "a", "1", ""]
-    assert sorted(names, key=natural_key) == ["", "a", "A2", "a10", "b", "1"]
+    assert sorted(names, key=natural_key) == ["", "1", "a", "A2", "a10", "b"]
+
+
+def test_signs_and_points_are_text() -> None:
+    """``-`` and ``.`` are text: ``-1`` after the numbers, ``1.5`` after ``1`` (Issue #590)."""
+    names = ["x", "Lot10", "lot2", "1", "01", "-1", "1.5", "A", "a"]
+    assert sorted(names, key=natural_key) == [
+        "01",
+        "1",
+        "1.5",
+        "-1",
+        "A",
+        "a",
+        "lot2",
+        "Lot10",
+        "x",
+    ]
 
 
 def test_the_order_is_total() -> None:
     """Texts equal but for case or leading zeros keep a fixed order whatever the input order."""
-    expected = ["A", "a", "01", "1"]
+    expected = ["01", "1", "A", "a"]
     for names in (["a", "A", "1", "01"], ["1", "01", "A", "a"]):
         assert sorted(names, key=natural_key) == expected
 

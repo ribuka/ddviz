@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from ddviz.shared.cache import DAY, SCHEMA, ColumnCache, evict
+from ddviz.shared.cache import DAY, DERIVED, SCHEMA, ColumnCache, evict
 
 
 @pytest.fixture
@@ -145,3 +147,62 @@ def test_several_files_are_an_input_by_their_set(tmp_path: Path, folder: Path) -
     reopened = ColumnCache(tmp_path / "cache", files[1::-1], files[:2])
     assert reopened.dir == cache.dir
     assert reopened.missing({"x": "Float64"}) == {"x": [1]}
+
+
+def test_another_order_discards_what_is_made_from_all_files(
+    tmp_path: Path, folder: Path
+) -> None:
+    """The same files in another order drop the files made from all of them, not the parts (Issue #590).
+
+    The schema holds the rows of each file in reading order, so another
+    order makes it wrong; each part holds one file's values, so it stays.
+    """
+    files = _files(folder)
+    cache = ColumnCache(tmp_path / "cache", [folder], files)
+    _fill(cache, "x", {0: (1, 0.0), 1: (1, 0.0), 2: (1, 0.0)})
+    for name in DERIVED:
+        (cache.dir / name).write_bytes(b"x")
+    reordered = ColumnCache(tmp_path / "cache", [folder], files[::-1])
+    assert reordered.dir == cache.dir
+    assert not any((cache.dir / name).exists() for name in DERIVED)
+    assert reordered.missing({"x": "Float64"}) == {}
+
+
+def test_the_same_order_discards_nothing(tmp_path: Path, folder: Path) -> None:
+    """Reopening with the files in the same order keeps every file made from them."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    for name in DERIVED:
+        (cache.dir / name).write_bytes(b"x")
+    ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    assert all((cache.dir / name).exists() for name in DERIVED)
+
+
+def test_a_record_without_the_order_discards_what_is_made_from_all_files(
+    tmp_path: Path, folder: Path
+) -> None:
+    """A ``source.json`` written before it had the order is read again, keeping the parts (Issue #590)."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    _fill(cache, "x", {0: (1, 0.0), 1: (1, 0.0), 2: (1, 0.0)})
+    marker = cache.dir / "source.json"
+    old = json.loads(marker.read_text(encoding="utf-8"))
+    del old["order"]
+    marker.write_text(json.dumps(old), encoding="utf-8")
+    (cache.dir / SCHEMA).write_bytes(b"x")
+    reopened = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    assert not (cache.dir / SCHEMA).exists()
+    assert reopened.missing({"x": "Float64"}) == {}
+
+
+def test_a_file_through_a_link_is_named_by_its_path_as_listed(
+    tmp_path: Path, folder: Path, folder_link: Callable[[Path, Path], None]
+) -> None:
+    """A file in a linked folder outside the input has its own parts, named through the link (Issue #590)."""
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "d.parquet").write_bytes(b"0" * 10)
+    folder_link(folder / "link", target)
+    files = [*_files(folder), folder / "link" / "d.parquet"]
+    cache = ColumnCache(tmp_path / "cache", [folder], files)
+    assert len({p.parent for p in cache.parts("x", "Float64")}) == 4
+    assert cache.identity["order"][-1] == "link/d.parquet"
+    assert cache.key == ColumnCache(tmp_path / "cache", [folder.resolve()], files).key

@@ -520,3 +520,32 @@ def test_a_second_call_while_the_columns_are_read_waits_for_that_read(
     assert [c["name"] for c in first] == ["x", "y", "k"]
     assert second == first
     assert broker.schema_tasks == 1
+
+
+def test_a_folder_with_a_link_to_a_folder_elsewhere_loads_its_files(
+    tmp_path: Path,
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    folder_link: Callable[[Path, Path], None],
+) -> None:
+    """With subfolders, a link to a folder outside the input is read through it (Issue #590).
+
+    Before, the cache named the files by their resolved paths and refused one
+    outside the folder, and a symbolic link was not followed.
+    """
+    root = tmp_path / "data"
+    own = write_parquet_file(root / "own.parquet", _frame([0, 1], k=["o0", "o1"]))
+    far = write_parquet_file(
+        tmp_path / "elsewhere" / "far.parquet", _frame([2, 3, 4], k=["f0", "f1", "f2"])
+    )
+    folder_link(root / "link", far.parent)
+    with serve([root], recursive=True) as client:
+        schema = client.get("/api/schema")
+        assert schema.status_code == 200, schema.text
+        assert [c["name"] for c in schema.json()][:3] == ["x", "y", "k"]
+        shares = wait_shares(client)
+        assert client.get("/api/columns").json()["rows"] == 5
+        assert shares["k"]["nonnull"] == 5
+        meta = plot_body(client, XY)["meta"]
+        values = table_values(selected_table(client, meta["task"]))
+        assert values["k"] == ["f0", "f1", "f2", "o0", "o1"]
+        assert values["source"] == [str(root / "link" / far.name)] * 3 + [str(own)] * 2

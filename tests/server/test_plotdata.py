@@ -40,14 +40,24 @@ MOMENT = datetime(2026, 10, 30, 9, 5, 7, tzinfo=UTC)
     ],
 )
 def test_file_name_is_the_inputs_name_and_the_time(
-    source: list[str], expected: str, kind: str, suffix: str
+    source: list[str],
+    expected: str,
+    kind: str,
+    suffix: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The name is the input's without ``.parquet``, its unusable characters as ``_``, then the time.
 
-    Several files are named by the first in reading order and how many more.
-    The selected rows add ``_selected`` before the time, the rows of a join
-    ``_join_rows``.
+    Several files are named by the first in reading order and how many more:
+    they are listed, so they exist. The selected rows add ``_selected``
+    before the time, the rows of a join ``_join_rows``.
     """
+    monkeypatch.chdir(tmp_path)
+    if len(source) > 1:
+        for path in source:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).touch()
     name = file_name(source, "csv", MOMENT, kind)
     assert name == expected.format(suffix)
 

@@ -261,6 +261,8 @@ def test_several_chosen_files_open_as_one_input(tmp_path: Path) -> None:
     The title names the first in reading order and how many more.
     """
     names = ["data_10.parquet", "data_1.parquet", "data_2.parquet"]
+    for name in names:
+        (tmp_path / name).touch()
     window = _FakeWindow(chosen=[str(tmp_path / n) for n in names])
     app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
     app.choose("file", True)

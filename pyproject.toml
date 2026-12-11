@@ -98,5 +98,5 @@ unsupported-operator = "ignore"
 error-on-warning = true
 
 [tool.uv.sources]
-polars-helpers = { git = "https://github.com/ribuka/polars-helpers.git", rev = "v0.5.0" }
+polars-helpers = { git = "https://github.com/ribuka/polars-helpers.git", rev = "v0.6.0" }
 awesome-datatable = { git = "https://github.com/ribuka/awesome-datatable.git", rev = "v0.2.1" }

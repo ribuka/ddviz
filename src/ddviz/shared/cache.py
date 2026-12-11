@@ -67,7 +67,8 @@ class ColumnCache:
     Opening the cache discards the parts of source files that changed (size
     or modification time) or are gone since the parts were made, the files
     made from all the source files (`DERIVED`) when any file was added,
-    removed or changed, and files a conversion left unfinished.
+    removed or changed or their reading order changed, and files a
+    conversion left unfinished.
 
     Parameters
     ----------
@@ -83,25 +84,29 @@ class ColumnCache:
     """
 
     def __init__(self, root: Path, source: list[Path], files: list[Path]) -> None:
-        source = [p.resolve() for p in source]
-        files = [f.resolve() for f in files]
+        given = [p.absolute() for p in source]
+        listed = [f.absolute() for f in files]
         if len(source) == 1:
-            path: str | list[str] = str(source[0])
+            path: str | list[str] = str(given[0].resolve())
             key = os.path.normcase(path)
         else:
-            path = [str(f) for f in files]
+            path = [str(f.resolve()) for f in listed]
             key = "\0".join(os.path.normcase(p) for p in path)
         # What names the input: its directory is named by a hash of it.
         self.key = key
         self.dir = root / _key(key)
-        base = input_base(source)
-        names = [relative_name(f, base) for f in files]
+        # A file is named by its path as listed, not resolved, so that a file
+        # reached through a link to a folder elsewhere has a name too.
+        base = input_base(given)
+        names = [relative_name(f, base) for f in listed]
         self._dirs = [self.dir / f"f{_key(os.path.normcase(n))}" for n in names]
         identity = {
             "path": path,
-            "files": {n: _identity(f) for n, f in zip(names, files, strict=True)},
+            "files": {n: _identity(f) for n, f in zip(names, listed, strict=True)},
+            "order": names,
         }
-        # The input's paths and the size and modification time of each file.
+        # The input's paths, the size and modification time of each file, and
+        # the names of the files in reading order.
         self.identity = identity
         marker = self.dir / SOURCE
         recorded = (
