@@ -6,7 +6,6 @@ import polars as pl
 
 from ddviz.compute.temporal import with_numbers
 from ddviz.shared.scatter import (
-    AS_READ,
     HIST_AXIS,
     ONE_BAND,
     PSEUDO_COLUMNS,
@@ -71,4 +70,4 @@ def scan_columns(
     if HIST_AXIS in files:
         frame = frame.with_columns(pl.lit(0.0, pl.Float64).alias(HIST_AXIS))
     frame = frame.select(head + list(files))
-    return with_numbers(frame, kept=[c for c in files if c.startswith(AS_READ)]) if numbers else frame
+    return with_numbers(frame) if numbers else frame

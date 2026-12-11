@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 import math
 from collections.abc import Callable
@@ -21,23 +22,28 @@ from tests.server.test_source_columns import plot_body, write_parquet_file
 XY = {"x": ["i"], "y": ["i"]}
 #: An expression of a comparison of two columns, ``or`` one of text.
 EXPR = '(pl.col("t") > pl.col("x")) | (pl.col("label") == "q")'
+#: The first day of the column ``day``.
+DAY = dt.datetime(2024, 1, 1)  # noqa: DTZ001 - a column without a zone
 
 
 @pytest.fixture
 def data(tmp_path: Path) -> Path:
-    """Return a folder of 2 files, 7 rows: ``t`` with null and NaN, ``n`` integers with a null, ``i`` the row numbers, ``day`` a date each."""
+    """Return a folder of 2 files, 7 rows: ``t`` with null and NaN, ``n`` integers with a null, ``i`` the row numbers, ``day`` a datetime each."""
     root = tmp_path / "data"
-    schema = {"x": pl.Float64, "t": pl.Float64, "n": pl.Int64, "label": pl.String, "i": pl.Int64}
+    schema = {"x": pl.Float64, "t": pl.Float64, "n": pl.Int64, "label": pl.String, "i": pl.Int64, "day": pl.Datetime("us")}
+    days = [DAY + dt.timedelta(days=i) for i in range(7)]
     write_parquet_file(
         root / "a.parquet",
         pl.DataFrame(
-            {"x": [0, 1, 2, 3], "t": [5.0, None, math.nan, 1.5], "n": [1, 2, None, 4], "label": list("pqpq"), "i": [0, 1, 2, 3]},
+            {"x": [0, 1, 2, 3], "t": [5.0, None, math.nan, 1.5], "n": [1, 2, None, 4], "label": list("pqpq"), "i": [0, 1, 2, 3], "day": days[:4]},
             schema=schema,
         ),
     )
     write_parquet_file(
         root / "b.parquet",
-        pl.DataFrame({"x": [4, 5, 6], "t": [2.0, -1.0, math.nan], "n": [5, 6, 7], "label": list("pqp"), "i": [4, 5, 6]}, schema=schema),
+        pl.DataFrame({"x": [4, 5, 6], "t": [2.0, -1.0, math.nan], "n": [5, 6, 7], "label": list("pqp"), "i": [4, 5, 6], "day": days[4:]},
+            schema=schema,
+        ),
     )
     return root
 
@@ -180,3 +186,15 @@ def test_parse_filters_refuses_an_expression_that_cannot_filter(item: dict) -> N
     """An expression with another key, not a text, of a column the data lacks or reading no column is refused."""
     with pytest.raises(ExpressionError):
         parse_filters([item], {"x": True})
+
+
+def test_the_save_keeps_the_rows_of_an_expression_of_a_datetime(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """An expression of a datetime's day saves its rows: the save reads the column as a datetime though the conditions read the temporal columns as numbers."""
+    filters = [{"expr": 'pl.col("day").dt.day() > 4'}]
+    expected = _rows(data, pl.col("day").dt.day() > 4)
+    with serve([data]) as client:
+        assert plot_body(client, XY, filters=filters)["meta"]["rows"] == len(expected)
+        assert sorted(_saved(client, filters)) == expected
+        assert _every_row(client, filters) == expected

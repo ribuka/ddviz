@@ -132,3 +132,25 @@ def test_a_datetime_axis_and_an_expression_on_its_column(tmp_path: Path) -> None
     )
     agg = aggregate(spec)
     assert agg.bins[COUNT].sum() == 3
+
+
+def test_a_categorical_axis_and_an_expression_on_a_datetime(tmp_path: Path) -> None:
+    """The points of a pair with a categorical axis (stacked, `ddviz.compute.stacked`) are the rows of an expression of a datetime's day."""
+    days = [DAY + dt.timedelta(days=i) for i in range(10)]
+    path = tmp_path / "days.parquet"
+    pl.DataFrame({"t": days, "g": list("ab") * 5, "y": [float(i) for i in range(10)]}).write_parquet(path, row_group_size=4)
+    spec = ScatterSpec(
+        files={"t": [str(path)], "g": [str(path)], "y": [str(path)]},
+        x=["g"],
+        y=["y"],
+        color=None,
+        row=None,
+        col=None,
+        width=200,
+        height=200,
+        hover=["g", "y"],
+        categorical=["g"],
+        filters=[ExpressionFilter('pl.col("t").dt.day() > 6', ["t"])],
+    )
+    agg = aggregate(spec)
+    assert agg.bins[COUNT].sum() == 4

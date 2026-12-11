@@ -559,6 +559,11 @@ def as_read(column: str) -> str:
     return AS_READ + column
 
 
+def is_as_read(name: str) -> bool:
+    """Return whether a scan's column `name` is a name of `as_read`."""
+    return name.startswith(AS_READ)
+
+
 def read_column(name: str) -> str:
     """Return the column of the data a scan's column `name` holds: that of a name of `as_read`, else `name` itself."""
     return name.removeprefix(AS_READ)
