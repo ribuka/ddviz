@@ -185,7 +185,7 @@ def test_a_flag_made_again_of_another_kind_is_taken_out_of_the_settings_holding_
 
 
 def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
-    """`Create flag…` and `Flag duplicates…` are of any column but a flag; `Delete flag` of a flag column; all wait for a conversion, the removal for a plot too."""
+    """`Create flag…`, `Flag duplicates…` and `Transform column…` are of any column but a flag; `Delete flag` of a flag column, `Restore column` of a column transformed; all wait for a conversion, the removal and the restore for a plot too."""
     found = js_page.evaluate(
         """async () => {
           const { flagRefusals } = await import("/static/js/columnmenu.js");
@@ -197,16 +197,28 @@ def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
             flagRefusals({ numeric: false, temporal: null, flag: true }, idle),
             flagRefusals({ numeric: false, temporal: null, flag: true }, { plotting: true, converting: false }),
             flagRefusals({ numeric: true, temporal: null, flag: false }, { plotting: true, converting: true }),
+            flagRefusals({ numeric: true, temporal: null, flag: false, transformed: true }, idle),
+            flagRefusals({ numeric: true, temporal: null, flag: false, transformed: true }, { plotting: true, converting: false }),
           ];
         }"""
     )
+    plain = {"transform": [], "restore": ["置き換えた列だけ"]}
+    flag = {"transform": ["フラグ列は対象外"], "restore": ["置き換えた列だけ"]}
     assert found == [
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"]},
-        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": []},
-        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": ["描画中"]},
-        {"create": ["変換中"], "duplicate": ["変換中"], "remove": ["フラグ列だけ", "描画中", "変換中"]},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
+        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": [], **flag},
+        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": ["描画中"], "transform": ["フラグ列は対象外"], "restore": ["置き換えた列だけ", "描画中"]},
+        {
+            "create": ["変換中"],
+            "duplicate": ["変換中"],
+            "remove": ["フラグ列だけ", "描画中", "変換中"],
+            "transform": ["変換中"],
+            "restore": ["置き換えた列だけ", "描画中", "変換中"],
+        },
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], "transform": [], "restore": []},
+        {"create": [], "duplicate": [], "remove": ["フラグ列だけ", "描画中"], "transform": [], "restore": ["描画中"]},
     ]
 
 

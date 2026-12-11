@@ -10,7 +10,10 @@ each column is measured once after Load and kept in the cache; the filter
 pane's summary of a column is computed once per column, and so is the index
 of a column's levels that a filter card searches. Another table can be
 joined to the input once (`join`); its columns then come after the input's
-and are used as any column (`ddviz.server.join`).
+and are used as any column (`ddviz.server.join`). A column of the input or
+of a join may be transformed (`transform`, `ddviz.server.transforms`): its
+parts are then those of its last transformation, written from the parts of
+the columns it reads, and every reader of the column reads them.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ import asyncio
 import hashlib
 import json
 import shutil
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -62,12 +66,14 @@ from ddviz.server.join import (
 from ddviz.server.plan import parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.server.tablecache import clear_table_dir, table_dir
+from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flags import (
     duplicate_part_key,
     expression_part_key,
     flag_part_key,
     selection_part_key,
+    transform_part_key,
 )
 from ddviz.shared.generated import part_key
 from ddviz.shared.joined import (
@@ -78,6 +84,8 @@ from ddviz.shared.joined import (
 )
 from ddviz.shared.scatter import RANGE_EXCLUDED, Filter, ScatterSpec
 from ddviz.shared.tasks import (
+    CHECK_TYPES,
+    CHECKED,
     ConvertTask,
     DuplicateFlagTask,
     FlagCheckTask,
@@ -107,7 +115,8 @@ NONNULL = "nonnull.json"
 # The non-null values of each part a join wrote (`Source.join`), in a file
 # per join (`ddviz.shared.joined.join_id`).
 JOINED_NONNULL = "joined-{}.json"
-# The non-null values of each part of a flag column written (`Source._convert_flags`).
+# The non-null values of each part of a flag column or of a column
+# transformed written (`Source._convert_flags`, `Source._write_transform`).
 FLAGS_NONNULL = "flags.json"
 # Orders of a filter card's levels (`ddviz.compute.levelindex.ORDERS`).
 LEVEL_ORDERS = ("name", "count")
@@ -133,6 +142,10 @@ class Source:
         of the cache reads when it starts.
     broker : TaskBroker
         Runs the tasks that read the files.
+    types_dir : pathlib.Path
+        Directory of the empty Parquet files of the types of the columns
+        transformed (`Transform`), under the run's directory, which the
+        server removes when it stops.
     """
 
     def __init__(
@@ -143,11 +156,13 @@ class Source:
         index_dir: Path,
         cache_limits: Callable[[], CacheSettings],
         broker: TaskBroker,
+        types_dir: Path,
     ) -> None:
         self.paths = [str(p) for p in unique([Path(p) for p in paths])]
         self.recursive = recursive
         self._cache_root = cache_root
         self._index_dir = index_dir
+        self._types_dir = types_dir
         self._cache_limits = cache_limits
         self._broker = broker
         self._schema: list[dict] | None = None
@@ -204,15 +219,43 @@ class Source:
         # page may cancel (`cancel_running`); the joined table's conversions
         # go through it too.
         self.cancelling = Cancelling()
-        # The flag columns, in the order made (`create_flag`), and the
+        # The flag columns (`create_flag`) and the transformations of
+        # columns (`transform`), in one list in the order made, and the
         # non-null values of their parts written (`FLAGS_NONNULL`).
-        self.flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag] = []
+        self.made: list[Made] = []
         self._flag_nonnull: dict[str, int] | None = None
+        # The type of each transformation (`_typed`): the empty Parquet file
+        # the check of its types wrote, by the key of its parts.
+        self._types: dict[str, Path] = {}
+        # How each column transformed was listed before its first
+        # transformation (`_retype`).
+        self._listed: dict[str, dict] = {}
         # Version of the definitions of the columns, raised whenever a flag
-        # column or a join is added, removed or made again: the selection
-        # table's caches of a column made again under its name are not
-        # read (`ddviz.compute.tableframe.cache_key`).
+        # column or a join is added, removed or made again, and a column
+        # transformed or restored: the selection table's caches of a column
+        # made again under its name are not read
+        # (`ddviz.compute.tableframe.cache_key`).
         self.columns_version = 0
+
+    @property
+    def flags(self) -> list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag]:
+        """Return the flag columns, in the order made."""
+        return [f for f in self.made if not isinstance(f, Transform)]
+
+    @property
+    def transforms(self) -> list[Transform]:
+        """Return the transformations of columns, in the order made."""
+        return [t for t in self.made if isinstance(t, Transform)]
+
+    def _last_transform(self, column: str) -> Transform | None:
+        """Return the last transformation of `column`, or None for a column not transformed (a flag column included)."""
+        return next((t for t in reversed(self.made) if isinstance(t, Transform) and t.column == column), None)
+
+    def _before(self, transform: Transform) -> Transform | None:
+        """Return the transformation of its column before `transform` (the last for one not made yet), or None for its first."""
+        position = next((i for i, m in enumerate(self.made) if m is transform), len(self.made))
+        earlier = self.made[:position]
+        return next((t for t in reversed(earlier) if isinstance(t, Transform) and t.column == transform.column), None)
 
     async def schema(self) -> list[dict]:
         """Return the columns of the input, reading them on the first call; a call while they are read waits for that read.
@@ -224,7 +267,9 @@ class Source:
             of each column, in the order the columns first appear in the
             files (`ddviz.compute.tasks.columns.run_schema`), then the
             columns a join added (``"joined"`` true), then the flag columns
-            in the order made (``"flag"`` true, String).
+            in the order made (``"flag"`` true, String). A column transformed
+            keeps its place, with the type of its last transformation's
+            values.
         """
         if self._schema is None:
             async with self._schema_lock:
@@ -316,10 +361,28 @@ class Source:
         return {c["name"]: c["temporal"] for c in await self.schema() if c["temporal"]}
 
     def _key(self, column: str) -> str:
-        """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`, `ddviz.shared.flags.flag_part_key`)."""
+        """Return what names the column's parts besides its name (`ddviz.shared.generated.part_key`, `ddviz.shared.joined.joined_part_key`, `ddviz.shared.flags.flag_part_key`, `ddviz.shared.flags.transform_part_key`)."""
         flag = self._flag(column)
         if flag is not None:
             return self._flag_key(flag)
+        last = self._last_transform(column)
+        if last is not None:
+            return self._transform_key(last)
+        return self._base_key(column)
+
+    def _transform_key(self, transform: Transform) -> str:
+        """Return what names the parts of a transformation besides its column's name, from the keys of the columns it reads: its column as the transformations before left it."""
+        return transform_part_key(transform.expr, transform.dtype, [self._read_key(transform, c) for c in transform.columns])
+
+    def _read_key(self, transform: Transform, column: str) -> str:
+        """Return the key of the parts of `column` that `transform` reads: its own column's as the transformation before left it, another's as it is now, which no later transformation changes (`ddviz.server.transforms.readers_refusal`)."""
+        if column != transform.column:
+            return self._key(column)
+        before = self._before(transform)
+        return self._transform_key(before) if before is not None else self._base_key(column)
+
+    def _base_key(self, column: str) -> str:
+        """Return what names the parts of a column of the input or of a join besides its name, before any transformation."""
         if self.joined is not None and column in self.joined.names:
             held = self.joined.names[column]
             return joined_part_key(self._dtypes[column], self.joined.id, held)
@@ -364,8 +427,24 @@ class Source:
             await self.convert(flags, pool)
 
     def parts(self, column: str) -> list[str]:
-        """Return the column's parts in the cache, one per source file."""
+        """Return the column's parts in the cache, one per source file: those of its last transformation for a column transformed."""
         return [str(p) for p in self.cache.parts(column, self._key(column))]
+
+    def _base_parts(self, column: str) -> list[str]:
+        """Return the parts of a column of the input or of a join before any transformation, one per source file."""
+        return [str(p) for p in self.cache.parts(column, self._base_key(column))]
+
+    def _transform_parts(self, transform: Transform) -> list[str]:
+        """Return the parts of a transformation, one per source file, whether written yet or not."""
+        return [str(p) for p in self.cache.parts(transform.column, self._transform_key(transform))]
+
+    def _read_parts(self, transform: Transform, column: str) -> list[str]:
+        """Return the parts of `column` that `transform` reads (`_read_key`)."""
+        return [str(p) for p in self.cache.parts(column, self._read_key(transform, column))]
+
+    def derived_columns(self, columns: list[str]) -> list[str]:
+        """Return those of `columns` not read from the source files (`source_files`) but from their parts: the flag columns and the columns transformed, in order."""
+        return [c for c in columns if self._flag(c) is not None or self._last_transform(c) is not None]
 
     def source_files(self, columns: list[str]) -> SourceFiles:
         """Return the source files, for reading columns not in the cache.
@@ -408,6 +487,10 @@ class Source:
         """Return the columns with parts not converted yet (`ColumnCache.missing`)."""
         return self.cache.missing({c: self._key(c) for c in dict.fromkeys(columns)})
 
+    def _base_missing(self, columns: list[str]) -> dict[str, list[int]]:
+        """Return the columns of the input with parts not converted yet before any transformation (`_base_parts`)."""
+        return self.cache.missing({c: self._base_key(c) for c in dict.fromkeys(columns)})
+
     def touch(self, columns: list[str]) -> None:
         """Mark columns whose parts exist as used now."""
         self.cache.touch({c: self._key(c) for c in dict.fromkeys(columns)})
@@ -426,7 +509,7 @@ class Source:
         found = [Path(p) for p in self.joined.maps]
         for column, held in self.joined.names.items():
             if held is None:
-                found += [Path(p) for p in self.parts(column)]
+                found += [Path(p) for p in self._base_parts(column)]
         return found
 
     async def _measure_shares(self) -> None:
@@ -483,10 +566,21 @@ class Source:
         """Run the conversion of the missing parts, one source file after another.
 
         Columns a join added are converted apart (`_convert_joined`), and
-        so are flag columns, after the columns they cut (`_convert_flags`).
+        so are columns transformed (`_write_transform`) and flag columns,
+        after the columns they read (`_convert_flags`).
         """
         flags = {c: missing[c] for c in self.flag_columns(list(missing))}
-        missing = {c: p for c, p in missing.items() if c not in flags}
+        changed = {c: p for c, p in missing.items() if c not in flags and self._last_transform(c) is not None}
+        base = {c: p for c, p in missing.items() if c not in flags and c not in changed}
+        if base:
+            await self._convert_base(base, pool)
+        for column, positions in changed.items():
+            await self._write_transform(self._last_transform(column), positions, pool)
+        if flags:
+            await self._convert_flags(flags, pool)
+
+    async def _convert_base(self, missing: dict[str, list[int]], pool: Pool) -> None:
+        """Convert the missing parts of columns of the input and of a join before any transformation (`_base_parts`)."""
         added = self.joined.names if self.joined is not None else {}
         joined = {c: p for c, p in missing.items() if c in added}
         missing = {c: p for c, p in missing.items() if c not in added}
@@ -494,8 +588,42 @@ class Source:
             await self._convert_files(missing, pool)
         if joined:
             await self._convert_joined(joined, pool)
-        if flags:
-            await self._convert_flags(flags, pool)
+
+    async def _write_transform(self, transform: Transform, positions: list[int], pool: Pool) -> None:
+        """Write the parts of the files `positions` of a transformation from the parts of the columns it reads, written first: its column's as the transformation before left it (`_read_parts`); keep their non-null values.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 with polars' message when the expression fails on a value;
+            409 when a newer task killed it.
+        """
+        for column in transform.columns:
+            gaps = [i for i in positions if not Path(self._read_parts(transform, column)[i]).exists()]
+            if not gaps:
+                continue
+            before = self._before(transform) if column == transform.column else None
+            if before is not None:
+                await self._write_transform(before, gaps, pool)
+            elif column == transform.column:
+                await self._convert_base({column: gaps}, pool)
+            else:
+                await self._convert({column: gaps}, pool)
+        parts = self._transform_parts(transform)
+        task = FlagExpressionTask(
+            transform.expr,
+            transform.column,
+            {c: [self._read_parts(transform, c)[i] for i in positions] for c in transform.columns},
+            [parts[i] for i in positions],
+            replace=True,
+        )
+        end = await self._broker.run(task, pool)
+        if end.type == "error":
+            end.discard()
+            raise HTTPException(400, end.error.split("\n\n")[0].strip())
+        ensure_done(end)
+        found = end.take()["nonnull"]
+        await asyncio.to_thread(self._keep_flag_nonnull, found)
 
     async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of flag columns, one task per column (per step of a flag of the selected rows), from the parts of the columns they read, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
@@ -699,7 +827,7 @@ class Source:
         """Convert the missing parts of columns of the source files."""
         by_file: dict[int, dict[str, str]] = {}
         for column, positions in missing.items():
-            parts = self.parts(column)
+            parts = self._base_parts(column)
             for i in positions:
                 by_file.setdefault(i, {})[column] = parts[i]
         order = sorted(by_file)
@@ -743,7 +871,7 @@ class Source:
             await right._convert(gaps, pool)
         by_file: dict[int, dict[str, str]] = {}
         for column in columns:
-            parts = self.parts(column)
+            parts = self._base_parts(column)
             for i in missing[column]:
                 by_file.setdefault(i, {})[column] = parts[i]
         order = sorted(by_file)
@@ -773,30 +901,43 @@ class Source:
         for column, held in self.joined.names.items():
             if held is None or column in self.joined.exact:
                 continue
-            parts = self.parts(column)
+            parts = self._base_parts(column)
             if all(p in counts and Path(p).exists() for p in parts):
                 self.joined.exact[column] = sum(counts[p] for p in parts)
 
     def nonnull_counts(self) -> dict | None:
         """Return the non-null values per column and the rows (`ddviz.server.columns.search_columns`).
 
-        Those of the input and of a join (`_plain_counts`), then those of
-        the flag columns: once all its parts are written and counted, the
-        exact count of a flag; before, that of the column it cuts.
+        Those of the input and of a join (`_plain_counts`), a column
+        transformed's those of its last transformation once all its parts
+        are written and counted (before, those of the column as it was
+        read), then those of the flag columns: once all its parts are
+        written and counted, the exact count of a flag; before, that of the
+        column it cuts.
         """
         found = self._plain_counts()
-        if not self.flags or found is None:
+        if not self.made or found is None:
             return found
         counts = list(found["counts"])
         position = {c["name"]: i for i, c in enumerate(self._schema)}
         written = self._read_flag_nonnull()
+
+        def exact(parts: list[str]) -> int | None:
+            if all(p in written and Path(p).exists() for p in parts):
+                return sum(written[p] for p in parts)
+            return None
+
+        for column in dict.fromkeys(t.column for t in self.transforms):
+            count = exact(self.parts(column))
+            if count is not None:
+                counts[position[column]] = count
         for flag in self.flags:
-            parts = self.parts(flag.name)
+            count = exact(self.parts(flag.name))
             if isinstance(flag, SelectionFlag | DuplicateFlag):
                 # No row of it is null.
                 counts.append(found["rows"])
-            elif all(p in written and Path(p).exists() for p in parts):
-                counts.append(sum(written[p] for p in parts))
+            elif count is not None:
+                counts.append(count)
             else:
                 counts.append(counts[position[flag.columns[0]]])
         return {"counts": counts, "rows": found["rows"]}
@@ -872,6 +1013,7 @@ class Source:
             self._index_dir,
             self._cache_limits,
             self._broker,
+            self._types_dir,
         )
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
@@ -956,6 +1098,7 @@ class Source:
             # joined table of its name is added renamed.
             dtypes = self._unflagged_dtypes()
             check_keys(kind, keys, dtypes, right._dtypes)
+            self._refuse_transformed(keys)
             if kind == "rows":
                 check_rows(sum(self.rows), sum(right.rows))
             same_names = check_columns(columns, same_names, right._dtypes, keys)
@@ -974,6 +1117,22 @@ class Source:
             # Nothing takes the dry run's map any more.
             self.join_check = None
         return {"added": list(names), "rows": sum(self.rows), "matched": matched, "skipped": skipped}
+
+    def _refuse_transformed(self, keys: list[dict[str, str]]) -> None:
+        """Refuse a join by a key of the input that is transformed (Issue #632).
+
+        A join reads the input's columns as they were before any
+        transformation; the file of the drawing settings joins again before
+        it transforms.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 ``置き換えた列は結合のキーにできません：<column>（Restore column で戻してから結合してください）``.
+        """
+        for key in keys:
+            if self._last_transform(key["left"]) is not None:
+                raise HTTPException(400, f"置き換えた列は結合のキーにできません：{key['left']}（Restore column で戻してから結合してください）")
 
     def _unflagged_dtypes(self) -> dict[str, str]:
         """Return the types of the columns but the flag columns, in order."""
@@ -1023,6 +1182,7 @@ class Source:
             self.join_check = None
             right = self._join_source()
             check_keys("key", keys, self._unflagged_dtypes(), right._dtypes)
+            self._refuse_transformed(keys)
             id_ = self._join_id("key", keys, right)
             task = self._join_task(keys, right, id_)
             self.cancelling.begin()
@@ -1082,6 +1242,9 @@ class Source:
         sides = []
         for table in (self, self.join_source):
             names = [c["name"] for c in await table.schema()]
+            derived = table.derived_columns(names)
+            if derived:
+                await table.convert(derived, "table")
             missing = await asyncio.to_thread(table.missing, names)
             parts = {c: table.parts(c) for c in names if c not in missing}
             files = table.source_files([c for c in names if c not in parts])
@@ -1171,8 +1334,8 @@ class Source:
         return maps, task, matched, equal
 
     async def _run_equal(self, pairs: list[str], right: Source, maps: list[str]) -> set[str]:
-        """Convert the columns of `pairs` in both tables, compare them in the rows joined and return those of the same values (`ddviz.compute.join.run_join_equal`)."""
-        gaps = await asyncio.to_thread(self.missing, pairs)
+        """Convert the columns of `pairs` in both tables, compare them in the rows joined and return those of the same values (`ddviz.compute.join.run_join_equal`); the input's as they were before any transformation."""
+        gaps = await asyncio.to_thread(self._base_missing, pairs)
         if gaps:
             await self._convert_files(gaps, "plot")
         gaps = await asyncio.to_thread(right.missing, pairs)
@@ -1180,7 +1343,7 @@ class Source:
             await right._convert(gaps, "plot")
         task = JoinEqualTask(
             [{"left": c, "right": c} for c in pairs],
-            {c: self.parts(c) for c in pairs},
+            {c: self._base_parts(c) for c in pairs},
             {c: right.parts(c) for c in pairs},
             self.rows,
             maps,
@@ -1338,11 +1501,14 @@ class Source:
         return flag.name
 
     def _type_sources(self, columns: tuple[str, ...]) -> tuple[dict[str, list[str]], list[str]]:
-        """Return where the type of each column is (a schema file and its name there), and the string columns, for `FlagCheckTask`."""
+        """Return where the type of each column is (a schema file and its name there; a column transformed's, the file of its last transformation's type), and the string columns, for `FlagCheckTask`."""
         schemas, texts = {}, []
         joined = self.joined.names if self.joined is not None else {}
         for column in columns:
-            if self._dtypes[column] == "String":
+            last = self._last_transform(column)
+            if last is not None:
+                schemas[column] = [str(self._types[self._transform_key(last)]), CHECKED]
+            elif self._dtypes[column] == "String":
                 texts.append(column)
             elif column in joined:
                 schemas[column] = [str(self.joined.right.cache.dir / SCHEMA), joined[column]]
@@ -1367,25 +1533,36 @@ class Source:
             return None, {"message": message, "start": None, "end": None}
         return typed, None
 
-    async def _typed(self, flag: ExpressionFlag) -> tuple[ExpressionFlag | None, str | None]:
-        """Return a flag by expression with the type of its values, or polars' refusal of its types (Issue #534).
+    async def _typed[T: (ExpressionFlag, Transform)](self, flag: T) -> tuple[T | None, str | None]:
+        """Return a flag by expression or a transformation with the type of its values, or polars' refusal of its types (Issue #534, #632).
 
         Checked in the check pool against the types of the columns it reads,
         reading no row (`FlagCheckTask`); those must be columns of the input
-        or of a join.
+        or of a join, transformed or not. The type of a transformation's
+        values is kept in an empty Parquet file of it (`_types`), which a
+        later check of an expression that reads its column reads.
 
         Raises
         ------
         fastapi.HTTPException
             409 ``cancelled`` when a newer check killed this one.
         """
-        task = FlagCheckTask(flag.expr, *self._type_sources(flag.columns))
+        replace = isinstance(flag, Transform)
+        task = FlagCheckTask(flag.expr, *self._type_sources(flag.columns), replace=replace)
         end = await self._broker.run(task, "check")
         ensure_done(end)
+        types = self._types_dir / f"{uuid.uuid4().hex}.parquet"
+        written = end.out / CHECK_TYPES
+        if replace and written.exists():
+            await asyncio.to_thread(self._types_dir.mkdir, parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.move, written, types)
         found = end.take()
         if not found["ok"]:
             return None, found["message"]
-        return flag.typed(found), None
+        typed = flag.typed(found)
+        if replace:
+            self._types[self._transform_key(typed)] = types
+        return typed, None
 
     async def check_expression_flag(self, expr: str, name: str) -> dict:
         """Return whether a flag by expression can be made (``POST /api/flags/check``, Issue #404).
@@ -1443,6 +1620,111 @@ class Source:
                 self.converting = False
         self._add_flag(flag)
         return flag.name
+
+    async def _transform_problem(self, column: str, expr: str) -> tuple[Transform | None, dict | None]:
+        """Return a new transformation of `column` with the type of its values, or what is wrong with it: ``{"message", "start", "end"}`` (Issue #632).
+
+        The column and the text are read and checked here
+        (`ddviz.server.transforms.read_transform`); its types, in the check
+        pool (`_typed`).
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        try:
+            transform = read_transform(column, expr, schema, self.made)
+        except ExpressionError as error:
+            where = [None if p is None else {"line": p.line, "column": p.column} for p in (error.start, error.end)]
+            return None, {"message": error.message, "start": where[0], "end": where[1]}
+        typed, message = await self._typed(transform)
+        if message is not None:
+            return None, {"message": message, "start": None, "end": None}
+        return typed, None
+
+    async def check_transform(self, column: str, expr: str) -> dict:
+        """Return whether `column` can be transformed by `expr` (``POST /api/transforms/check``, Issue #632).
+
+        Returns
+        -------
+        dict
+            ``{"ok": true}``, or ``{"ok": false, "message", "start", "end"}``
+            with where it went wrong in the text (``{"line", "column"}``, or
+            null).
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``cancelled`` when a newer check killed this one.
+        """
+        _, problem = await self._transform_problem(column, expr)
+        if problem is not None:
+            return {"ok": False, **problem}
+        return {"ok": True}
+
+    async def transform(self, column: str, expr: str) -> None:
+        """Transform `column` by `expr` after the flag columns and transformations made, its parts written now (Issue #632).
+
+        The columns it reads are converted and its parts written in the
+        plot pool, under the overlay of a conversion: an expression that
+        fails on a value transforms nothing. The column keeps its place,
+        listed with the type of its values.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 with what
+            is wrong (`check_transform`), or polars' message when it fails
+            on a value.
+        """
+        await self.schema()
+        if self.converting:
+            raise HTTPException(409, "converting")
+        transform, problem = await self._transform_problem(column, expr)
+        if problem is not None:
+            raise HTTPException(400, problem["message"])
+        async with self._convert_lock:
+            self.converting = True
+            try:
+                positions = await asyncio.to_thread(self._unwritten, transform)
+                if positions:
+                    await self._write_transform(transform, positions, "plot")
+            finally:
+                self.converting = False
+        self.made.append(transform)
+        self._retype(column, transform)
+
+    async def restore(self, column: str) -> None:
+        """Remove the last transformation of `column`: it holds the values before it again (Issue #632); its parts stay until the cache is cleaned.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 as
+            `ddviz.server.transforms.check_restore` refuses.
+        """
+        await self.schema()
+        if self.converting:
+            raise HTTPException(409, "converting")
+        last = check_restore(column, self.made)
+        self.made.remove(last)
+        self._retype(column, self._last_transform(column))
+
+    def _unwritten(self, transform: Transform) -> list[int]:
+        """Return the source files whose part of `transform` is not written."""
+        return [i for i, p in enumerate(self._transform_parts(transform)) if not Path(p).exists()]
+
+    def _retype(self, column: str, transform: Transform | None) -> None:
+        """List `column` with the type of the values of `transform`, or with its own type for None, after its transformations changed; what was found of its values is dropped."""
+        listed = self._listed.setdefault(column, next(c for c in self._schema if c["name"] == column))
+        if transform is not None:
+            listed = {**listed, "dtype": transform.dtype, "numeric": transform.numeric, "temporal": transform.temporal}
+        self.columns_version += 1
+        # A new list, as `_add_join` makes.
+        self._schema = [listed if c["name"] == column else c for c in self._schema]
+        self._summaries.pop(column, None)
+        self._indexes.pop(column, None)
+
+    def transforms_listed(self) -> dict[str, str]:
+        """Return the expression of the last transformation of each column transformed, in the order first made, for the column list's mark."""
+        return {t.column: self._last_transform(t.column).expr for t in self.transforms}
 
     def _step(
         self, label: str, spec: dict, name: str, refs: dict[str, Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], first: bool
@@ -1655,7 +1937,7 @@ class Source:
         if before is None:
             self._add_flag(flag)
             return
-        self.flags[self.flags.index(before)] = flag
+        self.made[self.made.index(before)] = flag
         self.columns_version += 1
         # Its values changed.
         self._summaries.pop(flag.name, None)
@@ -1663,7 +1945,7 @@ class Source:
 
     def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> None:
         """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
-        self.flags.append(flag)
+        self.made.append(flag)
         self.columns_version += 1
         if isinstance(flag, ExpressionFlag):
             added = {"name": flag.name, "dtype": flag.dtype, "numeric": flag.numeric, "temporal": flag.temporal}
@@ -1688,7 +1970,7 @@ class Source:
         flag = self._flag(name)
         if flag is None:
             raise HTTPException(400, f"フラグ列ではありません：{name}")
-        self.flags.remove(flag)
+        self.made.remove(flag)
         self.columns_version += 1
         del self._dtypes[name]
         # A flag made again under the name may cut another column.

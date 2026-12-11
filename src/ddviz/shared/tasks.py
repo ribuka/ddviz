@@ -270,6 +270,13 @@ class FlagTask:
     parts: list[str]
 
 
+# The empty Parquet file of the type of a column transformed that the check
+# of its types writes into its output (`FlagCheckTask.replace`), its column
+# named `CHECKED`.
+CHECK_TYPES = "types.parquet"
+CHECKED = "flag"
+
+
 @dataclass(frozen=True)
 class FlagCheckTask:
     """Check the types of a flag by expression against those of the columns it reads, reading no row (`ddviz.compute.flagexpr`).
@@ -284,12 +291,18 @@ class FlagCheckTask:
     texts : list of str
         The columns it reads that are strings with no such file (a join's
         ``_joined``).
+    replace : bool
+        For a column transformed (Issue #632): the result keeps the type
+        the expression gives, and the task writes an empty Parquet file of
+        it, `CHECK_TYPES` in its output, which a later check reads the
+        column's type from.
     """
 
     KIND: ClassVar[str] = "flag-check"
     expr: str
     schemas: dict[str, list[str]]
     texts: list[str]
+    replace: bool = False
 
 
 @dataclass(frozen=True)
@@ -306,6 +319,10 @@ class FlagExpressionTask:
         Per column it reads, its parts of the files with parts to write.
     parts : list of str
         The part to write of each of those files.
+    replace : bool
+        For a column transformed (Issue #632): its values are those of
+        ``with_columns`` of the expression, NaN kept and of the type the
+        expression gives.
     """
 
     KIND: ClassVar[str] = "flag-expression"
@@ -313,6 +330,7 @@ class FlagExpressionTask:
     name: str
     sources: dict[str, list[str]]
     parts: list[str]
+    replace: bool = False
 
 
 @dataclass(frozen=True)

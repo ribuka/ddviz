@@ -307,8 +307,9 @@ class TableAnswers:
     async def task(self, op: str, table: Shown, request: dict, shown: list[str], read: list[str], total: int) -> LargeTableTask:
         """Return a task of the table reading the columns `read` (`shown` is its ``columns``).
 
-        The flag columns and the columns a join added among them are read
-        from the column cache: they are converted first, with the columns
+        The flag columns, the columns transformed and the columns a join
+        added among them are read from the column cache: they are converted
+        first, with the columns
         the rows' condition reads from the cache, which the conversion's
         eviction keeps then. The columns of the local filter of the table
         of every row are converted every time, since no plot converted
@@ -316,8 +317,8 @@ class TableAnswers:
         """
         source = self.source
         added = source.joined.names if source.joined is not None else {}
-        flags = set(source.flag_columns(read))
-        cached = [c for c in read if c in added or c in flags]
+        derived = set(source.derived_columns(read))
+        cached = [c for c in read if c in added or c in derived]
         spec = table.spec
         condition = list(dict.fromkeys(f.column for f in spec.filters)) if table.every_row() else []
         if cached or condition:

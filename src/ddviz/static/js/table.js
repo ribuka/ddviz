@@ -320,6 +320,20 @@ export class SelectionTable {
     this.large?.scrollToColumn(body.position, { highlight: true });
   }
 
+  // Reads the rows shown again, after the values of a column changed
+  // (docs/spec.md, "列の置き換え"): every row registered again with its
+  // filter, or the selection's rows mounted again; nothing while hidden.
+  reload() {
+    if (this.root.hidden) return;
+    if (this.kind === "all") {
+      this.showAll(this.allFilters);
+      return;
+    }
+    this.generation++;
+    this.unmount();
+    this.mountShown();
+  }
+
   // Shows a new selection of `rows` rows from the top; null hides the table.
   show(rows) {
     this.generation++;

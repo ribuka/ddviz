@@ -631,7 +631,7 @@ def _joining_source(tmp_path: Path, fails: str | None = None) -> tuple[Source, _
     sources = []
     for name in ("a", "b"):
         file = write_parquet_file(tmp_path / f"{name}.parquet", pl.DataFrame({"k": [1, 2], "v": [1.0, 2.0]}))
-        source = Source([str(file)], False, tmp_path / "cache", tmp_path / "index", CacheSettings, broker)
+        source = Source([str(file)], False, tmp_path / "cache", tmp_path / "index", CacheSettings, broker, tmp_path / "types")
         source._schema = [
             {"name": "k", "dtype": "Int64", "numeric": True, "temporal": None, "joined": False},
             {"name": "v", "dtype": "Float64", "numeric": True, "temporal": None, "joined": False},
@@ -641,6 +641,7 @@ def _joining_source(tmp_path: Path, fails: str | None = None) -> tuple[Source, _
         source.files = [file]
         source.cache = ColumnCache(tmp_path / "cache", [file], [file])
         source.missing = lambda columns: {}
+        source._base_missing = source.missing
         sources.append(source)
     sources[0].join_source = sources[1]
     broker.source = sources[0]

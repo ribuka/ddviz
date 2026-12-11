@@ -4,7 +4,9 @@
 // cannot be done stays in its place, disabled, with the reason as its tip.
 // Below a separator, three more of the flag columns (flagdialog.js), always
 // shown as well: `Create flag…` and `Flag duplicates…` of a column that is
-// no flag, and `Delete flag` of a flag column.
+// no flag, and `Delete flag` of a flag column; then two of the columns
+// transformed (docs/spec.md, "列の置き換え"): `Transform column…` of a
+// column that is no flag, and `Restore column` of a column transformed.
 // Overwrite on X or Y replaces the axis there when there is one; with two
 // or more, it opens a submenu of the axes in their order (`1. name`), and
 // the one picked is replaced in its place. Append puts the column after the
@@ -30,6 +32,7 @@ const ITEMS = [
 const PLACED = "既に配置済み";
 const FLAG = "フラグ列は対象外";
 const NOT_FLAG = "フラグ列だけ";
+const NOT_TRANSFORMED = "置き換えた列だけ";
 const PLOTTING = "描画中";
 const CONVERTING = "変換中";
 // The narrowest a submenu of long names is cut to beside the menu; with
@@ -62,19 +65,20 @@ export function closeColumnMenuIfGone(names) {
   if (target !== null && !names.includes(target)) closeColumnMenu();
 }
 
-// Returns the reasons `Create flag…`, `Flag duplicates…` and `Delete flag`
-// cannot be done for `column` (`{numeric, temporal, flag}`) while `busy`
-// (`{plotting, converting}`): `{create, duplicate, remove}`, each empty
-// when it can.
+// Returns the reasons `Create flag…`, `Flag duplicates…`, `Delete flag`,
+// `Transform column…` and `Restore column` cannot be done for `column`
+// (`{numeric, temporal, flag, transformed}`) while `busy` (`{plotting,
+// converting}`): `{create, duplicate, remove, transform, restore}`, each
+// empty when it can. A removal and a restore change the columns a plot may
+// be reading.
 export function flagRefusals(column, busy) {
   const create = [];
   if (column.flag) create.push(FLAG);
   if (busy.converting) create.push(CONVERTING);
-  const remove = [];
-  if (!column.flag) remove.push(NOT_FLAG);
-  if (busy.plotting) remove.push(PLOTTING);
-  if (busy.converting) remove.push(CONVERTING);
-  return { create, duplicate: [...create], remove };
+  const changing = [...(busy.plotting ? [PLOTTING] : []), ...(busy.converting ? [CONVERTING] : [])];
+  const remove = [...(column.flag ? [] : [NOT_FLAG]), ...changing];
+  const restore = [...(column.transformed ? [] : [NOT_TRANSFORMED]), ...changing];
+  return { create, duplicate: [...create], remove, transform: [...create], restore };
 }
 
 // Returns the item `text` of the menu, which calls `pick` after the menu
@@ -96,8 +100,9 @@ function flagItem(text, reasons, pick) {
 // Opens the menu of `column` (`{name, numeric, temporal, flag, placed}`,
 // where `placed()` is called when it is placed) at the pointer of `event`.
 // `builder` is the graph builder, `filters` the filter pane, `flags` the
-// flag columns' actions: `busy()` (`{plotting, converting}`), `create(column)`,
-// `duplicate(column)` and `remove(name)`.
+// actions of the flag columns and of the columns transformed: `busy()`
+// (`{plotting, converting}`), `create(column)`, `duplicate(column)`,
+// `remove(name)`, `transform(column)` and `restore(name)`.
 export function openColumnMenu(event, column, builder, filters, flags) {
   const menu = document.createElement("div");
   menu.className = "scale-menu column-menu";
@@ -148,6 +153,8 @@ export function openColumnMenu(event, column, builder, filters, flags) {
     flagItem("Create flag…", refusals.create, () => flags.create(column)),
     flagItem("Flag duplicates…", refusals.duplicate, () => flags.duplicate(column)),
     flagItem("Delete flag", refusals.remove, () => flags.remove(column.name)),
+    flagItem("Transform column…", refusals.transform, () => flags.transform(column)),
+    flagItem("Restore column", refusals.restore, () => flags.restore(column.name)),
   );
   popup.open(menu, event);
 

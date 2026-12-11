@@ -210,6 +210,7 @@ def test_the_next_cleaning_of_the_cache_takes_the_saved_limits(
         tmp_path / "index",
         lambda: store.current.cache,
         None,
+        tmp_path / "types",
     )
     kept = [tmp_path / "in-use.arrow"]
     source.evict(kept)

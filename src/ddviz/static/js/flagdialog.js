@@ -325,8 +325,9 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 // Returns the request that makes the flag `flag` of a file of the drawing
 // settings: `[url, body]`, one by expression its expression and name, one
 // of duplicates its columns, values and name, another its condition,
-// values and name.
+// values and name; a transformation of a column its column and expression.
 function flagRequest(flag) {
+  if (flag.kind === "transform") return ["/api/transforms", JSON.stringify({ column: flag.column, expr: flag.expr })];
   if (flag.kind === "expression") return ["/api/flags/expression", JSON.stringify({ expr: flag.expr, name: flag.name })];
   if (flag.kind === "duplicate") {
     const { columns, labels, name } = flag;
@@ -343,27 +344,31 @@ function flagRequest(flag) {
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
 // `[{kind, column, op, value, labels, name}]`, `[{kind, expr, name}]` by
 // expression, `[{kind, name, base, steps}]` of the selected rows and
-// `[{kind, columns, labels, name}]` of duplicates) in their order (`POST
-// /api/flags`, `POST /api/flags/expression`, `POST
-// /api/flags/selection/restore`, `POST /api/flags/duplicate`), under their
-// names, and returns those refused,
-// `[{name, detail}]`: one the server has already (the page loaded again) is
-// not refused.
-export async function createFlags(flags) {
+// `[{kind, columns, labels, name}]` of duplicates) and its transformations
+// of columns (`{kind: "transform", column, expr}`, made when `transforms`)
+// in their order (`POST /api/flags`, `POST /api/flags/expression`, `POST
+// /api/flags/selection/restore`, `POST /api/flags/duplicate`, `POST
+// /api/transforms`), flags under their names, and returns those refused,
+// `[{name, detail, transform}]` (a transformation's `name` its column): a
+// flag the server has already (the page loaded again) is not refused.
+export async function createFlags(flags, transforms = true) {
   const refused = [];
   for (const flag of flags) {
-    const { name } = flag;
+    const transform = flag.kind === "transform";
+    if (transform && !transforms) continue;
+    const name = transform ? flag.column : flag.name;
     const [url, body] = flagRequest(flag);
     const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (response.ok) continue;
     const detail = errorText(await response.text(), response.status);
-    if (!SAME_FLAGS.some((start) => detail.startsWith(start))) refused.push({ name, detail });
+    if (!SAME_FLAGS.some((start) => detail.startsWith(start))) refused.push({ name, detail, transform });
   }
   return refused;
 }
 
 // Returns the error of the flag `name` of a file of the drawing settings
-// that could not be made, refused with `detail`.
-export function refusedFlagText(name, detail) {
-  return `描画設定のフラグを作れませんでした（${name}：${detail}）`;
+// that could not be made, refused with `detail`; of the transformation of
+// the column `name` with `transform`.
+export function refusedFlagText({ name, detail, transform = false }) {
+  return `描画設定の${transform ? "置き換え" : "フラグ"}を作れませんでした（${name}：${detail}）`;
 }

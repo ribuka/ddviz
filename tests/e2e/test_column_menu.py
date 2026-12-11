@@ -28,7 +28,7 @@ ITEMS = [
     "Add to Wrap",
 ]
 # Below a separator, the items of the flag columns (Issue #387, #538).
-FLAG_ITEMS = ["Create flag…", "Flag duplicates…", "Delete flag"]
+FLAG_ITEMS = ["Create flag…", "Flag duplicates…", "Delete flag", "Transform column…", "Restore column"]
 
 
 # Two names longer than the window is wide, told apart by their ends.
@@ -349,7 +349,7 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
 
 
 def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Page) -> None:
-    """`Create flag…` and `Flag duplicates…` are of any column but a flag (Issue #403, #538), `Delete flag` of a flag column; off, each tells why."""
+    """`Create flag…`, `Flag duplicates…` and `Transform column…` are of any column but a flag (Issue #403, #538, #632), `Delete flag` of a flag column and `Restore column` of a column transformed; off, each tells why."""
     page = app_page
     errors = watch_errors(page)
     expect(page.locator("#columns .column").first).to_be_visible()
@@ -360,9 +360,9 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
         reasons[column] = [item(page, text).get_attribute("title") for text in FLAG_ITEMS]
         page.keyboard.press("Escape")
     assert reasons == {
-        "p1": ["", "", "フラグ列だけ"],
-        "day": ["", "", "フラグ列だけ"],
-        "kind": ["", "", "フラグ列だけ"],
+        "p1": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
+        "day": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
+        "kind": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
     }
     open_menu(page, "p1")
     expect(item(page, "Create flag…")).to_be_enabled()
@@ -377,5 +377,7 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
     expect(item(page, "Create flag…")).to_have_attribute("title", "フラグ列は対象外")
     expect(item(page, "Flag duplicates…")).to_be_disabled()
     expect(item(page, "Flag duplicates…")).to_have_attribute("title", "フラグ列は対象外")
+    expect(item(page, "Transform column…")).to_be_disabled()
+    expect(item(page, "Transform column…")).to_have_attribute("title", "フラグ列は対象外")
     expect(item(page, "Delete flag")).to_be_enabled()
     assert errors == []

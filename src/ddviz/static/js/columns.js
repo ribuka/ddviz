@@ -8,9 +8,10 @@
 // "Sort by" opens a menu of Name (natural order) and Count (most values
 // first); the order in use is checked, and picking it again goes back to the
 // file order.
-// An answer that lists the same columns as shown updates their shares in
-// place: a replaced item under the pointer between its mouse down and its
-// `dragstart` makes Chrome drop the drag.
+// An answer that lists the same columns as shown (of the same types and
+// transformations) updates their shares in place: a replaced item under the
+// pointer between its mouse down and its `dragstart` makes Chrome drop the
+// drag.
 // The search box keeps a history of keywords (`searchhistory.js`); placing a
 // listed column on a role or the filter pane puts the keyword in it.
 // A right click on a listed column's row opens its menu (`onMenu`,
@@ -31,10 +32,13 @@ const SEARCH_DELAY_MS = 150;
 const PENDING_RETRY_MS = 1000;
 
 // `onMenu(event, column)` opens the menu of a listed column (`{name,
-// numeric, temporal, flag, placed}`) at a right click on its row. It returns
+// numeric, temporal, flag, transformed, placed}`) at a right click on its row. It returns
 // `loaded`, the first search, and `refresh`, which searches again with the
 // keyword, kind, filters and order shown (after `columns.max_listed` was
-// saved, or after a join) and rejects when the server refuses. A column a
+// saved, or after a join) and rejects when the server refuses. A column
+// transformed (`transformed`) has the mark `T`, whose title tells the
+// expression of its last transformation, from the answer's `transforms`
+// (docs/spec.md, "列の置き換え"). A column a
 // join added (`joined`) has a mark right of its name, whose title names the
 // joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
 // (`flag`) has the mark `F`, whose title tells its condition, from the
@@ -201,31 +205,45 @@ function compactCount(count, rows) {
 }
 
 // Show the answer's columns, keeping the items when they are the same columns
-// in the same order (the answers while the shares are counted).
+// in the same order, of the same types and transformations (the answers
+// while the shares are counted).
 // `placed` is called when one of them is placed (`beginDrag`); `onMenu`
 // opens the menu of one at a right click. The mark of a column a join added
 // names the joined table, `label`.
 function showColumns(list, found, placed, onMenu, label) {
   const items = [...list.children];
-  const same =
-    items.length === found.columns.length &&
-    items.every((item, i) => item.dataset.name === found.columns[i].name);
+  const transforms = found.transforms ?? {};
+  const keys = found.columns.map((column) => itemKey(column, transforms[column.name]));
+  const same = items.length === keys.length && items.every((item, i) => item.dataset.key === keys[i]);
   if (!same) {
-    list.replaceChildren(...found.columns.map((column) => columnItem(column, placed, onMenu)));
+    list.replaceChildren(...found.columns.map((column) => columnItem(column, transforms[column.name], placed, onMenu)));
   }
   for (const mark of list.querySelectorAll(".joined")) mark.title = `結合：${label}`;
   for (const mark of list.querySelectorAll(".flag")) {
     const flag = found.flags?.[mark.parentElement.dataset.name];
     if (flag) mark.title = flagTitle(flag);
   }
+  for (const mark of list.querySelectorAll(".transformed")) {
+    mark.title = `置き換え：${transforms[mark.parentElement.dataset.name]}`;
+  }
   found.columns.forEach((column, i) => showShare(list.children[i], column, found.shares, found.rows));
 }
 
-function columnItem(column, placed, onMenu) {
+// Returns what tells an item of the list apart: the column's name and type,
+// and the expression of its last transformation (`undefined` for none).
+function itemKey(column, expr) {
+  return JSON.stringify([column.name, column.dtype, column.numeric, column.temporal, expr ?? null]);
+}
+
+// Returns the item of `column`, transformed last by `expr` (`undefined` for
+// a column not transformed).
+function columnItem(column, expr, placed, onMenu) {
   const item = document.createElement("div");
   item.className = "column";
   item.draggable = true;
   item.dataset.name = column.name;
+  item.dataset.key = itemKey(column, expr);
+  const transformed = expr !== undefined;
   const type = document.createElement("span");
   type.className = `column-type ${column.numeric ? "numeric" : "categorical"}`;
   // A temporal column is numeric (`ddviz.compute.temporal`), marked apart.
@@ -238,6 +256,7 @@ function columnItem(column, placed, onMenu) {
   item.append(type, name);
   if (column.joined) item.append(Object.assign(document.createElement("span"), { className: "joined", textContent: "J" }));
   if (column.flag) item.append(Object.assign(document.createElement("span"), { className: "flag", textContent: "F" }));
+  if (transformed) item.append(Object.assign(document.createElement("span"), { className: "transformed", textContent: "T" }));
   item.append(share);
   item.addEventListener("dragstart", (event) => {
     beginDrag({ name: column.name, numeric: column.numeric, temporal: column.temporal, placed });
@@ -246,7 +265,8 @@ function columnItem(column, placed, onMenu) {
   });
   item.addEventListener("contextmenu", (event) => {
     event.preventDefault();
-    onMenu(event, { name: column.name, numeric: column.numeric, temporal: column.temporal, flag: column.flag, placed });
+    const { name, numeric, temporal, flag } = column;
+    onMenu(event, { name, numeric, temporal, flag, transformed, placed });
   });
   return item;
 }

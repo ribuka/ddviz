@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from ddviz.server.models import ColumnKindsRequest, DrawFileRequest
 from ddviz.server.source import Source
+from ddviz.server.transforms import Transform
 from ddviz.shared.drawfile import build, column_kind, default_name
 
 
@@ -79,7 +80,8 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
         ``source.relative`` is null, and so is ``source.join.relative``: the
         server does not know where it is saved. ``source.join`` is the join
         the input took, null without one; ``source.flags`` its flag columns
-        in the order made. ``Content-Disposition`` names its default file.
+        and the transformations of its columns (Issue #632) in the order
+        made. ``Content-Disposition`` names its default file.
 
         """
         kinds = await _kinds(source, request.columns)
@@ -95,7 +97,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
             None,
             importlib.metadata.version("ddviz"),
             join=_join(source),
-            flags=[{**f.definition(), "name": f.name} for f in source.flags],
+            flags=[f.definition() if isinstance(f, Transform) else {**f.definition(), "name": f.name} for f in source.made],
         )
         name = default_name(Path(paths[0]), Path(paths[0]).is_dir())
         return JSONResponse(

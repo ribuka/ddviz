@@ -43,6 +43,7 @@ from ddviz.server.api_saves import SaveActions, saves_router
 from ddviz.server.api_selection import selection_router
 from ddviz.server.api_source import source_router
 from ddviz.server.api_table import table_router
+from ddviz.server.api_transforms import transforms_router
 from ddviz.server.broker import TaskBroker
 from ddviz.server.exporting import Exporting
 from ddviz.server.history import SearchHistory, history_file
@@ -120,6 +121,7 @@ def create_app(
         root / "level-index",
         lambda: settings.current.cache,
         broker,
+        root / "transform-types",
     )
     results = Results()
     exporting = Exporting()
@@ -180,6 +182,7 @@ def create_app(
     app.include_router(source_router(source, lambda: settings.current.columns.max_listed))
     app.include_router(join_router(source, lambda: settings.current.columns.max_listed))
     app.include_router(flags_router(source, results))
+    app.include_router(transforms_router(source))
     app.include_router(history_router(history))
     app.include_router(drawfile_router(source, initial_draw))
     app.include_router(memory_router(meter))
