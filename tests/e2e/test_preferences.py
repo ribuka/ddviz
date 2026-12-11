@@ -112,7 +112,7 @@ def test_preferences_open_from_the_menu_with_the_mouse(menu_page: Page) -> None:
     page.locator(".titlebar-popup .titlebar-item").filter(has_text="Preferences").click()
     dialog = page.locator(".prefs-dialog")
     expect(dialog.locator(".prefs-title")).to_have_text("設定")
-    expect(dialog.locator(".prefs-item")).to_have_count(9)
+    expect(dialog.locator(".prefs-item")).to_have_count(10)
     expect(dialog.locator(".prefs-timing").first).to_have_text("適用後すぐに反映")
     assert page.evaluate("document.activeElement.classList.contains('prefs-slider')")
     page.keyboard.press("Escape")

@@ -430,3 +430,26 @@ def test_closing_a_reusing_pool_kills_the_kept_worker(
     workers.close()
     assert kept.wait(TIMEOUT) is not None
     assert all(p.poll() is not None for p in started)
+
+
+def test_releasing_a_reusing_pool_kills_the_kept_worker_and_the_standby_answers_next(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """``release`` kills the worker kept for the next task; the standby answers the next task, and is kept from then on."""
+    workers, events = answering(reuse=True)
+    kept = _until_end(events, workers.submit({}))
+    workers.release()
+    assert started[0].wait(TIMEOUT) is not None  # the first standby took the task
+    answered = _until_end(events, workers.submit({}))
+    assert answered["type"] == "done"
+    assert answered["pid"] != kept["pid"]
+    assert _until_end(events, workers.submit({}))["pid"] == answered["pid"]
+
+
+def test_releasing_a_reusing_pool_leaves_the_running_task(answering: Callable) -> None:
+    """``release`` while a task runs leaves it to answer, and without a task it does nothing."""
+    workers, events = answering(reuse=True)
+    workers.release()
+    running = workers.submit({"sleep": 1})
+    workers.release()
+    assert _until_end(events, running)["type"] == "done"

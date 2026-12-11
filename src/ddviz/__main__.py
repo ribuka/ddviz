@@ -4,7 +4,8 @@
 them (``--recursive`` also reads its subfolders) or several Parquet files
 read one after another as one table; ``ddviz <path ...> --port N`` only
 serves the UI on that port, for a browser in development, and prints the URL
-with the token to open; ``--worker`` runs a worker. ``--check-desktop-runtime``
+with the token to open; ``--worker`` runs a worker, and with ``--reuse`` too
+one that runs task after task (`ddviz.workers.worker`). ``--check-desktop-runtime``
 (not in ``--help``) checks, in the exe, that the DLLs of the window load:
 packaging/smoke.py runs it.
 """

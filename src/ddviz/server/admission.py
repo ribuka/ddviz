@@ -1,6 +1,6 @@
 """Lets the heavy tasks in: a machine-wide slot, then enough free memory (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
 
-A heavy task (the plot, table and tablestats pools) first takes this process's share of
+A heavy task (the plot, table, tableread and tablestats pools) first takes this process's share of
 a slot (`ddviz.workers.slots.HeavySlots`), then checks the free physical
 memory against ``server.min_free_ratio``; when less is free it refuses,
 waits, or waits and then runs, as ``server.low_memory_action`` says. While
@@ -18,7 +18,7 @@ from ddcommon.workers.system_memory import free_memory_ratio
 from ddviz.server.settings import ServerSettings
 
 # The pools whose tasks are heavy.
-HEAVY_POOLS = frozenset({"plot", "table", "tablestats"})
+HEAVY_POOLS = frozenset({"plot", "table", "tableread", "tablestats"})
 # Says what the task waits for (``"waiting_slot"`` or ``"waiting_memory"``)
 # and for how many seconds it has waited.
 Notify = Callable[[str, int], None]

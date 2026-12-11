@@ -194,7 +194,9 @@ def create_app(
     app.include_router(export_router(source, results, broker, exporting))
     app.include_router(events_router(broker))
     app.include_router(selection_router(source, results, broker))
-    app.include_router(table_router(source, results, broker, exporting))
+    app.include_router(
+        table_router(source, results, broker, exporting, lambda: settings.current.table.idle_minutes)
+    )
     if saves is not None:
         app.include_router(saves_router(saves))
     return app

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ddcommon.workers.runner import worker_command
 from ddviz.shared.manifest import read_manifest
+from ddviz.workers.worker import REUSE
 
 TIMEOUT = 60
 
@@ -60,3 +61,26 @@ def test_a_worker_whose_stdin_closes_without_a_task_exits_quietly() -> None:
     stdout, _ = worker.communicate(b"", timeout=TIMEOUT)
     assert worker.returncode == 0
     assert _types(stdout) == ["ready"]
+
+
+def _start_reused() -> subprocess.Popen:
+    """Start a worker as the pool that reuses its workers does (`REUSE`)."""
+    return subprocess.Popen(
+        [*worker_command("ddviz.workers.worker"), REUSE],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def test_a_reused_worker_runs_task_after_task_until_stdin_closes(tmp_path: Path, scatter_path: Path) -> None:
+    """Started with ``--reuse``, the worker runs a task, an error and another task in turn, and exits 0 once stdin closes."""
+    worker = _start_reused()
+    bad = (json.dumps({"kind": "schema", "paths": [str(tmp_path / "none.parquet")], "out": str(tmp_path / "bad")}) + "\n").encode()
+    tasks = _task(scatter_path, tmp_path / "first") + bad + _task(scatter_path, tmp_path / "second")
+    stdout, _ = worker.communicate(tasks, timeout=TIMEOUT)
+    assert worker.returncode == 0
+    assert _types(stdout) == ["ready", "done", "error", "done"]
+    for out in ("first", "second"):
+        names = [c["name"] for c in read_manifest(tmp_path / out)["columns"]]
+        assert names == ["x", "y", "label", "color", "facet"]

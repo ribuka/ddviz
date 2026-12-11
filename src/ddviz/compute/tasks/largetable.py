@@ -1,4 +1,4 @@
-"""Task that answers one request of the large table of the selected rows or of every row with `awesome_datatable_large`'s reader.
+"""Task that answers one request of the large table of the selected rows or of every row with `awesome_datatable_large`'s reader, kept in the process for the next read of the same table.
 
 The reader reads a lazy frame over every row of the input
 (`ddviz.compute.tableframe`), so its row numbers are the input's. The
@@ -9,6 +9,16 @@ rows through it. The table of every row without a condition has no hidden
 column: its reads are the reader's own. The frame holds the columns the
 request reads only; the task moves the request's range of columns of the
 table to those of the frame, and the response's back.
+
+The worker of the ``tableread`` pool answers read after read
+(`ddviz.server.broker`), so the process keeps the reader of the last read
+with its key (`ReaderKey`): what the table shows, the data of its frames
+(the files, the version of the columns, the rows' condition), the hidden
+column and the frame's columns. A read of the same key reads with it, and
+needs neither the frame built again nor its schema and rows read again;
+another key makes a new reader, which replaces it. Scrolling down reads the same
+columns, so it reuses the reader; scrolling across a table wider than the
+columns read at once makes a new one, as before the reader was kept.
 """
 
 from __future__ import annotations
@@ -24,6 +34,7 @@ from awesome_datatable_large import (
     View,
     ViewFilters,
 )
+from awesome_datatable_large.reader import LargeTableReader
 
 from ddcommon.compute.largetable import reader_without_copy
 from ddviz.compute.progress import Emit
@@ -37,6 +48,15 @@ from ddviz.compute.tableframe import (
 )
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import LargeTableTask
+
+#: What tells the readers of reads apart: what the table shows
+#: (`LargeTableTask.table`), the cache folder, the key of the data of its
+#: frames (`ddviz.compute.tableframe.cache_key`), the hidden column and the
+#: frame's columns.
+ReaderKey = tuple[str, str, str, str, tuple[str, ...]]
+
+# The reader of the last read made in this process, with its key.
+_kept: tuple[ReaderKey, LargeTableReader] | None = None
 
 
 def _view_columns(view: View) -> list[str]:
@@ -80,14 +100,43 @@ def _shown(task: LargeTableTask, data: pl.LazyFrame | None) -> pl.LazyFrame:
     return data.with_columns(stand_in(task.selected))
 
 
+def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTableReader:
+    """Return the reader of a read of `columns`: the kept one when its key is the read's, else a new one, kept from then on.
+
+    Parameters
+    ----------
+    task : LargeTableTask
+        The read.
+    key : str
+        The key of the data of its frames (`ddviz.compute.tableframe.cache_key`).
+    columns : list of str
+        The frame's columns: the request's, then those its view sorts or
+        filters by, without the hidden column.
+
+    Returns
+    -------
+    awesome_datatable_large.reader.LargeTableReader
+        The reader of the frame of `columns` with the hidden column's
+        stand-in (`stand_in`).
+    """
+    global _kept
+    found: ReaderKey = (task.table, task.cache_dir, key, task.selected, tuple(columns))
+    if _kept is not None and _kept[0] == found:
+        return _kept[1]
+    reader = reader_without_copy(_shown(task, table_frame(task, columns)), cache_dir=task.cache_dir, cache_key=key)
+    # One table at a time is read: the reader before is closed and dropped.
+    if _kept is not None:
+        _kept[1].close()
+    _kept = (found, reader)
+    return reader
+
+
 def _read(task: LargeTableTask, key: str) -> dict:
     """Return the cells of the request, through the cache of the view's row numbers (made first when missing)."""
     request = ReadRequest.from_json(task.request)
     view = request.view
     used = [c for c in _view_columns(view) if c != task.selected]
-    data = table_frame(task, list(dict.fromkeys([*task.columns, *used])))
-    frame = _shown(task, data)
-    reader = reader_without_copy(frame, cache_dir=task.cache_dir, cache_key=key)
+    reader = read_reader(task, key, list(dict.fromkeys([*task.columns, *used])))
     try:
         reader.table_state(view)
     except ValueError as error:

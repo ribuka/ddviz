@@ -128,6 +128,7 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
             {"seq": 3, "rows": [0, 100], "columns": [10, 12], "view": {"filters": {"equals": {"__selected__": ["true"]}}}},
             "cache/table",
             2,
+            "all:3",
         ),
         SummaryTask(["a/x.parquet", "b/x.parquet"], "x"),
         LevelIndexTask(["a/g.parquet", "b/g.parquet"], "g", "level-index/1.parquet"),

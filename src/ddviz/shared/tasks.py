@@ -498,6 +498,11 @@ class LargeTableTask:
     version : int
         Version of the definitions of the columns (flag columns and joins),
         part of the caches' key.
+    table : str
+        What the table shows: ``"selection"``, or ``"all:<n>"`` for the
+        table of every row of registration ``n``. A reader kept for a read
+        answers only the reads of the same table
+        (`ddviz.compute.tasks.largetable.read_reader`).
     """
 
     KIND: ClassVar[str] = "large_table"
@@ -512,6 +517,7 @@ class LargeTableTask:
     request: dict
     cache_dir: str
     version: int
+    table: str
 
 
 @dataclass(frozen=True)

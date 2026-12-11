@@ -1,4 +1,4 @@
-"""Routes of the table of the selected rows and of every row: `awesome_datatable_large`'s requests, answered by a worker each.
+"""Routes of the table of the selected rows and of every row: `awesome_datatable_large`'s requests, answered by a task each.
 
 The page's large table (`static/js/table.js`, `mountLargeTable`) reads the
 table's columns, ranges of cells, and a column's summary, and cancels a
@@ -7,13 +7,19 @@ its reads, summaries and cancels (``?table=<id>``), since every table
 numbers its requests from 1 (`ddviz.server.tablerequests`). Each request
 runs one task
 (`ddviz.shared.tasks.LargeTableTask`): the columns and the reads in the
-``table`` pool, the summaries in the ``tablestats`` pool, since the page
-asks for both at once and a task kills the one running in its pool. The
-rows shown are a hidden column of the worker's input: a read gets the
-filter ``equals`` of that column to ``["true"]`` here, so that the page
-never sees it. While the plot's data is exported in the ``table`` pool, the
-requests wait for it to end, and an export waits for the requests' work in
-that pool that began before it (`Exporting.table_work`).
+``tableread`` pool, whose worker stays to answer the next read with its
+reader (`ddviz.server.broker`), the summaries in the ``tablestats`` pool,
+since the page asks for both at once and a task kills the one running in
+its pool. The worker that stays stops once the page hides the table
+(``POST /api/table/hide``) or no request comes for a while
+(`ddviz.server.tableidle`). The rows shown are a hidden column of the
+worker's input: a read gets the filter ``equals`` of that column to
+``["true"]`` here, so that the page never sees it. The flag columns and the
+joined columns a request reads are converted in the ``table`` pool, where
+the plot's data is exported: while an export runs, the requests wait for
+it to end, and an export waits for the conversions and the tasks of the
+requests that began before it (`Exporting.table_work`), whose parts in the
+column cache its own conversion could evict.
 
 The table shows the selected rows, its columns the plot's first; or, with
 ``?mode=all&generation=<n>`` in the URLs, every row that passes the local
@@ -45,6 +51,7 @@ from ddviz.server.exporting import Exporting
 from ddviz.server.models import TableAllRequest
 from ddviz.server.results import Results
 from ddviz.server.source import Source
+from ddviz.server.tableidle import TableIdle
 from ddviz.server.tablerequests import Key, TableRequests
 from ddviz.shared.scatter import PSEUDO_COLUMNS, Filter, ScatterSpec
 from ddviz.shared.tasks import LargeTableTask, every_row_spec
@@ -104,6 +111,11 @@ class Shown:
     def every_row(self) -> bool:
         """Whether this is the table of every row."""
         return isinstance(self.shown, AllRows)
+
+    def name(self) -> str:
+        """Return what the table shows as its task tells it (`LargeTableTask.table`): ``"selection"``, or ``"all:<n>"``."""
+        shown = self.shown
+        return f"all:{shown.generation}" if isinstance(shown, AllRows) else "selection"
 
 
 def table_order(first: list[str], schema: list[dict]) -> list[str]:
@@ -197,14 +209,24 @@ class TableAnswers:
     exporting : Exporting
         The export of the plot's data running in the table's pool: the
         requests wait for it to end.
+    idle_minutes : callable
+        Returns ``table.idle_minutes`` in effect (`ddviz.server.tableidle`).
     """
 
-    def __init__(self, source: Source, results: Results, broker: TaskBroker, exporting: Exporting) -> None:
+    def __init__(
+        self,
+        source: Source,
+        results: Results,
+        broker: TaskBroker,
+        exporting: Exporting,
+        idle_minutes: Callable[[], int],
+    ) -> None:
         self.source = source
         self.results = results
         self.broker = broker
         self.exporting = exporting
         self.requests = TableRequests()
+        self.idle = TableIdle(lambda: broker.release("tableread"), idle_minutes)
         # The table of every row registered last, and the number of the next.
         self.all: AllRows | None = None
         self._generation = 0
@@ -316,19 +338,20 @@ class TableAnswers:
             request=request,
             cache_dir=str(directory),
             version=source.columns_version,
+            table=table.name(),
         )
 
     async def _ended(self, make: Callable[[], Awaitable[LargeTableTask]], pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
         """Make and run a task once no export runs; None when the request is cancelled.
 
         The task is made after the export's end, since making it converts
-        columns in the export's pool. Its work in the table's pool (the
-        conversion, and the task when `pool` is that pool) is counted
-        from a check that no export runs, with no wait between
+        columns in the export's pool. The conversion and the task are
+        counted from a check that no export runs, with no wait between
         (`Exporting.table_work`): an export that starts meanwhile waits
-        for it, so neither kills the other. A cancel that comes before
-        the pool has the task kills nothing: its end is dropped all the
-        same.
+        for them, so that it kills no conversion, and its own conversion
+        does not evict from the column cache the parts the task reads. A
+        cancel that comes before the pool has the task kills nothing: its
+        end is dropped all the same.
         """
         while self.exporting.active:
             if not await self.ended_export(mark):
@@ -337,9 +360,7 @@ class TableAnswers:
             return None
         with self.exporting.table_work():
             made = await make()
-            if pool == "table":
-                return await self._submitted(made, pool, key, mark)
-        return await self._submitted(made, pool, key, mark)
+            return await self._submitted(made, pool, key, mark)
 
     async def _submitted(self, made: LargeTableTask, pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
         """Run a task in its pool, cancelled by `key`; None when the request is cancelled."""
@@ -392,7 +413,14 @@ class TableAnswers:
         """Return the table's rows and columns (``TableInfo``): the rows shown, every column in the table's order.
 
         The answer is kept for the same table and version of the columns.
+        The whole request, its count of rows too, is one request of the
+        table for its worker's stop (`TableIdle.using`).
         """
+        with self.idle.using():
+            return await self._info(request)
+
+    async def _info(self, request: Request) -> dict:
+        """Return the answer of `info`."""
         table = await self.shown(request)
         schema = await self.source.schema()
         version = self.source.columns_version
@@ -405,7 +433,7 @@ class TableAnswers:
             made = await self.task("info", table, {}, order, [], len(order))
             return replace(made, dtypes={c: dtypes[c] for c in order})
 
-        answer = await self.run(make, "table", None, table)
+        answer = await self.run(make, "tableread", None, table)
         if not isinstance(answer, dict) or answer.get("cancelled"):
             raise HTTPException(409, "cancelled")
         rows = table.rows if table.rows is not None else await self.counted(table, len(order))
@@ -417,13 +445,18 @@ class TableAnswers:
         """Return the rows of a table whose rows are not known: a read of no cell through the hidden column makes the cache of their row numbers, and counts them."""
         view = with_selected(View(), await self.hidden(table))
         sent = {"seq": 0, "rows": [0, 0], "columns": [0, 0], "view": view.to_json()}
-        answer = await self.run(lambda: self.task("read", table, sent, [], [], total), "table", None, table)
+        answer = await self.run(lambda: self.task("read", table, sent, [], [], total), "tableread", None, table)
         if not isinstance(answer, dict) or answer.get("cancelled"):
             raise HTTPException(409, "cancelled")
         return answer["total_rows"]
 
     async def read(self, request: Request) -> dict | JSONResponse:
         """Return a range of cells of the rows shown (``ReadResponse``), or ``{"seq", "cancelled": true}``."""
+        with self.idle.using():
+            return await self._read(request)
+
+    async def _read(self, request: Request) -> dict | JSONResponse:
+        """Return the answer of `read`."""
         table = await self.shown(request)
         order = await self.order(table)
         try:
@@ -441,10 +474,15 @@ class TableAnswers:
         }
         read = list(dict.fromkeys([*shown, *view_columns(asked.view)]))
         key = (_table_id(request), asked.seq)
-        return await self.run(lambda: self.task("read", table, sent, shown, read, len(order)), "table", key, table)
+        return await self.run(lambda: self.task("read", table, sent, shown, read, len(order)), "tableread", key, table)
 
     async def stats(self, request: Request) -> dict | JSONResponse:
         """Return the summary of a column over the rows shown (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
+        with self.idle.using():
+            return await self._stats(request)
+
+    async def _stats(self, request: Request) -> dict | JSONResponse:
+        """Return the answer of `stats`."""
         table = await self.shown(request)
         order = await self.order(table)
         try:
@@ -479,8 +517,19 @@ class TableAnswers:
             return _bad_request(error)
         return {"cancelled": await self.requests.cancel((_table_id(request), asked.seq), self.broker)}
 
+    async def hide(self) -> dict:
+        """Stop the table's resident worker, now or once the requests running end, since the page hid the table (`TableIdle.hidden`): ``{}``."""
+        await self.idle.hidden()
+        return {}
 
-def table_router(source: Source, results: Results, broker: TaskBroker, exporting: Exporting) -> APIRouter:
+
+def table_router(
+    source: Source,
+    results: Results,
+    broker: TaskBroker,
+    exporting: Exporting,
+    idle_minutes: Callable[[], int],
+) -> APIRouter:
     """Return the routes of the table of the selected rows and of every row.
 
     Parameters
@@ -494,6 +543,8 @@ def table_router(source: Source, results: Results, broker: TaskBroker, exporting
     exporting : Exporting
         The export of the plot's data running in the table's pool: the
         requests wait for it to end.
+    idle_minutes : callable
+        Returns ``table.idle_minutes`` in effect.
 
     Returns
     -------
@@ -501,12 +552,13 @@ def table_router(source: Source, results: Results, broker: TaskBroker, exporting
         The routes.
     """
     router = APIRouter()
-    answers = TableAnswers(source, results, broker, exporting)
+    answers = TableAnswers(source, results, broker, exporting, idle_minutes)
     router.add_api_route("/api/table/info", answers.info, methods=["GET"], response_model=None)
     router.add_api_route("/api/table/read", answers.read, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/stats", answers.stats, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/cancel", answers.cancel, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/all", answers.register, methods=["POST"], response_model=None)
+    router.add_api_route("/api/table/hide", answers.hide, methods=["POST"], response_model=None)
 
     @router.get("/api/table/position")
     async def position(request: Request, column: str) -> dict:

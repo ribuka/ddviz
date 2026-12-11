@@ -127,6 +127,7 @@ class WorkerPool:
     answered the last one while that worker is alive, and keeps the
     standby for when it is not (it was killed by a newer task or a cancel,
     or it exited). Its workers must keep reading tasks after answering one.
+    `release` kills the kept worker.
 
     Parameters
     ----------
@@ -202,6 +203,18 @@ class WorkerPool:
         with self._lock:
             if self._running is not None and self._running.live():
                 self._cancel(self._running)
+
+    def release(self) -> None:
+        """Kill the worker kept to answer the next task, if any, so that its memory goes back to the OS.
+
+        A running task is left to run; the standby stays. The next task goes
+        to the standby, as after a kept worker that exited.
+        """
+        with self._lock:
+            running = self._running
+            if running is not None and running.finished and running.process.poll() is None:
+                running.process.kill()
+                running.process.wait()
 
     def submit(self, task: dict) -> int:
         """Run a task, killing the running one.

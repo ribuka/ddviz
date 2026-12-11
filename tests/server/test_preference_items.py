@@ -86,7 +86,7 @@ def test_the_settings_the_items_and_the_shipped_file_agree() -> None:
         "workers.max_memory_ratio",
     ]
     assert all(excluded.values())
-    assert len(items) == len(set(items)) == 9
+    assert len(items) == len(set(items)) == 10
 
 
 def test_a_new_setting_left_out_of_the_dialog_fails() -> None:
@@ -140,8 +140,8 @@ def test_an_excluded_setting_passes_and_an_excluded_item_fails() -> None:
 
 
 def test_every_item_has_a_group_a_label_and_a_timing() -> None:
-    """Each item is in one of the four groups, in the order of the groups, with a label and when it takes effect."""
-    assert GROUPS == ("グラフ表示", "列リスト", "キャッシュ", "ホバー")
+    """Each item is in one of the five groups, in the order of the groups, with a label and when it takes effect."""
+    assert GROUPS == ("グラフ表示", "列リスト", "表", "キャッシュ", "ホバー")
     order = [GROUPS.index(i.group) for i in ITEMS]
     assert order == sorted(order)
     for item in ITEMS:
@@ -171,6 +171,7 @@ def test_the_state_has_the_items_and_the_values(store: SettingsStore) -> None:
         "plot.image_copy.dpi": 300,
         "columns.max_listed": 1000,
         "columns.max_history": 20,
+        "table.idle_minutes": 5,
         "cache.max_gb": 10,
         "cache.max_unused_days": 30,
         "hover.max_temp_gb": 2,

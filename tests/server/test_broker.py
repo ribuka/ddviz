@@ -13,6 +13,7 @@ from ddviz.server.admission import Admission, refusal_message
 from ddviz.server.broker import TaskBroker
 from ddviz.server.settings import ServerSettings
 from ddviz.shared.tasks import SchemaTask
+from ddviz.workers.worker import REUSE
 
 TASK = SchemaTask(["data.parquet"])
 
@@ -25,12 +26,22 @@ class _FakePool:
     """
 
     def __init__(
-        self, root: Path, on_event: Callable[[int, dict], None], *_: object
+        self,
+        root: Path,
+        on_event: Callable[[int, dict], None],
+        _job: object = None,
+        _log: object = None,
+        command: list[str] | None = None,
+        *,
+        reuse: bool = False,
     ) -> None:
         self.root = root
         self.on_event = on_event
+        self.command = command
+        self.reuse = reuse
         self.next_id = 0
         self.cancelled = 0
+        self.released = 0
         self.closed = False
         self.script: list[tuple[dict, bool]] = []
         self.submitted: list[dict] = []
@@ -55,6 +66,9 @@ class _FakePool:
     def cancel(self) -> None:
         self.cancelled += 1
 
+    def release(self) -> None:
+        self.released += 1
+
     def close(self) -> None:
         self.closed = True
 
@@ -65,13 +79,42 @@ def _started(
     """Return a broker started on fake pools (letting heavy tasks in with `admission`), and the pools by name."""
     pools: dict[str, _FakePool] = {}
 
-    def make(root: Path, on_event: Callable, *rest: object) -> _FakePool:
-        pools[root.name] = _FakePool(root, on_event, *rest)
+    def make(root: Path, on_event: Callable, *rest: object, reuse: bool = False) -> _FakePool:
+        pools[root.name] = _FakePool(root, on_event, *rest, reuse=reuse)
         return pools[root.name]
 
     broker = TaskBroker(tmp_path)
     broker.start(None, None, make, admission)
     return broker, pools
+
+
+def test_only_the_table_reads_pool_reuses_its_worker(tmp_path: Path) -> None:
+    """The ``tableread`` pool reuses its worker, started with ``--reuse``; every other pool starts a new worker for each task, without it."""
+
+    async def main() -> None:
+        broker, pools = _started(tmp_path)
+        try:
+            assert {name for name, pool in pools.items() if pool.reuse} == {"tableread"}
+            assert pools["tableread"].command[-1] == REUSE
+            assert all(REUSE not in pool.command for name, pool in pools.items() if name != "tableread")
+        finally:
+            broker.close()
+
+    asyncio.run(main())
+
+
+def test_release_stops_the_kept_worker_of_its_pool_only(tmp_path: Path) -> None:
+    """``release`` asks the pool named to stop the worker it keeps, and no other pool."""
+
+    async def main() -> None:
+        broker, pools = _started(tmp_path)
+        try:
+            await broker.release("tableread")
+            assert {name: pool.released for name, pool in pools.items() if pool.released} == {"tableread": 1}
+        finally:
+            broker.close()
+
+    asyncio.run(main())
 
 
 def test_run_waits_for_the_end(tmp_path: Path) -> None:

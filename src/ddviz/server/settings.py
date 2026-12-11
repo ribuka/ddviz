@@ -57,6 +57,19 @@ def positive_int(key: str, value: object) -> int:
     return value
 
 
+def non_negative_int(key: str, value: object) -> int:
+    """Return `value` when it is an integer of 0 or more.
+
+    Raises
+    ------
+    ValueError
+        Otherwise, naming `key`.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{key} needs an integer of 0 or more: {value!r}")
+    return value
+
+
 def positive_number(key: str, value: object) -> float:
     """Return `value` when it is a finite number above 0.
 
@@ -252,6 +265,21 @@ class HoverSettings:
 
 
 @dataclass(frozen=True)
+class TableSettings:
+    """When the table's resident worker stops (`ddviz.server.tableidle`).
+
+    Parameters
+    ----------
+    idle_minutes : int
+        Minutes, 0 or more, without a request of the table after which its
+        worker stops while the table is shown; 0 stops it only when the
+        table is hidden.
+    """
+
+    idle_minutes: int = _setting(5, non_negative_int)
+
+
+@dataclass(frozen=True)
 class WorkersSettings:
     """Limit of the worker processes.
 
@@ -322,6 +350,8 @@ class Settings:
         Limits of the hover files.
     columns : ColumnsSettings
         Limits of the column list.
+    table : TableSettings
+        When the table's resident worker stops.
     workers : WorkersSettings
         Limit of the worker processes.
     server : ServerSettings
@@ -332,6 +362,7 @@ class Settings:
     plot: PlotSettings = PlotSettings()
     hover: HoverSettings = HoverSettings()
     columns: ColumnsSettings = ColumnsSettings()
+    table: TableSettings = TableSettings()
     workers: WorkersSettings = WorkersSettings()
     server: ServerSettings = ServerSettings()
 

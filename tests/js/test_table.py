@@ -88,7 +88,7 @@ def _named(calls: list[list]) -> list[list]:
 
 @pytest.fixture
 def table_page(clock_page: Page) -> Page:
-    """Return a page of its own with the table of `SETUP`; `GET /api/table/position` answers `POSITIONS`, and 404 for any other name."""
+    """Return a page of its own with the table of `SETUP`; `GET /api/table/position` answers `POSITIONS`, and 404 for any other name; ``/api/table/hide`` answers ``{}``."""
 
     def position(route: Route) -> None:
         column = parse_qs(urlparse(route.request.url).query)["column"][0]
@@ -99,6 +99,7 @@ def table_page(clock_page: Page) -> Page:
         route.fulfill(body=json.dumps(body), content_type="application/json")
 
     clock_page.route("**/api/table/position?*", position)
+    clock_page.route("**/api/table/hide", lambda route: route.fulfill(body="{}", content_type="application/json"))
     clock_page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
     return clock_page
 
@@ -508,3 +509,23 @@ def test_the_table_of_load_hidden_leaves_the_next_at_its_height(all_page: Page) 
         }"""
     )
     assert states == ["open", "open", "maximized"]
+
+
+def test_the_server_is_told_once_the_drawer_is_hidden(all_page: Page) -> None:
+    """Hiding the shown drawer, of the selected rows or of every row, posts ``/api/table/hide`` once (Issue #630); folding it, hiding it again, or showing another table does not."""
+    all_page.evaluate(
+        """() => {
+          const fetchPage = window.fetch;
+          window.hides = [];
+          window.fetch = (url, options) => {
+            if (String(url).includes("/api/table/hide")) window.hides.push(options.method);
+            return fetchPage(url, options);
+          };
+        }"""
+    )
+    all_page.evaluate("async () => { table.show(5); table.show(7); table.step(-1); table.step(1); await table.showAll([]); }")
+    assert all_page.evaluate("() => window.hides") == []
+    all_page.evaluate("() => { table.show(5); table.show(null); table.show(null); }")
+    assert all_page.evaluate("() => window.hides") == ["POST"]
+    all_page.evaluate("async () => { await table.showAll([]); table.toggle(false, []); }")
+    assert all_page.evaluate("() => [window.hides, table.root.hidden]") == [["POST", "POST"], True]

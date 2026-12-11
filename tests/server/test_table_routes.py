@@ -108,7 +108,7 @@ def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
 def test_a_cancel_kills_the_read_and_answers_it_cancelled(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A cancel of a read's ``seq`` by its table kills the table pool's task, and the read answers ``{"seq", "cancelled": true}``; another seq, or the same seq of another table (one destroyed before), cancels nothing."""
+    """A cancel of a read's ``seq`` by its table kills the tableread pool's task, and the read answers ``{"seq", "cancelled": true}``; another seq, or the same seq of another table (one destroyed before), cancels nothing."""
     _select(client)
     reached, release = threading.Event(), threading.Event()
     run = TaskBroker.run
@@ -137,7 +137,7 @@ def test_a_cancel_kills_the_read_and_answers_it_cancelled(
         assert _cancel(client, "p-1", 7) == {"cancelled": False}
         assert cancels == []
         assert _cancel(client, "p-2", 7) == {"cancelled": True}
-        assert cancels == ["table"]
+        assert cancels == ["tableread"]
     finally:
         release.set()
         thread.join(30)
@@ -223,9 +223,10 @@ def test_a_read_whose_selection_ends_meanwhile_answers_cancelled(
 def _hold_read(monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[threading.Event, threading.Event, list[str]]:
     """Hold the first read of the flag ``x2`` until released, while it converts the flag (`at` ``"convert"``) or just before its task goes to the pool (``"submit"``).
 
-    Returns (reached, release, order): `order` gets ``"<read|export> given"``
-    and ``"<read|export> ended <type>"`` as the tasks of reads and exports go
-    to their pools and end.
+    Returns (reached, release, order): `order` gets ``"read converted"`` as
+    the read's flag is converted, and ``"<read|export> given"`` and
+    ``"<read|export> ended <type>"`` as the tasks of reads and exports go to
+    their pools and end.
     """
     reached, release = threading.Event(), threading.Event()
     order: list[str] = []
@@ -241,6 +242,8 @@ def _hold_read(monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[threading.Even
         if at == "convert" and "x2" in columns:
             await hold()
         await convert(self, columns, pool)
+        if "x2" in columns and pool == "table":
+            order.append("read converted")
 
     run = TaskBroker.run
 
@@ -260,11 +263,8 @@ def _hold_read(monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[threading.Even
     return reached, release, order
 
 
-@pytest.mark.parametrize("at", ["convert", "submit"])
-def test_an_export_that_starts_while_a_read_works_waits_for_it(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str
-) -> None:
-    """An export that starts while a read converts its flag, or once the read has seen no export and is about to give its task to the table's pool, waits for the read to end before it converts or gives its own task: neither kills the other."""
+def _read_during_export(client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str) -> tuple[list[str], Response, Response]:
+    """Start an export of the plot's data while the first read of the flag ``x2`` is held (`_hold_read` at `at`), let the read go once the export checks for the table's conversions, and return the order of `_hold_read`, the read's answer and the export's."""
     made = client.post("/api/flags/expression", json={"expr": 'pl.col("x") * 2', "name": "x2"})
     assert made.status_code == 200, made.text
     plot = client.post("/api/plot", json=PLOT).json()
@@ -296,10 +296,23 @@ def test_an_export_that_starts_while_a_read_works_waits_for_it(
         reading.join(30)
         if export.ident is not None:
             export.join(30)
-    assert tables[0].status_code == 200, tables[0].text
-    assert tables[0].json()["columns"][-1]["name"] == "x2"
-    assert exported[0].status_code == 200, exported[0].text
-    assert order == ["read given", "read ended done", "export given", "export ended done"]
+    return order, tables[0], exported[0]
+
+
+@pytest.mark.parametrize("at", ["convert", "submit"])
+def test_an_export_that_starts_while_a_read_works_waits_for_it(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    at: str,
+) -> None:
+    """An export that starts while a read converts its flag, or once the read has seen no export and is about to give its task to the tableread pool, waits for the read to end before it converts or gives its own task: it kills no conversion, and, with no room in the column cache, its conversion does not evict the flag's parts the read reads."""
+    with serve([scatter_path], settings=Settings(cache=CacheSettings(max_gb=0))) as client:
+        order, table, exported = _read_during_export(client, monkeypatch, at)
+    assert table.status_code == 200, table.text
+    assert table.json()["columns"][-1]["name"] == "x2"
+    assert exported.status_code == 200, exported.text
+    assert [o for o in order if o != "read converted"] == ["read given", "read ended done", "export given", "export ended done"]
 
 
 def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
