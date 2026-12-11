@@ -2373,10 +2373,12 @@ async function joinInitialDraw(join) {
 // the status bar, and the next is made: the settings that refer to a flag
 // refused are taken out as any column the data lacks. The transformations
 // are made only while the server has none: a page loaded again finds them
-// made (docs/spec.md, "列の置き換え").
+// made (docs/spec.md, "列の置き換え"). The transformations made are read
+// again (`readSource`), for a favorite saved next to keep them.
 async function flagInitialDraw(flags) {
   const transforms = ((await readSource())?.transforms ?? []).length === 0;
   for (const refused of await createFlags(flags, transforms)) statusLine.error(refusedFlagText(refused));
+  await readSource();
   await columnList.refresh();
 }
 
@@ -2497,7 +2499,11 @@ async function columnChanged(name, message) {
     if (applying !== null) applying.empty = true;
     return;
   }
-  filterPane.reloadSummary(name);
+  // The card's range follows the new values (`loadSummary`), and the plot
+  // the card: a range of the values before is not sent again. The graph is
+  // plotted again, its axes from the new values.
+  await filterPane.reloadSummary(name);
+  filterPane.commit();
   if (referenced) replot();
 }
 

@@ -117,6 +117,27 @@ def test_the_values_transformed_draw_filter_show_and_save(app_page: Page) -> Non
     assert errors == []
 
 
+def test_a_range_of_the_values_before_is_dropped(app_page: Page) -> None:
+    """A column filtered to a range, transformed, gets its card's whole range of the new values, and the plot sends no range of the values before."""
+    page = app_page
+    expect(listed(page, "n")).to_be_visible()
+    place(page, "n", "x")
+    place(page, "y", "y")
+    drop_on_filters(page, listed(page, "n"), 1)
+    set_range(page, "n", "1", "5")
+    sent: list[dict] = []
+    page.on("request", lambda r: sent.append(r.post_data_json) if r.url.endswith("/api/plot") else None)
+    with page.expect_response("**/api/plot"):
+        transform(page, "n", EXPR)
+    wait_idle(page)
+    inputs = card(page, "n").locator(".filter-range input")
+    expect(inputs.first).to_have_value("1000")
+    assert [float(v.input_value().replace(",", "")) for v in inputs.all()] == [1000, 20_000]
+    assert sent
+    assert all("range" not in f for f in sent[-1]["filters"] if f["column"] == "n"), sent[-1]["filters"]
+    assert page.evaluate(X_TOP) > 15_000
+
+
 def test_restore_is_refused_while_a_flag_reads_the_column(app_page: Page) -> None:
     """While a flag by expression reads a column transformed, `Restore column` is refused with the reason in the status bar."""
     page = app_page
@@ -133,7 +154,7 @@ def test_restore_is_refused_while_a_flag_reads_the_column(app_page: Page) -> Non
 def test_the_file_of_the_drawing_settings_transforms_again(
     page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
 ) -> None:
-    """The file keeps the transformation; opened, the column is transformed again and the graph draws its values."""
+    """The file keeps the transformation; opened, the column is transformed again and the graph draws its values; a favorite saved then makes it again after `Restore column`."""
     expect(listed(app_page, "n")).to_be_visible()
     transform(app_page, "n", EXPR)
     place(app_page, "n", "x")
@@ -147,6 +168,17 @@ def test_the_file_of_the_drawing_settings_transforms_again(
         assert chip_names(page, "x") == ["n"]
         assert page.evaluate(X_TOP) > 15_000
         expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"置き換え：{EXPR}")
+        # A favorite saved now keeps the transformation the file made.
+        save(page)
+        close_menu(page)
+        restore(page, "n")
+        assert page.evaluate(X_TOP) < 100
+        open_favorites(page)
+        with page.expect_response("**/api/plot"):
+            rows(page).first.click()
+        wait_idle(page)
+        expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"置き換え：{EXPR}")
+        assert page.evaluate(X_TOP) > 15_000
 
 
 @pytest.mark.parametrize("desktop", [True])
