@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
 import pytest
@@ -13,8 +16,13 @@ from fastapi.testclient import TestClient
 
 from ddcommon.workers import runner
 from ddviz.server import tableidle
+from ddviz.server.broker import TaskBroker, TaskEnd
 from ddviz.server.settings import Settings, TableSettings
+from ddviz.shared.tasks import LargeTableTask
 from ddviz.workers.worker import REUSE
+
+if TYPE_CHECKING:
+    from httpx2 import Response
 
 ENCODING = {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"}
 PLOT = {"encoding": ENCODING, "width": 400, "height": 300, "show_null_rows": {"color": False, "symbol": False}}
@@ -168,3 +176,35 @@ def test_minutes_without_a_request_stop_the_worker_and_the_next_read_starts_one(
         assert kept.wait(TIMEOUT) is not None
         assert _read_all(served, params, seq=2) == _passing(scatter_frame, 0)
         assert len(_reused(started)) == 3
+
+
+def test_hiding_the_table_during_its_columns_and_count_stops_the_worker_after_the_request(
+    client: TestClient, started: list[subprocess.Popen], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hidden while the columns of a filtered table of every row are read, the worker stops once the whole request ends, its count of rows (a second task of the request) too: the second task does not show the table again."""
+    params = _register(client, _x_from(0))
+    reached, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def held(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if isinstance(task, LargeTableTask) and task.op == "info":
+            reached.set()
+            await asyncio.to_thread(release.wait, TIMEOUT)
+        return await run(self, task, pool)
+
+    monkeypatch.setattr(TaskBroker, "run", held)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(client.get("/api/table/info", params=params)))
+    thread.start()
+    try:
+        assert reached.wait(TIMEOUT)
+        assert client.post("/api/table/hide").json() == {}
+    finally:
+        release.set()
+        thread.join(TIMEOUT)
+    assert answer[0].status_code == 200, answer[0].text
+    # Every worker of the pool but the standby (started last) ends: none
+    # that answered the columns or the count stays.
+    reused = _reused(started)
+    assert [p.wait(TIMEOUT) is not None for p in reused[:-1]] == [True] * (len(reused) - 1)
+    assert reused[-1].poll() is None

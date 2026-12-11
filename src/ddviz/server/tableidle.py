@@ -6,15 +6,18 @@ it stays, and no process may hold memory while the data is not being used
 (`docs/spec.md`, "プロセス構成"): it stops (`TaskBroker.release`) when the
 page hides the table (`hidden`), or once no request of the table came for
 ``table.idle_minutes`` minutes since the last one ended (0: only when the
-table is hidden). A stop asked for while a request runs waits for the end
-of the requests: the worker is killed only once it answered, never in a
-read. The next read starts a worker again.
+table is hidden). A request counts whole, with every task it runs (the
+table's columns and the count of its rows are one request). A stop asked
+for while a request runs waits for the end of the requests: the worker is
+killed only once it answered, never in a read. The next read starts a
+worker again.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import contextlib
+from collections.abc import Awaitable, Callable, Generator
 from typing import Protocol
 
 #: Seconds of a minute of ``table.idle_minutes``.
@@ -63,6 +66,15 @@ class TableIdle:
         self._timer: Handle | None = None
         # The stops started, kept until they end.
         self._stopping: set[asyncio.Task] = set()
+
+    @contextlib.contextmanager
+    def using(self) -> Generator[None]:
+        """Count a request of the table while it runs, with every task it runs (`begin`, `end`)."""
+        self.begin()
+        try:
+            yield
+        finally:
+            self.end()
 
     def begin(self) -> None:
         """Note a request of the table that starts: the table is in use, so no stop waits."""

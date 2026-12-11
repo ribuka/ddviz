@@ -17,8 +17,9 @@ worker's input: a read gets the filter ``equals`` of that column to
 ``["true"]`` here, so that the page never sees it. The flag columns and the
 joined columns a request reads are converted in the ``table`` pool, where
 the plot's data is exported: while an export runs, the requests wait for
-it to end, and an export waits for the conversions of the requests that
-began before it (`Exporting.table_work`).
+it to end, and an export waits for the conversions and the tasks of the
+requests that began before it (`Exporting.table_work`), whose parts in the
+column cache its own conversion could evict.
 
 The table shows the selected rows, its columns the plot's first; or, with
 ``?mode=all&generation=<n>`` in the URLs, every row that passes the local
@@ -344,12 +345,13 @@ class TableAnswers:
         """Make and run a task once no export runs; None when the request is cancelled.
 
         The task is made after the export's end, since making it converts
-        columns in the export's pool. The conversion is counted from a
-        check that no export runs, with no wait between
+        columns in the export's pool. The conversion and the task are
+        counted from a check that no export runs, with no wait between
         (`Exporting.table_work`): an export that starts meanwhile waits
-        for it, so neither kills the other. A cancel that comes before
-        the pool has the task kills nothing: its end is dropped all the
-        same.
+        for them, so that it kills no conversion, and its own conversion
+        does not evict from the column cache the parts the task reads. A
+        cancel that comes before the pool has the task kills nothing: its
+        end is dropped all the same.
         """
         while self.exporting.active:
             if not await self.ended_export(mark):
@@ -358,7 +360,7 @@ class TableAnswers:
             return None
         with self.exporting.table_work():
             made = await make()
-        return await self._submitted(made, pool, key, mark)
+            return await self._submitted(made, pool, key, mark)
 
     async def _submitted(self, made: LargeTableTask, pool: Pool, key: Key | None, mark: asyncio.Event) -> TaskEnd | None:
         """Run a task in its pool, cancelled by `key`; None when the request is cancelled."""
@@ -388,11 +390,9 @@ class TableAnswers:
         """
         seq = None if key is None else key[1]
         mark = asyncio.Event() if key is None else self.requests.begin(key)
-        self.idle.begin()
         try:
             end = await self._ended(make, pool, key, mark)
         finally:
-            self.idle.end()
             if key is not None:
                 self.requests.end(key, mark)
         if end is None or end.type == "cancelled":
@@ -413,7 +413,14 @@ class TableAnswers:
         """Return the table's rows and columns (``TableInfo``): the rows shown, every column in the table's order.
 
         The answer is kept for the same table and version of the columns.
+        The whole request, its count of rows too, is one request of the
+        table for its worker's stop (`TableIdle.using`).
         """
+        with self.idle.using():
+            return await self._info(request)
+
+    async def _info(self, request: Request) -> dict:
+        """Return the answer of `info`."""
         table = await self.shown(request)
         schema = await self.source.schema()
         version = self.source.columns_version
@@ -445,6 +452,11 @@ class TableAnswers:
 
     async def read(self, request: Request) -> dict | JSONResponse:
         """Return a range of cells of the rows shown (``ReadResponse``), or ``{"seq", "cancelled": true}``."""
+        with self.idle.using():
+            return await self._read(request)
+
+    async def _read(self, request: Request) -> dict | JSONResponse:
+        """Return the answer of `read`."""
         table = await self.shown(request)
         order = await self.order(table)
         try:
@@ -466,6 +478,11 @@ class TableAnswers:
 
     async def stats(self, request: Request) -> dict | JSONResponse:
         """Return the summary of a column over the rows shown (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
+        with self.idle.using():
+            return await self._stats(request)
+
+    async def _stats(self, request: Request) -> dict | JSONResponse:
+        """Return the answer of `stats`."""
         table = await self.shown(request)
         order = await self.order(table)
         try:

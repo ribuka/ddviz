@@ -6,9 +6,10 @@ columns and the joined columns they read in that pool (their own tasks run
 in the ``tableread`` and ``tablestats`` pools): while an export runs, the
 requests of the table wait for it to end (`Exporting.ended`,
 `ddviz.server.api_table`) so that the graph can be used without killing
-it, and an export waits for the conversions of the requests that began
-before it (`Exporting.table_work`, `Exporting.tables_ended`), so that it
-kills none either. The page cancels its export by its token (``POST /api/plot-data/cancel``).
+it, and an export waits for the conversions and the tasks of the requests
+that began before it (`Exporting.table_work`, `Exporting.tables_ended`), so
+that it kills no conversion, and its own conversion does not evict from the
+column cache the parts a task of the table reads. The page cancels its export by its token (``POST /api/plot-data/cancel``).
 The export's task goes through `Exporting.run`.
 """
 
@@ -63,7 +64,7 @@ class Exporting:
 
     @contextlib.contextmanager
     def table_work(self) -> Generator[None]:
-        """Count a request of the table while its work in the table's pool runs (its conversion), which an export waits for.
+        """Count a request of the table while its conversion in the table's pool and its task run, which an export waits for.
 
         The caller enters it only while no export runs, with no wait
         between that check and entering.

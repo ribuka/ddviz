@@ -299,25 +299,20 @@ def _read_during_export(client: TestClient, monkeypatch: pytest.MonkeyPatch, at:
     return order, tables[0], exported[0]
 
 
-def test_an_export_that_starts_while_a_read_converts_its_flag_waits_for_the_conversion(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("at", ["convert", "submit"])
+def test_an_export_that_starts_while_a_read_works_waits_for_it(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    at: str,
 ) -> None:
-    """An export that starts while a read converts its flag in the table's pool gives its task only once the conversion has ended: neither kills the other, and both answer."""
-    order, table, exported = _read_during_export(client, monkeypatch, "convert")
+    """An export that starts while a read converts its flag, or once the read has seen no export and is about to give its task to the tableread pool, waits for the read to end before it converts or gives its own task: it kills no conversion, and, with no room in the column cache, its conversion does not evict the flag's parts the read reads."""
+    with serve([scatter_path], settings=Settings(cache=CacheSettings(max_gb=0))) as client:
+        order, table, exported = _read_during_export(client, monkeypatch, at)
     assert table.status_code == 200, table.text
     assert table.json()["columns"][-1]["name"] == "x2"
     assert exported.status_code == 200, exported.text
-    assert order.index("read converted") < order.index("export given")
-    assert {"read ended done", "export ended done"} <= set(order)
-
-
-def test_an_export_and_a_read_task_run_in_their_own_pools(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A read whose flag is converted, about to give its task to the tableread pool, does not hold an export that starts then: the export runs in the table's pool, and both end done."""
-    order, table, exported = _read_during_export(client, monkeypatch, "submit")
-    assert table.status_code == 200, table.text
-    assert table.json()["columns"][-1]["name"] == "x2"
-    assert exported.status_code == 200, exported.text
-    assert {"read ended done", "export ended done"} <= set(order)
+    assert [o for o in order if o != "read converted"] == ["read given", "read ended done", "export given", "export ended done"]
 
 
 def test_a_flag_converted_for_the_table_keeps_the_selections_columns(
