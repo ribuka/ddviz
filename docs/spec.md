@@ -85,6 +85,7 @@
 | 表 | 表の処理を止めるまでの時間 | `table.idle_minutes` | 5 | 0 以上の整数（分）。補足「表の読み出しが無い時間。0 なら表を隠したときだけ止める」 | 「次の表の読み出しから反映」。表の要求が終わるたびに読む（「表の常駐の子」。2026-12-11。Issue #630） |
 | キャッシュ | 列キャッシュ容量の上限 | `cache.max_gb` | 10 | 0 以上の有限数（GB） | 「次のキャッシュ整理から反映」 |
 | キャッシュ | 未使用キャッシュの保持日数 | `cache.max_unused_days` | 30 | 0 以上の有限数（日） | 「次のキャッシュ整理から反映」 |
+| キャッシュ | 表の写しを作るデータの大きさの上限 | `cache.copy_max_gb` | 30 | 0 以上の有限数（GB）。補足「データの元のファイルの合計がこれより大きければ写しを作らない。0 なら作らない」 | 「次の表の読み出しから反映」。表の情報と読み出しのタスクを作るたびに読む。下げて上限を超えると、次の読み出しの子が作っている途中の写しを止めて途中のファイルを消す。作り終えた写しは Load と終了まで残る（「表の写し」。2026-12-11。Issue #631） |
 | ホバー | ホバー用一時ファイルの容量上限 | `hover.max_temp_gb` | 2 | 正の有限数（GB） | 「次の描画計算から反映。作成済みのファイルは保持」 |
 
 - 濃さの切り替え：0 と正の値の間で変えたときは、表示中のホバーを消し、送信中のホバーの応答も捨てる（`hover.js` の `attachHover` が返す関数が世代を進める）。次の操作は新しい状態で `hidden` を送る。
@@ -246,6 +247,21 @@ Parquet の読込と集約は、UI とは別のプロセスで行う（2026-10-2
 - 常駐の子のメモリは、ほかの子と同じ Job に入るので、`workers.max_memory_ratio` の上限の中に数える（「子のメモリ上限」）。`server.max_users` が 2 以上のときも、常駐の子は UI のサーバー（ユーザー）ごとに 1 つ（プールが UI のサーバーごとにあるため）。`tableread` のタスクは重い処理（「重い処理の枠と空きメモリの確認」）。
 - プールを分けた理由（`table` のプールを使い回しにしない）：`table` のプールではデータの保存の書き出しと、表が読む列の変換も走る。使い回しにすると、書き出しや変換が読み手を持った子に渡ってそのメモリを持ち続け、表の止める時期に書き出しの終わりを入れる必要が出る。書き出しと表の要求が待ち合う形は今のまま（表の要求は書き出しの終わりを待ち、書き出しはそれより前に始めた表の要求の変換とタスクの終わりを待つ。「データの保存」）。待機プロセスが 1 つ増える（約 50MB）のは受け入れた。
 - 集計（`tablestats`）は使い捨てのまま：集計は列のメニューから 1 回ずつ頼むもので、スクロールのように続かない。入力も選んだ行だけに絞った別の形（`selected_only`）で、読み出しの読み手と共有できない（Viewer の `stats` も同じ）。
+
+#### 表の写し（2026-12-11 決定・実装。Issue #631。計画 #628 の 2。#587 を置き換えた。計測は「表の写しの読み出し」）
+
+ローカルフィルタをかけた全行の表と範囲選択の表は、行番号のキャッシュを通して、とびとびの行を元のファイルから読む。元のファイルの行グループは大きい（polars の既定で数十万行）ので、2,100 行を読むにも多くの行グループを解く。部品（awesome-datatable v0.2.2 の `LargeTableReader`）は、表の全列を 16,384 行の行グループで書き直した「写し」を作れる（`copy_mode`。`copy_path`・`copy_state`）。ddviz はこれを Load したデータ 1 つにつき 1 つ作り、できたら表の元のファイルの列を写しから読む。
+
+- 写しの中身：Load したデータ全体（元のファイルを入力の順につないだもの）の元の列すべて。型は表と同じ入力の型（ファイルごとに型が違う列は揃えた型、ファイルに無い列は null、フォルダの複数のファイルに足すファイル名の列も入れる。`ddviz.compute.rowscan.scan_source`）。フラグ列と結合で足した列は入れず、今のまま列のキャッシュから読む（元のファイルに無いため）。範囲選択・ローカルフィルタ・列の並びを変えても作り直さない（ユーザー判断）。
+- 作り方（部品の `copy_mode` だけでは足りないので、ddviz の側で作る。`ddviz.compute.tablecopy`）：部品の写しは「その読み手の表の全列」を「その読み手のキャッシュのフォルダ」に書く。ddviz の表の読み手の表は、要求の列と行を選ぶ隠した列だけのフレームで（「範囲選択」の表の経路）、キャッシュのフォルダ（`table/`）は選択を変えると消すので、そのまま `copy_mode="background"` にすると、条件や列ごとに別の写しを作り、選択の変更で消える。そのため、写しを作るためだけの読み手（以下「作り手」）を別に作る：入力は元の列すべてのフレーム（`scan_source`）、キャッシュのフォルダは写し用のフォルダ、キーは元のファイル（パス・大きさ・更新時刻）と列とその型（`copy_key`）、`copy_mode="background"`。表の読み出しの読み手は `copy_mode="never"` で、写しができたら（作り手の `copy_state()` が `"ready"`）、元のファイルの列を写しの `scan_parquet` から読むフレームで作り直す（`ddviz.compute.tableframe.table_frame` の `copy`。読み手のキー `ReaderKey` に写しのパスを入れる）。行の並びは元のファイルと同じなので、行番号のキャッシュ（`table/`）は写しの前と後で同じものを使う。
+  - 部品を直す案（写しのフォルダと入力を読み手と別に渡せるようにする）はとらなかった。部品は別のリポジトリで、この変更の中で版を出せないため。
+- 作り始める時期：表の情報と読み出しのタスク（`tableread` のプールの常駐の子。「表の常駐の子」）が、作り手が無ければ作る（`ready_copy`）。Load の直後は表から始まる（「表から始める」）ので、ほぼ Load の直後に始まる。集計（`tablestats`。使い捨ての子）は写しを作らず、読みもしない。作り手は子に 1 つで、同じデータの間は使い回す。
+- グラフの処理との取り合い：部品の `copy_mode="background"` の譲り方（#73）に従う。写しは 104 万行ずつ読んで書き、次の束を読む前に、読み手の読み出しが走っていれば待ち、最後の読み出しから 0.5 秒たってから進む。ddviz の表の読み出しは作り手とは別の読み手なので、そのままでは作り手は待たない。そこで読み出しのタスクの間（`ddviz.compute.tablecopy.reading`）、作り手の読み出しの数を部品の `read` と同じ形で数える。部品にこの数を外から増やす公開の口は無いので、部品の内部（`_lock`・`_reads`・`_last_read`・`_reads_changed`）を使う。グラフの処理は別の子のプロセスなので待たない（部品の譲り方も同じプロセスの読み出しにしか効かない）。
+  - 部品の上げ方：タグを上げるときは、`LargeTableReader.read` が読み出しの数をまだこの 4 つで数えているかを部品のコードで確かめる。確かめ方は `tests/compute/test_large_table_task.py` の `test_the_copy_waits_while_a_read_of_the_table_runs`（束を 100 行にし、最初の束を止めている間に読み出しを始め、1 秒たっても写しができないことを見る。数えなければ落ちる）。
+- 置き場所：列のキャッシュの入力のフォルダの下の `tablecopy`（`ddviz.server.tablecache.copy_dir`）。表のキャッシュの `table/` とは別にし、選択や全行の表の登録で消さない。消すのは、Load（`Source._read_columns`。前のサーバーが落ちて残したもの）と UI のサーバーの終了（`lifespan` の `broker.close` の後。別のデータの Load は新しいサーバーになり、前のサーバーが終わる）。名前は部品の `<入力のハッシュ>.<版のハッシュ>.copy.parquet`。
+- 容量（ユーザー判断）：列のキャッシュの上限（`cache.max_gb`）とは別の上限 `cache.copy_max_gb`（既定 30。0 以上の数）。Load したデータの元のファイルの合計の大きさ（`Source.files_bytes`。Load のときに数える）が上限より大きいか、上限が 0 なら写しを作らず、今のまま元のファイルを読む（タスクの `copy` が `None`）。写しは元のファイルとほぼ同じ大きさ（下の計測で 23.0GB の入力に対して写し 23.1GB）。
+- 子を止めたとき：常駐の子を止めても（`table.idle_minutes`、表を隠す、読み出しの取り消し、新しい読み出しによる kill）、できた写しのファイルは消さず、次に起動した子の作り手が使い回す（ファイルがあれば部品は作らない）。書き終える前に子を止めると、部品の一時ファイル（`<写しの名前の .parquet を除いた部分>.<16 桁>.tmp`）が残る（子は kill されるので、部品の後始末が走らない）。次の子の作り手が作り始める前にそのフォルダの `*.tmp` を消し、写しを最初から作り直す（`_remove_unfinished`。開いたままで消せないものは次に回す）。上限を下げた後の読み出し（`copy` が `None`）は作り手を `close()` で止め、部品が一時ファイルを消す。
+  - 子は表を使う間しか残らないので、写しを書き終える前に表を隠すか、読み出しを取り消すか、`table.idle_minutes` 分読まないと、写しは最初からやり直しになる（Issue のとおり。受け入れた）。
 
 #### 遅延変換
 
@@ -538,7 +554,6 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `shared` | `names.py` | 足す列の空いている名前（`free_name`。`base` が空いていればそれ、無ければ `first`・`first_2`…の最初の空き。2026-12-07 に ddviz の `shared/joined.py` から移した：Issue #559）、結合で足す列の名前（`joined_names`・`INDICATOR`・`SUFFIX`。同じく移した：Issue #560） |
 | `compute` | `flagexpr.py` | 検査を通った式の木から polars の式を作る（`flag_expression`）、結果の型（`kept_type`）、NaN を null にして型を付けた値（`typed`）、列の置き換えの値（`values`。NaN も型もそのまま。Issue #632）、polars の文の最初の段落（`first_paragraph`）（2026-12-07。Issue #558） |
 | `compute` | `temporal.py` | 日時の型の種類（`temporal_kind`。同上） |
-| `compute` | `largetable.py` | 並べ替えた順の写しを作らない大規模用の部品の読み手（`reader_without_copy`。2026-12-10。Issue #577。下の「大規模用の部品の並べ替えた順の写し」）。式のフィルタの `compile_expression` を部品に渡せる（Viewer の行のフィルタ。Issue #579） |
 | `compute` | `joinkeys.py` | キーの結合の分ける数（`bucket_count`。`ONE_BUCKET_ROWS`・`BUCKETS`）、キーのハッシュでディスクに分ける（`hash_pieces`）、結合する表のキーの重複を数える（`duplicate_keys`）、キーと重ならない列の名前（`free_column`）（2026-12-07 に ddviz の `compute/join.py` から移した：Issue #560） |
 
 - `ddcommon/static/`（Python のパッケージではない。2026-12-10。Issue #577）：両方のアプリのページが使う JS・CSS。今はタイトルバーの段の高さとボタンの幅を受け取る `caption.js` と、段とメニューの `titlebar.css`（色は `--titlebar-*` の変数。決めなければ ddviz の明るい色）。両方の UI のサーバーが `/common/` で配り（`ddcommon.server.static`）、窓の外で読み込むページ（ddviz の起動中・選択の画面、Viewer のスタート画面と `Opening…` の画面）は `ddcommon.desktop.titlebar` が中身を埋める。exe には `SHARED_DATAS` で `ddcommon/static` に入れる（「リリースの exe」）。JS の単体テストは `/common/` も配り（`tests/js/conftest.py`）、JS の複雑さの検査（`tests/test_js_complexity.py`）も対象にする。
@@ -557,7 +572,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 | `api_source.py`、`api_plot.py`、`api_selection.py`、`api_table.py` | エンドポイント（列、描画とホバー、範囲選択、範囲選択の表と全行の表（2026-12-07。Issue #544・#545。全行の表の登録 `POST /api/table/all` と、表を隠したことの知らせ `POST /api/table/hide`（2026-12-11。Issue #630）もここ））。部品を引数に取って `APIRouter` を返す |
 | `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求（表の id と `seq` の組。`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
 | `tableidle.py` | 表の常駐の子（`tableread` のプール）を止める時期：表を隠したとき、表の要求が `table.idle_minutes` 分来ないとき（`TableIdle`。2026-12-11。Issue #630。「表の常駐の子」） |
-| `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544・#545） |
+| `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544・#545）。表の写しの置き場所（同じ下の `tablecopy`。`copy_dir`。2026-12-11。Issue #631。「表の写し」） |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |
 | `exporting.py` | 走っているデータの保存の書き出し（`Exporting`）：範囲選択の表の要求が待つ終わり（`Exporting.ended`）と、書き出しが待つ表の要求の変換とタスク（`Exporting.table_work`。どちらも 2026-12-07。Issue #544。表のタスクが `tableread` のプールに移った後も待つ：Issue #630）と、中止をプールの kill にするか。書き出しのタスクは `Exporting.run` を通る（2026-11-15。Issue #194。`Exporting.run` は 2026-12-02。Issue #436） |
@@ -581,6 +596,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 - `tasks/` に、worker が実行するタスクを種類ごとに置く。`run.py` はタスクの型で関数を選ぶ `run_task`（型ごとの関数の表 `RUNNERS`。2026-11-21。Issue #359 で `match` の分岐から替え、種類を足しても `run_task` の複雑さが増えないようにした）、`columns.py` は schema・nonnull・summary、`plot.py` は plot と selection、`images.py` は系列の画像の書き出し、`largetable.py` は範囲選択の表と全行の表の要求（2026-12-07。Issue #544・#545。それまでは `table.py` の表のページ）、`plotdata.py` は保存する図のデータ（plot_data）。
 - `tableframe.py` に、範囲選択の表と全行の表の入力（`awesome_datatable_large` の reader に渡す `LazyFrame`）を組む部品を置く（2026-12-07。Issue #544・#545）：表の行の条件（`row_condition`。選んだ行か、ローカルフィルタを満たす行）、表の行の隠した列、読まない隠した列の代わり（`stand_in`）、要る列だけの入力（`table_frame`）、キャッシュの鍵（`cache_key`）、スキーマの型の文字から polars の型を作る `parse_dtype`。
+- `tablecopy.py` に、表の写しを作る読み手（作り手）と、写しができたかの問い合わせ（`ready_copy`）、表の読み出しの間に写しを待たせる `reading` を置く（2026-12-11。Issue #631。「表の写し」）。作り手は表の読み出しの子のプロセスに 1 つだけ持つので、読み出しのタスクの `tasks/largetable.py` から分けた。
 - `selection.py` に、範囲選択の条件（`selection_filter`、`selection_columns`）を置く。集約（`aggregate.py`）と表のタスクの両方が使うため、集約から切り出した。描く行の条件（`drawn_conditions`）は `missing.py` にある。
 - 2 か所以上で使う小さな部品は、意味の近いモジュールに 1 つだけ置く（2026-11-15 決定。Issue #199）：行の中心（`bands.band_center`）、「位置が有限で範囲の中」の条件（`axisposition.within`）、非数値の列の番号とラベル（`codes.text_codes`。`tasks/plot.py` の `_column_array` が使う。2026-12-01 に件数付きのマーカーのファイルの `_array` がなくなり（Issue #426）、使うのは 1 か所）、facet の水準からのパネルの配置（`ScatterSpec.facet_layout`。`facet_grid` と `grid_layout` を `WRAP_GAP if wrap else GAP` で呼ぶ。集約の `_drawn`、範囲選択の `_panel_bins`、結果を使い回せるかの判定 `derive.py` が使う。2026-11-19 決定。Issue #305）、組の x・y の `Axis`（`stacks.pair_axes`。集約と範囲選択の `_stacked` が使う。Issue #305）。理由：片方だけ直すと、集約と範囲選択、ホバーと積み重ね、描く図と結果の使い回しの判定で食い違うため。配置を `shared/layout.py` ではなく `ScatterSpec` のメソッドに置くのは、`layout` が `scatter` を import すると `scatter → layout` の向きと循環するため。`pair_axes` を `compute/stacks.py` に置くのは、`Axis` が compute 側の型で `shared` から import できないため。
 - 全体図が求めるものは、`aggregate.py` から責務ごとのモジュールに分けて置く（2026-11-19 決定。Issue #309）：`plotscan.py` は図の列を読む scan（`plot_scan`）と数値の列の有限な最小・最大（`range_query`・`found_ranges`）、`foundranges.py` は軸の範囲（対数の軸の正の値 `log_axes`、自動範囲 `auto_ranges`、表示範囲 `view_ranges`）、`foundlevels.py` は列と役割の水準（全体図の走査 `overview`、ローカルフィルタの中の水準 `found_levels`、facet の水準 `facet_levels`）、`foundcolor.py` は色のスケール（`color_scale`）と数値の役割の区切り（`role_cuts`）、`found.py` はそれらをまとめて全体図が求め表示が持ち回るもの（`Found`）を返す `find`。`aggregate.py` には組ごとの集約（`_pair`・`_stacked`・`_lines` など）と全体の流れ（`aggregate`）だけを残す。依存の向きは `plotscan ← foundranges / foundlevels / foundcolor ← found ← aggregate` で循環しない。`found.py` は 3 つの段をモジュールごと import して `foundlevels.overview(...)` の形で呼ぶ（`find` の中に `found_levels`・`overview` という名前のローカル変数があり、関数を名前で import するとぶつかるため）。テストで段の関数を差し替えるときは、呼ぶ側のモジュールの名前を差し替える（`foundranges.found_ranges` など。関数を名前で import したモジュールは、自分の名前を引き当てて呼ぶため）。理由：1 つのファイル（約 1800 行）に範囲・水準・色の区分・組ごとの集約が同居していて、範囲・水準・色の区分を直すたびに全体を読むことになったため。責務ごとに読めるようにする。
@@ -732,21 +748,18 @@ ddviz は awesome-datatable の大規模用の部品（パッケージ `awesome_
 - 理由：UI のプロセスは polars を import しない（「プロセス構成」）。`reader` と `awesome_datatable` は polars を読むので、読み出しは子プロセスで動かす（ユーザー判断）。`compute` も `awesome_datatable` を直接 import しない：部品を通して使い、今の htmx の表の API に ddviz が直接依存する形を作らない。
 - 検査は `tests/test_layers.py`（`_forbidden_imports`）。AST で関数の中の import も調べ、`import awesome_datatable_large.reader`、`from awesome_datatable_large.reader import ...`、`from awesome_datatable_large import reader` のどれも `reader` の import と見なす（`from a import b` は `a` と `a.b` の両方の import として数える）。`worker` は `workers` と同じ規則で調べる。
 - `test_ui_process_does_not_import_polars` は、新しいインタプリタで import するモジュールに `awesome_datatable_large` を含める。理由：UI のプロセスが部品を使う前から、ddviz の側でも polars が読まれないことを守る。
-- 依存の固定：`pyproject.toml` の `[tool.uv.sources]` で git source の `rev` をタグに固定する（2026-12-07 は `v0.2.0`（コミット `76c414e4f7793a23428799655617ba63577b7ca4`）、2026-12-10 に `v0.2.1` に上げた。Issue #577。列の索引の `setShown`・`describe`・`data-column` を Viewer が使う）（polars-helpers と同じ形）。awesome-datatable の依存は `jinja2>=3.1.6`・`polars>=1.44.2` で、ddviz の `polars==2.1.0` と両立し、足したときに新しく入ったのは `jinja2` 3.1.6 と `markupsafe` 3.0.4 だけ（ほかの版は変わらなかった）。
+- 依存の固定：`pyproject.toml` の `[tool.uv.sources]` で git source の `rev` をタグに固定する（2026-12-07 は `v0.2.0`（コミット `76c414e4f7793a23428799655617ba63577b7ca4`）、2026-12-10 に `v0.2.1` に上げた。Issue #577。列の索引の `setShown`・`describe`・`data-column` を Viewer が使う。2026-12-11 に `v0.2.2` に上げた。Issue #631。写しの `copy_mode`・`copy_state`）（polars-helpers と同じ形）。awesome-datatable の依存は `jinja2>=3.1.6`・`polars>=1.44.2` で、ddviz の `polars==2.1.0` と両立し、足したときに新しく入ったのは `jinja2` 3.1.6 と `markupsafe` 3.0.4 だけ（ほかの版は変わらなかった）。
 - 上げ方：`rev` を新しいタグに書き換えてから `uv lock --upgrade-package awesome-datatable`。
 - exe への入れ方は「リリースの exe」。
 - Viewer（`ddviewer`）も同じ表の規則に従う（2026-12-07。Issue #551）：`ddviewer.compute` だけが `reader` を import し、UI のプロセス（`ddviewer.server` など）は `awesome_datatable_large` の `__init__`・`messages`・`assets` だけを使う。検査は同じ `tests/test_layers.py`（3 つのパッケージを走査する）。
 
-###### 大規模用の部品の並べ替えた順の写し（2026-12-10 決定・実装。Issue #577）
+###### 大規模用の部品の並べ替えた順の写し（2026-12-10 決定・実装。Issue #577。2026-12-11 に v0.2.2 の `copy_mode` に替えた：Issue #631）
 
-awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の並べ替えた順の写し（キャッシュのフォルダの `*.copy.parquet`）を裏で作り始める（`prebuild_copy=True` が既定）。v0.2.0 には無かった。
+awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の写し（全列を小さな行グループで書き直したもの。キャッシュのフォルダの `*.copy.parquet`）を裏で作り始める。v0.2.0 には無かった。v0.2.2 で、写しを作る時期を引数 `copy_mode` で選べるようになった（`"background"`（既定。作ったときに裏で作り始める）・`"on_sort"`（最初の並べ替えた読み出しで作る）・`"never"`（作らず、同じフォルダにあっても読まない））。写しの状態は `copy_state()` と `ReadResponse.copy_state` で分かる。
 
-- 3 つの読み手（Viewer の `ddviewer.compute.table`・`ddviewer.compute.join`、ddviz の `ddviz.compute.tasks.largetable`）は `ddcommon.compute.largetable.reader_without_copy` で作る。これは `LargeTableReader` の子クラスで、写しを作り始める部品の `_start_copy` を何もしないものに置き換え、写しを作り始めない。`prebuild_copy` は既定の `True` のまま渡す。写しが無い並べ替えた読み出しは表そのものを読む。そのため v0.2.0 と同じ動きのまま（並べ替えの速さも、ディスクとメモリの使い方も変わらない）。（2026-12-11 に変更。Issue #623）
-  - 理由：写しを作るかは、速さとディスク・メモリの使い方が変わる、使う人に見える変更で、Issue #587 で決める。上げるだけの変更（Issue #577）では変えない。
-  - 作った後すぐ `close()` を呼ぶやり方（2026-12-10 から 12-11 まで）はやめた。理由：部品は写しを作るスレッドを `__init__` の中で始めるので、小さな表では `close()` より前に写しを書き終えることがある。CI でまれに `tests/ddcommon/compute/test_largetable.py` が落ちた（Issue #623）。手元で `close()` の前に 0.2 秒待たせると 10 回中 10 回で写しが残った（2026-12-11、Windows 11 Pro 26200）。
-  - `prebuild_copy=False` だけでは足りない。理由：部品の `_copy_for_read` は `close()` を見ず、最初の並べ替えた読み出しが写しを作る。
-  - 部品の上げ方：タグを上げるときは、写しを作り始めるのがまだ `_start_copy` だけか（`__init__` と `_copy_for_read` から呼ぶ）を部品のコードで確かめる。
-  - 確かめ方：`tests/ddcommon/compute/test_largetable.py`。読み手の裏のスレッドがすべて終わるまで `close()` を待たせ（混んだマシンと同じ順番）、並べ替えた読み出しの後に裏のスレッドが終わってから、キャッシュのフォルダに `*.copy.parquet` が無いことを見る。前のやり方ではこの 2 つのテストが毎回落ちる。
+- 表を読む読み手（Viewer の `ddviewer.compute.table`・`ddviewer.compute.join`、ddviz の `ddviz.compute.tasks.largetable`）は `copy_mode="never"` で作る。写しの無い並べ替えた読み出しは表そのものを読む。ddviz の表の写しは、写しを作るためだけの読み手が `copy_mode="background"` で作る（「表の写し」）。Viewer は写しを作らない（決めていない）。
+- それまで（2026-12-10 から 12-11）は、写しを作り始める部品の `_start_copy` を何もしないものに置き換えた子クラス（`ddcommon.compute.largetable.reader_without_copy`）で止めていた（作った後すぐ `close()` を呼ぶやり方は、小さな表では `close()` より前に写しを書き終えることがあり、CI でまれに落ちたのでやめた：Issue #623）。v0.2.2 で部品の引数で止められるようになったので、子クラスとそのモジュールは消した（Issue #631）。理由：部品の中の名前（`_start_copy`）に頼らずに済む。
+- 確かめ方：Viewer は `tests/ddviewer/compute/test_viewer_table_task.py` の `test_a_sorted_read_goes_through_its_cache`（並べ替えた読み出しの後にキャッシュのフォルダに `*.copy.parquet` が無い）。ddviz は `tests/compute/test_large_table_task.py` の `test_a_read_without_a_copy_writes_none`。`"never"` の読み手は裏のスレッドを始めないので、前の子クラスのときのように裏のスレッドの終わりを待つ必要は無い。
 - Viewer の子が読み手を持ち替えるとき（`table_reader` の `_kept`）は、古い読み手の `close()` を呼ぶ（まとめ役の指示。写しを作る読み手になっても、古い読み手の裏の作業が p95 と子のメモリの計測に混ざらないように）。
 
 ##### 共有部分と Viewer のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1）
@@ -1531,7 +1544,7 @@ plotly との分担：plotly.js はそのまま埋め込み、軸、ズーム・
       - プール：情報と読み出しは `tableread`（答えた子を使い回す。2026-12-11。Issue #630。それまでは `table`）、集計は `tablestats`（どちらも重い処理の枠に入れる）。画面は読み出しと集計を同時に送り、同じプールでは後のタスクが前のタスクを kill するため。待機の子が 1 つ増える（約 50MB）のは受け入れた。どの要求も、データの保存の書き出しが走っていれば、その終わりを待ってから走る（「データの保存」）。書き出しが始まる前に始めた要求の変換とタスクは、書き出しの方が待つ（「データの保存」）。
       - 読み出しと集計の前に、要る列（要求の列の範囲・表の中の並べ替えとフィルタの列）のうち、フラグ列と結合した列を table のプールで変換する（`Source.convert`）。部品の入力の `LazyFrame` の `slice` では、結合の対応表を引く読み方ができないため。選択の層が読む列（`spec.files`）も一緒に変換に渡す。理由：列のキャッシュが容量を超えると、変換は渡されなかった列の部品を消すので、選択の列の部品が消えると子が選んだ行を読めない。キーで結合した表の列を初めて表で見るとき、その列の変換を待つ（1 億行の密な列で 1 列約 0.45 秒。受け入れた）。
     - 表での列の位置は `GET /api/table/position?column=<name>`（2026-12-06。Issue #509。上の「列リストから表の列へ移る」）。成功は `{"position": <0 始まりの表の列番号>, "total_columns": <表の全列数>}` で、`position` は部品の列の位置と同じ数え方（行番号の列は数えない）。範囲選択が無ければ 409 `{"detail": "no selection"}`、表の列に無い名前は 404 `{"detail": "unknown column"}`。全行の表は `mode=all&generation=<番号>` を付け、入力の元の順での位置を返す（2026-12-07。Issue #545。下の「全行の表」）。worker を使わずスキーマだけから求めるので、書き出し中でも答える（表のプールを使わず、書き出しを止めない）。表の並びは `api_table.table_order` が作り、表の経路と共有する（同じ並びをコードで保証する）。
-    - 子（`ddviz.compute.tasks.largetable`、入力は `ddviz.compute.tableframe`）は `LargeTableReader` を作って呼び、応答の JSON を manifest に書く。
+    - 子（`ddviz.compute.tasks.largetable`、入力は `ddviz.compute.tableframe`）は `LargeTableReader` を作って呼び、応答の JSON を manifest に書く。元のファイルの列は、Load したデータの写しができたら写しから読む（2026-12-11。Issue #631。「表の写し」）。
       - 読み手の使い回し（2026-12-11 決定・実装。Issue #630）：子は最後の読み出しの読み手を 1 つだけ、キー（`ReaderKey`：表が見せるもの（`LargeTableTask.table`。`"selection"` か、全行の表の登録の番号の `"all:<n>"`）、`cache_dir`、入力のデータのキー（`tableframe.cache_key`：ファイル・列の定義の版 `Source.columns_version`・行の条件）、隠した列の名前、入力の列の並び）とともにプロセスの中に持つ（`read_reader`）。次の読み出しのキーが同じならその読み手で答え（入力を組み直さず、スキーマと行数を読み直さない）、違えば作り直して持ち替える（前の読み手は `close` して捨てる）。範囲選択の条件・ローカルフィルタの条件の番号・フラグ列や結合の足し外し（版）・列の並びが変われば、キーが変わり古い読み手を使わない。情報（型だけの入力）と集計は持たず、持っている読み手も替えない。
       - 入力の列は今のまま要求で要る列だけ（下）にし、表の全列の入力に替えなかった（2026-12-11 決定。Issue #630）。理由：全列の入力は、列のキャッシュの列（フラグ列・結合した列）を元のファイルの列と横につなぐので、読み手を作るときの行数（`select(pl.len())`）でつないだ入力のすべてを読み切る（1 億行で数秒。「範囲選択の表の読み出し」）。表にフラグ列があるだけで、読み手を作るたびにそれがかかる。10 万列の表では、全列の入力の計画を読み出しのたびに組む分もかかる。要る列だけなら、縦のスクロール（同じ列の範囲を読み続ける。60 列の表はいつも全列）は読み手を使い回し、横のスクロールで列の範囲が変わったときだけ、今までと同じ費用で読み手を作り直す（子の起動の分は無い）。部品の `ValueError`（知らない列・列の種類に合わないフィルタ・読めない境界）は `{"error"}` として返し、サーバーが 400 にする。
       - 入力の行は元のデータの全行で、行の位置 = 元のデータの行番号（フォルダの入力はファイルの順）。部品の `row_numbers` がそのまま行番号の列になる。
@@ -4280,6 +4293,27 @@ awesome-datatable の大規模用の部品に置き換えた範囲選択の表�
 - 判定（Issue #630 の受け入れ条件：p95 が今の約 0.58 秒より小さい）：範囲選択の表 0.259 秒、全行の表 0.232 秒で、どちらも満たした。
 - 常駐の子のメモリ：200 回を読み終えた後に `POST /api/table/hide` で子を止め、その前後の `GET /api/memory` の `backend_bytes`（UI のプロセスと Job の子の working set の和）の差を常駐の子の分とした。範囲選択の表の後で 732〜835MiB、全行の表の後で 214〜216MiB（3 回）。範囲選択の表の方が大きい理由は確かめていない（違いは、選んだ行の行番号のキャッシュ（1,521 万行）を通して読むこと）。このメモリは、表を隠すか `table.idle_minutes` 分使わないと返る（「表の常駐の子」）。
 - 変えた後の約 0.2 秒には子の起動は入らない。残りの内訳（読み手の中の読み出しと、タスクの受け渡し）は測っていない。
+
+### 表の写しの読み出し（2026-12-11。Issue #631）
+
+表の写し（「表の写し」）で、ローカルフィルタをかけた全行の表のスクロールの読み出しが速くなるかを、写しを作らない設定（`cache.copy_max_gb = 0`）と、写しを作り終えた後で測った。
+
+- データ：上の「表の常駐の子の読み出し」と同じ形の 1 億行 × 60 列の 1 ファイル（int64 10・float64 30（0〜1）・20 水準の文字列 10・datetime 5・bool 5、polars の `sink_parquet` の既定、22,977,463,079 バイト、行グループは約 9.9 万行で 1,008 個）。値はハッシュで作った（`tmp/` の下に作り直した。git に入れない）。
+- 手順：UI のサーバー（`create_app`、TestClient、`cache.max_gb = 100`、`table.idle_minutes = 0`。子は開発環境の `sys.executable -m ddviz.workers.worker`）で Load し、ローカルフィルタ `f00` が 0〜0.39 の全行の表を登録する（39,006,373 行）。情報と最初の読み出し（2,100 行 × 60 列）を測り、写しありでは写しができるまで待ってから、さらに 60 秒待つ。次に部品が送る形（`view` なし・2,100 行 × 150 列。表は 60 列）の `POST /api/table/read` をランダムな位置に、前の答えを待ってから次を送る形で 200 回送る。サーバーを起動し直して、写しなし・写しありを交互に 3 回ずつ測った（写しはサーバーの終了で消えるので、毎回作り直した）。開発者のマシン（Windows 11 Pro 26200、12 論理 CPU、31GiB。ほかのエージェントの作業と同時に測ったので、回ごとのばらつきが大きい）。値は 3 回の中央値で、括弧の中は最小〜最大。
+
+| 項目 | 写しなし | 写しあり |
+| --- | --- | --- |
+| 読み出しの p95 | 0.392 秒（0.258〜0.433） | 0.238 秒（0.194〜0.345） |
+| 読み出しの中央値 | 0.323 秒（0.232〜0.335） | 0.199 秒（0.183〜0.252） |
+| 情報 + 最初の読み出し | 2.371 秒（1.533〜2.550） | 1.535 秒（1.517〜2.046） |
+| 写しを作る時間（表を開いてから写しのファイルができるまで） | ― | 54.3 秒（46.4〜55.1） |
+| 写しの大きさ | ― | 23,081,165,782 バイト（元のファイルの 1.005 倍） |
+| プロセスツリーの RSS のピーク | 1.21GiB（1.20〜1.22） | 3.89GiB（3.69〜3.96） |
+
+- 判定（Issue #631 の受け入れ条件：写しの後のほうが速い）：交互に測った 3 組のどれでも、写しありの方が中央値も p95 も小さかった（中央値は 0.323→0.252、0.335→0.199、0.232→0.183 秒）。満たした。
+- 最初の計測（写しができてすぐに読み始めた 1 組）では、写しありの中央値が写しなしより大きかった（写しなし：中央値 0.237 秒・p95 0.377 秒、写しあり：0.267 秒・0.328 秒）。書いたばかりの 23GB を OS が書き出している間に読んだためとみて、60 秒待つ手順に変えた（理由は確かめていない）。
+- 子を通さずに部品の読み手を直接呼ぶ形（同じデータ・同じフィルタ、50 回）でも、元のファイルの中央値 0.198〜0.208 秒に対して写しは 0.129〜0.153 秒だった。元のファイルでは 2,100 行を読むのに約 9.9 万行の行グループを解き、写しでは 16,384 行の行グループを解く。
+- 写しありのプロセスツリーのピーク（約 3.9GiB）は、写しを作っている間のものとみている（作り終えた後の値は測っていない）。子のメモリは Job の上限（`workers.max_memory_ratio`）の中に数える。作る時間（約 54 秒）は、この間に表を隠すか読み出しを取り消すと最初からやり直しになる長さ（「表の写し」）。
 
 ### ローカルフィルタの集約（2026-10-29）
 
