@@ -74,7 +74,7 @@ def made(page: Page, name: str) -> None:
 
 
 def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
-    """The name field is the name made; the flag comes last with its mark, among the categorical columns; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
+    """The name field is the name made; the flag comes last with its mark, among the categorical columns and alone on the tab 🚩; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
     page = app_page
     errors = watch_errors(page)
     x_and_y(page)
@@ -95,6 +95,9 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     page.locator("#columns [data-kind]").filter(has_text="Categorical").click()
     expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(0)
     expect(listed(page).filter(has_text=FLAG)).to_have_count(1)
+    page.locator('#columns [data-kind="added"]').click()
+    expect(listed(page)).to_have_count(1)
+    expect(listed(page)).to_have_attribute("data-name", FLAG)
     page.locator("#columns [data-kind]").filter(has_text="All").click()
     # The numeric columns are listed again before the flag is right-clicked.
     expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(1)

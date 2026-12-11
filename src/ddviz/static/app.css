@@ -887,19 +887,25 @@ body.filter-reordering * {
 
 .column-kinds {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   padding: 0 8px 4px;
 }
 
 /* The buttons keep their width, so the left pane's narrowest width
-   (leftpane.js) holds the row. */
+   (leftpane.js) holds the row. Their margins are narrow, so that the four
+   fit the pane's default width (docs/spec.md, "列リスト"). */
 .column-kinds button {
   flex: none;
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--bg);
-  padding: 1px 8px;
+  padding: 1px 5px;
   cursor: pointer;
+}
+
+/* The tab of the columns added (🚩): one emoji needs a margin narrower still. */
+.column-kinds button[data-kind="added"] {
+  padding: 1px 2px;
 }
 
 /* The chosen kind stands out: filled with the accent, its text white. */
