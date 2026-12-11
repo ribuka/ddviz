@@ -102,6 +102,17 @@ class SelectionDataRequest(BaseModel):
     export: str
 
 
+class TableDataRequest(BaseModel):
+    """Body of ``POST /api/plot-data/table``: the file's format (Parquet alone), its rows (every row the page's local filter keeps, or every row; `ddviz.server.plan.parse_filters`), and the page's token for the progress; the columns are all of them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["parquet"]
+    rows: Literal["filtered", "all"]
+    filters: list[dict]
+    export: str
+
+
 class TableAllRequest(BaseModel):
     """Body of ``POST /api/table/all``: the page's local filter the rows of the table of every row pass (`ddviz.server.plan.parse_filters`)."""
 

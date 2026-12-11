@@ -97,6 +97,7 @@ import { openSmoothMenu, smoothingText, smoothRequest } from "./smoothmenu.js";
 import { StickyLabels } from "./sticky.js";
 import { TickTip } from "./ticktip.js";
 import { SelectionTable } from "./table.js";
+import { TableSaveDialog } from "./tablesave.js";
 import { forPlotly } from "./temporal.js";
 import { attachUndoKeys, keyTaken, undoButtons } from "./undo.js";
 import { waitingText } from "./waiting.js";
@@ -106,10 +107,12 @@ import { attachZoneMenu } from "./zonemenu.js";
 const toasts = new Toasts(document.getElementById("toasts"));
 const statusLine = new StatusLine(document.getElementById("status"), toasts);
 // The saves of the plot's data; the table says it waits while one is
-// written, and the join dialog lets its save start again once it ends.
+// written, and the join dialog and the dialog of the table's save let their
+// save start again once it ends.
 const saves = new Saves(toasts, () => {
   table.exportChanged();
   joinDialog.update();
+  tableSaveDialog.update();
 });
 // The desktop window saves the plot's data to the Downloads folder by itself
 // and calls these with how far it got and how it ended
@@ -2452,6 +2455,20 @@ function openFlagDuplicates(column = null) {
 
 window.ddvizCanFlagDuplicates = canFlagExpression;
 window.ddvizOpenFlagDuplicates = () => openFlagDuplicates();
+
+// The save of the whole table as Parquet (`File → Save table as Parquet…`,
+// Issue #634): every column, of the rows the page's local filter keeps or of
+// every row, with or without a figure. Its dialog may open as the dialog of
+// a flag by expression does.
+const tableSaveDialog = new TableSaveDialog(document.getElementById("table-save"), {
+  saves,
+  start: (rows) => saves.start("parquet", { url: "/api/plot-data/table", fields: { rows, filters } }),
+});
+
+window.ddvizCanSaveTable = canFlagExpression;
+window.ddvizOpenSaveTable = () => {
+  if (canFlagExpression()) tableSaveDialog.open();
+};
 
 // ---- the columns transformed (docs/spec.md, "列の置き換え") ----
 

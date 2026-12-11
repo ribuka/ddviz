@@ -2,8 +2,10 @@
 
 ``POST /api/plot-data/{task}`` writes the rows of the overview (the whole
 plot whatever the zoom), ``POST /api/plot-data/selection`` the selected
-rows, and ``POST /api/plot-data/join-rows`` the rows of both tables of the
-last dry run of a join (`ddviz.compute.joinrows`), as a CSV or Parquet file
+rows, ``POST /api/plot-data/table`` every column of every row or of the rows
+the local filter keeps, with no plot, and ``POST /api/plot-data/join-rows``
+the rows of both tables of the last dry run of a join
+(`ddviz.compute.joinrows`), as a CSV or Parquet file
 in a worker of the table's pool (`ddviz.compute.tasks.plotdata`), whose progress goes to ``/api/events``
 with the page's ``export``; the page then fetches the file once from
 ``/api/plot-data/file/{id}``. A file not fetched is removed when the next
@@ -33,13 +35,14 @@ from ddviz.server.models import (
     JoinRowsRequest,
     PlotDataRequest,
     SelectionDataRequest,
+    TableDataRequest,
 )
-from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, file_name
+from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, TABLE, file_name
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
-from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task
+from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task, every_row_spec
 
 
 def export_router(  # noqa: C901, PLR0915
@@ -69,11 +72,14 @@ def export_router(  # noqa: C901, PLR0915
     exports: dict[str, tuple[TaskEnd, str]] = {}
 
     async def plot_task(
-        request: PlotDataRequest | SelectionDataRequest, rows: str, spec: ScatterSpec
+        request: PlotDataRequest | SelectionDataRequest | TableDataRequest,
+        rows: str,
+        spec: ScatterSpec,
+        columns: str,
     ) -> PlotDataTask:
-        """Return the task writing the `rows` of `spec` to a file: ``"all"`` the columns of the input, else those `spec` reads."""
+        """Return the task writing the `rows` of `spec` to a file: `columns` ``"all"`` the columns of the input, else those `spec` reads."""
         names = [c["name"] for c in await source.schema()]
-        chosen = names if request.columns == "all" else [c for c in names if c in spec.files]
+        chosen = names if columns == "all" else [c for c in names if c in spec.files]
         # The parts the task reads from the column cache are written if
         # missing and kept by the cache's eviction (`Source.convert`): those
         # of the spec's columns, which pick the rows (a filter's column too),
@@ -89,7 +95,7 @@ def export_router(  # noqa: C901, PLR0915
         )
 
     async def export(
-        request: PlotDataRequest | SelectionDataRequest | JoinRowsRequest,
+        request: PlotDataRequest | SelectionDataRequest | TableDataRequest | JoinRowsRequest,
         make: Callable[[], Awaitable[Task]],
         kind: str,
     ) -> dict | JSONResponse:
@@ -150,7 +156,26 @@ def export_router(  # noqa: C901, PLR0915
         if layer is None:
             raise HTTPException(409, "no selection")
         spec = layer.spec
-        return await export(request, lambda: plot_task(request, "selected", spec), SELECTED)
+        return await export(
+            request, lambda: plot_task(request, "selected", spec, request.columns), SELECTED
+        )
+
+    # Before ``/api/plot-data/{task}`` too.
+    @router.post("/api/plot-data/table", response_model=None)
+    async def table_data(request: TableDataRequest) -> dict | JSONResponse:
+        """Write every column of the table, of the rows the request's local filter keeps or of every row, as a Parquet file and return its id and name.
+
+        No plot is needed: the table may show while no figure is drawn. The
+        columns are those of the input, those a join added, the flag columns
+        and the columns transformed, in the order of the column list; the
+        rows are in row order. With ``rows`` ``"all"`` the filter is not
+        read. A filter that does not fit the data is 400. Otherwise as
+        ``POST /api/plot-data/{task}``.
+        """
+        filters = await source.filters(request.filters) if request.rows == "filtered" else []
+        # The filter's parts, which `plot_task` writes if missing.
+        spec = every_row_spec(filters, {f.column: source.parts(f.column) for f in filters})
+        return await export(request, lambda: plot_task(request, "filtered", spec, "all"), TABLE)
 
     # Before ``/api/plot-data/{task}`` too.
     @router.post("/api/plot-data/join-rows", response_model=None)
@@ -191,11 +216,13 @@ def export_router(  # noqa: C901, PLR0915
         # The filter's parts, which `plot_task` writes if missing.
         filter_files = {f.column: source.parts(f.column) for f in filters}
         spec = filtered_spec(drawn, filters, filter_files)
-        return await export(request, lambda: plot_task(request, request.rows, spec), "")
+        return await export(
+            request, lambda: plot_task(request, request.rows, spec, request.columns), ""
+        )
 
     @router.get("/api/plot-data/file/{key}")
     async def plot_data_file(key: str) -> FileResponse:
-        """Return a file of the plot's data written by ``POST /api/plot-data/{task}`` or ``/selection``, once; its name comes in ``Content-Disposition``."""
+        """Return a file of the plot's data written by ``POST /api/plot-data/{task}``, ``/selection`` or ``/table``, once; its name comes in ``Content-Disposition``."""
         found = exports.pop(key, None)
         if found is None:
             raise HTTPException(404, "unknown file")

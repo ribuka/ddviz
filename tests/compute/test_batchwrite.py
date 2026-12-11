@@ -22,8 +22,8 @@ from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.joined import MAP_COLUMN
 from ddviz.shared.manifest import PlotManifest, read_manifest
-from ddviz.shared.scatter import ONE_BAND, ScatterSpec
-from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles
+from ddviz.shared.scatter import ONE_BAND, Filter, ScatterSpec
+from ddviz.shared.tasks import JoinedFiles, PlotDataTask, SourceFiles, every_row_spec
 
 # Rows of the input, in 3 files of a folder.
 N = 300
@@ -267,6 +267,33 @@ def test_chunks_and_row_groups_of_batches_are_within_the_budget(
     assert sum(groups) == n
     assert len(groups) > 3
     assert all(h <= most or rows == 1 for h, rows in zip(held, groups, strict=True))
+
+
+@pytest.mark.parametrize("filters", [[], [Filter("x", range=[10.0, 189.0])]])
+def test_the_whole_table_is_written_in_row_order_by_batches_and_by_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filters: list[Filter]
+) -> None:
+    """A spec of no plot (the whole table, `every_row_spec`) writes the rows its filter keeps, or every row, in row order, by chunks and by batches alike (Issue #634)."""
+    n = 250
+    frame = pl.DataFrame({"x": np.arange(n, dtype=np.float64)[::-1], "s": [f"s{i % 7}" * (i % 5) for i in range(n)]})
+    path = tmp_path / "table.parquet"
+    frame.write_parquet(path, row_group_size=40)
+    columns = ["x", "s"]
+    spec = every_row_spec(filters, {f.column: [str(path)] for f in filters})
+    source = SourceFiles([str(path)], [n], "", {}, {})
+    task = PlotDataTask("parquet", "filtered", columns, {c: [str(path)] for c in columns}, source, "token", spec)
+    monkeypatch.setattr(savefile, "CHUNK_BYTES", 2 * 2**10)
+    assert batch_plan(task) is None
+    by_rows = pl.read_parquet(_write(task, tmp_path / "rows"))
+    monkeypatch.setattr(batchwrite, "BATCH_MIN_BYTES", 0)
+    assert batch_plan(task) is not None
+    by_batches = pl.read_parquet(_write(task, tmp_path / "batches"))
+
+    # x runs from 249 down to 0: the filter keeps rows 60 to 239.
+    kept = range(60, 240) if filters else range(n)
+    expected = frame[list(kept)].select(pl.Series("index", list(kept), dtype=pl.UInt32), *columns)
+    assert_frame_equal(by_rows, expected)
+    assert_frame_equal(by_batches, expected)
 
 
 @pytest.mark.parametrize("file_format", ["csv", "parquet"])

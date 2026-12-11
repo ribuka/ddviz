@@ -3193,6 +3193,26 @@ html.desktop #toasts {
   width: 360px;
 }
 
+/* The dialog of the save of the whole table (Issue #634): the radios of the
+   rows, the note while an export runs, and the buttons. */
+.table-save-dialog {
+  width: 360px;
+}
+
+.table-save-dialog .join-choice-label {
+  width: auto;
+}
+
+.table-save-note {
+  margin: 4px 0 0;
+  color: var(--text-hint);
+  font-size: 11px;
+}
+
+.table-save-note[hidden] {
+  display: none;
+}
+
 /* The dialog of a flag of duplicates (Issue #538): its rows of columns as
    the columns a join keeps. */
 .duplicate-flag-dialog {

@@ -488,7 +488,7 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     close_start_table(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     open_item(page, "File")
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", SAVE_MENU_ITEM, "Quit"]]
+    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", SAVE_MENU_ITEM, "Save table as Parquet…", "Quit"]]
     expect(page.locator(".titlebar-popup .titlebar-item").filter(has_text=SAVE_MENU_ITEM)).to_be_disabled()
     page.keyboard.press("Escape")
     page.keyboard.press("Escape")
