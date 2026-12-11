@@ -7,7 +7,7 @@ import json
 import runpy
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 root = Path(SPECPATH).parent
 src = root / "src"
@@ -44,12 +44,13 @@ a = Analysis(
     ],
     # The worker imports these inside functions, after the protocol starts;
     # polars_helpers is the join's (ddviz.compute.join) and the schema's
-    # (ddviz.compute.tasks.columns); awesome_datatable_large.reader is for the
-    # large table's reading task.
+    # (ddviz.compute.tasks.columns), and its top level imports its submodules
+    # lazily, out of PyInstaller's sight, so all of them are listed;
+    # awesome_datatable_large.reader is for the large table's reading task.
     hiddenimports=[
         "ddviz.workers.worker",
         "ddviz.compute.tasks.run",
-        "polars_helpers",
+        *collect_submodules("polars_helpers"),
         "awesome_datatable_large",
         "awesome_datatable_large.reader",
     ],
@@ -66,7 +67,7 @@ viewer = Analysis(
         "ddviewer.compute.tasks",
         "ddviewer.compute.duplicates",
         "ddviewer.compute.join",
-        "polars_helpers",
+        *collect_submodules("polars_helpers"),
         "awesome_datatable_large.reader",
     ],
 )

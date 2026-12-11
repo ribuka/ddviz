@@ -1,4 +1,4 @@
-"""Shared fixtures: a small scatter dataset as a Parquet file, columns of times with a time zone and no time zone data of the OS, and the launch arguments of the tests' browser.
+"""Shared fixtures: a small scatter dataset as a Parquet file, columns of times with a time zone and no time zone data of the OS, links to folders, and the launch arguments of the tests' browser.
 
 `TEST_SHARD` (`<i>/<n>`, CI's matrix of the Test jobs) keeps one shard of the
 tests marked neither `e2e` nor `js` (`tests/shards.py`).
@@ -11,8 +11,10 @@ have no GPU (Issue #392).
 from __future__ import annotations
 
 import datetime as dt
+import os
+import sys
 import zoneinfo
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +44,30 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
     once, by the first test that asks for it, which may be a JS test.
     """
     return {**browser_type_launch_args, "args": [*browser_type_launch_args.get("args", []), CANVAS_ARGUMENT]}
+
+
+@pytest.fixture(params=["symlink", "junction"])
+def folder_link(request: pytest.FixtureRequest) -> Callable[[Path, Path], None]:
+    """Return what makes a link to a folder: a symbolic link, then a junction (Issue #590).
+
+    The test is skipped where the link cannot be made: a symbolic link on
+    Windows without the right to make one, a junction outside Windows.
+    """
+
+    def make(link: Path, target: Path) -> None:
+        if request.param == "symlink":
+            try:
+                os.symlink(target, link, target_is_directory=True)
+            except OSError as error:
+                pytest.skip(f"cannot make a symbolic link: {error}")
+        elif sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            pytest.skip("junctions are only on Windows")
+
+    return make
 
 
 @pytest.fixture

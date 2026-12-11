@@ -10,20 +10,38 @@ from ddcommon.shared.inputs import (
     has_parquet_files,
     input_name,
     parquet_files,
-    path_key,
     unique,
 )
 
 
-def test_natural_order_compares_numbers_by_value() -> None:
-    """Numbers compare by value, letters without case, folders part by part."""
-    names = ["b/1.parquet", "a_10.parquet", "A_2.parquet", "a_2b.parquet", "a/z"]
-    assert sorted(names, key=path_key) == [
-        "a/z",
-        "A_2.parquet",
-        "a_2b.parquet",
-        "a_10.parquet",
-        "b/1.parquet",
+def test_a_folder_is_read_in_natural_order_numbers_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Numbers come before letters and compare by value; paths are absolute, not resolved (Issue #590)."""
+    names = [
+        "10.parquet",
+        "2.parquet",
+        "a.parquet",
+        "B.parquet",
+        "data_10.parquet",
+        "data_2.parquet",
+    ]
+    folder = tmp_path / "data"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_bytes(b"")
+    monkeypatch.chdir(tmp_path)
+    found = parquet_files([Path("data")])
+    assert found == [
+        Path("data").absolute() / name
+        for name in [
+            "2.parquet",
+            "10.parquet",
+            "a.parquet",
+            "B.parquet",
+            "data_2.parquet",
+            "data_10.parquet",
+        ]
     ]
 
 
@@ -58,7 +76,7 @@ def test_a_file_is_its_own_list(tmp_path: Path) -> None:
     """A file input is read as is, whatever its name."""
     path = tmp_path / "data.bin"
     path.write_bytes(b"")
-    assert parquet_files([path]) == [path]
+    assert parquet_files([path]) == [path.absolute()]
 
 
 def test_several_files_are_read_in_natural_order(tmp_path: Path) -> None:
@@ -71,6 +89,14 @@ def test_several_files_are_read_in_natural_order(tmp_path: Path) -> None:
     assert parquet_files(paths) == [paths[3], paths[2], paths[0], paths[1]]
     assert input_name(paths) == ("a.bin", 3)
     assert input_name(paths[:1]) == ("data_10.parquet", 0)
+
+
+def test_several_files_that_cannot_be_listed_are_named_by_the_first_given(
+    tmp_path: Path,
+) -> None:
+    """When a file is gone, the first path given names the input (Issue #590)."""
+    paths = [tmp_path / "b.parquet", tmp_path / "a.parquet"]
+    assert input_name(paths) == ("b.parquet", 1)
 
 
 def test_a_folder_among_several_paths_is_refused(tmp_path: Path) -> None:
@@ -122,6 +148,11 @@ def test_a_folder_has_parquet_files_as_they_are_listed(
         (folder / name).touch()
     found = has_parquet_files([str(folder)], recursive)
     assert found is bool(parquet_files([folder], recursive)) is expected
+
+
+def test_an_empty_folder_lists_nothing(tmp_path: Path) -> None:
+    """A folder without Parquet files gives an empty list, not an error."""
+    assert parquet_files([tmp_path]) == []
 
 
 def test_files_are_not_checked(tmp_path: Path) -> None:
