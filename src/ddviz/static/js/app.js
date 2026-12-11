@@ -2269,13 +2269,21 @@ const joinDialog = new JoinDialog(document.getElementById("join"), {
   toasts,
 });
 
-// Reads the input's files and its join (`GET /api/source`); null when the
-// server does not answer.
+// The number of the last `readSource` sent: an answer to an older one does
+// not overwrite what a newer one read.
+let sourceSeq = 0;
+
+// Reads the input's files, its join and its transformations
+// (`GET /api/source`); null when the server does not answer. The answer to
+// the first read at start, late, does not take back the transformations
+// the file of the drawing settings made since (`flagInitialDraw`).
 async function readSource() {
+  const seq = ++sourceSeq;
   try {
     const response = await fetch("/api/source");
     if (!response.ok) return null;
     const found = await response.json();
+    if (seq !== sourceSeq) return found;
     joined = found.join !== null;
     joinLabel = found.join?.label ?? "";
     transformList = found.transforms;
