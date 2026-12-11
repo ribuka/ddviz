@@ -168,15 +168,25 @@ class CacheSettings:
         used go.
     max_unused_days : float
         Column files unused for longer go.
+    copy_max_gb : float
+        Total size, in GB, of the source files of an input past which the
+        large table makes no copy of the input (`ddviz.compute.tablecopy`);
+        0 makes none.
     """
 
     max_gb: float = _setting(10, non_negative_number)
     max_unused_days: float = _setting(30, non_negative_number)
+    copy_max_gb: float = _setting(30, non_negative_number)
 
     @property
     def max_bytes(self) -> int:
         """Return `max_gb` in bytes."""
         return int(self.max_gb * GB)
+
+    @property
+    def copy_max_bytes(self) -> int:
+        """Return `copy_max_gb` in bytes."""
+        return int(self.copy_max_gb * GB)
 
 
 @dataclass(frozen=True)

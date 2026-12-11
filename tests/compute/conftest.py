@@ -10,7 +10,7 @@ import pytest
 from ddviz.compute.tasks.largetable import run_large_table
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import ScatterSpec
-from ddviz.shared.tasks import LargeTableTask, SourceFiles
+from ddviz.shared.tasks import LargeTableTask, SourceFiles, TableCopy
 
 # The source files of a task whose columns are all read from parts.
 NO_SOURCE = SourceFiles([], [], "", {}, {})
@@ -27,8 +27,9 @@ def run_table_task(tmp_path: Path) -> RunTable:
 
     It takes the op, the spec, the columns, the request, and optionally the
     parts, the source files, the types, the version, the hidden
-    column's name (empty for a table of every row) and what the table
-    shows (`LargeTableTask.table`); the cache of the
+    column's name (empty for a table of every row), what the table
+    shows (`LargeTableTask.table`) and the copy (`LargeTableTask.copy`);
+    the cache of the
     sorts and filters is a directory of the test's own, kept across calls.
     """
     cache = tmp_path / "table-cache"
@@ -48,6 +49,7 @@ def run_table_task(tmp_path: Path) -> RunTable:
         version: int = 0,
         selected: str = SELECTED,
         table: str = "selection",
+        copy: TableCopy | None = None,
     ) -> dict:
         out = tmp_path / f"run-{next(runs)}"
         out.mkdir()
@@ -64,6 +66,7 @@ def run_table_task(tmp_path: Path) -> RunTable:
             cache_dir=str(cache),
             version=version,
             table=table,
+            copy=copy,
         )
         run_large_table(task, out, lambda _: None)
         return read_manifest(out)

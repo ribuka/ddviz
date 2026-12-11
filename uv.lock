@@ -44,8 +44,8 @@ wheels = [
 
 [[package]]
 name = "awesome-datatable"
-version = "0.2.1"
-source = { git = "https://github.com/ribuka/awesome-datatable.git?rev=v0.2.1#b3841ccd4e188e4f779ce5aca0d9ad1acd7cd290" }
+version = "0.2.2"
+source = { git = "https://github.com/ribuka/awesome-datatable.git?rev=v0.2.2#28d264ef487e7c9738c833c1354c634a6c5fdace" }
 dependencies = [
     { name = "jinja2" },
     { name = "polars" },
@@ -195,7 +195,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "awesome-datatable", git = "https://github.com/ribuka/awesome-datatable.git?rev=v0.2.1" },
+    { name = "awesome-datatable", git = "https://github.com/ribuka/awesome-datatable.git?rev=v0.2.2" },
     { name = "fastapi", specifier = ">=0.162.0" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "polars", specifier = "==2.1.0" },

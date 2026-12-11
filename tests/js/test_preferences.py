@@ -83,7 +83,7 @@ def _calls(page: Page) -> list:
 def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
     page: Page, tmp_path: Path
 ) -> None:
-    """The title, the five groups in order, the ten items with their labels, units, timings and notes, and the values in effect."""
+    """The title, the five groups in order, the eleven items with their labels, units, timings and notes, and the values in effect."""
     _open(page, tmp_path)
     dialog = page.locator(".prefs-dialog")
     expect(dialog.locator(".prefs-title")).to_have_text("設定")
@@ -91,19 +91,19 @@ def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
         ["グラフ表示", "列リスト", "表", "キャッシュ", "ホバー"]
     )
     rows = dialog.locator(".prefs-item")
-    expect(rows).to_have_count(10)
+    expect(rows).to_have_count(11)
     expect(rows.locator(".prefs-label")).to_have_text([i.label for i in ITEMS])
     expect(rows.locator(".prefs-timing")).to_have_text([i.timing for i in ITEMS])
     assert rows.locator(".prefs-text").evaluate_all("(es) => es.map((e) => e.value)") == [
-        "15", "100", "1000000", "300", "1000", "20", "5", "10", "30", "2"
+        "15", "100", "1000000", "300", "1000", "20", "5", "10", "30", "30", "2"
     ]
-    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "分", "GB", "日", "GB"])
+    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "分", "GB", "日", "GB", "GB"])
     expect(dialog.locator(".prefs-note").first).to_have_text("0% で非表示、100% で通常と同じ濃さ")
     groups = dialog.locator(".prefs-group")
     expect(groups.nth(0).locator(".prefs-item")).to_have_count(4)
     expect(groups.nth(1).locator(".prefs-item")).to_have_count(2)
     expect(groups.nth(2).locator(".prefs-item")).to_have_count(1)
-    expect(groups.nth(3).locator(".prefs-item")).to_have_count(2)
+    expect(groups.nth(3).locator(".prefs-item")).to_have_count(3)
     expect(groups.nth(4).locator(".prefs-item")).to_have_count(1)
     expect(dialog.get_by_role("button")).to_have_text(["Apply", "Cancel"])
 
@@ -191,6 +191,12 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
             "cache.max_unused_days",
             {"0": 0, "1.5": 1.5},
             ["", "-1", "inf"],
+            "0 以上の数値を入力してください",
+        ),
+        (
+            "cache.copy_max_gb",
+            {"0": 0, "0.5": 0.5, " 30 ": 30},
+            ["", "-1", "NaN", "Infinity"],
             "0 以上の数値を入力してください",
         ),
         (
@@ -306,14 +312,14 @@ def test_the_focus_starts_in_the_first_input_and_tab_stays_in_the_dialog(
     _open(page, tmp_path)
     inside = "document.activeElement.closest('.prefs-dialog') !== null"
     assert page.evaluate("document.activeElement.classList.contains('prefs-slider')")
-    # The slider, 9 text inputs and the DPI's select, Apply and Cancel.
+    # The slider, 10 text inputs and the DPI's select, Apply and Cancel.
     seen = []
-    for _ in range(13):
+    for _ in range(14):
         page.keyboard.press("Tab")
         assert page.evaluate(inside)
         seen.append(page.evaluate("document.activeElement.className"))
     choice = "prefs-text prefs-choice"
-    assert seen == ["prefs-text"] * 3 + [choice] + ["prefs-text"] * 6 + ["prefs-apply", "prefs-cancel", "prefs-slider"]
+    assert seen == ["prefs-text"] * 3 + [choice] + ["prefs-text"] * 7 + ["prefs-apply", "prefs-cancel", "prefs-slider"]
     page.keyboard.press("Shift+Tab")
     assert page.evaluate("document.activeElement.classList.contains('prefs-cancel')")
 

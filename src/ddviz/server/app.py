@@ -59,6 +59,15 @@ STATIC = Path(__file__).parents[1] / "static"
 COOKIE = "ddviz-token"
 
 
+def _mount_static(app: FastAPI) -> None:
+    """Serve the files of the page: the large table's, the app's and those both apps share."""
+    # The large table's script and stylesheet (`ddviz.server.api_table`);
+    # mounted first, since the first mount whose path matches answers.
+    app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    mount_common(app)
+
+
 def create_app(
     data_paths: list[str],
     recursive: bool,
@@ -150,6 +159,7 @@ def create_app(
             await source.close()
             broker.close()
             await source.clear_table_caches()
+            await source.clear_table_copy()
             job.close()
             results.close()
             log.close()
@@ -157,11 +167,7 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan)
     app.add_middleware(TokenAuth, token=token, cookie=COOKIE)
-    # The large table's script and stylesheet (`ddviz.server.api_table`);
-    # mounted first, since the first mount whose path matches answers.
-    app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    mount_common(app)
+    _mount_static(app)
 
     title = f"ddviz - {input_label(data_paths)}" if desktop else None
 

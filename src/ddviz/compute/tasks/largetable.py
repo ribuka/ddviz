@@ -19,6 +19,12 @@ needs neither the frame built again nor its schema and rows read again;
 another key makes a new reader, which replaces it. Scrolling down reads the same
 columns, so it reuses the reader; scrolling across a table wider than the
 columns read at once makes a new one, as before the reader was kept.
+
+The columns and the reads start the copy of the input
+(`ddviz.compute.tablecopy`) in the same process; once it is made, the
+frames read the columns of the source files from it, and the reader of
+the next read is made again over it (the copy is part of the key). The
+readers here make no copy of their own (``copy_mode="never"``).
 """
 
 from __future__ import annotations
@@ -36,8 +42,8 @@ from awesome_datatable_large import (
 )
 from awesome_datatable_large.reader import LargeTableReader
 
-from ddcommon.compute.largetable import reader_without_copy
 from ddviz.compute.progress import Emit
+from ddviz.compute.tablecopy import reading, ready_copy
 from ddviz.compute.tableframe import (
     cache_key,
     parse_dtype,
@@ -51,9 +57,9 @@ from ddviz.shared.tasks import LargeTableTask
 
 #: What tells the readers of reads apart: what the table shows
 #: (`LargeTableTask.table`), the cache folder, the key of the data of its
-#: frames (`ddviz.compute.tableframe.cache_key`), the hidden column and the
-#: frame's columns.
-ReaderKey = tuple[str, str, str, str, tuple[str, ...]]
+#: frames (`ddviz.compute.tableframe.cache_key`), the hidden column, the
+#: frame's columns and the copy it reads (empty for the source files).
+ReaderKey = tuple[str, str, str, str, tuple[str, ...], str]
 
 # The reader of the last read made in this process, with its key.
 _kept: tuple[ReaderKey, LargeTableReader] | None = None
@@ -82,7 +88,7 @@ def _without(view: View, name: str) -> View:
 def _info(task: LargeTableTask, key: str) -> dict:
     """Return the table's columns, from their types alone (a frame without a row)."""
     schema = {c: parse_dtype(task.dtypes[c]) for c in task.columns}
-    reader = reader_without_copy(pl.LazyFrame(schema=schema), cache_dir=task.cache_dir, cache_key=key)
+    reader = LargeTableReader(pl.LazyFrame(schema=schema), cache_dir=task.cache_dir, cache_key=key, copy_mode="never")
     return reader.info().to_json()
 
 
@@ -100,7 +106,7 @@ def _shown(task: LargeTableTask, data: pl.LazyFrame | None) -> pl.LazyFrame:
     return data.with_columns(stand_in(task.selected))
 
 
-def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTableReader:
+def read_reader(task: LargeTableTask, key: str, columns: list[str], copy: str | None = None) -> LargeTableReader:
     """Return the reader of a read of `columns`: the kept one when its key is the read's, else a new one, kept from then on.
 
     Parameters
@@ -112,6 +118,10 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTabl
     columns : list of str
         The frame's columns: the request's, then those its view sorts or
         filters by, without the hidden column.
+    copy : str or None
+        The copy of the input the frame reads the columns of the source
+        files from (`ddviz.compute.tablecopy.ready_copy`); None for the
+        files.
 
     Returns
     -------
@@ -120,10 +130,12 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTabl
         stand-in (`stand_in`).
     """
     global _kept
-    found: ReaderKey = (task.table, task.cache_dir, key, task.selected, tuple(columns))
+    found: ReaderKey = (task.table, task.cache_dir, key, task.selected, tuple(columns), copy or "")
     if _kept is not None and _kept[0] == found:
         return _kept[1]
-    reader = reader_without_copy(_shown(task, table_frame(task, columns)), cache_dir=task.cache_dir, cache_key=key)
+    reader = LargeTableReader(
+        _shown(task, table_frame(task, columns, copy)), cache_dir=task.cache_dir, cache_key=key, copy_mode="never"
+    )
     # One table at a time is read: the reader before is closed and dropped.
     if _kept is not None:
         _kept[1].close()
@@ -132,21 +144,29 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTabl
 
 
 def _read(task: LargeTableTask, key: str) -> dict:
-    """Return the cells of the request, through the cache of the view's row numbers (made first when missing)."""
+    """Return the cells of the request, through the cache of the view's row numbers (made first when missing), from the copy once it is made."""
+    copy = ready_copy(task.copy)
+    with reading():
+        return _read_from(task, key, copy)
+
+
+def _read_from(task: LargeTableTask, key: str, copy: str | None) -> dict:
+    """Return the answer of `_read`, reading the columns of the source files from `copy` (None for the files)."""
     request = ReadRequest.from_json(task.request)
     view = request.view
     used = [c for c in _view_columns(view) if c != task.selected]
-    reader = read_reader(task, key, list(dict.fromkeys([*task.columns, *used])))
+    reader = read_reader(task, key, list(dict.fromkeys([*task.columns, *used])), copy)
     try:
         reader.table_state(view)
     except ValueError as error:
         return {"error": str(error)}
     if view and not reader.cache_path(view).exists():
-        columns = table_frame(task, used)
-        making = reader_without_copy(
+        columns = table_frame(task, used, copy)
+        making = LargeTableReader(
             with_selected(columns, selected_frame(task.spec, task.selected)) if task.selected else columns,
             cache_dir=task.cache_dir,
             cache_key=key,
+            copy_mode="never",
         )
         making.read(ReadRequest(seq=request.seq, rows=(0, 0), columns=(0, 0), view=view))
     response = reader.read(replace(request, columns=(0, len(task.columns))))
@@ -168,7 +188,7 @@ def _stats(task: LargeTableTask) -> dict:
             .drop(task.selected)
         )
     key = cache_key(task, task.spec, selected_only=bool(task.selected))
-    reader = reader_without_copy(frame, cache_dir=task.cache_dir, cache_key=key)
+    reader = LargeTableReader(frame, cache_dir=task.cache_dir, cache_key=key, copy_mode="never")
     try:
         reader.table_state(view)
     except ValueError as error:
@@ -195,6 +215,7 @@ def run_large_table(task: LargeTableTask, out: Path, emit: Emit) -> None:
     """
     emit({"type": "progress", "stage": task.op})
     if task.op == "info":
+        ready_copy(task.copy)
         answer = {"response": _info(task, cache_key(task, task.spec))}
     elif task.op == "read":
         answer = _read(task, cache_key(task, task.spec))

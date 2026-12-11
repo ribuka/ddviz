@@ -1,4 +1,4 @@
-"""Where the selection table's reader keeps its caches of sorts and filters, and their removal.
+"""Where the selection table's reader keeps its caches of sorts and filters, and the table's copy of the input, and their removal.
 
 The reader (`awesome_datatable_large.reader.LargeTableReader`) writes the
 row numbers of each sort and filter of the table as a Parquet file under the
@@ -8,6 +8,12 @@ are of no use to another selection (the hidden column of the selected rows
 is part of every filter), and on 100M rows take about 300MB each, so the
 server empties the directory when the selection changes, on Load and when
 it stops.
+
+The copy of the input the table reads its rows from once it is made
+(`ddviz.compute.tablecopy`) is in ``tablecopy`` beside it: one copy serves
+every selection and local filter, so it is kept when they change, and goes
+on Load and when the server stops (a Load of another data is a new
+server: the one before stops).
 """
 
 from __future__ import annotations
@@ -15,8 +21,10 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-# Name of the directory in the input's folder of the column cache.
+# Names of the directories in the input's folder of the column cache: the
+# caches of sorts and filters, and the copy of the input.
 TABLE_DIR = "table"
+COPY_DIR = "tablecopy"
 
 
 def table_dir(cache_dir: Path) -> Path:
@@ -35,8 +43,24 @@ def table_dir(cache_dir: Path) -> Path:
     return cache_dir / TABLE_DIR
 
 
+def copy_dir(cache_dir: Path) -> Path:
+    """Return the directory of the table's copy of an input.
+
+    Parameters
+    ----------
+    cache_dir : pathlib.Path
+        The input's folder of the column cache (`ddviz.shared.cache.ColumnCache.dir`).
+
+    Returns
+    -------
+    pathlib.Path
+        The directory, which may not exist yet.
+    """
+    return cache_dir / COPY_DIR
+
+
 def clear_table_dir(directory: Path) -> None:
-    """Remove what the directory of the table's caches holds.
+    """Remove what the directory of the table's caches (or of its copy) holds.
 
     A file a running task of the table holds open cannot be removed on
     Windows: it is left for the next time, as the column cache leaves its
@@ -45,7 +69,8 @@ def clear_table_dir(directory: Path) -> None:
     Parameters
     ----------
     directory : pathlib.Path
-        The directory (`table_dir`); nothing when it does not exist.
+        The directory (`table_dir` or `copy_dir`); nothing when it does not
+        exist.
     """
     if not directory.is_dir():
         return
