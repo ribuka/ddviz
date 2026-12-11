@@ -170,6 +170,11 @@ class Source:
         # The reads of a table to join started (`load_join_source`): only
         # the latest keeps its table.
         self._join_reads = 0
+        # Whether Load empties the directory of the table's copy of the
+        # input (`clear_table_copy`): the page's input does; a table read to
+        # join (`load_join_source`) does not, since it may be the page's
+        # input itself, whose copy the table reads.
+        self._owns_table_copy = True
         self.files: list[Path] = []
         # Bytes of the source files together, against ``cache.copy_max_gb``
         # (`table_copy`).
@@ -321,7 +326,8 @@ class Source:
         self._input_columns = list(self._dtypes)
         await asyncio.to_thread(self.evict, [])
         await self.clear_table_caches()
-        await self.clear_table_copy()
+        if self._owns_table_copy:
+            await self.clear_table_copy()
         self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
         stored = self.cache.dir / NONNULL
         if stored.exists():
@@ -1046,6 +1052,7 @@ class Source:
         )
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
+        right._owns_table_copy = False
         right._summary_lock = self._summary_lock
         right._background = self._background
         right.cancelling = self.cancelling

@@ -145,3 +145,21 @@ def test_the_copy_holds_the_columns_of_the_input_and_no_flag_column(
         )
         assert read.status_code == 200, read.text
         assert read.json()["row_numbers"] == _passing(scatter_frame, 0)
+
+
+def test_reading_the_input_as_the_table_to_join_keeps_its_copy(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
+    tmp_path: Path,
+) -> None:
+    """The input read again as the table to join shares its folder of the column cache: its Load leaves the copy the table reads as it is."""
+    cache = tmp_path / "cache"
+    with serve([scatter_path]) as client:
+        assert _read(client, _register(client, 0), 1) == _passing(scatter_frame, 0)
+        made = _made(cache)
+        loaded = client.post("/api/join/source", json={"paths": [str(scatter_path)], "recursive": False})
+        assert loaded.status_code == 200, loaded.text
+        assert _copy_files(cache) == made
+        assert _read(client, _register(client, -1), 2) == _passing(scatter_frame, -1)
+        assert _copy_files(cache) == made
