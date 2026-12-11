@@ -279,6 +279,23 @@ class FlagDeleteRequest(BaseModel):
     name: str
 
 
+class TransformRequest(BaseModel):
+    """Body of ``POST /api/transforms/check`` and ``POST /api/transforms``: the column to transform and the expression of its values (`ddviz.server.source.Source.transform`, Issue #632)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+    expr: str
+
+
+class TransformRestoreRequest(BaseModel):
+    """Body of ``POST /api/transforms/restore``: the column whose last transformation to remove (`ddviz.server.source.Source.restore`, Issue #632)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    column: str
+
+
 class SelectionFlagRequest(BaseModel):
     """Body of ``POST /api/flags/selection``: the value of the selected rows, that of the others and the name (`ddviz.server.source.Source.create_selection_flag`, Issue #464); null for the defaults."""
 

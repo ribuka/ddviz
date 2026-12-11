@@ -41,7 +41,10 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         ``"casts"`` lists the columns whose type differs between the files,
         with their types and the type they are read as; the page tells them
         once after Load. ``"join"`` is the join the input took
-        (`ddviz.server.source.Source.join_info`), or null.
+        (`ddviz.server.source.Source.join_info`), or null. ``"transforms"``
+        lists the transformations of columns in the order made, ``{"column",
+        "expr"}`` each (Issue #632): a favorite keeps them, and a page loaded
+        again does not make those of the file of the drawing settings again.
         """
         await source.schema()
         return {
@@ -50,6 +53,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
             "rows": sum(source.rows),
             "casts": source.casts,
             "join": source.join_info(),
+            "transforms": [{"column": t.column, "expr": t.expr} for t in source.transforms],
         }
 
     @router.get("/api/columns")
@@ -70,6 +74,8 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         by name, which the column list's mark tells (Issue #387, #403); a
         flag of the selected rows, ``{"kind": "selection", "base", "labels"}``
         with the value of each step and no spec (Issue #464).
+        ``"transforms"`` holds the expression of the last transformation of
+        each column transformed by name, which its mark tells (Issue #632).
         """
         try:
             found = search_columns(
@@ -85,7 +91,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         flags = {f.name: f.listed() if isinstance(f, SelectionFlag) else f.definition() for f in source.flags}
-        return {**found, "shares": source.shares_state, "flags": flags}
+        return {**found, "shares": source.shares_state, "flags": flags, "transforms": source.transforms_listed()}
 
 
     @router.get("/api/summary")

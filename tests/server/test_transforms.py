@@ -1,0 +1,295 @@
+"""The columns transformed: transform, use and restore them (`ddviz.server.source.Source.transform`, Issue #632)."""
+
+from __future__ import annotations
+
+import io
+import math
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from pathlib import Path
+
+import polars as pl
+import pytest
+from fastapi.testclient import TestClient
+from polars.testing import assert_frame_equal
+
+from tests.server.test_source_columns import (
+    plot_body,
+    selected_table,
+    table_values,
+    wait_shares,
+    write_parquet_file,
+)
+
+#: A plot of the row numbers ``i``, which no test transforms.
+XY = {"x": ["i"], "y": ["i"]}
+#: The columns of the input compared with polars.
+COLUMNS = ["x", "t", "n", "label"]
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    """Return a folder of 2 files, 7 rows: ``t`` with null and NaN, ``n`` integers with a null, ``i`` the row numbers."""
+    root = tmp_path / "data"
+    schema = {"x": pl.Float64, "t": pl.Float64, "n": pl.Int64, "label": pl.String, "i": pl.Int64}
+    write_parquet_file(
+        root / "a.parquet",
+        pl.DataFrame(
+            {"x": [0, 1, 2, 3], "t": [5.0, None, math.nan, 1.5], "n": [1, 2, None, 4], "label": list("pqpq"), "i": [0, 1, 2, 3]},
+            schema=schema,
+        ),
+    )
+    write_parquet_file(
+        root / "b.parquet",
+        pl.DataFrame({"x": [4, 5, 6], "t": [2.0, -1.0, math.nan], "n": [5, 6, 7], "label": list("pqp"), "i": [4, 5, 6]}, schema=schema),
+    )
+    return root
+
+
+@pytest.fixture
+def joined(tmp_path: Path) -> Path:
+    """Return a table of 7 rows to join by rows: a number ``w`` with a NaN."""
+    return write_parquet_file(tmp_path / "right.parquet", pl.DataFrame({"w": [0.5, 1.0, math.nan, None, 2.0, 3.0, 4.0]}))
+
+
+def _scan(data: Path) -> pl.LazyFrame:
+    """Return the input as polars reads it: its files one after another."""
+    return pl.scan_parquet([data / "a.parquet", data / "b.parquet"]).select(COLUMNS)
+
+
+def _transform(client: TestClient, column: str, expr: str) -> None:
+    response = client.post("/api/transforms", json={"column": column, "expr": expr})
+    assert response.status_code == 200, response.text
+
+
+def _saved(client: TestClient, columns: list[str]) -> pl.DataFrame:
+    """Return every row of every column as the save of the plot's data writes them (Parquet), `columns` of them in the order of the rows."""
+    task = plot_body(client, XY)["meta"]["task"]
+    request = {"format": "parquet", "rows": "filtered", "columns": "all", "filters": [], "export": "t"}
+    written = client.post(f"/api/plot-data/{task}", json=request)
+    assert written.status_code == 200, written.text
+    fetched = client.get(f"/api/plot-data/file/{written.json()['file']}")
+    return pl.read_parquet(io.BytesIO(fetched.content)).sort("i").select(columns)
+
+
+def _listed(client: TestClient) -> dict[str, dict]:
+    return {c["name"]: c for c in client.get("/api/schema").json()}
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [("t", 'pl.col("t") * 2')],
+        [("t", 'pl.col("t") * 2'), ("t", 'pl.col("t") + pl.col("x")')],
+        [("n", 'pl.col("n").cast(pl.String) + "x"')],
+        [("n", 'pl.col("n") > 2')],
+        [("t", 'pl.col("t").is_nan()')],
+        [("x", 'pl.col("t") / pl.col("n")')],
+    ],
+    ids=["number", "twice", "to-string", "to-bool", "nan", "of-other-columns"],
+)
+def test_the_values_are_those_of_polars(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, steps: list[tuple[str, str]]
+) -> None:
+    """A column transformed (once or twice, to another type, over NaN) holds what ``with_columns`` of polars gives, in values and types."""
+    expected = _scan(data)
+    with serve([data]) as client:
+        for column, expr in steps:
+            _transform(client, column, expr)
+            expected = expected.with_columns(eval(expr, {"pl": pl}).alias(column))
+        assert_frame_equal(_saved(client, COLUMNS), expected.collect())
+        for column, _ in steps:
+            assert _listed(client)[column]["dtype"] == str(expected.collect_schema()[column])
+
+
+def test_a_joined_column_is_transformed(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, joined: Path
+) -> None:
+    """A column a join added is transformed as a column of the input, reading the input's columns."""
+    expr = 'pl.col("w") * pl.col("x")'
+    right = pl.scan_parquet(joined)
+    expected = pl.concat([_scan(data), right], how="horizontal").with_columns(eval(expr, {"pl": pl}).alias("w"))
+    with serve([data]) as client:
+        assert client.post("/api/join/source", json={"paths": [str(joined)]}).status_code == 200
+        assert client.post("/api/join", json={"kind": "rows"}).status_code == 200
+        _transform(client, "w", expr)
+        assert_frame_equal(_saved(client, [*COLUMNS, "w"]), expected.collect())
+
+
+def test_every_reader_takes_the_values(
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The plot, the table, the filter's summary and levels, the non-null count and the column list read the values transformed; parts removed are written again alike."""
+    with serve([data]) as client:
+        wait_shares(client)
+        _transform(client, "t", 'pl.col("t").fill_nan(None) * 10')
+        _transform(client, "label", 'pl.col("label") + "!"')
+        listed = wait_shares(client)
+        assert listed["t"]["nonnull"] == 4
+        columns = client.get("/api/columns").json()
+        assert columns["transforms"] == {"t": 'pl.col("t").fill_nan(None) * 10', "label": 'pl.col("label") + "!"'}
+        summary = client.get("/api/summary", params={"column": "t"}).json()
+        assert (summary["min"], summary["max"]) == (-10.0, 50.0)
+        levels = client.get("/api/filter-levels", params={"column": "label"}).json()["levels"]
+        assert sorted(v for v, _ in levels) == ["p!", "q!"]
+        for part in (tmp_path / "cache").rglob("c*.parquet"):
+            part.unlink()
+        series = plot_body(client, {**XY, "color": "label"})["meta"]["series"]
+        assert series == ["p!", "q!"]
+        task = plot_body(client, {"x": ["t"], "y": ["i"]})["meta"]["task"]
+        assert table_values(selected_table(client, task))["t"] == ["50", "15", "20", "-10"]
+
+
+def test_restore_goes_back_one_transformation_at_a_time(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """Restore removes the last transformation: the values of the one before, then those of the input; the column stays."""
+    first = 'pl.col("t") * 2'
+    once = _scan(data).with_columns(pl.col("t") * 2)
+    with serve([data]) as client:
+        _transform(client, "t", first)
+        _transform(client, "t", 'pl.col("t").cast(pl.String)')
+        assert _listed(client)["t"]["dtype"] == "String"
+        assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
+        assert_frame_equal(_saved(client, COLUMNS), once.collect())
+        assert client.get("/api/columns").json()["transforms"] == {"t": first}
+        assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
+        assert_frame_equal(_saved(client, COLUMNS), _scan(data).collect())
+        assert _listed(client)["t"]["dtype"] == "Float64"
+        assert client.get("/api/columns").json()["transforms"] == {}
+        refused = client.post("/api/transforms/restore", json={"column": "t"})
+        assert refused.status_code == 400
+        assert refused.json()["detail"] == "置き換えた列ではありません：t"
+
+
+def test_the_same_transformation_twice_is_restored_once(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The same expression made twice reads its own values: twice applied, then once after one Restore."""
+    expr = 'pl.col("t") * 2'
+    with serve([data]) as client:
+        _transform(client, "t", expr)
+        _transform(client, "t", expr)
+        assert_frame_equal(_saved(client, COLUMNS), _scan(data).with_columns(pl.col("t") * 4).collect())
+        assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
+        assert_frame_equal(_saved(client, COLUMNS), _scan(data).with_columns(pl.col("t") * 2).collect())
+
+
+def test_what_reads_a_column_keeps_it_as_it_is(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """While a flag column or a transformation of another column reads a column, it is neither restored nor transformed, and the reason is told; once that is gone, it is."""
+    with serve([data]) as client:
+        _transform(client, "t", 'pl.col("t") * 2')
+        _transform(client, "x", 'pl.col("t") + 1')
+        reading = "x の置き換えが t を読んでいます。先に x を Restore column で戻してください"
+        refused = client.post("/api/transforms/restore", json={"column": "t"})
+        assert refused.json()["detail"] == f"t は戻せません：{reading}"
+        again = client.post("/api/transforms/check", json={"column": "t", "expr": 'pl.col("t") + 1'}).json()
+        assert again == {"ok": False, "message": f"t は置き換えられません：{reading}", "start": None, "end": None}
+        assert client.post("/api/transforms/restore", json={"column": "x"}).status_code == 200
+        made = client.post("/api/flags", json={"column": "t", "op": "ge", "value": 3})
+        assert made.status_code == 200, made.text
+        refused = client.post("/api/transforms/restore", json={"column": "t"})
+        flag = made.json()["name"]
+        assert refused.json()["detail"] == f"t は戻せません：フラグ列 {flag} が t を読んでいます。先にフラグ列を消してください"
+        assert client.post("/api/flags/delete", json={"name": flag}).status_code == 200
+        assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("column", "expr", "message"),
+    [
+        ("none", 'pl.col("none")', "列 none はありません"),
+        ("t", 'pl.col("lable")', '列 lable はありません（"label" のことですか？）'),
+        ("t", 'pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
+        ("t", 'pl.col("label") > pl.col("t")', "型が合いません（polars）："),
+    ],
+    ids=["column", "read", "allow-list", "types"],
+)
+def test_a_transformation_that_cannot_be_made_is_refused(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, column: str, expr: str, message: str
+) -> None:
+    """A column the input lacks, or an expression refused by its text or types, transforms nothing (400, and the check tells why)."""
+    with serve([data]) as client:
+        found = client.post("/api/transforms/check", json={"column": column, "expr": expr}).json()
+        assert found["ok"] is False
+        assert message in found["message"]
+        response = client.post("/api/transforms", json={"column": column, "expr": expr})
+        assert response.status_code == 400
+        assert client.get("/api/columns").json()["transforms"] == {}
+
+
+def test_a_flag_column_is_not_transformed(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """A flag column is neither transformed nor read by a transformation."""
+    with serve([data]) as client:
+        flag = client.post("/api/flags", json={"column": "t", "op": "ge", "value": 3}).json()["name"]
+        own = client.post("/api/transforms/check", json={"column": flag, "expr": f'pl.col("{flag}")'}).json()
+        assert own["message"] == f"フラグ列 {flag} は置き換えられません"
+        read = client.post("/api/transforms/check", json={"column": "x", "expr": f'pl.col("{flag}")'}).json()
+        assert read["message"] == f"フラグ列 {flag} は式で読めません。元の列で書いてください"
+
+
+def test_a_value_the_expression_fails_on_transforms_nothing(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """An expression that fails on a value (a cast of a text that is no number) is refused with polars' message."""
+    with serve([data]) as client:
+        response = client.post("/api/transforms", json={"column": "label", "expr": 'pl.col("label").cast(pl.Int64)'})
+        assert response.status_code == 400
+        assert "conversion from `str` to `i64` failed" in response.json()["detail"]
+        assert client.get("/api/columns").json()["transforms"] == {}
+
+
+def test_a_flag_and_an_expression_read_the_values_transformed(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """A flag by condition and one by expression made after a transformation read its values and type."""
+    with serve([data]) as client:
+        _transform(client, "n", 'pl.col("n").cast(pl.String)')
+        made = client.post("/api/flags", json={"column": "n", "op": "eq", "value": "2"})
+        assert made.status_code == 200, made.text
+        expression = client.post("/api/flags/expression", json={"expr": 'pl.col("n") + "_"', "name": "m"})
+        assert expression.status_code == 200, expression.text
+        saved = _saved(client, ["n", made.json()["name"], "m"])
+        assert saved["m"].to_list() == ["1_", "2_", None, "4_", "5_", "6_", "7_"]
+        assert saved[made.json()["name"]].to_list() == ["!= 2", "= 2", None, "!= 2", "!= 2", "!= 2", "!= 2"]
+
+
+def test_a_transformed_key_is_not_joined(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, tmp_path: Path
+) -> None:
+    """A join by a key transformed is refused; a key transformed after the join leaves the join as it was."""
+    right = write_parquet_file(tmp_path / "keys.parquet", pl.DataFrame({"n": [1, 2, 3], "k": ["a", "b", "c"]}))
+    with serve([data]) as client:
+        assert client.post("/api/join/source", json={"paths": [str(right)]}).status_code == 200
+        _transform(client, "n", 'pl.col("n") + 1')
+        body = {"kind": "key", "keys": [{"left": "n", "right": "n"}]}
+        refused = client.post("/api/join", json=body)
+        assert refused.json()["detail"] == "置き換えた列は結合のキーにできません：n（Restore column で戻してから結合してください）"
+        assert client.post("/api/transforms/restore", json={"column": "n"}).status_code == 200
+        assert client.post("/api/join", json=body).status_code == 200
+        _transform(client, "n", 'pl.col("n") + 1')
+        saved = _saved(client, ["n", "k"])
+        assert saved["n"].to_list() == [2, 3, None, 5, 6, 7, 8]
+        assert saved["k"].to_list() == ["a", "b", None, None, None, None, None]
+
+
+def test_the_file_of_the_drawing_settings_holds_them_in_order(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
+) -> None:
+    """The file lists the flag columns and the transformations in the order made."""
+    with serve([data]) as client:
+        _transform(client, "t", 'pl.col("t") * 2')
+        flag = client.post("/api/flags", json={"column": "t", "op": "ge", "value": 3}).json()["name"]
+        _transform(client, "n", 'pl.col("n") + 1')
+        saved = client.post("/api/draw-file", json={"settings": {}, "columns": []}).json()
+        assert saved["source"]["flags"] == [
+            {"kind": "transform", "column": "t", "expr": 'pl.col("t") * 2'},
+            {"kind": "condition", "column": "t", "op": "ge", "value": 3, "labels": [">= 3", "< 3"], "name": flag},
+            {"kind": "transform", "column": "n", "expr": 'pl.col("n") + 1'},
+        ]
+        assert client.get("/api/source").json()["transforms"] == [
+            {"column": "t", "expr": 'pl.col("t") * 2'},
+            {"column": "n", "expr": 'pl.col("n") + 1'},
+        ]

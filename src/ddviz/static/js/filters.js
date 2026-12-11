@@ -460,15 +460,20 @@ export class FilterPane {
   }
 
   // Loads again the summary of the card of the column `name`, whose values
-  // changed (a flag of the selected rows painted over); nothing without one.
-  reloadSummary(name) {
+  // changed (a flag of the selected rows painted over, a column transformed);
+  // nothing without one. A numeric card takes the whole range of the new
+  // values (`loadSummary`), and so does its state sent: a range of the values
+  // before is neither kept in the settings (`filterSettings`) nor sent when
+  // the conditions stay the same. Resolves once it is loaded.
+  async reloadSummary(name) {
     this.known.delete(name);
     const card = this.cards.find((c) => c.name === name);
     if (!card) return;
     card.summary = null;
     card.error = null;
     this.render();
-    this.loadSummary(card);
+    await this.loadSummary(card);
+    if (this.cards.includes(card)) this.sent = this.sent.map((s) => (s.card === card ? cardState(card) : s));
   }
 
   // Whether the pane has a card of the column `name`.
@@ -663,18 +668,19 @@ export class FilterPane {
       .join("、");
   }
 
-  // Sends the conditions now, unless they are the ones sent last. The state
-  // they come from is kept as `sent` (`snapshot`), for a failed request to
-  // go back to (`RestorePoint`).
+  // Sends the conditions now, unless they are the ones sent last, and
+  // returns whether it sent them. The state they come from is kept as
+  // `sent` (`snapshot`), for a failed request to go back to (`RestorePoint`).
   commit() {
     clearTimeout(this.timer);
     this.updateSummary();
     const conditions = this.conditions();
     const key = JSON.stringify(conditions);
-    if (key === this.committed) return;
+    if (key === this.committed) return false;
     this.committed = key;
     this.sent = this.snapshot();
     this.onChange(conditions);
+    return true;
   }
 
   // Returns the state of the pane that sets the conditions: its cards in

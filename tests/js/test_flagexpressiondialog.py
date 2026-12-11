@@ -319,7 +319,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
           ]);
         }"""
     )
-    assert found == [{"name": "f", "detail": "列 t はありません"}]
+    assert found == [{"name": "f", "detail": "列 t はありません", "transform": False}]
 
 
 def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Page) -> None:

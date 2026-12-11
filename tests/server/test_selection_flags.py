@@ -359,7 +359,7 @@ def test_a_flag_is_made_again_from_its_steps(serve: Callable[..., AbstractContex
 
 def test_a_flag_of_the_selected_rows_waits_for_a_conversion(tmp_path: Path) -> None:
     """While the plot pool converts, a flag of the selected rows is neither made nor made again (409 ``converting``)."""
-    source = Source([str(tmp_path / "a.parquet")], False, tmp_path / "cache", tmp_path / "index", CacheSettings, None)
+    source = Source([str(tmp_path / "a.parquet")], False, tmp_path / "cache", tmp_path / "index", CacheSettings, None, tmp_path / "types")
     source._schema = []
     source.converting = True
     for call in (source.create_selection_flag(None, None, None, None), source.restore_selection_flag("f", "b", [])):

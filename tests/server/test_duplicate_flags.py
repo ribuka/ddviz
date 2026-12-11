@@ -431,7 +431,7 @@ class _Broker:
 def _source(tmp_path: Path, broker: _Broker) -> Source:
     """Return a source of a column ``k`` not converted yet, of 2 rows, whose tasks `broker` runs."""
     file = write_parquet_file(tmp_path / "a.parquet", pl.DataFrame({"k": [1, 1]}))
-    source = Source([str(file)], False, tmp_path / "cache", tmp_path / "index", CacheSettings, broker)
+    source = Source([str(file)], False, tmp_path / "cache", tmp_path / "index", CacheSettings, broker, tmp_path / "types")
     source._schema = [{"name": "k", "dtype": "Int64", "numeric": True, "temporal": None, "joined": False, "flag": False}]
     source._dtypes = {"k": "Int64"}
     source.rows = [2]
@@ -508,7 +508,7 @@ def _joined_source(tmp_path: Path, broker: _Broker) -> Source:
     """Return `_source` joined by keys to a table of a column ``w`` added as ``w``, whose parts and map are not written yet."""
     source = _source(tmp_path, broker)
     file = write_parquet_file(tmp_path / "b.parquet", pl.DataFrame({"w": [1, 2]}))
-    right = Source([str(file)], False, tmp_path / "right", tmp_path / "index", CacheSettings, broker)
+    right = Source([str(file)], False, tmp_path / "right", tmp_path / "index", CacheSettings, broker, tmp_path / "types")
     right._dtypes = {"w": "Int64"}
     right.rows = [2]
     right.files = [file]

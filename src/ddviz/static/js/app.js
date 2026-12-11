@@ -14,7 +14,7 @@ import { columnSettings, KEEPING_ROLES, loadWaiting, savedWaiting, setColumnSett
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
 import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
-import { droppedText, reconcile, referencedColumns } from "./drawfile.js";
+import { droppedText, holdsKind, reconcile, referencedColumns } from "./drawfile.js";
 import { ElementBar } from "./elements.js";
 import { Favorites, FavoritesMenu } from "./favorites.js";
 import {
@@ -2249,6 +2249,10 @@ window.ddvizDrawFileSaved = (result) => {
 // the joined table's name, which the column list shows on the joined columns.
 let joined = null;
 let joinLabel = "";
+// The transformations of columns on the server, `[{column, expr}]` in the
+// order made (`GET /api/source`), which a favorite keeps (docs/spec.md,
+// "列の置き換え").
+let transformList = [];
 const joinDialog = new JoinDialog(document.getElementById("join"), {
   // The window's OS dialog, through the title bar (`titlebar.js`): the page
   // never calls pywebview itself.
@@ -2265,15 +2269,24 @@ const joinDialog = new JoinDialog(document.getElementById("join"), {
   toasts,
 });
 
-// Reads the input's files and its join (`GET /api/source`); null when the
-// server does not answer.
+// The number of the last `readSource` sent: an answer to an older one does
+// not overwrite what a newer one read.
+let sourceSeq = 0;
+
+// Reads the input's files, its join and its transformations
+// (`GET /api/source`); null when the server does not answer. The answer to
+// the first read at start, late, does not take back the transformations
+// the file of the drawing settings made since (`flagInitialDraw`).
 async function readSource() {
+  const seq = ++sourceSeq;
   try {
     const response = await fetch("/api/source");
     if (!response.ok) return null;
     const found = await response.json();
+    if (seq !== sourceSeq) return found;
     joined = found.join !== null;
     joinLabel = found.join?.label ?? "";
+    transformList = found.transforms;
     return found;
   } catch (error) {
     console.error(error);
@@ -2362,12 +2375,18 @@ async function joinInitialDraw(join) {
   await columnList.refresh();
 }
 
-// Makes the flag columns of the file of the drawing settings (`source.flags`)
-// after its join, in their order, then lists the columns again. A flag
-// refused is told in the status bar, and the next is made: the settings
-// that refer to it are taken out as any column the data lacks.
+// Makes the flag columns and the transformations of columns of the file of
+// the drawing settings (`source.flags`) after its join, in their order, then
+// lists the columns again. A flag or a transformation refused is told in
+// the status bar, and the next is made: the settings that refer to a flag
+// refused are taken out as any column the data lacks. The transformations
+// are made only while the server has none: a page loaded again finds them
+// made (docs/spec.md, "列の置き換え"). The transformations made are read
+// again (`readSource`), for a favorite saved next to keep them.
 async function flagInitialDraw(flags) {
-  for (const { name, detail } of await createFlags(flags)) statusLine.error(refusedFlagText(name, detail));
+  const transforms = ((await readSource())?.transforms ?? []).length === 0;
+  for (const refused of await createFlags(flags, transforms)) statusLine.error(refusedFlagText(refused));
+  await readSource();
   await columnList.refresh();
 }
 
@@ -2378,12 +2397,15 @@ const flagDialog
  = new FlagDialog(document.getElementById("flag"), { created: flagCreated, toasts });
 const flagDeleteDialog = document.getElementById("flag-delete");
 
-// What the column menu does with the flag columns (`openColumnMenu`).
+// What the column menu does with the flag columns and the columns
+// transformed (`openColumnMenu`).
 const flagActions = {
   busy: () => ({ plotting: plotting !== 0, converting: !converting.hidden }),
   create: (column) => flagDialog.open(column),
   duplicate: (column) => openFlagDuplicates(column),
   remove: (name) => deleteFlag(name),
+  transform: (column) => openTransform(column),
+  restore: (name) => restoreColumn(name),
 };
 
 // The dialog of a flag by expression (`Data → Flag by expression…`,
@@ -2430,6 +2452,159 @@ function openFlagDuplicates(column = null) {
 
 window.ddvizCanFlagDuplicates = canFlagExpression;
 window.ddvizOpenFlagDuplicates = () => openFlagDuplicates();
+
+// ---- the columns transformed (docs/spec.md, "列の置き換え") ----
+
+// The dialog that transforms a column (`Transform column…` of the column
+// menu), that of a flag by expression titled for it: it may open as that
+// one does.
+const transformDialog = new FlagExpressionDialog(document.getElementById("transform"), {
+  created: (name) => columnChanged(name, `列を置き換えました：${name}`),
+  // Its parts are written under the overlay of a conversion, as a flag by
+  // expression's.
+  answered: () => {
+    converting.hidden = true;
+  },
+  toasts,
+  transform: true,
+});
+
+function openTransform(column) {
+  if (canFlagExpression()) transformDialog.open(column);
+}
+
+// Removes the last transformation of the column `name` (`POST
+// /api/transforms/restore`): it holds the values before it again
+// (`columnChanged`). A refusal (something reads it) is told in the status
+// bar and changes nothing.
+async function restoreColumn(name) {
+  const response = await fetch("/api/transforms/restore", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ column: name }),
+  });
+  if (!response.ok) {
+    statusLine.error(errorText(await response.text(), response.status));
+    return;
+  }
+  await columnChanged(name, `列を戻しました：${name}`);
+}
+
+// After the values of the column `name` changed (transformed or restored),
+// told by a toast `message`: the column list is searched again, the table
+// shown reads its rows again, and the filter card of the column loads its
+// summary again. Settings shown that refer to it are plotted again; when
+// its kind changed, those settings without it are applied as after a flag
+// removed (`deleteFlag`). Undo's steps and favorites applied later that
+// hold it of another kind are taken without it (`DeletedFlags.forget`).
+async function columnChanged(name, message) {
+  const settings = shownSettings();
+  const kinds = await followTransforms([name]);
+  toasts.show(message, "success");
+  const referenced = settingsHistory.index >= 0 && referencedColumns(settings).includes(name);
+  if (referenced && kinds[name] !== null && !holdsKind(settings, name, kinds[name])) {
+    applySettings(withoutColumns(settings, [name]).settings);
+    if (applying !== null) applying.empty = true;
+    return;
+  }
+  // The card's range follows the new values (`loadSummary`), and the plot
+  // the card: a range of the values before is not sent again. The graph is
+  // plotted again, its axes from the new values.
+  await filterPane.reloadSummary(name);
+  filterPane.commit();
+  if (referenced) replot();
+}
+
+// Follows the columns `names` whose values changed: the transformations
+// are read again (`readSource`), the column list is searched again, the
+// table shown reads its rows again, and the summaries of their filter
+// cards known are dropped (`FilterPane.forget`). Undo's steps and favorites applied later that hold one
+// of another kind are taken without it (`DeletedFlags.forget`). Returns
+// the kind of each (`columnKinds`; null when not known).
+async function followTransforms(names) {
+  let kinds = Object.fromEntries(names.map((name) => [name, null]));
+  try {
+    kinds = { ...kinds, ...(await columnKinds(names)) };
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  for (const name of names) {
+    deletedFlags.add(name);
+    deletedFlags.forget(name, kinds[name]);
+    filterPane.forget(name);
+  }
+  await readSource();
+  try {
+    await columnList.refresh();
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  table.reload();
+  return kinds;
+}
+
+// Makes the transformations of the server those of a favorite, `wanted`
+// (`[{column, expr}]` in the order made): those after the ones both share
+// first are restored, the last first, then those of the favorite made in
+// order, under the overlay of a conversion. A refusal stops there and is
+// told in the status bar. Returns the columns changed.
+async function syncTransforms(wanted) {
+  const have = transformList;
+  let shared = 0;
+  const alike = (a, b) => a.column === b.column && a.expr === b.expr;
+  while (shared < have.length && shared < wanted.length && alike(have[shared], wanted[shared])) shared++;
+  if (shared === have.length && shared === wanted.length) return [];
+  const steps = [
+    ...have.slice(shared).reverse().map(({ column }) => ["/api/transforms/restore", { column }]),
+    ...wanted.slice(shared).map(({ column, expr }) => ["/api/transforms", { column, expr }]),
+  ];
+  const changed = new Set();
+  try {
+    for (const [url, body] of steps) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(errorText(await response.text(), response.status));
+      changed.add(body.column);
+    }
+  } catch (error) {
+    statusLine.error(`お気に入りの置き換えを作り直せませんでした（${error.message}）`);
+  } finally {
+    converting.hidden = true;
+  }
+  if (changed.size) await followTransforms([...changed]);
+  return [...changed];
+}
+
+// Returns the settings a favorite saves and is compared by: the settings of
+// the step shown with the transformations of the server (`transforms`).
+function favoriteSettings() {
+  return { ...shownSettings(), transforms: structuredClone(transformList) };
+}
+
+// Recalls a favorite (`favoriteSettings`): its transformations made first
+// (`syncTransforms`), then its settings applied, once the summaries of its
+// filter cards are loaded again when they changed (those of the cards shown
+// of the columns changed, `FilterPane.reloadSummary`, and those of the cards
+// to come, `FilterPane.prepare`, as the file of the drawing settings does);
+// when the settings draw without a plot, a graph drawn is plotted again once
+// the transformations changed.
+async function applyFavorite({ transforms, ...settings }) {
+  const changed = await syncTransforms(transforms);
+  const kept = withoutDeleted(settings);
+  if (changed.length) {
+    try {
+      await Promise.all(changed.map((name) => filterPane.reloadSummary(name)));
+      await filterPane.prepare(kept.filters);
+    } catch (error) {
+      statusLine.error(error.message);
+    }
+  }
+  applySettings(kept);
+  if (changed.length && applying === null) replot();
+}
 
 // ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----
 
@@ -2907,7 +3082,7 @@ if (titlebarMenu) {
   favoritesMenu = new FavoritesMenu({
     favorites,
     // As saved: a step applied without the flag columns removed shows without them.
-    shown: () => (settingsHistory.index < 0 ? null : shownSettings()),
+    shown: () => (settingsHistory.index < 0 ? null : favoriteSettings()),
     canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
     capture: () => {
       let image = null;
@@ -2916,14 +3091,14 @@ if (titlebarMenu) {
       } catch (error) {
         console.error(error);
       }
-      return { settings: shownSettings(), thumbnail: image };
+      return { settings: favoriteSettings(), thumbnail: image };
     },
     // A favorite recalled while a plot is in flight replaces it, as an edit
     // by hand does: the newer request supersedes the older. Its graph shows:
     // the table of every row over the whole builder hides (Issue #629).
     apply: (settings) => {
       if (table.showsAll() && table.state === "maximized") table.hide();
-      applySettings(withoutDeleted(settings));
+      applyFavorite(settings);
     },
     blocked: () => !converting.hidden,
   });

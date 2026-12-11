@@ -2,7 +2,10 @@
 // name and one polars expression are written, checked as they are typed (`POST
 // /api/flags/check`) and made (`POST /api/flags/expression`), and Ctrl+Shift+J,
 // which opens it. The page (app.js) wires it to `Data → Flag by
-// expression…` of the window's menu (titlebar.js).
+// expression…` of the window's menu (titlebar.js). The same dialog, made
+// with `transform`, transforms a column (docs/spec.md, "列の置き換え"): no
+// name, the expression checked (`POST /api/transforms/check`) and applied
+// (`POST /api/transforms`) to the column it opened for.
 import { BracketLayer } from "./brackets.js";
 import { attachIndent } from "./codeindent.js";
 import { FlagHelp } from "./flaghelp.js";
@@ -60,11 +63,13 @@ export function attachFlagExpressionKey(canOpen, open) {
   });
 }
 
-// The dialog of a flag by expression: its name, and the expression without
+// The dialog of a flag by expression, or with `transform` of a column
+// transformed: its name (none to transform), and the expression without
 // `.alias`, where Tab indents and the brackets are matched (codeindent.js,
 // brackets.js); an expression with nothing wrong is marked with a check, and
 // the ? button by the title lists what may be written (flaghelp.js).
-// `created(name)` is called once the server made it, after the dialog closed; `answered()` once Create is
+// `created(name)` is called once the server made it (transformed: the
+// column's name), after the dialog closed; `answered()` once Create is
 // answered, made or not (its parts are written under the overlay of a
 // conversion, which no plot result takes away). The expression and the name
 // are checked once typing paused; while they are wrong or unchecked, or the
@@ -75,11 +80,14 @@ export function attachFlagExpressionKey(canOpen, open) {
 // Escape and Cancel close it without making one, but not while Create
 // waits: its answer would be dropped with the flag made (PR #406 review).
 export class FlagExpressionDialog {
-  constructor(dialog, { created, answered = () => {}, toasts = null }) {
+  constructor(dialog, { created, answered = () => {}, toasts = null, transform = false }) {
     this.dialog = dialog;
     this.created = created;
     this.answered = answered;
     this.toasts = toasts;
+    this.transform = transform;
+    // The column transformed, while open to transform one.
+    this.column = null;
     // Raised at each change of the text, open and close: an older answer
     // is dropped.
     this.generation = 0;
@@ -107,7 +115,9 @@ export class FlagExpressionDialog {
   build() {
     const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
     this.dialog.classList.add("join-dialog", "flag-expression-dialog");
+    if (this.transform) this.dialog.classList.add("transform-dialog");
     const title = make("h2", "join-title", "Flag by expression");
+    this.title = title;
     this.help = new FlagHelp();
     const head = make("div", "flag-expression-head");
     head.append(title, this.help.button);
@@ -124,13 +134,14 @@ export class FlagExpressionDialog {
     this.brackets = new BracketLayer(this.field);
     this.problem = make("div", "flag-expression-problem");
     this.error = make("div", "join-error flag-error");
-    this.createButton = make("button", "primary flag-create", "Create");
+    this.createButton = make("button", "primary flag-create", this.transform ? "Apply" : "Create");
     this.createButton.type = "button";
     this.cancelButton = make("button", "flag-cancel", "Cancel");
     this.cancelButton.type = "button";
     const buttons = make("div", "join-buttons");
     buttons.append(this.createButton, this.cancelButton);
-    this.dialog.replaceChildren(head, nameRow, this.brackets.mount(), this.problem, this.error, this.help.panel, buttons);
+    const fields = this.transform ? [] : [nameRow];
+    this.dialog.replaceChildren(head, ...fields, this.brackets.mount(), this.problem, this.error, this.help.panel, buttons);
     this.name.addEventListener("input", () => this.typed());
     this.field.addEventListener("input", () => this.typed());
     this.problem.addEventListener("click", () => this.select());
@@ -147,10 +158,14 @@ export class FlagExpressionDialog {
   }
 
   // Opens the dialog with empty fields, the name's focused, and the list of
-  // what may be written closed.
-  open() {
+  // what may be written closed. To transform the column `column` (`{name}`):
+  // titled `Transform "<name>"`, the expression `pl.col("<name>")` focused
+  // and checked soon.
+  open(column = null) {
+    this.column = column?.name ?? null;
+    if (this.transform) this.title.textContent = `Transform "${this.column}"`;
     this.name.value = "";
-    this.field.value = "";
+    this.field.value = this.transform ? `pl.col(${JSON.stringify(this.column)})` : "";
     this.name.disabled = false;
     this.field.disabled = false;
     this.error.textContent = "";
@@ -158,7 +173,17 @@ export class FlagExpressionDialog {
     this.typed();
     this.dialog.showModal();
     this.toasts?.over(this.dialog);
-    this.name.focus();
+    (this.transform ? this.field : this.name).focus();
+  }
+
+  // The path and the JSON body of the check (`checking`) or of Create.
+  request(checking) {
+    if (this.transform) {
+      const body = JSON.stringify({ column: this.column, expr: this.field.value });
+      return [checking ? "/api/transforms/check" : "/api/transforms", body];
+    }
+    const body = JSON.stringify({ expr: this.field.value, name: this.name.value });
+    return [checking ? "/api/flags/check" : "/api/flags/expression", body];
   }
 
   // After the expression or the name changed: Create is off until the
@@ -199,11 +224,8 @@ export class FlagExpressionDialog {
     this.problem.classList.add("checking");
     let found;
     try {
-      const response = await fetch("/api/flags/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expr: this.field.value, name: this.name.value }),
-      });
+      const [path, body] = this.request(true);
+      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body });
       if (generation !== this.generation) return;
       if (!response.ok) {
         this.problem.textContent = errorText(await response.text(), response.status);
@@ -247,14 +269,16 @@ export class FlagExpressionDialog {
     this.field.disabled = true;
     this.update();
     this.error.textContent = "";
+    const [path, body] = this.request(false);
+    const column = this.column;
     try {
       await sendFlag({
         dialog: this.dialog,
-        path: "/api/flags/expression",
-        body: JSON.stringify({ expr: this.field.value, name: this.name.value }),
+        path,
+        body,
         error: this.error,
         isCurrent: () => mine === this.generation,
-        made: async (response) => (await response.json()).name,
+        made: async (response) => (this.transform ? column : (await response.json()).name),
         created: (made) => this.created(made),
       });
     } finally {

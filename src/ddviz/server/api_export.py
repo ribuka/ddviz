@@ -77,9 +77,10 @@ def export_router(  # noqa: C901, PLR0915
         # The parts the task reads from the column cache are written if
         # missing and kept by the cache's eviction (`Source.convert`): those
         # of the spec's columns, which pick the rows (a filter's column too),
-        # and of the flag columns, which are not read from the source files.
+        # and of the flag columns and the columns transformed, which are not
+        # read from the source files.
         read = [c for c in spec.files if c not in PSEUDO_COLUMNS]
-        await source.convert(list(dict.fromkeys([*read, *source.flag_columns(chosen)])), "table")
+        await source.convert(list(dict.fromkeys([*read, *source.derived_columns(chosen)])), "table")
         missing = await asyncio.to_thread(source.missing, chosen)
         parts = {c: source.parts(c) for c in chosen if c not in missing}
         files = source.source_files([c for c in chosen if c not in parts])

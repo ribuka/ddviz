@@ -2792,10 +2792,12 @@ html.desktop #toasts {
 
 /* ---- the join (joindialog.js, docs/spec.md "横の結合") ---- */
 
-/* The mark of a column a join added, and of a flag column (flagdialog.js),
-   right of its name in the column list. */
+/* The mark of a column a join added, of a flag column (flagdialog.js), and
+   of a column transformed (docs/spec.md "列の置き換え"), right of its name in
+   the column list. */
 .column .joined,
-.column .flag {
+.column .flag,
+.column .transformed {
   flex: none;
   padding: 0 3px;
   border: 1px solid var(--accent-on-border);

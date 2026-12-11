@@ -176,7 +176,7 @@ def test_only_a_flag_column_is_removed(serve: Callable[..., AbstractContextManag
 
 def _source_converting(tmp_path: Path) -> Source:
     """Return a source of a numeric column ``t`` whose plot pool converts."""
-    source = Source([str(tmp_path / "a.parquet")], False, tmp_path / "cache", tmp_path / "index", CacheSettings, None)
+    source = Source([str(tmp_path / "a.parquet")], False, tmp_path / "cache", tmp_path / "index", CacheSettings, None, tmp_path / "types")
     source._schema = [
         {"name": "t", "dtype": "Float64", "numeric": True, "temporal": None, "joined": False, "flag": False}
     ]

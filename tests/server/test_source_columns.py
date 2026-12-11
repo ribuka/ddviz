@@ -397,12 +397,14 @@ def _converting_source(
         tmp_path / "index",
         lambda: CacheSettings(),
         broker,
+        tmp_path / "types",
     )
     broker.source = source
     source.cache = SimpleNamespace(dir=tmp_path / "cache")
     source.files = [tmp_path / "a.parquet"]
     source._dtypes = {"x": "Float64"}
     source.parts = lambda column: [str(tmp_path / f"{column}.arrow")]
+    source._base_parts = source.parts
     source.evict = lambda keep: None
     checking: list[bool] = []
 
@@ -500,6 +502,7 @@ def test_a_second_call_while_the_columns_are_read_waits_for_that_read(
         tmp_path / "index",
         lambda: CacheSettings(),
         broker,
+        tmp_path / "types",
     )
 
     async def main() -> tuple[list[dict], list[dict]]:

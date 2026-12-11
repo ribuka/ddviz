@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 11
+VERSION = 12
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -187,8 +187,9 @@ def build(
         The flag columns in the order made, ``{"kind", "column", "op",
         "value", "labels", "name"}`` each, ``{"kind", "expr", "name"}``
         for one by expression, or ``{"kind", "name", "base", "steps"}`` for
-        one of the selected rows (Issue #387, #403, #404, #464); None, by
-        default, for none.
+        one of the selected rows (Issue #387, #403, #404, #464), and the
+        transformations of columns among them, ``{"kind": "transform",
+        "column", "expr"}`` (Issue #632); None, by default, for none.
 
     Returns
     -------
@@ -455,11 +456,13 @@ _FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
 _EXPRESSION_KEYS = ("kind", "expr", "name")
 _SELECTION_KEYS = ("kind", "name", "base", "steps")
 _DUPLICATE_KEYS = ("kind", "columns", "labels", "name")
+_TRANSFORM_KEYS = ("kind", "column", "expr")
 _KIND_KEYS = {
     "condition": _FLAG_KEYS,
     "expression": _EXPRESSION_KEYS,
     "selection": _SELECTION_KEYS,
     "duplicate": _DUPLICATE_KEYS,
+    "transform": _TRANSFORM_KEYS,
 }
 
 
@@ -535,8 +538,15 @@ def _selection_shaped(flag: dict) -> bool:
     )
 
 
+def _made_shaped(item: object) -> bool:
+    """Return whether `item` has the shape of an item of ``source.flags``: a flag column (`_flag_shaped`), or a transformation of a column (Issue #632), the keys `_TRANSFORM_KEYS` alone, ``kind`` ``"transform"``, ``column`` and ``expr`` strings not empty."""
+    if isinstance(item, dict) and item.get("kind") == "transform":
+        return set(item) == set(_TRANSFORM_KEYS) and all(isinstance(item[k], str) and item[k] for k in ("column", "expr"))
+    return _flag_shaped(item)
+
+
 def _flag_shaped(flag: object) -> bool:
-    """Return whether `flag` has the shape of an item of ``source.flags``.
+    """Return whether `flag` has the shape of a flag column of ``source.flags``.
 
     A flag by expression (`_expression_shaped`, ``kind``
     ``"expression"``), one of the selected rows (`_selection_shaped`,
@@ -583,7 +593,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     ValueError
         With the message the chooser shows: ``Could not read the drawing settings file: <reason>``
         for text that is not JSON, another ``format`` or a key missing or of
-        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 11).``
+        the wrong type, and ``These drawing settings cannot be read (version <N>; this ddviz reads version 12).``
         for another ``version``.
     """
     try:
@@ -619,7 +629,7 @@ def parse(text: str) -> DrawFile:  # noqa: C901, PLR0912
     if join is not None and not _join_shaped(join):
         raise _unreadable("key source.join has a value of the wrong shape")
     flags = source["flags"]
-    if not isinstance(flags, list) or not all(_flag_shaped(f) for f in flags):
+    if not isinstance(flags, list) or not all(_made_shaped(f) for f in flags):
         raise _unreadable("key source.flags has a value of the wrong shape")
     if not all(isinstance(v, str) for v in content["columns"].values()):
         raise _unreadable("key columns has a value of the wrong shape")

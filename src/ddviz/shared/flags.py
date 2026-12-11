@@ -11,7 +11,8 @@ milliseconds, seconds for a duration). The default name is
 condition and its opposite; the page writes them alike (``flagtexts.js``).
 The parts of each kind of flag are named by its definition and the parts it
 reads (`flag_part_key`, `expression_part_key`, `selection_part_key`,
-`duplicate_part_key`).
+`duplicate_part_key`), and so are the parts of a column transformed
+(`transform_part_key`, Issue #632).
 """
 
 from __future__ import annotations
@@ -218,6 +219,30 @@ def expression_part_key(expr: str, dtype: str, source_keys: list[str]) -> str:
         The key: a flag of the same expression over the same parts takes the same parts.
     """
     return f"{dtype}\0expression:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"
+
+
+def transform_part_key(expr: str, dtype: str, source_keys: list[str]) -> str:
+    """Return what names the parts of a column transformed besides its name (Issue #632).
+
+    Parameters
+    ----------
+    expr : str
+        The expression as written, white space at either end aside.
+    dtype : str
+        The type of its values, that of the expression's result: parts of
+        another type are not taken.
+    source_keys : list of str
+        What names the parts of each column it reads besides their names,
+        in the order first read; those of the column transformed as the
+        transformations before left it.
+
+    Returns
+    -------
+    str
+        The key: the same expression over the same parts takes the same
+        parts, and the column transformed again takes others.
+    """
+    return f"{dtype}\0transform:{json.dumps(expr.strip())}\0{json.dumps(source_keys)}"
 
 
 def selection_part_key(base: str, steps: list[tuple[str, dict, dict[str, str]]]) -> str:
