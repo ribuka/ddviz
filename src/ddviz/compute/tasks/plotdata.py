@@ -4,8 +4,9 @@ The rows are those the plot draws (`drawn_rows`), every row the local
 filter keeps, or the rows a box selects, as the selection table lists them
 (`ddviz.compute.selection.selection_filter`); the columns are those the
 task lists, with the row index first. The rows are in the order of the
-first X column (`ddviz.compute.keyorder`). With the empty band as X, they
-are in row order: found from the column cache, their indices streamed to a
+first X column (`ddviz.compute.keyorder`). With the empty band as X, or
+with no X (the whole table, `ddviz.shared.tasks.every_row_spec`), they are
+in row order: found from the column cache, their indices streamed to a
 file (`sink_parquet`), then read a chunk after another
 (`ddviz.compute.rowsread`) and written as `ddviz.compute.savefile` writes
 a file to save. A file of many columns of large values is written a batch
@@ -94,23 +95,30 @@ def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
     return filter_conditions(spec.filters), filter_columns(spec.filters)
 
 
+def _in_row_order(spec: ScatterSpec) -> bool:
+    """Whether the rows of the file are in row order: with the empty band as X, or with no X (the whole table)."""
+    return not spec.x or spec.x[0] == ONE_BAND
+
+
 def _indices(
     task: PlotDataTask, conditions: list[pl.Expr], read: list[str], out: Path
 ) -> pl.LazyFrame:
     """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
-    spec = task.spec
     if conditions:
         rows = out / "rows.parquet"
-        scan_columns({c: spec.files[c] for c in read}, INDEX).filter(
+        scan_columns({c: task.spec.files[c] for c in read}, INDEX).filter(
             *conditions
         ).select(INDEX).sink_parquet(rows)
         return pl.scan_parquet(rows)
-    # Every row: counted from the footers of any column of the plot.
-    column = next(c for c in spec.files if c not in PSEUDO_COLUMNS)
-    n = scan_columns({column: spec.files[column]}).select(pl.len()).collect()
-    return pl.LazyFrame().select(
-        pl.int_range(n.item(), dtype=pl.get_index_type()).alias(INDEX)
-    )
+    # Every row: counted from the footers of any column of the plot, or for
+    # a spec of no column (the whole table without a filter) the rows of the
+    # source files.
+    column = next((c for c in task.spec.files if c not in PSEUDO_COLUMNS), None)
+    if column is None:
+        n = sum(task.source.rows)
+    else:
+        n = scan_columns({column: task.spec.files[column]}).select(pl.len()).collect().item()
+    return pl.LazyFrame().select(pl.int_range(n, dtype=pl.get_index_type()).alias(INDEX))
 
 
 def _write_in_row_order(
@@ -150,8 +158,8 @@ def _write_in_row_order(
 
 
 def _order(task: PlotDataTask, conditions: list[pl.Expr], read: list[str], out: Path) -> pl.Series:
-    """Return the row indices of the rows of the file, in order, held in memory: in the order of the first X column, or in row order with the empty band as X."""
-    if task.spec.x[0] != ONE_BAND:
+    """Return the row indices of the rows of the file, in order, held in memory: in the order of the first X column, or in row order (`_in_row_order`)."""
+    if not _in_row_order(task.spec):
         return key_order(task, conditions, read)
     order = _indices(task, conditions, read, out).collect().to_series()
     (out / "rows.parquet").unlink(missing_ok=True)
@@ -170,7 +178,7 @@ def _write(
     if plan is not None:
         order = _order(task, conditions, read, out)
         return write_in_batches(task, plan, order, out, path, progress)
-    if task.spec.x[0] == ONE_BAND:
+    if _in_row_order(task.spec):
         _write_in_row_order(task, conditions, read, out, path, progress)
     else:
         write_in_key_order(task, conditions, read, path, progress)
@@ -178,12 +186,13 @@ def _write(
 
 
 def run_plot_data(task: PlotDataTask, out: Path, emit: Emit) -> None:
-    """Write the rows of a plot, or of a selection, as a file, in the order of the first X column (`ddviz.compute.keyorder`), or in row order with the empty band as X.
+    """Write the rows of a plot, of a selection, or of the whole table, as a file, in the order of the first X column (`ddviz.compute.keyorder`), or in row order with the empty band as X or with no X.
 
     The rows are those of the task's ``spec``, the spec the server had when
-    asked (the overview's with the page's local filter, or the selection
-    layer's): no result's directory is read, so a result or a layer
-    replaced meanwhile changes nothing.
+    asked (the overview's with the page's local filter, the selection
+    layer's, or the whole table's with its filter, `every_row_spec`): no
+    result's directory is read, so a result or a layer replaced meanwhile
+    changes nothing.
 
     Progress messages say the step the task is in (`ExportProgress`):
     ``rows`` first; then, in row order, ``cut`` for a Parquet file and

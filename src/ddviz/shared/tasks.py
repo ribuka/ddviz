@@ -649,7 +649,9 @@ class PlotDataTask:
         The spec whose rows to write, as the server had it when asked: the
         overview's with the page's local filter for ``"drawn"`` and
         ``"filtered"`` rows, the selection layer's with its selection for
-        ``"selected"`` ones. The worker reads no result's directory.
+        ``"selected"`` ones, or for the whole table a spec of no plot with
+        the page's local filter, or none, for ``"filtered"`` rows
+        (`every_row_spec`). The worker reads no result's directory.
     """
 
     KIND: ClassVar[str] = "plot_data"

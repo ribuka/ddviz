@@ -17,6 +17,10 @@
 // while the page can save its drawing settings (`window.ddvizCanSaveDrawFile`
 // of app.js: a figure drawn, no plot in flight), whose file the page gives
 // (`window.ddvizDrawFile`) and the window saves where the user picks.
+// `Save table as Parquet…` is enabled on "graph", where the data is loaded,
+// while the page can open its dialog (`window.ddvizCanSaveTable` of app.js),
+// which it opens (`window.ddvizOpenSaveTable`): the whole table, with or
+// without a figure, saved as the plot's data is.
 // `Data → Join…` (Ctrl+J, which the page takes) is enabled on "graph" while
 // the page can open its join dialog (`window.ddvizCanJoin` of app.js), which
 // it opens (`window.ddvizOpenJoin`); the dialog's OS dialogs come through
@@ -46,6 +50,7 @@
       items: [
         { command: "new", label: "New" },
         { command: "save-draw-file", label: "Save drawing settings…" },
+        { command: "save-table", label: "Save table as Parquet…" },
         { command: "quit", label: "Quit" },
       ],
     },
@@ -89,6 +94,7 @@
     const screen = root.dataset.screen;
     if (command === "new") return screen === "graph";
     if (command === "save-draw-file") return screen === "graph" && Boolean(window.ddvizCanSaveDrawFile?.());
+    if (command === "save-table") return screen === "graph" && Boolean(window.ddvizCanSaveTable?.());
     if (command === "join") return screen === "graph" && Boolean(window.ddvizCanJoin?.());
     if (command === "flag-expression") return screen === "graph" && Boolean(window.ddvizCanFlagExpression?.());
     if (command === "flag-duplicates") return screen === "graph" && Boolean(window.ddvizCanFlagDuplicates?.());
@@ -274,6 +280,7 @@
 
   // The commands the page carries out (app.js), whose dialog takes the focus.
   const PAGE_COMMANDS = {
+    "save-table": () => window.ddvizOpenSaveTable(),
     join: () => window.ddvizOpenJoin(),
     "flag-expression": () => window.ddvizOpenFlagExpression(),
     "flag-duplicates": () => window.ddvizOpenFlagDuplicates(),

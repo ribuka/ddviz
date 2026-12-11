@@ -179,8 +179,9 @@ def test_the_menu_works_with_the_mouse(menu_page: Page) -> None:
     page.locator(".titlebar-item").filter(has_text="Help").click()
     assert popups(page) == [["File", "Edit", "Data", "Help"], ["Version"]]
     page.locator(".titlebar-item").filter(has_text="File").click()
-    # Save drawing settings… (Issue #287) is there, disabled without a figure.
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Quit"]]
+    # Save drawing settings… (Issue #287) is there, disabled without a figure;
+    # Save table as Parquet… (Issue #634) below it.
+    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Save table as Parquet…", "Quit"]]
     # The submenu opens on the right of the menu.
     menu, submenu = (p.bounding_box() for p in page.locator(".titlebar-popup").all())
     assert submenu["x"] >= menu["x"] + menu["width"] - 1
@@ -226,9 +227,11 @@ def test_the_menu_works_with_the_keyboard(menu_page: Page) -> None:
     keys.press("ArrowUp")
     keys.press("ArrowUp")
     keys.press("Space")
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Quit"]]
+    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Save table as Parquet…", "Quit"]]
     assert focused(page) == "New"
     # Save drawing settings… is disabled without a figure: the arrows skip it.
+    keys.press("ArrowDown")
+    assert focused(page) == "Save table as Parquet…"
     keys.press("ArrowDown")
     assert focused(page) == "Quit"
     keys.press("ArrowDown")

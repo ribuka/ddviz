@@ -13,9 +13,11 @@ FORMATS = {
     "parquet": "application/vnd.apache.parquet",
 }
 # What a file's name holds before the time, after the input's name, for the
-# rows it holds (`file_name`): the selected rows, or those of a join.
+# rows it holds (`file_name`): the selected rows, those of a join, or the
+# whole table (`POST /api/plot-data/table`).
 SELECTED = "selected"
 JOIN_ROWS = "join_rows"
+TABLE = "table"
 
 
 def file_name(source: list[str], file_format: str, moment: datetime, kind: str = "") -> str:
@@ -35,7 +37,7 @@ def file_name(source: list[str], file_format: str, moment: datetime, kind: str =
         When the file is saved.
     kind : str
         What rows the file holds besides those of the plot, put before the
-        time with ``_``: `SELECTED` or `JOIN_ROWS`; empty for none.
+        time with ``_``: `SELECTED`, `JOIN_ROWS` or `TABLE`; empty for none.
 
     Returns
     -------
