@@ -19,7 +19,7 @@ from playwright.sync_api import Page, Route, expect
 
 from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.drawfile import parse
-from tests.e2e.conftest import TOKEN, make_app, served
+from tests.e2e.conftest import TOKEN, close_start_table, make_app, served
 from tests.e2e.test_app_menu import FAKE_API, GEOMETRY, open_item, popups
 from tests.e2e.test_column_menu import item as column_item
 from tests.e2e.test_column_menu import open_menu as open_column_menu
@@ -97,7 +97,7 @@ def opened_with(
 def test_a_saved_file_draws_the_same_graph_again(
     page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
 ) -> None:
-    """The file saved holds the zones, the size, the filter card, a reference line and the columns; a server opened with it draws them, with no step to undo."""
+    """The file saved holds the zones, the size, the filter card, a reference line and the columns; a server opened with it draws them, with no step to undo, and opens no table (Issue #629)."""
     errors = watch_errors(page)
     expect(app_page.locator("#columns .column").first).to_be_visible()
     # Nothing drawn: nothing to save.
@@ -139,6 +139,9 @@ def test_a_saved_file_draws_the_same_graph_again(
         assert chip_names(page, "y") == ["y"]
         expect(page.locator(".filter-card")).to_have_count(1)
         expect(page.locator("#empty")).to_be_hidden()
+        # The file starts on its graph, not on the table of every row.
+        expect(page.locator("#table")).to_be_hidden()
+        expect(page.locator(".activity-table")).to_have_attribute("aria-pressed", "false")
         # The settings read are the first step: nothing to undo.
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
         expect(page.get_by_role("button", name=REDO)).to_be_disabled()
@@ -482,6 +485,7 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     page.add_init_script(FAKE_API)
     page.add_init_script(FAKE_SAVE)
     page.reload()
+    close_start_table(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     open_item(page, "File")
     assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", SAVE_MENU_ITEM, "Quit"]]

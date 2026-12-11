@@ -1128,7 +1128,7 @@ function markPending() {
 }
 
 // The selection of rows with a box, its layer and the table of its rows.
-const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"));
+const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"), stage);
 table.exporting = () => saves.running;
 table.onSave = (button) => openSelectionDataMenu(button, saves);
 table.onFlag = () => openSelectionFlag();
@@ -2891,6 +2891,9 @@ try {
 } catch (error) {
   console.error(error);
 }
+// Load starts on the table of every row, over the whole builder (Issue
+// #629); a file of the drawing settings starts on its graph instead.
+if (!initialDraw) table.startAll(filters);
 // The empty graph with its element icons is the first committed state,
 // and the first step of undo and redo; with the drawing settings of a
 // file, their result is that step instead (`applyInitialDraw`).
@@ -2919,8 +2922,12 @@ if (titlebarMenu) {
       return { settings: shownSettings(), thumbnail: image };
     },
     // A favorite recalled while a plot is in flight replaces it, as an edit
-    // by hand does: the newer request supersedes the older.
-    apply: (settings) => applySettings(withoutDeleted(settings)),
+    // by hand does: the newer request supersedes the older. Its graph shows:
+    // the table of every row over the whole builder hides (Issue #629).
+    apply: (settings) => {
+      if (table.showsAll() && table.state === "maximized") table.hide();
+      applySettings(withoutDeleted(settings));
+    },
     blocked: () => !converting.hidden,
   });
   favoritesMenu.placeAfter(undoControls.redo);

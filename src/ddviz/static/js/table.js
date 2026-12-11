@@ -22,6 +22,9 @@
 // (Issue #194). A new selection mounts a new table; a selection shown while
 // the drawer is folded is mounted when it opens, so that nothing is read
 // meanwhile.
+// Maximized, the drawer covers the whole builder, not the plot area only
+// (Issue #629): the zones, the corner buttons and the right column too.
+// Load opens the table of every row so (`startAll`).
 // Maximized, the table jumps to a column clicked in the column list
 // (`jumpTo`, Issue #509): the column list orders the columns otherwise, so
 // the server tells the column's position (`GET /api/table/position`), and
@@ -31,8 +34,8 @@ import { attachDrag } from "./dragresize.js";
 
 const MIN_HEIGHT = 80;
 // Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
-// height it was given (by dragging its edge), and the whole plot area. ▲
-// and ▼ step through them.
+// height it was given (by dragging its edge), and the whole builder. ▲ and
+// ▼ step through them.
 const STATES = ["collapsed", "open", "maximized"];
 const TITLES = {
   up: { open: "描画領域いっぱいに広げる" },
@@ -89,11 +92,13 @@ export function openerLabel(kind, rows, filtered) {
 
 export class SelectionTable {
   // `opener` is the button that opens the folded drawer (`#table-open`),
-  // outside it. `mount` shows the large table in an element
+  // outside it. `area` is the plot area (`#stage`) whose height bounds the
+  // drawer at its own height. `mount` shows the large table in an element
   // (`mountLargeTable`); tests give their own.
-  constructor(root, opener, mount = mountLargeTable) {
+  constructor(root, opener, area, mount = mountLargeTable) {
     this.root = root;
     this.opener = opener;
+    this.area = area;
     this.mount = mount;
     this.title = root.querySelector(".table-title");
     // Says where the plot's columns are and how to end the selection;
@@ -134,6 +139,9 @@ export class SelectionTable {
     // Whether the page's export runs (`Saves.running`); set by the app.
     this.exporting = () => false;
     this.state = "open";
+    // Whether the drawer is still maximized as Load opened it (`startAll`),
+    // its height not changed since.
+    this.started = false;
     // What the drawer shows: "selection" (the selected rows) or "all"
     // (every row that passes the local filter, `showAll`).
     this.kind = "selection";
@@ -161,11 +169,12 @@ export class SelectionTable {
   attachResize(handle) {
     attachDrag(handle, (event) => {
       const startY = event.clientY;
-      const startHeight = this.root.offsetHeight;
-      // Dragging the edge of a maximized table sizes it from there.
+      const limit = this.area.clientHeight;
+      // Dragging the edge of a maximized table, which covers the whole
+      // builder, sizes it from the whole plot area.
+      const startHeight = Math.min(this.root.offsetHeight, limit);
       this.root.style.height = `${startHeight}px`;
       this.setState("open");
-      const limit = this.root.parentElement.clientHeight;
       return {
         move: (e) => {
           const height = Math.min(Math.max(startHeight + startY - e.clientY, MIN_HEIGHT), limit);
@@ -195,6 +204,7 @@ export class SelectionTable {
   // table of a selection shown while folded.
   setState(state) {
     this.state = state;
+    this.started = false;
     this.root.classList.toggle("collapsed", state === "collapsed");
     this.root.classList.toggle("maximized", state === "maximized");
     this.up.disabled = state === "maximized";
@@ -253,6 +263,15 @@ export class SelectionTable {
     }
   }
 
+  // Load (Issue #629): opens the table of every row passing `filters`
+  // maximized, over the whole builder, as the bar's table button pressed
+  // then ▲ would. Returns `showAll`'s promise.
+  startAll(filters) {
+    this.setState("maximized");
+    this.started = true;
+    return this.showAll(filters);
+  }
+
   // Removes the large table, cancelling what it reads.
   unmount() {
     this.large?.destroy();
@@ -260,7 +279,7 @@ export class SelectionTable {
   }
 
   // Tells whether a click in the column list jumps to its column: only on
-  // a shown table that covers the whole plot area.
+  // a shown table that covers the whole builder.
   jumpable() {
     return !this.root.hidden && this.state === "maximized";
   }
@@ -308,9 +327,13 @@ export class SelectionTable {
     this.shown();
   }
 
-  // Hides the drawer of every row.
+  // Hides the drawer of every row. Still maximized as Load opened it, the
+  // drawer goes back to its height: the next table, of a selection made on
+  // the graph, opens there as before Issue #629, not over the whole builder.
   hide() {
+    const started = this.started;
     this.show(null);
+    if (started) this.setState("open");
   }
 
   // Shows every row that passes the local filter `filters` from the top,

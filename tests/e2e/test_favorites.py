@@ -185,6 +185,26 @@ def test_save_mark_and_recall(app_page: Page) -> None:
     assert errors == []
 
 
+def test_a_recall_hides_the_maximized_table_of_every_row(app_page: Page) -> None:
+    """A favorite recalled while the table of every row covers the whole builder hides the table and draws its graph (Issue #629)."""
+    page = app_page
+    x_and_y(page)
+    save(page)
+    close_menu(page)
+    place(page, "z", "y")
+    page.locator(".activity-table").click()
+    table = page.locator("#table")
+    table.locator(".table-up").click()
+    expect(table).to_have_class(re.compile(r"\bmaximized\b"))
+    open_menu(page)
+    with page.expect_request("**/api/plot"):
+        rows(page).first.click()
+    wait_idle(page)
+    expect(table).to_be_hidden()
+    expect(page.locator(".activity-table")).to_have_attribute("aria-pressed", "false")
+    assert chip_names(page, "y") == ["y"]
+
+
 def three_saved(page: Page) -> None:
     """Save (x, y), (x, z) and (z, z) as the three favorites."""
     x_and_y(page)

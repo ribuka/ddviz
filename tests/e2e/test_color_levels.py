@@ -15,6 +15,7 @@ from playwright.sync_api import Locator, Page, Route, expect
 from ddviz.server.preferences import Preferences
 from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.palette import DEFAULT_COLORS
+from tests.e2e.conftest import close_start_table
 from tests.e2e.test_app_menu import GEOMETRY
 from tests.e2e.test_column_menu import pick
 from tests.e2e.test_line_element import at
@@ -355,6 +356,7 @@ def test_kept_levels_keep_the_colors_of_every_row(app_page: Page) -> None:
     page.keyboard.press("Escape")
 
     page.reload()
+    close_start_table(page)
     expect(page.locator("#columns .column").filter(has_text="half")).to_be_visible()
     place(page, "x", "x")
     place(page, "y", "y")
@@ -505,6 +507,7 @@ def test_a_higher_limit_saved_draws_the_refused_filter(
     page.add_init_script(WINDOW_API)
     page.reload()
     expect(page.locator("#titlebar")).to_be_visible()
+    close_start_table(page)
     errors = watch_errors(page)
     status = page.locator("#status")
     lo_drawn(page)

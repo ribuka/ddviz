@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import Page, Request, Route, expect
 
 from tests.e2e.test_saves import draw, held_one
-from tests.e2e.test_scatter import box_select, place, wait_idle
+from tests.e2e.test_scatter import box_select, drop_on_filters, wait_idle
 from tests.e2e.test_selection_table import is_read
 
 pytestmark = pytest.mark.e2e
@@ -104,7 +104,7 @@ def reads_column(position: int) -> Callable[[Request], bool]:
 
 
 def maximized(page: Page) -> None:
-    """Draw, select a box, and raise its table to the whole plot area, its first rows drawn."""
+    """Draw, select a box, and raise its table over the whole builder, its first rows drawn."""
     # The list moves up when the count of its non-null rows ends (the line
     # of the count gets shorter): a drag meanwhile takes another column.
     expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
@@ -162,7 +162,7 @@ def test_a_click_in_the_list_jumps_the_maximized_table_only(app_page: Page) -> N
 
 
 def test_the_later_click_wins_and_a_right_click_does_not_jump(app_page: Page) -> None:
-    """Of two clicks whose answers come in the other order, the later click's column is scrolled to; a drag still places a column; a right click opens the column's menu and asks no position."""
+    """Of two clicks whose answers come in the other order, the later click's column is scrolled to; a drag still drops a column on the filter pane; a right click opens the column's menu and asks no position."""
     page = app_page
     maximized(page)
     held: list[Route] = []
@@ -195,8 +195,9 @@ def test_the_later_click_wins_and_a_right_click_does_not_jump(app_page: Page) ->
     wait_idle(page)
     assert asked == []
 
-    # A drag still places the column (`place` checks that it landed).
-    place(page, "c010", "color")
+    # A drag still drops the column: on the filter pane, since the table
+    # maximized covers the zones of the roles (Issue #629).
+    drop_on_filters(page, page.locator("#columns .column"), 1)
 
 
 def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> None:
@@ -220,4 +221,5 @@ def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> 
     assert (lit["count"], lit["name"]) == (1, "c150")
     assert abs(lit["left"] - lit["indexRight"]) <= 1
     assert "mode=all" in position.value.url
-    assert asked == ["c150&mode=all&generation=1"]
+    # The table Load opened (Issue #629) was the first registration.
+    assert asked == ["c150&mode=all&generation=2"]

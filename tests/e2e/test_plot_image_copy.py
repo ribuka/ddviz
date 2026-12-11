@@ -19,6 +19,7 @@ import pytest
 from playwright.sync_api import Page, Route, expect
 
 from ddviz.server.settings import ImageCopySettings, PlotSettings, Settings
+from tests.e2e.conftest import close_start_table
 from tests.e2e.test_scatter import (
     FRAMES,
     drawn_task,
@@ -174,6 +175,7 @@ def page(app_page: Page) -> Page:
     """Return the app's page with the clipboard taken and the image helpers."""
     app_page.add_init_script(CAPTURE)
     app_page.reload()
+    close_start_table(app_page)
     app_page.add_script_tag(content=HELPERS)
     expect(app_page.locator("#columns .column").first).to_be_visible()
     return app_page

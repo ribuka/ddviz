@@ -21,6 +21,7 @@ from ddviz.desktop.window import _CHOOSER, _CLOSING, _LOADING
 from ddviz.server.preferences import Preferences
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
+from tests.e2e.conftest import close_start_table
 from tests.e2e.test_app_menu import GEOMETRY, focused, open_item, popups
 from tests.e2e.test_scatter import (
     AGGREGATING,
@@ -78,6 +79,7 @@ def menu_page(page: Page, app_page: Page) -> Page:
     page.add_init_script(FAKE_API)
     page.reload()
     expect(page.locator("#titlebar")).to_be_visible()
+    close_start_table(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     return page
 
@@ -234,6 +236,7 @@ def test_the_settings_of_the_start_do_not_undo_the_applied_ones(menu_page: Page)
     held = []
     page.route("**/api/settings", lambda route: held.append(route))
     page.reload()
+    close_start_table(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     for _ in range(50):
         if held:
