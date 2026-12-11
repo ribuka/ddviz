@@ -174,7 +174,7 @@ def export_router(  # noqa: C901, PLR0915
         """
         filters = await source.filters(request.filters) if request.rows == "filtered" else []
         # The filter's parts, which `plot_task` writes if missing.
-        spec = every_row_spec(filters, {f.column: source.parts(f.column) for f in filters})
+        spec = every_row_spec(filters, {c: source.parts(c) for c in filter_columns(filters)})
         return await export(request, lambda: plot_task(request, "filtered", spec, "all"), TABLE)
 
     # Before ``/api/plot-data/{task}`` too.
