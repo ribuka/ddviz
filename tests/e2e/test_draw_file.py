@@ -109,7 +109,7 @@ def test_a_saved_file_draws_the_same_graph_again(
     set_line(page, "0.5")
     content = drawn_file(page)
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 12
+    assert content["version"] == 13
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,

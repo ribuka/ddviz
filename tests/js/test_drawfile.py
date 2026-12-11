@@ -224,3 +224,35 @@ def test_the_warning_lists_the_columns(js_page: Page) -> None:
     assert result == [
         "描画設定のうち、データに無い列か種類の違う列を外しました：a, b",
     ]
+
+
+# A card of a filter by an expression reading x and y (Issue #633).
+EXPRESSION_CARD = {"id": "e1", "expr": 'pl.col("x") > pl.col("y")', "columns": ["x", "y"]}
+
+
+def test_a_card_of_an_expression_refers_to_its_columns_and_leaves_with_one(js_page: Page) -> None:
+    """The columns an expression reads are referred to; one of them missing or of another kind takes the card out, as a column card's own column does; with both there, it stays."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["filters"].append(EXPRESSION_CARD)
+    columns = {**COLUMNS, "x": "numeric", "y": "categorical"}
+    names = js_page.evaluate(
+        """async (settings) => (await import("/static/js/drawfile.js")).referencedColumns(settings)""",
+        settings,
+    )
+    assert names == sorted(columns)
+    kept = run(js_page, settings, columns, columns)
+    assert kept["settings"]["filters"][-1] == EXPRESSION_CARD
+    for kinds in ({**columns, "y": None}, {**columns, "x": "categorical"}):
+        result = run(js_page, settings, columns, kinds)
+        assert [card.get("name", card.get("id")) for card in result["settings"]["filters"]] == ["a", "f"]
+
+
+def test_the_removal_of_a_flag_an_expression_reads_names_the_local_filter(js_page: Page) -> None:
+    """A flag column read by an expression card is used by the local filter (the confirmation of its removal names it)."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["filters"] = [EXPRESSION_CARD]
+    places = js_page.evaluate(
+        """async (settings) => (await import("/static/js/flagdialog.js")).flagPlaces(settings, "y")""",
+        settings,
+    )
+    assert places == ["Local filter"]

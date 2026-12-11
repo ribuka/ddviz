@@ -7,9 +7,14 @@ from typing import Literal
 import polars as pl
 
 from ddviz.compute.axisposition import on_axis
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.scan import scan_columns
-from ddviz.shared.scatter import HIST_AXIS, RANGE_EXCLUDED_LABEL, ScatterSpec
+from ddviz.shared.scatter import (
+    HIST_AXIS,
+    RANGE_EXCLUDED_LABEL,
+    ScatterSpec,
+    filter_reads,
+)
 
 # The rows a range is found among: ``"range"`` those of the local filter but
 # the rows left out of the automatic ranges (`ScatterSpec.range_exclude`),
@@ -40,7 +45,7 @@ def plot_scan(
     polars.LazyFrame
         The scan of the columns.
     """
-    return scan_columns({c: spec.files[c] for c in dict.fromkeys(columns)}, row_index)
+    return scan_columns(spec.scan_files(columns), row_index)
 
 
 def row_sets(spec: ScatterSpec) -> list[RowSet]:
@@ -110,7 +115,7 @@ def rows_scan(spec: ScatterSpec, columns: list[str], rows: RowSet) -> pl.LazyFra
     """
     read, conditions = [], []
     if rows != "every":
-        read += filter_columns(spec.filters)
+        read += filter_reads(spec.filters)
         conditions += filter_conditions(spec.filters)
     if rows == "range":
         kept_columns, kept = range_kept(spec)

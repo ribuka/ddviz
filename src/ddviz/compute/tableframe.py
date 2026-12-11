@@ -26,11 +26,11 @@ import os
 import polars as pl
 
 from ddviz.compute.aggregate import INDEX
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.rowscan import scan_source
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import ScatterSpec, filter_reads
 from ddviz.shared.tasks import LargeTableTask
 
 
@@ -56,7 +56,7 @@ def row_condition(spec: ScatterSpec) -> tuple[list[pl.Expr], list[str]]:
         numbers, `ddviz.compute.scan.scan_columns`), and those columns.
     """
     if spec.selection is None:
-        return filter_conditions(spec.filters), filter_columns(spec.filters)
+        return filter_conditions(spec.filters), filter_reads(spec.filters)
     return selection_filter(spec, INDEX), selection_columns(spec)
 
 
@@ -76,7 +76,7 @@ def selected_frame(spec: ScatterSpec, name: str) -> pl.LazyFrame:
         One boolean column without nulls.
     """
     conditions, columns = row_condition(spec)
-    frame = scan_columns({c: spec.files[c] for c in columns}, INDEX)
+    frame = scan_columns(spec.scan_files(columns), INDEX)
     keep = pl.all_horizontal(conditions).fill_null(False) if conditions else pl.lit(True)
     return frame.select(keep.alias(name))
 

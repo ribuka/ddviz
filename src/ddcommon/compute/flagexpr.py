@@ -1,10 +1,11 @@
 """The polars expression of an expression text checked, and the type its values keep (`ddcommon.shared.flagexpr`).
 
-ddviz's flags by expression (Issue #404) and the Viewer's columns by
-expression build their values here. The expression is built by walking the
+ddviz's flags by expression (Issue #404) and filters by expression (Issue
+#633), and the Viewer's columns by expression, build their values here. The
+expression is built by walking the
 tree `check_expression` allowed, calling the functions and methods it names
-on ``polars``: no text is evaluated. A float column it reads takes NaN for
-null first, as ddviz's other flags and filter do. A result that is a number
+on ``polars``: no text is evaluated. A float column a flag reads takes NaN for
+null first (`typed`), as ddviz's other flags and filter do. A result that is a number
 or temporal keeps its type; any other is cast to a string (`kept_type`,
 Issue #534).
 """
@@ -12,8 +13,9 @@ Issue #534).
 from __future__ import annotations
 
 import ast
+import copy
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import polars as pl
 
@@ -81,22 +83,45 @@ def _call(node: ast.Call) -> object:
     return _value(func)(*(_value(a) for a in node.args), **keywords)  # ty: ignore[not-callable]
 
 
-def flag_expression(text: str) -> tuple[pl.Expr, list[str]]:
+class _Renamed(ast.NodeTransformer):
+    """Puts in each ``pl.col("<column>")`` of a checked tree the name its column has in the frame read."""
+
+    def __init__(self, names: Mapping[str, str]) -> None:
+        self.names = names
+
+    def visit_Call(self, node: ast.Call) -> ast.Call:
+        """Return the call, its column renamed when it is ``pl.col``; the allow list gives that one argument, a constant text."""
+        self.generic_visit(node)
+        func = node.func
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.attr == "col":
+            column = node.args[0]
+            if isinstance(column, ast.Constant) and column.value in self.names:
+                node.args = [ast.Constant(self.names[column.value])]
+        return node
+
+
+def flag_expression(text: str, names: Mapping[str, str] | None = None) -> tuple[pl.Expr, list[str]]:
     """Return the values of an expression (a flag by expression of ddviz, a column by expression of the Viewer), of the type polars gives them, with the columns it reads.
 
     Parameters
     ----------
     text : str
         The expression as written; checked again here.
+    names : mapping of str to str, optional
+        The name a column it reads has in the frame it is evaluated over,
+        for a column read under another name (ddviz's expression filter
+        reads its columns as they are, beside their numbers: Issue #633);
+        a column not in it is read by its own name.
 
     Returns
     -------
     tuple
         The expression, not cast (`kept_type`), and the columns its
-        ``pl.col`` read.
+        ``pl.col`` read, by their own names.
     """
     checked = check_expression(text)
-    found = _value(checked.tree)
+    tree = _Renamed(names).visit(copy.deepcopy(checked.tree)) if names else checked.tree
+    found = _value(tree)
     values = found if isinstance(found, pl.Expr) else pl.lit(found)
     return values, checked.columns
 

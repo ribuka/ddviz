@@ -41,7 +41,7 @@ from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, TABLE, file_name
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
-from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
+from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec, filter_columns
 from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task, every_row_spec
 
 
@@ -174,7 +174,7 @@ def export_router(  # noqa: C901, PLR0915
         """
         filters = await source.filters(request.filters) if request.rows == "filtered" else []
         # The filter's parts, which `plot_task` writes if missing.
-        spec = every_row_spec(filters, {f.column: source.parts(f.column) for f in filters})
+        spec = every_row_spec(filters, {c: source.parts(c) for c in filter_columns(filters)})
         return await export(request, lambda: plot_task(request, "filtered", spec, "all"), TABLE)
 
     # Before ``/api/plot-data/{task}`` too.
@@ -214,7 +214,7 @@ def export_router(  # noqa: C901, PLR0915
         drawn = index.manifest.spec
         filters = await source.filters(request.filters)
         # The filter's parts, which `plot_task` writes if missing.
-        filter_files = {f.column: source.parts(f.column) for f in filters}
+        filter_files = {c: source.parts(c) for c in filter_columns(filters)}
         spec = filtered_spec(drawn, filters, filter_files)
         return await export(
             request, lambda: plot_task(request, request.rows, spec, request.columns), ""

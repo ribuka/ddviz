@@ -5,7 +5,12 @@ from __future__ import annotations
 import polars as pl
 
 from ddviz.compute.temporal import with_numbers
-from ddviz.shared.scatter import HIST_AXIS, ONE_BAND, PSEUDO_COLUMNS
+from ddviz.shared.scatter import (
+    HIST_AXIS,
+    ONE_BAND,
+    PSEUDO_COLUMNS,
+    read_column,
+)
 
 
 def scan_columns(
@@ -29,7 +34,10 @@ def scan_columns(
         The pseudo columns (`ddviz.shared.scatter.PSEUDO_COLUMNS`) need no
         files, beside at least one column read from files:
         `ddviz.shared.scatter.ONE_BAND` is an empty text on every row,
-        `ddviz.shared.scatter.HIST_AXIS` a 0.
+        `ddviz.shared.scatter.HIST_AXIS` a 0. A name of
+        `ddviz.shared.scatter.as_read` is its column's values as they are,
+        whatever `numbers` says, read from the files given for it (those of
+        its column).
     row_index : str or None
         Name of a row index column to put first. The first scan adds it:
         ``with_row_index`` on 100M rows raised the streaming peak from about
@@ -37,7 +45,8 @@ def scan_columns(
     numbers : bool
         Whether temporal columns are read as numbers
         (`ddviz.compute.temporal.with_numbers`), as they are aggregated,
-        filtered and selected; False keeps their values.
+        filtered and selected; False keeps their values. An expression
+        filter reads them as they are (`ddviz.shared.scatter.as_read`).
 
     Returns
     -------
@@ -52,7 +61,7 @@ def scan_columns(
     parts = [
         pl.scan_parquet(
             list(paths), row_index_name=row_index if i == 0 else None
-        ).select((head if i == 0 else []) + columns)
+        ).select((head if i == 0 else []) + [pl.col(read_column(c)).alias(c) for c in columns])
         for i, (paths, columns) in enumerate(by_file.items())
     ]
     frame = parts[0] if len(parts) == 1 else pl.concat(parts, how="horizontal")

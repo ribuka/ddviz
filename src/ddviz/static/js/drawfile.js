@@ -16,14 +16,16 @@ function angleColumn(key) {
 
 // Returns the names of every column the drawing settings `settings`
 // (`captureSettings()` of app.js) refer to, sorted: the zones' (stashed too),
-// the filter cards', the axes' (the dialog's, the angles', the log and
+// the filter cards' (those an expression reads), the axes' (the dialog's, the angles', the log and
 // reversed ones and those keeping their levels) and the legend's (the sizes
 // and the shapes of the symbol levels).
 export function referencedColumns(settings) { // noqa: C901
   const { zones, filters, axes, options } = settings;
   const names = new Set([...zones.encoding.x, ...zones.encoding.y]);
   for (const role of STASHABLE) if (zones.encoding[role] !== null) names.add(zones.encoding[role]);
-  for (const card of filters) names.add(card.name);
+  for (const card of filters) {
+    for (const name of card.expr === undefined ? [card.name] : card.columns) names.add(name);
+  }
   for (const [column] of axes.dialog) names.add(column);
   for (const [key] of axes.angles) names.add(angleColumn(key));
   for (const axis of ["x", "y"]) {
@@ -84,7 +86,8 @@ function allowElements(zones, elements) {
 // kinds) in the data, null for one it lacks. A column the data lacks, or
 // holds with another kind, is taken out of every place of the settings that
 // refers to it (`referencedColumns`), as removing it by hand would: a chip
-// out of its zone (and a stashed role with it), its kinds, its filter card,
+// out of its zone (and a stashed role with it), its kinds, its filter card
+// (and the cards of the expressions that read it),
 // its axis settings and its symbol levels' sizes and shapes; a color column
 // taken out drops the color bins, a wrap column the number to a row, and
 // the elements follow the axis columns left. Returns `{settings, dropped}`,
@@ -112,7 +115,7 @@ export function reconcile(settings, columns, kinds) {
   if (settings.zones.encoding.color !== encoding.color) options.colorBins = null;
   if (settings.zones.encoding.wrap !== encoding.wrap) options.wrapCols = null;
   next.elements = allowElements(zones, next.elements);
-  next.filters = next.filters.filter((card) => keep(card.name));
+  next.filters = next.filters.filter((card) => (card.expr === undefined ? keep(card.name) : card.columns.every(keep)));
   axes.dialog = axes.dialog.filter(([column]) => keep(column));
   axes.angles = axes.angles.filter(([key]) => keep(angleColumn(key)));
   for (const axis of ["x", "y"]) {

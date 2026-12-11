@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import ClassVar
 
-from ddviz.shared.scatter import Filter, ScatterSpec
+from ddviz.shared.scatter import LocalFilter, ScatterSpec
 
 
 @dataclass(frozen=True)
@@ -314,10 +314,11 @@ class FlagCheckTask:
         The columns it reads that are strings with no such file (a join's
         ``_joined``).
     replace : bool
-        For a column transformed (Issue #632): the result keeps the type
-        the expression gives, and the task writes an empty Parquet file of
-        it, `CHECK_TYPES` in its output, which a later check reads the
-        column's type from.
+        For a column transformed (Issue #632) and an expression filter
+        (Issue #633): the result keeps the type the expression gives, not
+        `ddcommon.compute.flagexpr.kept_type`. Either way the task writes
+        an empty Parquet file of the result's type, `CHECK_TYPES` in its
+        output, which a later check reads the column's type from.
     """
 
     KIND: ClassVar[str] = "flag-check"
@@ -475,12 +476,12 @@ class SelectionTask:
     spec: ScatterSpec
 
 
-def every_row_spec(filters: list[Filter], files: dict[str, list[str]]) -> ScatterSpec:
+def every_row_spec(filters: list[LocalFilter], files: dict[str, list[str]]) -> ScatterSpec:
     """Return the spec of the table of every row (`LargeTableTask.spec`): no plot, no selection, the local filter.
 
     Parameters
     ----------
-    filters : list of Filter
+    filters : list of LocalFilter
         The page's local filter (`ddviz.server.plan.parse_filters`); the
         table shows the rows that pass it, every row without a condition.
     files : dict of str to list of str

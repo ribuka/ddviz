@@ -53,7 +53,12 @@ from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.server.tableidle import TableIdle
 from ddviz.server.tablerequests import Key, TableRequests
-from ddviz.shared.scatter import PSEUDO_COLUMNS, Filter, ScatterSpec
+from ddviz.shared.scatter import (
+    PSEUDO_COLUMNS,
+    LocalFilter,
+    ScatterSpec,
+    filter_columns,
+)
 from ddviz.shared.tasks import LargeTableTask, every_row_spec
 
 # Name of the hidden column of the selected rows; ``_`` is added in front
@@ -69,12 +74,12 @@ class AllRows:
     ----------
     generation : int
         Its number, raised by every registration.
-    filters : list of Filter
+    filters : list of LocalFilter
         The local filter its rows pass (`ddviz.server.plan.parse_filters`).
     """
 
     generation: int
-    filters: list[Filter]
+    filters: list[LocalFilter]
 
 
 @dataclass(frozen=True)
@@ -323,7 +328,7 @@ class TableAnswers:
         derived = set(source.derived_columns(read))
         cached = [c for c in read if c in added or c in derived]
         spec = table.spec
-        condition = list(dict.fromkeys(f.column for f in spec.filters)) if table.every_row() else []
+        condition = filter_columns(spec.filters) if table.every_row() else []
         if cached or condition:
             kept = [c for c in spec.files if c not in PSEUDO_COLUMNS]
             await source.convert(list(dict.fromkeys([*cached, *condition, *kept])), "table")

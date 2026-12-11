@@ -14,7 +14,7 @@ pytestmark = pytest.mark.js
 # (`window.checked`); `/api/transforms` answers `window.createAnswer`
 # (`[status, body]`) and records each body (`window.sent`).
 OPEN = """async () => {
-  const { FlagExpressionDialog } = await import("/static/js/flagexpressiondialog.js");
+  const { FlagExpressionDialog, TRANSFORM } = await import("/static/js/flagexpressiondialog.js");
   document.getElementById("transform-under-test")?.remove();
   window.checked = [];
   window.sent = [];
@@ -36,7 +36,7 @@ OPEN = """async () => {
   window.made = [];
   window.transformDialog = new FlagExpressionDialog(dialog, {
     created: (name) => { window.made.push(name); },
-    transform: true,
+    mode: TRANSFORM,
   });
   window.transformDialog.open({ name: "a b", numeric: true, temporal: null, flag: false });
 }"""

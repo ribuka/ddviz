@@ -42,8 +42,8 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
         Directory to write the result into: the manifest, ``{"ok": true,
         "dtype", "numeric", "temporal"}`` with the type of the column made
         (`kept_type`, listed as `ddviz.compute.temporal.listed_type`; for a
-        column transformed, the type the expression gives, with
-        `ddviz.shared.tasks.CHECK_TYPES` beside it), or ``{"ok": false, "message"}`` with polars' message
+        column transformed, the type the expression gives), with
+        `ddviz.shared.tasks.CHECK_TYPES` beside it, or ``{"ok": false, "message"}`` with polars' message
         after ``型が合いません（polars）：``.
     emit : callable
         Unused: the check sends no progress.
@@ -58,8 +58,7 @@ def run_flag_check(task: FlagCheckTask, out: Path, emit: Emit) -> None:  # noqa:
         message = f"型が合いません（polars）：{first_paragraph(error)}"
         write_manifest(out, {"kind": "flag-check", "ok": False, "message": message})
         return
-    if task.replace:
-        found.write_parquet(out / CHECK_TYPES)
+    found.write_parquet(out / CHECK_TYPES)
     write_manifest(out, {"kind": "flag-check", "ok": True, **listed_type(found.schema[CHECKED])})
 
 

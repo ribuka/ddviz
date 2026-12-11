@@ -43,6 +43,7 @@ from ddviz.compute.savefile import (
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.temporal import as_number
 from ddviz.shared.joined import MAP_COLUMN
+from ddviz.shared.scatter import is_as_read
 from ddviz.shared.tasks import PlotDataTask
 
 # Values of the key sampled at most (`_bounds`), and bounds taken from them:
@@ -218,7 +219,7 @@ class _Segment:
 def _condition_files(task: PlotDataTask, read: list[str]) -> dict[str, list[str]]:
     """Return the files of the key and of the columns `read` the conditions read."""
     spec = task.spec
-    return {c: spec.files[c] for c in dict.fromkeys([spec.x[0], *read])}
+    return spec.scan_files([spec.x[0], *read])
 
 
 def scan_conditions(
@@ -256,7 +257,9 @@ def scan_conditions(
     )
     schema = frame.collect_schema()
     numbers = [
-        as_number(c, schema[c]).alias(c) if temporal_kind(schema[c]) is not None else pl.col(c)
+        as_number(c, schema[c]).alias(c)
+        if temporal_kind(schema[c]) is not None and not is_as_read(c)
+        else pl.col(c)
         for c in conditions
     ]
     x = spec.x[0]

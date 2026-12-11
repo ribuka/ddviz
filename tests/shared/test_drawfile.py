@@ -136,7 +136,7 @@ def test_build_writes_the_format_and_the_paths_from_the_file() -> None:
     )
     assert content == {
         "format": "ddviz-draw-settings",
-        "version": 12,
+        "version": 13,
         "app_version": "0.1.6",
         "saved_at": "2026-11-18T14:30:00+09:00",
         "source": {
@@ -202,21 +202,22 @@ def test_parse_reads_what_build_wrote() -> None:
             _text(source={"paths": [], "relative": None, "recursive": False, "join": None, "flags": []}),
             "Could not read the drawing settings file: key source.paths has a value of the wrong shape",
         ),
-        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 12)."),
-        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 12)."),
-        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 12)."),
-        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 12)."),
-        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 12)."),
-        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 12)."),
-        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 12)."),
-        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 12)."),
-        (_text(version=9), "These drawing settings cannot be read (version 9; this ddviz reads version 12)."),
-        (_text(version=10), "These drawing settings cannot be read (version 10; this ddviz reads version 12)."),
+        (_text(version=1), "These drawing settings cannot be read (version 1; this ddviz reads version 13)."),
+        (_text(version=2), "These drawing settings cannot be read (version 2; this ddviz reads version 13)."),
+        (_text(version=3), "These drawing settings cannot be read (version 3; this ddviz reads version 13)."),
+        (_text(version=4), "These drawing settings cannot be read (version 4; this ddviz reads version 13)."),
+        (_text(version=5), "These drawing settings cannot be read (version 5; this ddviz reads version 13)."),
+        (_text(version=6), "These drawing settings cannot be read (version 6; this ddviz reads version 13)."),
+        (_text(version=7), "These drawing settings cannot be read (version 7; this ddviz reads version 13)."),
+        (_text(version=8), "These drawing settings cannot be read (version 8; this ddviz reads version 13)."),
+        (_text(version=9), "These drawing settings cannot be read (version 9; this ddviz reads version 13)."),
+        (_text(version=10), "These drawing settings cannot be read (version 10; this ddviz reads version 13)."),
+        (_text(version=12), "These drawing settings cannot be read (version 12; this ddviz reads version 13)."),
     ],
     ids=[
         "broken", "not-object", "format", "version-key", "settings", "columns", "relative", "paths", "version-1",
         "version-2", "version-3", "version-4", "version-5", "version-6", "version-7", "version-8", "version-9",
-        "version-10",
+        "version-10", "version-12",
     ],
 
 )
@@ -700,3 +701,33 @@ def test_a_flag_of_duplicates_of_the_wrong_form_is_refused(flag: dict) -> None:
     """A flag of duplicates is its 4 keys alone: columns a list not empty of strings not empty, each once, labels two strings not empty, name a string not empty."""
     with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
         parse(_text(source=_source(None, [flag])))
+
+
+#: A card of a filter by an expression (Issue #633), as `filterSettings` of ``static/js/filters.js`` keeps it.
+EXPRESSION_CARD = {"id": "c1", "expr": 'pl.col("amount") > pl.col("tax")', "columns": ["amount", "tax"]}
+
+
+def test_parse_reads_a_card_of_an_expression_beside_a_column_card() -> None:
+    """A card of an expression (an id, its text and the columns it reads) is read beside a card of a column."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["filters"].append(EXPRESSION_CARD)
+    assert parse(_text(settings=settings)).content["settings"]["filters"][1] == EXPRESSION_CARD
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"id": None}, "key settings.filters[0].id has a value of the wrong shape"),
+        ({"columns": "amount"}, "key settings.filters[0].columns has a value of the wrong shape"),
+        ({"expr": 1}, "key settings.filters[0].expr has a value of the wrong shape"),
+        ({"columns": ...}, "key settings.filters[0].columns is missing"),
+    ],
+    ids=["id", "columns", "expr", "no-columns"],
+)
+def test_parse_refuses_a_card_of_an_expression_of_the_wrong_form(change: dict, reason: str) -> None:
+    """A card with ``expr`` is checked as a card of an expression, not of a column."""
+    card = {**EXPRESSION_CARD, **change}
+    card = {k: v for k, v in card.items() if v is not ...}
+    with pytest.raises(ValueError) as caught:
+        parse(_text(settings=_with("filters", [card])))
+    assert str(caught.value) == f"Could not read the drawing settings file: {reason}"

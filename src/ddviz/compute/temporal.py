@@ -13,6 +13,7 @@ from __future__ import annotations
 import polars as pl
 
 from ddcommon.compute.temporal import temporal_kind
+from ddviz.shared.scatter import is_as_read
 
 # Units of a time unit per millisecond.
 _PER_MS = {"ns": 1_000_000, "us": 1_000, "ms": 1}
@@ -75,6 +76,9 @@ def as_number(column: str, dtype: pl.DataType) -> pl.Expr:
 def with_numbers(frame: pl.LazyFrame) -> pl.LazyFrame:
     """Return a frame with its temporal columns as numbers (`as_number`), named as before.
 
+    The columns an expression filter reads (`ddviz.shared.scatter.as_read`)
+    keep their values: the expression compares dates and times.
+
     Parameters
     ----------
     frame : polars.LazyFrame
@@ -88,6 +92,6 @@ def with_numbers(frame: pl.LazyFrame) -> pl.LazyFrame:
     numbers = [
         as_number(name, dtype).alias(name)
         for name, dtype in frame.collect_schema().items()
-        if temporal_kind(dtype) is not None
+        if temporal_kind(dtype) is not None and not is_as_read(name)
     ]
     return frame.with_columns(numbers) if numbers else frame

@@ -28,7 +28,7 @@ import {
   withoutColumns,
 } from "./flagdialog.js";
 import { DuplicateFlagDialog } from "./duplicateflagdialog.js";
-import { attachFlagExpressionKey, FlagExpressionDialog } from "./flagexpressiondialog.js";
+import { attachFlagExpressionKey, FILTER, FlagExpressionDialog, TRANSFORM } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { countAxisName, countRange } from "./countaxis.js";
 import {
@@ -1752,7 +1752,19 @@ const filterPane = new FilterPane(
   (count, text, cards) => activityBar.setFilter(count, text, cards),
   // A card added, removed or moved is committed at once (`recordImmediate`).
   (edit) => recordImmediate("filters", edit),
+  // The dialog of a card of an expression (Issue #633), while no other
+  // dialog is open.
+  (card) => {
+    if (document.querySelector("dialog[open]") === null) filterExpressionDialog.open(card);
+  },
 );
+// The dialog that writes the expression of a card of the filter pane: it
+// only checks the expression, and the pane takes what it made.
+const filterExpressionDialog = new FlagExpressionDialog(document.getElementById("filter-expression"), {
+  created: (made) => filterPane.takeExpression(made),
+  toasts,
+  mode: FILTER,
+});
 activityBar.attach(filterPane);
 // The bar's table button opens the table of the selected rows, or of every
 // row that passes the local filter without a selection (Issue #545), and
@@ -2483,7 +2495,7 @@ const transformDialog = new FlagExpressionDialog(document.getElementById("transf
     converting.hidden = true;
   },
   toasts,
-  transform: true,
+  mode: TRANSFORM,
 });
 
 function openTransform(column) {

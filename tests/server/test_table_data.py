@@ -119,6 +119,31 @@ def test_the_table_is_saved_with_every_column(
         assert name.endswith(".parquet")
 
 
+@pytest.mark.parametrize(
+    ("filters", "kept"),
+    [
+        # An expression alone, of the transformed column.
+        ([{"expr": 'pl.col("x") >= 40'}], [4, 5, 6]),
+        # With a column's filter; the expression reads the flag column too.
+        ([FILTERS[0], {"expr": '(pl.col("x") >= 20) & (pl.col("{flag}") == "small")'}], [4]),
+    ],
+)
+def test_the_rows_an_expression_filter_keeps_are_saved(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    data: Path,
+    joined: Path,
+    filters: list[dict],
+    kept: list[int],
+) -> None:
+    """`All filtered rows` follows a filter by an expression (Issue #633), alone and with a column's filter."""
+    with serve([data]) as client:
+        flag = _prepare(client, joined)
+        filled = [{k: v.replace("{flag}", flag) if k == "expr" else v for k, v in f.items()} for f in filters]
+        saved, _ = _saved(client, "filtered", filled)
+        expected, names = _expected(client, data, joined, flag)
+        _check(saved, expected[kept], names, flag)
+
+
 def test_every_row_is_saved_without_a_filter(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path, joined: Path
 ) -> None:

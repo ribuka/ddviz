@@ -15,11 +15,11 @@ from ddviz.compute.axisposition import position, within
 from ddviz.compute.bands import band_center, level_index
 from ddviz.compute.cuts import in_level
 from ddviz.compute.missing import drawn_conditions, is_missing, role_index
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.stacked import marker_boxes, stack_frame
 from ddviz.compute.stacks import DX, DY, PX, PY, pair_axes, ranked, stack_groups
 from ddviz.shared.missing import MISSING
-from ddviz.shared.scatter import BAND, HIST_AXIS, ScatterSpec
+from ddviz.shared.scatter import BAND, HIST_AXIS, ScatterSpec, filter_reads
 
 # Whether a row's center is in the box along x and along y (`_stacked`).
 _IN_X = "__in_x"
@@ -194,10 +194,10 @@ def _stacked(
         selection.x,
         selection.y,
         *(c for c in (spec.color, spec.symbol, spec.row, spec.col) if c),
-        *filter_columns(spec.filters),
+        *filter_reads(spec.filters),
     ]
     frame, coordinates = stack_frame(
-        {c: spec.files[c] for c in dict.fromkeys(columns)},
+        spec.scan_files(columns),
         index,
         selection.x,
         selection.y,
@@ -264,5 +264,5 @@ def selection_columns(spec: ScatterSpec) -> list[str]:
         spec.row,
         spec.col,
     ]
-    columns += filter_columns(spec.filters)
+    columns += filter_reads(spec.filters)
     return list(dict.fromkeys(c for c in columns if c is not None))

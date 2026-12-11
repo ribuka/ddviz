@@ -30,7 +30,7 @@ from ddviz.compute.missing import (
 )
 from ddviz.compute.plotscan import plot_scan
 from ddviz.compute.refstats import group_stats
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.selection import selection_columns, selection_filter
 from ddviz.compute.smooth import bin_query, fit_lines
 from ddviz.compute.stacked import (
@@ -55,6 +55,7 @@ from ddviz.shared.scatter import (
     RefStats,
     ScatterSpec,
     Smooths,
+    filter_reads,
 )
 
 KEY = "__key"
@@ -442,7 +443,7 @@ def aggregate(
             boxes_of,
             n_rows,
             filter_conditions(spec.filters),
-            filter_columns(spec.filters),
+            filter_reads(spec.filters),
         )
         progress("rows")
         hover = list(dict.fromkeys(spec.hover))
@@ -869,7 +870,7 @@ def _stacked(
         r, c = axes.place(*divmod(cell, n_col))
         panels.append(axes.panel(r, c, xi, yj))
     frame, coordinates = stack_frame(
-        {c: spec.files[c] for c in dict.fromkeys(columns)},
+        spec.scan_files(columns),
         INDEX,
         x_col,
         y_col,
@@ -937,7 +938,7 @@ def _kept(spec: ScatterSpec) -> list[pl.Expr]:
 
 def _kept_columns(spec: ScatterSpec, columns: list[str]) -> list[str]:
     """Return `columns` then the columns the local filter reads."""
-    return [*columns, *filter_columns(spec.filters)]
+    return [*columns, *filter_reads(spec.filters)]
 
 
 def _lines(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 
 from ddviz.shared.layout import (
@@ -506,6 +506,83 @@ class Filter:
             self.levels is None and self.contains is None and not self.nulls
         )
 
+    @property
+    def columns(self) -> list[str]:
+        """The columns of the data the condition reads: its column."""
+        return [self.column]
+
+    @property
+    def reads(self) -> list[str]:
+        """The columns of a scan the condition reads (`ScatterSpec.scan_files`): its column, a temporal one as numbers."""
+        return [self.column]
+
+
+@dataclass(frozen=True)
+class ExpressionFilter:
+    """Condition of the local filter by an expression (`ddviz.compute.rowfilter`, Issue #633).
+
+    A row passes when the expression gives true; false and null leave it
+    out. The expression reads its columns' values as they are: a temporal
+    column's are not numbers there (`as_read`), and a NaN stays a NaN, as
+    polars' ``filter`` takes it.
+
+    Parameters
+    ----------
+    expr : str
+        The expression, as written (`ddcommon.shared.flagexpr`), whose
+        result is Boolean.
+    columns : list of str
+        The columns its ``pl.col`` read, in the order first written.
+    """
+
+    expr: str
+    columns: list[str]
+
+    @property
+    def reads(self) -> list[str]:
+        """The columns of a scan the condition reads (`ScatterSpec.scan_files`): its columns' values as they are (`as_read`)."""
+        return [as_read(c) for c in self.columns]
+
+
+#: A condition of the local filter: on one column's values, or by an expression.
+type LocalFilter = Filter | ExpressionFilter
+
+#: What starts the name in a scan of a column whose values an expression
+#: filter reads as they are (`ExpressionFilter`), beside the column read as
+#: numbers by the plot (`ddviz.compute.scan.scan_columns`). No column of the
+#: data starts so (a flag's name may not start with NUL).
+AS_READ = "\x00as read "
+
+
+def as_read(column: str) -> str:
+    """Return the name in a scan of `column`'s values as they are (`AS_READ`)."""
+    return AS_READ + column
+
+
+def is_as_read(name: str) -> bool:
+    """Return whether a scan's column `name` is a name of `as_read`."""
+    return name.startswith(AS_READ)
+
+
+def read_column(name: str) -> str:
+    """Return the column of the data a scan's column `name` holds: that of a name of `as_read`, else `name` itself."""
+    return name.removeprefix(AS_READ)
+
+
+def filter_from_dict(data: dict) -> LocalFilter:
+    """Return a condition of the local filter from its dict, as ``asdict`` makes it: by an expression when it has ``expr``."""
+    return ExpressionFilter(**data) if "expr" in data else Filter(**data)
+
+
+def filter_columns(filters: Sequence[LocalFilter]) -> list[str]:
+    """Return the columns of the data the conditions of `filters` read, once each: those to convert and whose parts a spec holds."""
+    return list(dict.fromkeys(c for f in filters for c in f.columns))
+
+
+def filter_reads(filters: Sequence[LocalFilter]) -> list[str]:
+    """Return the columns of a scan the conditions of `filters` read, once each (`ScatterSpec.scan_files`)."""
+    return list(dict.fromkeys(c for f in filters for c in f.reads))
+
 
 @dataclass(frozen=True)
 class ScatterSpec:
@@ -558,7 +635,7 @@ class ScatterSpec:
     gradient : bool
         Whether the color column is numeric and colors each pixel by the
         value of its representative row, in a single series.
-    filters : list of Filter
+    filters : list of LocalFilter
         Conditions of the local filter, all of which a row must meet to be
         drawn, hovered, selected or listed. Whatever the plot draws follows
         the rows they keep (`ddviz.compute.aggregate.aggregate`): the levels
@@ -703,7 +780,7 @@ class ScatterSpec:
     selection: Selection | None = None
     binned: dict[str, Binning] = field(default_factory=dict)
     gradient: bool = False
-    filters: list[Filter] = field(default_factory=list)
+    filters: list[LocalFilter] = field(default_factory=list)
     max_levels: int = MAX_LEVELS
     max_axis_levels: int = MAX_AXIS_LEVELS
     hover_bytes: int | None = None
@@ -1002,6 +1079,10 @@ class ScatterSpec:
         )
         return axes, layout
 
+    def scan_files(self, columns: Iterable[str]) -> dict[str, list[str]]:
+        """Return the parts of each column of a scan in `columns`, once each, for `ddviz.compute.scan.scan_columns`: a column's values as they are (`as_read`) have those of its column."""
+        return {c: self.files[read_column(c)] for c in dict.fromkeys(columns)}
+
     def to_dict(self) -> dict:
         """Return the spec as a JSON-ready dict.
 
@@ -1037,7 +1118,7 @@ class ScatterSpec:
                 "selection": Selection(**selection) if selection is not None else None,
                 "smooth": Smoothing(**smooth) if smooth is not None else None,
                 "hist": Histogram(**hist) if hist is not None else None,
-                "filters": [Filter(**f) for f in data.get("filters", [])],
+                "filters": [filter_from_dict(f) for f in data.get("filters", [])],
                 "binned": {
                     role: Binning(**b) for role, b in data.get("binned", {}).items()
                 },

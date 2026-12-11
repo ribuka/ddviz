@@ -26,13 +26,13 @@ from ddviz.compute.batchwrite import batch_plan, key_order, write_in_batches
 from ddviz.compute.keyorder import write_in_key_order
 from ddviz.compute.missing import drawn_conditions
 from ddviz.compute.progress import Emit, ExportProgress
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.compute.rowsread import ColumnReader
 from ddviz.compute.savefile import VALUE_BYTES, index_name, write_rows
 from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
 from ddviz.shared.manifest import write_manifest
-from ddviz.shared.scatter import ONE_BAND, PSEUDO_COLUMNS, ScatterSpec
+from ddviz.shared.scatter import ONE_BAND, PSEUDO_COLUMNS, ScatterSpec, filter_reads
 from ddviz.shared.tasks import PlotDataTask
 
 
@@ -88,11 +88,11 @@ def _row_conditions(task: PlotDataTask) -> tuple[list[pl.Expr], list[str]]:
         roles = [spec.color, spec.symbol, spec.row, spec.col]
         read = [
             c
-            for c in dict.fromkeys([*spec.x, *spec.y, *roles, *filter_columns(spec.filters)])
+            for c in dict.fromkeys([*spec.x, *spec.y, *roles, *filter_reads(spec.filters)])
             if c is not None and c not in PSEUDO_COLUMNS
         ]
         return drawn_rows(spec), read
-    return filter_conditions(spec.filters), filter_columns(spec.filters)
+    return filter_conditions(spec.filters), filter_reads(spec.filters)
 
 
 def _in_row_order(spec: ScatterSpec) -> bool:
@@ -106,7 +106,7 @@ def _indices(
     """Return the row indices (`INDEX`) of the rows of the file, in order: streamed to ``rows.parquet`` in `out` when only some rows are."""
     if conditions:
         rows = out / "rows.parquet"
-        scan_columns({c: task.spec.files[c] for c in read}, INDEX).filter(
+        scan_columns(task.spec.scan_files(read), INDEX).filter(
             *conditions
         ).select(INDEX).sink_parquet(rows)
         return pl.scan_parquet(rows)
