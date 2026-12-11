@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.conftest import close_start_table
 from tests.e2e.test_join_dialog import join_dialog, pick, run_join
 from tests.e2e.test_kept_ranges import X_ZOOM, Y_ZOOM, settle, shown, zoom
 from tests.e2e.test_scatter import place, placed_names, watch_errors
@@ -75,11 +76,12 @@ def scatter_path(scatter_path: Path) -> Path:
 
 
 def in_window(page: Page) -> None:
-    """Replace the window's API on the page served as the window's, and load it again so that it applies."""
+    """Replace the window's API on the page served as the window's, and load it again so that it applies; hide the table that Load opens (`close_start_table`)."""
     page.add_init_script(GEOMETRY)
     page.add_init_script(FAKE_API)
     page.reload()
     expect(page.locator("#titlebar")).to_be_visible()
+    close_start_table(page)
 
 
 @pytest.fixture

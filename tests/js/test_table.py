@@ -59,7 +59,7 @@ SETUP = """async (html) => {
     if (!window.holding) return fetchPage(url, options);
     return new Promise((resolve) => window.held.push(() => resolve(fetchPage(url, options))));
   };
-  window.table = new SelectionTable(root, opener, mount);
+  window.table = new SelectionTable(root, opener, document.body, mount);
   window.jumpable = [];
   window.table.onJumpable = () => window.jumpable.push(window.table.jumpable());
 }"""
@@ -472,3 +472,39 @@ def test_the_bar_button_opens_and_hides_or_folds_the_table(all_page: Page) -> No
     # folded, the button opens it again.
     assert folded == ["open", "all", "open", False]
     assert all_page.evaluate("() => { table.show(null); table.toggle(true, []); return table.root.hidden; }") is True
+
+
+def test_load_starts_on_every_row_maximized(all_page: Page, registered: list[list]) -> None:
+    """`startAll` opens the table of every row maximized, registers the filter and mounts it, and tells `onState` and `onJumpable` that it is open and jumpable (Issue #629)."""
+    seen = all_page.evaluate(
+        """async () => {
+          const states = [];
+          table.onState = () => states.push(table.opened());
+          await table.startAll([]);
+          return [table.kind, table.state, table.root.hidden, table.jumpable(), states.at(-1), window.jumpable.at(-1)];
+        }"""
+    )
+    assert seen == ["all", "maximized", False, True, True, True]
+    assert registered == [[]]
+    assert [c[0] for c in all_page.evaluate("() => window.calls")] == ["mount"]
+
+
+def test_the_table_of_load_hidden_leaves_the_next_at_its_height(all_page: Page) -> None:
+    """Hidden while maximized as Load opened it, the drawer goes back to its height; maximized by ▲, it stays maximized when hidden, as before Issue #629."""
+    states = all_page.evaluate(
+        """async () => {
+          const states = [];
+          await table.startAll([]);
+          table.toggle(false, []);
+          states.push(table.state);
+          table.show(5);
+          states.push(table.state);
+          table.show(null);
+          table.toggle(false, []);
+          table.step(1);
+          table.toggle(false, []);
+          states.push(table.state);
+          return states;
+        }"""
+    )
+    assert states == ["open", "open", "maximized"]

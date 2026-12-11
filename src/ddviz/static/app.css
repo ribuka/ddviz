@@ -82,7 +82,8 @@
                               and the strips of a grid that scrolls */
   --z-pending: 10;         /* #pending */
   --z-hover: 10;           /* #hover-label, #hover-ring, #tick-tip */
-  --z-table: 20;           /* #table, the drawer over the plot */
+  --z-table: 20;           /* #table, the drawer over the plot, or over the
+                              whole builder maximized */
   --z-drop: 50;            /* #drop-line */
   --z-card-move: 60;       /* .filter-card-preview, .filter-card-line: over the
                               drop hints, under the toasts and the menus */
@@ -977,7 +978,10 @@ body.filter-reordering * {
 }
 
 /* ---- graph builder: zones around the plot area ---- */
+/* The containing block of the table's drawer (`#table`), which lies over
+   the plot area's cell of the grid, or over the whole builder maximized. */
 #builder {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: grid;
@@ -1490,8 +1494,12 @@ body.filter-reordering * {
 }
 
 /* ---- table of the selected rows: a drawer over the bottom of the plot
-   area, which keeps its size. The look follows awesome-datatable. ---- */
+   area, which keeps its size. The look follows awesome-datatable.
+   A child of `#builder` placed in the plot area's cell (`#stage`'s), which
+   is its containing block (Issue #629). Both end lines are given: an end
+   line left auto would put that edge at the builder's padding edge. ---- */
 #table {
+  grid-area: 2 / 2 / 3 / 3;
   position: absolute;
   left: 0;
   right: 0;
@@ -1517,8 +1525,12 @@ body.filter-reordering * {
   display: none;
 }
 
-/* The drawer's own height stays in its style, for going back to it. */
+/* Maximized, the drawer covers the whole builder (Issue #629): the zones,
+   the plot area, the corner buttons and the right column (`#side`). Its
+   containing block is then the builder's padding box. The drawer's own
+   height stays in its style, for going back to it. */
 #table.maximized {
+  grid-area: auto;
   top: 0;
   height: auto !important;
 }

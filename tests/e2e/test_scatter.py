@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import ConsoleMessage, Locator, Page, Request, Route, expect
 
 from ddviz.server.settings import LegendSettings, PlotSettings, Settings
-from tests.e2e.conftest import TOKEN
+from tests.e2e.conftest import TOKEN, close_start_table
 
 pytestmark = pytest.mark.e2e
 
@@ -1232,6 +1232,7 @@ def test_the_number_waits_for_the_settings(bare_page: Page, app_url: str) -> Non
     held: list[Route] = []
     bare_page.route("**/api/settings", lambda route: held.append(route))
     bare_page.goto(f"{app_url}/?token={TOKEN}")
+    close_start_table(bare_page)
     expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     _number_is_off(bare_page, "区間数の上限を取得できません")
     assert len(held) == 1
@@ -1250,6 +1251,7 @@ def test_the_number_is_off_when_the_settings_fail(bare_page: Page, app_url: str)
     """A failed ``GET /api/settings`` leaves the number of intervals off; the page draws as before."""
     bare_page.route("**/api/settings", lambda route: route.abort())
     bare_page.goto(f"{app_url}/?token={TOKEN}")
+    close_start_table(bare_page)
     expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     _number_is_off(bare_page, "区間数の上限を取得できません")
 
@@ -1713,6 +1715,7 @@ def test_the_column_list_keeps_its_items_while_the_shares_are_counted(
 
     page.route("**/api/columns?*", pending)
     page.reload()
+    close_start_table(page)
     source = page.locator("#columns .column").filter(
         has=page.get_by_text("y", exact=True)
     )

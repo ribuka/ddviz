@@ -11,6 +11,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.conftest import close_start_table
 from tests.e2e.test_color_levels import card
 from tests.e2e.test_scatter import (
     SETTLED,
@@ -237,6 +238,7 @@ def test_the_bottom_edge_sets_the_height_of_a_list_alone(app_page: Page) -> None
 
     # A new page starts undragged.
     page.reload()
+    close_start_table(page)
     place(page, "x", "x")
     place(page, "y", "y")
     add_cards(page, "cat")

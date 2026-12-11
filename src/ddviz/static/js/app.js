@@ -1128,7 +1128,7 @@ function markPending() {
 }
 
 // The selection of rows with a box, its layer and the table of its rows.
-const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"));
+const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"), stage);
 table.exporting = () => saves.running;
 table.onSave = (button) => openSelectionDataMenu(button, saves);
 table.onFlag = () => openSelectionFlag();
@@ -2919,8 +2919,12 @@ if (titlebarMenu) {
       return { settings: shownSettings(), thumbnail: image };
     },
     // A favorite recalled while a plot is in flight replaces it, as an edit
-    // by hand does: the newer request supersedes the older.
-    apply: (settings) => applySettings(withoutDeleted(settings)),
+    // by hand does: the newer request supersedes the older. Its graph shows:
+    // the table of every row over the whole builder hides (Issue #629).
+    apply: (settings) => {
+      if (table.showsAll() && table.state === "maximized") table.hide();
+      applySettings(withoutDeleted(settings));
+    },
     blocked: () => !converting.hidden,
   });
   favoritesMenu.placeAfter(undoControls.redo);
@@ -2946,6 +2950,10 @@ const columnList = attachColumnList(
   (name) => table.jumpTo(name),
 );
 table.onJumpable = () => columnList.setJumpable(table.jumpable());
+// Load starts on the table of every row, over the whole builder (Issue
+// #629); a file of the drawing settings starts on its graph instead. After
+// `onJumpable`: the column list jumps the table from the start.
+if (!initialDraw) table.startAll(filters);
 // The Preferences dialog of the title bar (`titlebar.js`) calls this after a
 // save, with the values now in effect and the keys changed: the opacity of
 // the inactive series redraws the images drawn, without aggregating again,

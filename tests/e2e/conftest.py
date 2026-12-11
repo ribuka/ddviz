@@ -17,7 +17,7 @@ import polars as pl
 import pytest
 import uvicorn
 from fastapi import FastAPI
-from playwright.sync_api import APIResponse, BrowserContext, Page, Route
+from playwright.sync_api import APIResponse, BrowserContext, Page, Route, expect
 
 from ddcommon.desktop.ports import browsable_socket
 from ddviewer.server.app import create_app as create_viewer_app
@@ -219,9 +219,23 @@ def bare_page(page: Page, app_url: str) -> Iterator[Page]:
     page.close()
 
 
+def close_start_table(page: Page) -> None:
+    """Hide the table of every row that Load opens over the whole builder (Issue #629), with the activity bar's table button.
+
+    The table covers the zones, so a test that drops columns on them
+    closes it first, as a user goes from the table to the graph. The click
+    is dispatched, not pressed: it leaves the focus and where Tab starts as
+    they were, which the tests of the keys expect.
+    """
+    button = page.locator("#activity .activity-table")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    button.dispatch_event("click")
+    expect(page.locator("#table")).to_be_hidden()
+
+
 @pytest.fixture
-def app_page(page: Page, app_url: str) -> Iterator[Page]:
-    """Open the first URL with the token, which moves it into a cookie.
+def loaded_page(page: Page, app_url: str) -> Iterator[Page]:
+    """Open the first URL with the token, which moves it into a cookie, and leave the table Load opens (Issue #629) as it is.
 
     The page closes before the server stops, so that its open event stream
     does not hold the server's shutdown.
@@ -230,6 +244,13 @@ def app_page(page: Page, app_url: str) -> Iterator[Page]:
     page.goto(f"{app_url}/?token={TOKEN}")
     yield page
     page.close()
+
+
+@pytest.fixture
+def app_page(loaded_page: Page) -> Page:
+    """Return `loaded_page` with the table Load opens hidden (`close_start_table`): the page on the graph, as before Issue #629."""
+    close_start_table(loaded_page)
+    return loaded_page
 
 
 @contextmanager
