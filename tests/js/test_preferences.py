@@ -83,27 +83,28 @@ def _calls(page: Page) -> list:
 def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
     page: Page, tmp_path: Path
 ) -> None:
-    """The title, the four groups in order, the nine items with their labels, units, timings and notes, and the values in effect."""
+    """The title, the five groups in order, the ten items with their labels, units, timings and notes, and the values in effect."""
     _open(page, tmp_path)
     dialog = page.locator(".prefs-dialog")
     expect(dialog.locator(".prefs-title")).to_have_text("設定")
     expect(dialog.locator(".prefs-group-title")).to_have_text(
-        ["グラフ表示", "列リスト", "キャッシュ", "ホバー"]
+        ["グラフ表示", "列リスト", "表", "キャッシュ", "ホバー"]
     )
     rows = dialog.locator(".prefs-item")
-    expect(rows).to_have_count(9)
+    expect(rows).to_have_count(10)
     expect(rows.locator(".prefs-label")).to_have_text([i.label for i in ITEMS])
     expect(rows.locator(".prefs-timing")).to_have_text([i.timing for i in ITEMS])
     assert rows.locator(".prefs-text").evaluate_all("(es) => es.map((e) => e.value)") == [
-        "15", "100", "1000000", "300", "1000", "20", "10", "30", "2"
+        "15", "100", "1000000", "300", "1000", "20", "5", "10", "30", "2"
     ]
-    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "GB", "日", "GB"])
+    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "分", "GB", "日", "GB"])
     expect(dialog.locator(".prefs-note").first).to_have_text("0% で非表示、100% で通常と同じ濃さ")
     groups = dialog.locator(".prefs-group")
     expect(groups.nth(0).locator(".prefs-item")).to_have_count(4)
     expect(groups.nth(1).locator(".prefs-item")).to_have_count(2)
-    expect(groups.nth(2).locator(".prefs-item")).to_have_count(2)
-    expect(groups.nth(3).locator(".prefs-item")).to_have_count(1)
+    expect(groups.nth(2).locator(".prefs-item")).to_have_count(1)
+    expect(groups.nth(3).locator(".prefs-item")).to_have_count(2)
+    expect(groups.nth(4).locator(".prefs-item")).to_have_count(1)
     expect(dialog.get_by_role("button")).to_have_text(["Apply", "Cancel"])
 
 
@@ -167,6 +168,12 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
             {"1": 1, " 25 ": 25, "1000000000": 1_000_000_000},
             ["", "0", "-3", "2.5", "1e3", "NaN", "Infinity", "true", "9007199254740993"],
             "1 以上の整数を入力してください",
+        ),
+        (
+            "table.idle_minutes",
+            {"0": 0, "1": 1, " 60 ": 60},
+            ["", "-1", "0.5", "1e1", "NaN", "Infinity", "true"],
+            "0 以上の整数を入力してください",
         ),
         (
             "plot.image_copy.dpi",

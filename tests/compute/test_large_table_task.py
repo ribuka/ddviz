@@ -360,3 +360,24 @@ def test_a_type_is_read_from_its_text() -> None:
     for text in ("print('x')", "Float64(", "__import__('os')", "1 + 2"):
         with pytest.raises(ValueError, match="not a polars type|unexpected text"):
             parse_dtype(text)
+
+
+def test_reads_in_one_process_answer_their_own_columns_and_rows(
+    run_table_task: RunTable, table_input: tuple, frame: pl.DataFrame
+) -> None:
+    """The reader one read keeps in the process answers no read of other columns or of another box: each read answers its own columns and rows, and the first read again reads as before."""
+    spec, source, parts = table_input
+    plain = replace(source, dtypes={"n": "Int64", "x": source.dtypes["x"]})
+    request = {"seq": 1, "rows": [0, 4], "columns": [0, 2], "view": KEEP_SELECTED}
+    other = replace(spec, selection=replace(spec.selection, x_range=[0.0, 1.0]))
+    reads = [
+        (spec, ["n", "flag"], _selected(frame)),
+        (spec, ["x", "n"], _selected(frame)),
+        (other, ["x", "n"], _selected(frame).filter(pl.col("x") >= 0)),
+        (spec, ["n", "flag"], _selected(frame)),
+    ]
+    for read_spec, columns, rows in reads:
+        found = run_table_task("read", read_spec, columns, request, parts={"flag": parts["flag"]}, source=plain)
+        response = found["response"]
+        assert response["row_numbers"] == rows["i"][:4].to_list()
+        assert response["cells"] == [_cells(rows[c][:4]) for c in columns]

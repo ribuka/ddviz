@@ -54,7 +54,9 @@
       return { value: n / 100 };
     }
     if (item.input === "integer") {
-      if (!INTEGER.test(t) || n < 1 || !Number.isSafeInteger(n)) return { error: "1 以上の整数を入力してください" };
+      if (!INTEGER.test(t) || n < item.minimum || !Number.isSafeInteger(n)) {
+        return { error: `${item.minimum} 以上の整数を入力してください` };
+      }
       return { value: n };
     }
     const low = item.minimum;

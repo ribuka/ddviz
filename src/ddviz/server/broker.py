@@ -1,17 +1,24 @@
 """Runs tasks in the server's worker pools and awaits their ends from the event loop.
 
-The server has six pools, so that one kind of task never kills another:
+The server has seven pools, so that one kind of task never kills another:
 ``"plot"`` (schema, conversion, plots and selections), ``"table"`` (the
-columns and the reads of the selection table, and the plot's data to
-save), ``"tablestats"`` (the summaries of the selection table's columns,
+conversions of the columns the table reads, and the plot's data to save),
+``"tableread"`` (the columns and the reads of the table of the selected rows
+and of every row), ``"tablestats"`` (the summaries of the table's columns,
 which the page asks for while it reads), ``"summary"`` (the filter pane's
 summaries and the share of non-null values), ``"levels"`` (the index and the
 searches of a filter card's levels) and ``"check"`` (the check of the types
 of a flag by expression as it is typed). Submitting a task to a pool kills
 the task running in it.
 
-A task of the plot, table and tablestats pools is heavy: it waits for a
-machine-wide slot and for free memory first
+The ``tableread`` pool reuses its worker (`REUSED`): the worker that
+answered a read answers the next one with the reader it keeps
+(`ddviz.compute.tasks.largetable`), until a newer read or a cancel kills
+it, or `release` stops it (`ddviz.server.tableidle`). The other pools hand
+every task to a new worker.
+
+A task of the plot, table, tableread and tablestats pools is heavy: it waits
+for a machine-wide slot and for free memory first
 (`ddviz.server.admission.Admission`). A newer task
 of the same pool, or a cancel, ends a task still waiting as cancelled.
 """
@@ -32,19 +39,23 @@ from ddcommon.workers.runner import WorkerPool, worker_command
 from ddviz.server.admission import HEAVY_POOLS, Admission
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
+from ddviz.workers.worker import REUSE
 
-Pool = Literal["plot", "table", "tablestats", "summary", "levels", "check"]
+Pool = Literal["plot", "table", "tableread", "tablestats", "summary", "levels", "check"]
 # The workers' entry point, run with ``-m`` outside the exe (`worker_command`).
 WORKER_MODULE = "ddviz.workers.worker"
 # Directory of each pool's task outputs under the server's root.
 DIRS: dict[Pool, str] = {
     "plot": "tasks",
     "table": "table",
+    "tableread": "tableread",
     "tablestats": "tablestats",
     "summary": "summary",
     "levels": "levels",
     "check": "check",
 }
+#: The pools whose worker runs task after task.
+REUSED: frozenset[Pool] = frozenset({"tableread"})
 ENDS = ("done", "error", "cancelled")
 
 
@@ -130,7 +141,8 @@ class TaskBroker:
         log : file object
             Where the workers' stderr goes.
         make_pool : callable, optional
-            Builds a pool like `WorkerPool`, given the command of its workers.
+            Builds a pool like `WorkerPool`, given the command of its workers
+            and its keyword ``reuse``.
         admission : Admission, optional
             Lets the heavy tasks in; None lets every task in at once.
         """
@@ -138,7 +150,14 @@ class TaskBroker:
         self._admission = admission
         command = worker_command(WORKER_MODULE)
         self._pools = {
-            pool: make_pool(self._root / name, self._on_event(pool), job, log, command)
+            pool: make_pool(
+                self._root / name,
+                self._on_event(pool),
+                job,
+                log,
+                [*command, REUSE] if pool in REUSED else command,
+                reuse=pool in REUSED,
+            )
             for pool, name in DIRS.items()
         }
 
@@ -185,7 +204,7 @@ class TaskBroker:
         ----------
         task : Task
             The task (`ddviz.shared.tasks`).
-        pool : {"plot", "table", "tablestats", "summary", "levels", "check"}
+        pool : {"plot", "table", "tableread", "tablestats", "summary", "levels", "check"}
             The pool to run it in.
 
         Returns
@@ -244,6 +263,10 @@ class TaskBroker:
         if cancelled is not None:
             cancelled.set()
         await asyncio.to_thread(self._pools[pool].cancel)
+
+    async def release(self, pool: Pool) -> None:
+        """Kill the worker a pool that reuses its workers keeps for the next task (`WorkerPool.release`); a running task is left."""
+        await asyncio.to_thread(self._pools[pool].release)
 
     def listen(self) -> asyncio.Queue:
         """Return a queue that receives every message of the plot pool's tasks."""

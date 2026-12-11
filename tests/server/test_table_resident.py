@@ -1,0 +1,170 @@
+"""Tests of the table's resident worker (`ddviz.server.tableidle`, the ``tableread`` pool), with real worker processes: it answers read after read, and stops once the table is hidden, the server ends, or no request comes for a while."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from pathlib import Path
+
+import polars as pl
+import pytest
+from fastapi.testclient import TestClient
+
+from ddcommon.workers import runner
+from ddviz.server import tableidle
+from ddviz.server.settings import Settings, TableSettings
+from ddviz.workers.worker import REUSE
+
+ENCODING = {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"}
+PLOT = {"encoding": ENCODING, "width": 400, "height": 300, "show_null_rows": {"color": False, "symbol": False}}
+# The input's order of columns, the table of every row's.
+SOURCE_ORDER = ["x", "y", "label", "color", "facet"]
+TIMEOUT = 30
+
+
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch) -> list[subprocess.Popen]:
+    """Collect the worker processes the pools start from now on."""
+    popen = runner.subprocess.Popen
+    found: list[subprocess.Popen] = []
+
+    def counted(*args: object, **kwargs: object) -> subprocess.Popen:
+        process = popen(*args, **kwargs)
+        found.append(process)
+        return process
+
+    monkeypatch.setattr(runner.subprocess, "Popen", counted)
+    return found
+
+
+def _reused(started: list[subprocess.Popen]) -> list[subprocess.Popen]:
+    """Return the workers of the pool that reuses them (started with ``--reuse``), in the order they started: the first answers the first read."""
+    return [p for p in started if REUSE in p.args]
+
+
+@pytest.fixture
+def client(
+    serve: Callable[..., AbstractContextManager[TestClient]], scatter_path: Path, started: list[subprocess.Popen]
+) -> Iterator[TestClient]:
+    """Serve `scatter_path`, collecting its workers in `started`."""
+    with serve([scatter_path]) as served:
+        yield served
+
+
+def _register(client: TestClient, filters: list[dict]) -> dict:
+    """Register the table of every row passing `filters` and return the URL's parameters of its requests."""
+    response = client.post("/api/table/all", json={"filters": filters})
+    assert response.status_code == 200, response.text
+    return {"mode": "all", "generation": response.json()["generation"]}
+
+
+def _read_all(client: TestClient, params: dict, seq: int = 1) -> list[int]:
+    """Read every row of the table of `params` and return their row numbers."""
+    info = client.get("/api/table/info", params=params)
+    assert info.status_code == 200, info.text
+    rows = info.json()["total_rows"]
+    read = client.post(
+        "/api/table/read",
+        params={**params, "table": "t"},
+        json={"seq": seq, "rows": [0, rows], "columns": [0, len(SOURCE_ORDER)]},
+    )
+    assert read.status_code == 200, read.text
+    return read.json()["row_numbers"]
+
+
+def _passing(frame: pl.DataFrame, low: float) -> list[int]:
+    """Return the row numbers of the rows whose x is from `low` to 1, as polars finds them."""
+    return frame.with_row_index("n").filter(pl.col("x").is_between(low, 1))["n"].to_list()
+
+
+def _x_from(low: float) -> list[dict]:
+    """Return the local filter of x from `low` to 1."""
+    return [{"column": "x", "range": [low, 1]}]
+
+
+def test_one_worker_answers_every_read_and_a_new_filter_reads_its_own_rows(
+    client: TestClient, started: list[subprocess.Popen], scatter_frame: pl.DataFrame
+) -> None:
+    """The reads of tables of other filters go to the worker that answered the first one, which reads the rows of each new filter, not the reader it kept."""
+    for low in (-1, 0, -1, 0.5):
+        assert _read_all(client, _register(client, _x_from(low))) == _passing(scatter_frame, low)
+    reused = _reused(started)
+    # The first standby answered every read; the second stands by.
+    assert len(reused) == 2
+    assert reused[0].poll() is None
+
+
+def test_a_new_box_reads_its_own_rows(
+    client: TestClient, started: list[subprocess.Popen], scatter_frame: pl.DataFrame
+) -> None:
+    """After the selected rows of a box are read, the rows of another box are its own, read by the same worker."""
+    plot = client.post("/api/plot", json=PLOT).json()
+    numbered = scatter_frame.with_row_index("n")
+    for x_range in ([-1, 1], [0, 2], [-1, 1]):
+        box = {"task": plot["meta"]["task"], "panel": 0, "x_range": x_range, "y_range": [-1, 1]}
+        assert client.post("/api/selection", json=box).status_code == 200
+        rows = numbered.filter(
+            pl.col("x").is_between(*x_range),
+            pl.col("y").is_between(-1, 1),
+            pl.col("facet") == "p",
+            pl.col("color").is_not_null(),
+        )
+        read = client.post("/api/table/read", params={"table": "t"}, json={"seq": 1, "rows": [0, len(rows)], "columns": [0, 5]})
+        assert read.status_code == 200, read.text
+        assert sorted(read.json()["row_numbers"]) == rows["n"].to_list()
+    assert len(_reused(started)) == 2
+
+
+def test_hiding_the_table_stops_its_worker_and_the_next_read_starts_one(
+    client: TestClient, started: list[subprocess.Popen], scatter_frame: pl.DataFrame
+) -> None:
+    """``POST /api/table/hide`` kills the worker that answered the reads; the next read goes to the standby and reads the rows."""
+    params = _register(client, _x_from(0))
+    assert _read_all(client, params) == _passing(scatter_frame, 0)
+    kept = _reused(started)[0]
+    assert kept.poll() is None
+    assert client.post("/api/table/hide").json() == {}
+    assert kept.poll() is not None
+    assert _read_all(client, params, seq=2) == _passing(scatter_frame, 0)
+    reused = _reused(started)
+    assert len(reused) == 3
+    assert reused[1].poll() is None
+
+
+def test_hiding_the_table_without_a_worker_kept_does_nothing(client: TestClient) -> None:
+    """Hiding a table before any read, or twice, answers ``{}``."""
+    assert client.post("/api/table/hide").json() == {}
+    assert client.post("/api/table/hide").json() == {}
+
+
+def test_the_end_of_the_server_stops_the_tables_worker(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    started: list[subprocess.Popen],
+    scatter_frame: pl.DataFrame,
+) -> None:
+    """The end of the UI server (the window closed, or Load of other data, which starts a new server) kills the worker that answered the reads."""
+    with serve([scatter_path]) as served:
+        assert _read_all(served, _register(served, _x_from(0))) == _passing(scatter_frame, 0)
+        kept = _reused(started)[0]
+        assert kept.poll() is None
+    assert kept.poll() is not None
+
+
+def test_minutes_without_a_request_stop_the_worker_and_the_next_read_starts_one(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    started: list[subprocess.Popen],
+    scatter_frame: pl.DataFrame,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ``table.idle_minutes`` of 1 and a minute made 0.2 seconds, the worker stops after the read with the table still shown; the next read starts a worker and reads the rows."""
+    monkeypatch.setattr(tableidle, "MINUTE", 0.2)
+    with serve([scatter_path], settings=Settings(table=TableSettings(idle_minutes=1))) as served:
+        params = _register(served, _x_from(0))
+        assert _read_all(served, params) == _passing(scatter_frame, 0)
+        kept = _reused(started)[0]
+        assert kept.wait(TIMEOUT) is not None
+        assert _read_all(served, params, seq=2) == _passing(scatter_frame, 0)
+        assert len(_reused(started)) == 3

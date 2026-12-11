@@ -67,6 +67,7 @@ from ddviewer.shared.transforms import Transform, transform_file
 from ddviewer.workers.worker import REUSE
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
+from ddviz.workers.worker import REUSE as DDVIZ_REUSE
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
@@ -301,12 +302,39 @@ def check_large_table(exe: Path, tmp: Path) -> None:
         request={"seq": 1, "rows": [0, 10], "columns": [0, 3], "view": view},
         cache_dir=str(cache),
         version=0,
+        table="selection",
     )
     found = run_task(exe, task_to_dict(task), tmp / "table")
     response = found.get("response", {})
     cells = [["0.5", "1"], ["a", None], ["2026-01-01 09:00:00", None]]
     if (response.get("row_numbers"), response.get("cells")) != ([0, 4], cells):
         raise RuntimeError(f"unexpected read of the table: {found}")
+    check_large_table_reused(exe, task, tmp)
+
+
+def check_large_table_reused(exe: Path, task: LargeTableTask, tmp: Path) -> None:
+    """Fail unless ddviz's worker started to be reused (``--worker --reuse``, the ``tableread`` pool's) answers two reads of the table in turn, the second of another row.
+
+    Parameters
+    ----------
+    exe : pathlib.Path
+        The ddviz exe.
+    task : LargeTableTask
+        The read of `check_large_table` (the rows 0 and 4 selected).
+    tmp : pathlib.Path
+        The directory of `check_large_table`.
+    """
+    second = LargeTableTask(**{**vars(task), "request": {**task.request, "seq": 2, "rows": [1, 2]}})
+    outs = [tmp / "reused-1", tmp / "reused-2"]
+    tasks = [{**task_to_dict(t), "out": str(out)} for t, out in zip((task, second), outs, strict=True)]
+    messages = run_worker(exe, *tasks, args=(DDVIZ_REUSE,))
+    if [m["type"] for m in messages if m["type"] != "progress"] != ["ready", "done", "done"]:
+        raise RuntimeError(f"unexpected messages of ddviz's reused worker: {messages}")
+    found = [json.loads((out / "manifest.json").read_text(encoding="utf-8")).get("response", {}) for out in outs]
+    answers = [(r.get("row_numbers"), r.get("cells")) for r in found]
+    cells = [["0.5", "1"], ["a", None], ["2026-01-01 09:00:00", None]]
+    if answers != [([0, 4], cells), ([4], [["1"], [None], [None]])]:
+        raise RuntimeError(f"unexpected answers of ddviz's reused worker: {found}")
 
 
 def run_viewer_task(exe: Path, task: TableTask | ExpressionWriteTask | DuplicateWriteTask | JoinTask) -> dict:

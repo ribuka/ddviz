@@ -16,7 +16,7 @@ from ddviz.server.settings import IMAGE_COPY_DPIS, values_of
 from ddviz.server.settings_store import SettingsStore
 
 #: The groups of the dialog, in their order.
-GROUPS = ("グラフ表示", "列リスト", "キャッシュ", "ホバー")
+GROUPS = ("グラフ表示", "列リスト", "表", "キャッシュ", "ホバー")
 
 #: The message of a save that failed, before its reason.
 SAVE_FAILED = "設定を保存できませんでした："
@@ -36,7 +36,7 @@ class PreferenceItem:
         Name shown.
     input : {"percent", "integer", "number", "choice"}
         ``"percent"``: a slider and a number from 0 to 100 % in steps of 1,
-        saved divided by 100; ``"integer"``: a positive integer;
+        saved divided by 100; ``"integer"``: an integer from `minimum`;
         ``"number"``: a finite number, fractions allowed, from `minimum`;
         ``"choice"``: one of `choices`.
     timing : str
@@ -44,7 +44,7 @@ class PreferenceItem:
     unit : str
         Unit shown after the input; empty for none.
     minimum : float
-        Least value of a ``"number"``.
+        Least value of an ``"integer"`` or a ``"number"``.
     above_minimum : bool
         A ``"number"`` must be above `minimum`, not equal to it.
     note : str
@@ -83,6 +83,7 @@ ITEMS = (
         "integer",
         "次のグラフ作成・フィルタの変更から反映。Colorの区間数の入力上限は適用後すぐ",
         note="Color / Symbol / Facet column / Facet row / Wrap に適用",
+        minimum=1,
     ),
     PreferenceItem(
         "plot.max_axis_levels",
@@ -90,6 +91,7 @@ ITEMS = (
         "X・Yカテゴリ軸の水準上限",
         "integer",
         "次のグラフ作成から反映",
+        minimum=1,
     ),
     PreferenceItem(
         "plot.image_copy.dpi",
@@ -107,6 +109,7 @@ ITEMS = (
         "一覧に表示する列数の上限",
         "integer",
         "適用後すぐに一覧を更新",
+        minimum=1,
     ),
     PreferenceItem(
         "columns.max_history",
@@ -114,6 +117,16 @@ ITEMS = (
         "検索履歴の件数",
         "integer",
         "次の履歴表示・追加から反映",
+        minimum=1,
+    ),
+    PreferenceItem(
+        "table.idle_minutes",
+        "表",
+        "表の処理を止めるまでの時間",
+        "integer",
+        "次の表の読み出しから反映",
+        unit="分",
+        note="表の読み出しが無い時間。0 なら表を隠したときだけ止める",
     ),
     PreferenceItem(
         "cache.max_gb",

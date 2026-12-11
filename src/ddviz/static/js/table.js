@@ -14,8 +14,11 @@
 // one. A selection shows its rows instead; saving, flagging and excluding
 // are of the selected rows only, so they are off there.
 // It reads its columns, cells and summaries from the server
-// (`/api/table/*`, `ddviz.server.api_table`), which runs a worker for each
-// request. This module keeps the drawer: its bar, its three heights, the
+// (`/api/table/*`, `ddviz.server.api_table`), which runs a task for each
+// request; its worker of the reads stays to answer the next read fast, and
+// the drawer tells the server once it is hidden (`POST /api/table/hide`),
+// so that the worker stops and gives its memory back (Issue #630). This
+// module keeps the drawer: its bar, its three heights, the
 // opener of the folded drawer (Issue #474), the save of the selected rows
 // (`datamenu.js`, Issue #328), and the note shown while the plot's data is
 // written: the server holds the table's requests until the export ends
@@ -58,6 +61,12 @@ export function tableUrls(table, params = {}) {
     cancelUrl: `/api/table/cancel${query({ table })}`,
   };
 }
+// Tells the server that the drawer is hidden: it stops the table's worker
+// (`ddviz.server.tableidle`). The answer carries nothing.
+function tellHidden() {
+  fetch("/api/table/hide", { method: "POST" }).catch((error) => console.error(error));
+}
+
 // Returns the JSON of a request's answer; throws for an answer not ok.
 async function fetchJson(url, init) {
   const response = await fetch(url, init);
@@ -317,6 +326,7 @@ export class SelectionTable {
     this.unmount();
     this.kind = "selection";
     if (rows === null) {
+      if (!this.root.hidden) tellHidden();
       this.root.hidden = true;
     } else {
       this.rows = rows;
