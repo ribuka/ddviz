@@ -10,6 +10,8 @@ numeric (`listed_type`).
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import polars as pl
 
 from ddcommon.compute.temporal import temporal_kind
@@ -72,13 +74,15 @@ def as_number(column: str, dtype: pl.DataType) -> pl.Expr:
     raise ValueError(f"not a temporal type: {dtype}")
 
 
-def with_numbers(frame: pl.LazyFrame) -> pl.LazyFrame:
+def with_numbers(frame: pl.LazyFrame, kept: Collection[str] = ()) -> pl.LazyFrame:
     """Return a frame with its temporal columns as numbers (`as_number`), named as before.
 
     Parameters
     ----------
     frame : polars.LazyFrame
         The frame.
+    kept : collection of str, optional
+        Columns kept as they are, temporal or not.
 
     Returns
     -------
@@ -88,6 +92,6 @@ def with_numbers(frame: pl.LazyFrame) -> pl.LazyFrame:
     numbers = [
         as_number(name, dtype).alias(name)
         for name, dtype in frame.collect_schema().items()
-        if temporal_kind(dtype) is not None
+        if temporal_kind(dtype) is not None and name not in kept
     ]
     return frame.with_columns(numbers) if numbers else frame

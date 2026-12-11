@@ -34,7 +34,7 @@ _BEFORE = "__before"
 def selected_rows(spec: ScatterSpec) -> np.ndarray:
     """Return the row numbers across the source files that the selection of `spec` picks, in order."""
     found = (
-        scan_columns({c: spec.files[c] for c in selection_columns(spec)}, INDEX)
+        scan_columns(spec.scan_files(selection_columns(spec)), INDEX)
         .filter(*selection_filter(spec, INDEX))
         .select(INDEX)
         .collect(engine="streaming")[INDEX]

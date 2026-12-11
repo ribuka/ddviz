@@ -290,6 +290,14 @@ class FlagDeleteRequest(BaseModel):
     name: str
 
 
+class FilterCheckRequest(BaseModel):
+    """Body of ``POST /api/filters/check``: the expression of a filter of the rows (`ddviz.server.source.Source.check_filter`, Issue #633)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expr: str
+
+
 class TransformRequest(BaseModel):
     """Body of ``POST /api/transforms/check`` and ``POST /api/transforms``: the column to transform and the expression of its values (`ddviz.server.source.Source.transform`, Issue #632)."""
 

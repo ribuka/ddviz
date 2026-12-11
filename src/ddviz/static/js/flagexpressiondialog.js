@@ -5,7 +5,10 @@
 // expression…` of the window's menu (titlebar.js). The same dialog, made
 // with the mode `TRANSFORM`, transforms a column (docs/spec.md, "列の置き換え"): no
 // name, the expression checked (`POST /api/transforms/check`) and applied
-// (`POST /api/transforms`) to the column it opened for.
+// (`POST /api/transforms`) to the column it opened for. With the mode
+// `FILTER`, it writes the expression of a filter of the rows (docs/spec.md,
+// "ローカルフィルタ", Issue #633): checked (`POST /api/filters/check`), and
+// given to the filter pane, which makes nothing on the server.
 import { BracketLayer } from "./brackets.js";
 import { attachIndent } from "./codeindent.js";
 import { FlagHelp } from "./flaghelp.js";
@@ -63,11 +66,15 @@ export function attachFlagExpressionKey(canOpen, open) {
   });
 }
 
+// The example in an empty field of the expression of a column.
+const VALUES_EXAMPLE = 'pl.when(pl.col("a") > 10)\n    .then(pl.lit("hot"))\n    .otherwise(pl.lit("cold"))';
+
 // What the dialog makes, which its `mode` tells: the title it opens with
 // for its target (`open`), whether it has the field of the name, the
-// expression it opens with, the text of Create, the path and the body of
-// the check (`checking`) and of Create, and what Create gives `created`
-// from the server's answer.
+// expression it opens with and the example in its empty field, the text of
+// Create, the path and the body of the check (`checking`) and of Create, and
+// what Create gives `created` from the server's answer (`made(response,
+// {target, expr})`, which throws what to tell for a refusal).
 //
 // A flag by expression: named, made by the server; `created` gets its name.
 export const FLAG = {
@@ -75,6 +82,7 @@ export const FLAG = {
   title: () => "Flag by expression",
   named: true,
   text: () => "",
+  placeholder: VALUES_EXAMPLE,
   createText: () => "Create",
   request: (checking, { expr, name }) => [checking ? "/api/flags/check" : "/api/flags/expression", { expr, name }],
   made: async (response) => (await response.json()).name,
@@ -87,9 +95,29 @@ export const TRANSFORM = {
   title: (column) => `Transform "${column.name}"`,
   named: false,
   text: (column) => `pl.col(${JSON.stringify(column.name)})`,
+  placeholder: VALUES_EXAMPLE,
   createText: () => "Apply",
   request: (checking, { expr, target }) => [checking ? "/api/transforms/check" : "/api/transforms", { column: target.name, expr }],
-  made: async (response, target) => target.name,
+  made: async (response, { target }) => target.name,
+};
+
+// A filter of the rows by an expression: the target is the card edited
+// (`{expr}`), none for a new one. Create checks the expression again, as
+// typing does, and nothing is made on the server: `created` gets `{card,
+// expr, columns}`, `card` the target and `columns` those it reads.
+export const FILTER = {
+  className: "filter-expression-dialog",
+  title: (card) => (card ? "Edit expression filter" : "Filter by expression"),
+  named: false,
+  text: (card) => card?.expr ?? "",
+  placeholder: '(pl.col("a") > pl.col("b")) | pl.col("c").is_null()',
+  createText: (card) => (card ? "Apply" : "Add"),
+  request: (checking, { expr }) => ["/api/filters/check", { expr }],
+  made: async (response, { target, expr }) => {
+    const found = await response.json();
+    if (!found.ok) throw new Error(problemText(found));
+    return { card: target, expr, columns: found.columns };
+  },
 };
 
 // The dialog of a flag by expression, or of another `mode`: its name (none
@@ -158,7 +186,7 @@ export class FlagExpressionDialog {
     this.field = make("textarea", "flag-expression-text");
     Object.assign(this.field, { rows: 6, wrap: "off", spellcheck: false });
     this.field.setAttribute("aria-label", "式");
-    this.field.placeholder = 'pl.when(pl.col("a") > 10)\n    .then(pl.lit("hot"))\n    .otherwise(pl.lit("cold"))';
+    this.field.placeholder = this.mode.placeholder;
     attachIndent(this.field);
     this.brackets = new BracketLayer(this.field);
     this.problem = make("div", "flag-expression-problem");
@@ -299,6 +327,7 @@ export class FlagExpressionDialog {
     this.error.textContent = "";
     const [path, body] = this.request(false);
     const target = this.target;
+    const expr = this.field.value;
     try {
       await sendFlag({
         dialog: this.dialog,
@@ -306,7 +335,7 @@ export class FlagExpressionDialog {
         body,
         error: this.error,
         isCurrent: () => mine === this.generation,
-        made: (response) => this.mode.made(response, target),
+        made: (response) => this.mode.made(response, { target, expr }),
         created: (made) => this.created(made),
       });
     } finally {

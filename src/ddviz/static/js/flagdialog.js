@@ -36,7 +36,7 @@ const PLACES = [
   ["Facet column", (s, name) => s.zones.encoding.col === name],
   ["Facet row", (s, name) => s.zones.encoding.row === name],
   ["Wrap", (s, name) => s.zones.encoding.wrap === name],
-  ["Local filter", (s, name) => s.filters.some((card) => card.name === name)],
+  ["Local filter", (s, name) => s.filters.some((card) => (card.expr === undefined ? card.name === name : card.columns.includes(name)))],
   ["軸の設定", (s, name) => axisColumns(s.axes).has(name)],
   ["凡例の設定", (s, name) => legendColumns(s.options).has(name)],
 ];

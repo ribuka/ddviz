@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 12
+VERSION = 13
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -264,6 +264,15 @@ class _Optional:
     shape: object
 
 
+@dataclass(frozen=True)
+class _Keyed:
+    """An object of the shape `having` when it has the key `key`, else of the shape `lacking`."""
+
+    key: str
+    having: object
+    lacking: object
+
+
 #: Any value, which must only be there: one the page passes on to the
 #: server, which refuses a wrong one (the plot fails and the empty graph
 #: stays), or only shows.
@@ -345,18 +354,24 @@ SETTINGS_SHAPE = {
         "reversed": {"x": _NAMES, "y": _NAMES},
         "keepLevels": _NAMES,
     },
+    # A card of a column, or of an expression (`filterSettings` of
+    # ``static/js/filters.js``, Issue #633).
     "filters": _List(
-        {
-            "name": str,
-            "numeric": bool,
-            "range": (list, type(None)),
-            "levels": list,
-            "contains": str,
-            "nulls": dict,
-            "mode": str,
-            "query": str,
-            "order": str,
-        }
+        _Keyed(
+            "expr",
+            {"id": str, "expr": str, "columns": _NAMES},
+            {
+                "name": str,
+                "numeric": bool,
+                "range": (list, type(None)),
+                "levels": list,
+                "contains": str,
+                "nulls": dict,
+                "mode": str,
+                "query": str,
+                "order": str,
+            },
+        )
     ),
 }
 
@@ -365,10 +380,13 @@ def _check(value: object, shape: object, path: str) -> None:  # noqa: C901, PLR0
     """Raise the chooser's `ValueError` unless `value` (at the key `path`) has the shape `shape`.
 
     A shape is `_ANY`, a type or a tuple of types, a dict of the shapes of
-    an object's keys (others may be there too), `_List`, `_Pair`, `_OneOf`
-    or `_Optional`.
+    an object's keys (others may be there too), `_List`, `_Pair`, `_OneOf`,
+    `_Optional` or `_Keyed`.
     """
     if shape is _ANY:
+        return
+    if isinstance(shape, _Keyed):
+        _check(value, shape.having if isinstance(value, dict) and shape.key in value else shape.lacking, path)
         return
     if isinstance(shape, _OneOf):
         if not any(value == v and type(value) is type(v) for v in shape.values):

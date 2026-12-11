@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from dataclasses import replace
 
+from ddcommon.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.axisscale import parse_axis_scales
@@ -20,10 +22,13 @@ from ddviz.shared.scatter import (
     PSEUDO_COLUMNS,
     SHAPE_SIZE,
     Binning,
+    ExpressionFilter,
     Filter,
     Histogram,
+    LocalFilter,
     ScatterSpec,
     Smoothing,
+    filter_columns,
 )
 
 # A numeric column on Facet column or Facet row is cut into this many intervals of
@@ -232,7 +237,7 @@ def drawn_columns(encoding: Encoding) -> list[str]:
     return list(dict.fromkeys(c for c in columns if c is not None))
 
 
-def parse_filters(raw: list[dict], numeric: dict[str, bool]) -> list[Filter]:  # noqa: C901, PLR0912
+def parse_filters(raw: list[dict], numeric: dict[str, bool]) -> list[LocalFilter]:
     """Return the conditions of the local filter the page sent, checked.
 
     Parameters
@@ -245,82 +250,130 @@ def parse_filters(raw: list[dict], numeric: dict[str, bool]) -> list[Filter]:  #
         (`ddviz.shared.scatter.Filter`). A numeric column may hold only
         ``"nulls": False`` (its rows that are not missing), a categorical one
         only ``"nulls": True`` or empty ``levels`` with it (its missing rows).
+        ``{"expr"}`` for a filter by an expression
+        (`expression_filter`), as many as sent.
     numeric : dict of str to bool
         Whether each column of the data is numeric.
 
     Returns
     -------
-    list of Filter
+    list of LocalFilter
         The conditions.
 
     Raises
     ------
     ValueError
-        For an unknown column, a column given twice, or a condition that
-        does not fit its column.
+        For an unknown column, a column given twice, a condition that does
+        not fit its column, or an expression `expression_filter` refuses.
     """
-    filters = []
-    for item in raw:
-        keys = {"column", "range", "levels", "contains", "nulls"}
-        if not isinstance(item, dict) or not set(item) <= keys:
-            raise ValueError(
-                f"a filter has a column and a range, levels, contains or nulls: {item}"
-            )
-        column = item.get("column")
-        if column not in numeric:
-            raise ValueError(f"unknown filter column: {column}")
-        bounds, levels = item.get("range"), item.get("levels")
-        contains, nulls = item.get("contains"), item.get("nulls", False)
-        ok = isinstance(nulls, bool)
-        if not ok:
-            raise ValueError(f"{column}: nulls must be true or false")
-        if numeric[column]:
-            if levels is not None or contains is not None:
-                raise ValueError(f"{column} needs a range [lo, hi]")
-            if bounds is None:
-                if item.get("nulls") is not False:
-                    raise ValueError(f"{column} needs a range [lo, hi]")
-                filters.append(Filter(column))
-                continue
-            ok = (
-                isinstance(bounds, list)
-                and len(bounds) == 2
-                and all(isinstance(b, int | float) and math.isfinite(b) for b in bounds)
-                and bounds[0] <= bounds[1]
-            )
-            if not ok:
-                raise ValueError(f"{column} needs a range [lo, hi]")
-            filters.append(
-                Filter(column, range=[float(b) for b in bounds], nulls=nulls)
-            )
-        elif contains is not None:
-            ok = (
-                bounds is None
-                and levels is None
-                and isinstance(contains, str)
-                and contains.strip()
-            )
-            if not ok:
-                raise ValueError(f"{column} needs a text that is not blank to contain")
-            filters.append(Filter(column, contains=contains, nulls=nulls))
-        elif levels is None and bounds is None:
-            if not nulls:
-                raise ValueError(f"{column} needs a list of levels")
-            filters.append(Filter(column, nulls=True))
-        else:
-            ok = (
-                bounds is None
-                and isinstance(levels, list)
-                and (len(levels) > 0 or nulls)
-                and all(isinstance(v, str) for v in levels)
-            )
-            if not ok:
-                raise ValueError(f"{column} needs a list of levels")
-            filters.append(Filter(column, levels=list(levels), nulls=nulls))
-    columns = [f.column for f in filters]
+    filters = [
+        expression_filter(item, numeric) if isinstance(item, dict) and "expr" in item else column_filter(item, numeric)
+        for item in raw
+    ]
+    columns = [f.column for f in filters if isinstance(f, Filter)]
     if len(set(columns)) != len(columns):
         raise ValueError("one filter per column")
     return filters
+
+
+def column_filter(item: object, numeric: dict[str, bool]) -> Filter:
+    """Return the condition on one column's values the page sent (`parse_filters`), checked; raise `ValueError` for one that does not fit its column."""
+    keys = {"column", "range", "levels", "contains", "nulls"}
+    if not isinstance(item, dict) or not set(item) <= keys:
+        raise ValueError(f"a filter has a column and a range, levels, contains or nulls: {item}")
+    column = item.get("column")
+    if column not in numeric:
+        raise ValueError(f"unknown filter column: {column}")
+    ok = isinstance(item.get("nulls", False), bool)
+    if not ok:
+        raise ValueError(f"{column}: nulls must be true or false")
+    if numeric[column]:
+        return _numeric_filter(column, item)
+    return _categorical_filter(column, item)
+
+
+def _numeric_filter(column: str, item: dict) -> Filter:
+    """Return the condition on a numeric column's values (`column_filter`): a range, or its rows that are not missing."""
+    bounds = item.get("range")
+    if item.get("levels") is not None or item.get("contains") is not None:
+        raise ValueError(f"{column} needs a range [lo, hi]")
+    if bounds is None:
+        if item.get("nulls") is not False:
+            raise ValueError(f"{column} needs a range [lo, hi]")
+        return Filter(column)
+    ok = (
+        isinstance(bounds, list)
+        and len(bounds) == 2
+        and all(isinstance(b, int | float) and math.isfinite(b) for b in bounds)
+        and bounds[0] <= bounds[1]
+    )
+    if not ok:
+        raise ValueError(f"{column} needs a range [lo, hi]")
+    return Filter(column, range=[float(b) for b in bounds], nulls=item.get("nulls", False))
+
+
+def _categorical_filter(column: str, item: dict) -> Filter:
+    """Return the condition on a categorical column's values (`column_filter`): its levels, a text they contain, or its missing rows."""
+    bounds, levels = item.get("range"), item.get("levels")
+    contains, nulls = item.get("contains"), item.get("nulls", False)
+    if contains is not None:
+        ok = bounds is None and levels is None and isinstance(contains, str) and contains.strip()
+        if not ok:
+            raise ValueError(f"{column} needs a text that is not blank to contain")
+        return Filter(column, contains=contains, nulls=nulls)
+    if levels is None and bounds is None:
+        if not nulls:
+            raise ValueError(f"{column} needs a list of levels")
+        return Filter(column, nulls=True)
+    ok = (
+        bounds is None
+        and isinstance(levels, list)
+        and (len(levels) > 0 or nulls)
+        and all(isinstance(v, str) for v in levels)
+    )
+    if not ok:
+        raise ValueError(f"{column} needs a list of levels")
+    return Filter(column, levels=list(levels), nulls=nulls)
+
+
+def expression_filter(item: dict, columns: Collection[str]) -> ExpressionFilter:
+    """Return the filter by an expression the page sent, ``{"expr"}``, its text checked (Issue #633).
+
+    The text is checked as a flag's (`ddcommon.shared.flagexpr.check_expression`)
+    and may read any column of the data, flag columns included; the type
+    of its result is not checked here (``POST /api/filters/check`` does,
+    `ddviz.server.source.Source.check_filter`): a result that is not
+    Boolean fails the plot.
+
+    Parameters
+    ----------
+    item : dict
+        The filter as the page sent it.
+    columns : collection of str
+        Every column of the data.
+
+    Returns
+    -------
+    ExpressionFilter
+        The filter, with the columns it reads.
+
+    Raises
+    ------
+    ddcommon.shared.flagexpr.ExpressionError
+        A `ValueError`: for keys but ``expr``, a text that is not a string,
+        what `check_expression` refuses, and a column the data lacks (at its
+        ``pl.col``, with a column of a close name).
+    """
+    expr = item.get("expr")
+    if set(item) != {"expr"} or not isinstance(expr, str):
+        raise ExpressionError(f"a filter by an expression has expr alone, a string: {item}")
+    checked = check_expression(expr)
+    for column in checked.columns:
+        if column not in columns:
+            meant = close_name(column, columns)
+            hint = f"（\"{meant}\" のことですか？）" if meant else ""
+            raise ExpressionError(f"列 {column} はありません{hint}", *checked.places[column])
+    return ExpressionFilter(expr, checked.columns)
 
 
 def color_kind(
@@ -405,7 +458,7 @@ def scatter_spec(
     height: int,
     colors: list[str],
     *,
-    filters: list[Filter] | None = None,
+    filters: list[LocalFilter] | None = None,
     numeric: dict[str, bool] | None = None,
     max_levels: int = MAX_LEVELS,
     max_axis_levels: int = MAX_AXIS_LEVELS,
@@ -445,7 +498,7 @@ def scatter_spec(
         Figure size in pixels.
     colors : list of str
         Series colors as ``#rrggbb``.
-    filters : list of Filter, optional
+    filters : list of LocalFilter, optional
         Conditions of the local filter.
     numeric : dict of str to bool, optional
         Whether each column is numeric. A numeric row, col, wrap or
@@ -528,7 +581,7 @@ def scatter_spec(
     gradient = kind == "gradient"
     if kind == "bins":
         binned["color"] = options.color_bins
-    read = dict.fromkeys([*hover, *(f.column for f in filters)])
+    read = dict.fromkeys([*hover, *filter_columns(filters)])
     pseudo = {c: [] for c in (*x, *y) if c in PSEUDO_COLUMNS}
     categorical = [
         c

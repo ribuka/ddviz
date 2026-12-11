@@ -408,6 +408,23 @@ button {
   text-align: center;
 }
 
+/* Opens the dialog of an expression filter (filters.js, Issue #633). */
+.filter-add-expression {
+  display: block;
+  margin: 6px 8px 0;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.filter-add-expression:hover {
+  border-color: var(--accent);
+}
+
 .filter-card {
   position: relative;
   margin: 6px 8px 0;
@@ -509,6 +526,28 @@ body.filter-reordering * {
 
 .filter-card-sort:hover {
   color: var(--text);
+}
+
+/* ✎ edits the expression of a card of an expression (filters.js). */
+.filter-card-edit {
+  border: 0;
+  background: none;
+  padding: 0 3px;
+  color: var(--text-icon);
+  cursor: pointer;
+}
+
+.filter-card-edit:hover {
+  color: var(--text);
+}
+
+/* The expression of a card, as written: long lines wrap. */
+.filter-expression {
+  margin: 0;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .filter-card-body {
@@ -951,6 +990,10 @@ body.filter-reordering * {
 
 .column-type.categorical {
   background: var(--categorical);
+}
+
+.column-type.expression {
+  background: var(--text-faint);
 }
 
 .column-name {

@@ -218,7 +218,7 @@ class _Segment:
 def _condition_files(task: PlotDataTask, read: list[str]) -> dict[str, list[str]]:
     """Return the files of the key and of the columns `read` the conditions read."""
     spec = task.spec
-    return {c: spec.files[c] for c in dict.fromkeys([spec.x[0], *read])}
+    return spec.scan_files([spec.x[0], *read])
 
 
 def scan_conditions(

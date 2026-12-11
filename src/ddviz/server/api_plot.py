@@ -56,7 +56,12 @@ from ddviz.server.source import Source
 from ddviz.shared.axisscale import NoPositiveValuesError, axis_positions
 from ddviz.shared.manifest import IMAGES
 from ddviz.shared.palette import DEFAULT_COLORS
-from ddviz.shared.scatter import ONE_BAND, FilteredLevelsError, ScatterSpec
+from ddviz.shared.scatter import (
+    ONE_BAND,
+    FilteredLevelsError,
+    ScatterSpec,
+    filter_columns,
+)
 from ddviz.shared.tasks import PlotTask
 
 
@@ -233,7 +238,7 @@ def plot_router(  # noqa: C901, PLR0915
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         filters = await source.filters(request.filters)
-        await source.convert([f.column for f in filters])
+        await source.convert(filter_columns(filters))
         exclude = await _exclusion(source, request.range_exclude)
         manifest = results.overview.manifest
         # The color levels and the automatic ranges of the filter, from the
@@ -245,7 +250,7 @@ def plot_router(  # noqa: C901, PLR0915
                 request.width,
                 request.height,
                 filters,
-                {f.column: source.parts(f.column) for f in filters},
+                {c: source.parts(c) for c in filter_columns(filters)},
                 [None] * len(manifest.spec.x) if x_ranges is None else x_ranges,
                 [None] * len(manifest.spec.y) if y_ranges is None else y_ranges,
                 margin_left=request.margin_left,
@@ -336,7 +341,7 @@ def plot_router(  # noqa: C901, PLR0915
             raise HTTPException(409, "converting")
         started = time.perf_counter()
         columns = drawn_columns(encoding)
-        columns += [f.column for f in filters if f.column not in columns]
+        columns += [c for c in filter_columns(filters) if c not in columns]
         await source.convert(columns)
         exclude = await _exclusion(source, request.range_exclude)
         convert_seconds = time.perf_counter() - started

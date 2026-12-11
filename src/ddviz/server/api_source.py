@@ -1,4 +1,4 @@
-"""Routes of the file's columns: the schema, the column search, the filter pane's summaries and the search of a column's levels."""
+"""Routes of the file's columns: the schema, the column search, the filter pane's summaries, the search of a column's levels and the check of an expression filter."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from ddviz.server.columns import search_columns
 from ddviz.server.flags import SelectionFlag
+from ddviz.server.models import FilterCheckRequest
 from ddviz.server.source import Source
 
 
@@ -107,5 +108,10 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         ``"n_levels"`` is then exact or an estimate.
         """
         return await source.filter_levels(column, q, order)
+
+    @router.post("/api/filters/check")
+    async def check_filter(request: FilterCheckRequest) -> dict:
+        """Return whether rows can be filtered by an expression, with the columns it reads, or what is wrong and where (Issue #633)."""
+        return await source.check_filter(request.expr)
 
     return router

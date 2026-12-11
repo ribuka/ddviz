@@ -20,6 +20,12 @@
 // ticked ones the list does not show, apart. The card switches to the text box
 // (`部分一致`); only the mode shown sets its condition. A search or an order
 // only fetches the candidates: the plot is not aggregated again.
+//
+// `Add expression filter…` at the top of the pane opens the dialog of an
+// expression (flagexpressiondialog.js, `FILTER`; Issue #633): the card it
+// makes keeps the rows for which the expression gives true. Its ✎ button
+// or a right click on it edits the expression. It always sets its
+// condition, and has no summary.
 import { draggedColumn, showDropReason } from "./builder.js";
 import { attachDrag } from "./dragresize.js";
 import { plainEnter } from "./keys.js";
@@ -168,10 +174,12 @@ function formatBound(card, value) {
   return formatTemporal(card.summary?.temporal, value) ?? formatNumber(value);
 }
 
-// Returns conditions in the order of their columns (JavaScript's comparison of
+// Returns conditions in the order of their columns, then those by
+// expressions in the order of their texts (JavaScript's comparison of
 // strings, apart from the locale): the order of the cards only shows.
 function byColumn(list) {
-  return [...list].sort((a, b) => (a.column < b.column ? -1 : a.column > b.column ? 1 : 0));
+  const key = (f) => (f.expr === undefined ? `0${f.column}` : `1${f.expr}`);
+  return [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 }
 
 // Returns a key of conditions of the local filter
@@ -179,8 +187,27 @@ function byColumn(list) {
 // meta; conditions in another order have the same key.
 export function filtersKey(list) {
   return JSON.stringify(
-    byColumn(list).map((f) => [f.column, f.range ?? null, f.levels ?? null, f.contains ?? null, f.nulls ?? false]),
+    byColumn(list).map((f) =>
+      f.expr !== undefined ? [f.expr] : [f.column, f.range ?? null, f.levels ?? null, f.contains ?? null, f.nulls ?? false],
+    ),
   );
+}
+
+// Returns whether a card (or a card of the drawing settings,
+// `filterSettings`) is of a filter by an expression.
+function isExpression(card) {
+  return card.expr !== undefined;
+}
+
+// Returns what tells a card (or a card of the drawing settings) from the
+// others: its column, or the id of a card of an expression.
+function keyOf(card) {
+  return isExpression(card) ? `expr:${card.id}` : `column:${card.name}`;
+}
+
+// Returns an expression on one line, its white space runs made one space.
+function oneLine(expr) {
+  return expr.trim().replace(/\s+/g, " ");
 }
 
 // Returns how a card sets its condition: "range" for a numeric column,
@@ -188,6 +215,7 @@ export function filtersKey(list) {
 // mode), "contains" for the text its values contain, "listed" for the
 // levels it lists; null before its summary comes.
 export function cardKind(card) {
+  if (isExpression(card)) return "expression";
   if (!card.summary) return null;
   if (card.numeric) return "range";
   if (card.candidates && card.mode === "pick") return "pick";
@@ -217,6 +245,7 @@ function narrowed(card) {
 // Returns a card's state that sets its condition, as `FilterPane.snapshot`
 // keeps it.
 function cardState(card) {
+  if (isExpression(card)) return { card, expr: card.expr, columns: [...card.columns] };
   return {
     card,
     range: card.range && [...card.range],
@@ -277,12 +306,34 @@ function newCard(name, numeric) {
   };
 }
 
+// Returns a new random id of a card of an expression (`crypto.randomUUID`
+// is only in a secure context, which a browser away from the server is not).
+function newId() {
+  return [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(36)).join("-");
+}
+
+// Returns a new card of a filter by an expression: `id` tells it in the
+// drawing settings, `expr` is its text and `columns` those it reads.
+function newExpressionCard(id, expr, columns) {
+  return { id, expr, columns: [...columns], element: null };
+}
+
+// Returns the card of an expression of `FilterPane.snapshot()` put back
+// with its expression (`FilterPane.restore`).
+function restoredExpression({ card, expr, columns }) {
+  card.expr = expr;
+  card.columns = [...columns];
+  return card;
+}
+
 // Returns the state of the pane `snapshot` (`FilterPane.snapshot`) as JSON
 // values, for the drawing settings of undo and redo (`history.js`): each
 // card by its column, its ticked levels sorted, and its range null when it
 // is the column's whole range (or not known yet), as it sets no condition.
+// A card of an expression is `{id, expr, columns}`.
 export function filterSettings(snapshot) {
-  return snapshot.map(({ card, range, levels, contains, nulls, mode, query, order }) => {
+  return snapshot.map(({ card, range, levels, contains, nulls, mode, query, order, expr, columns }) => {
+    if (isExpression(card)) return { id: card.id, expr, columns: [...columns] };
     const whole = card.summary?.numeric && range && range[0] <= card.summary.min && range[1] >= card.summary.max;
     return {
       name: card.name,
@@ -311,8 +362,10 @@ export class FilterPane {
   // `onCards(edit)` is called after a card is added, removed or moved: a
   // change of the cards themselves, which the drawing settings keep;
   // `edit(entries)` returns the cards of the drawing settings `entries`
-  // (`filterSettings`) with that change alone.
-  constructor(root, onChange, onSummary, onCards = () => {}) {
+  // (`filterSettings`) with that change alone. `openExpression(card)` opens
+  // the dialog of a card of an expression (null for a new one), which gives
+  // what it made to `takeExpression`.
+  constructor(root, onChange, onSummary, onCards = () => {}, openExpression = () => {}) {
     this.root = root;
     this.list = root.querySelector(".filter-list");
     // What scrolls the cards (the list itself in a page without it).
@@ -327,6 +380,7 @@ export class FilterPane {
     this.onChange = onChange;
     this.onSummary = onSummary;
     this.onCards = onCards;
+    this.openExpression = openExpression;
     // One card per column, in the order shown (added last at the end, moved
     // by its head): `{name, numeric, summary,
     // range, levels, contains, element}`; `range` is [lo, hi], `levels` the
@@ -338,15 +392,17 @@ export class FilterPane {
     // candidates listed), `seq` (the number of its request sent last, for
     // dropping older answers), `loading` and `failure`. `listHeight` is the
     // height its list of levels (or of candidates) was dragged to, null
-    // before: it only shows, and stays until the card is removed.
+    // before: it only shows, and stays until the card is removed. A card of
+    // an expression is `{id, expr, columns, element}` (`newExpressionCard`).
     this.cards = [];
     // The card being moved by its head (`attachReorder`), as `{ cancel }`.
     this.reorder = null;
     this.committed = "[]";
     // The state of the conditions sent last (`commit`).
     this.sent = [];
-    // The card of each column added while the page is open, removed or not:
-    // the drawing settings (`applySettings`) bring it back with its summary.
+    // The card of each column added while the page is open, removed or not,
+    // and of each expression, by `keyOf`: the drawing settings
+    // (`applySettings`) bring it back, a column's with its summary.
     this.known = new Map();
     // The cards of drawing settings whose summaries load before they are
     // applied (`prepare`): not in the pane yet, their answers are kept.
@@ -362,6 +418,7 @@ export class FilterPane {
     });
     this.attachResize(root.querySelector(".filter-resize"));
     this.acceptDrop(root);
+    root.querySelector(".filter-add-expression")?.addEventListener("click", () => this.openExpression(null));
     // A drag ended over the pane (Escape) leaves no reason behind.
     document.addEventListener("dragend", () => showDropReason(null));
     this.setState("open");
@@ -456,7 +513,7 @@ export class FilterPane {
   // removed (a flag column, flagdialog.js) gets a new card, with its
   // summary, if a column of its name comes again.
   forget(name) {
-    this.known.delete(name);
+    this.known.delete(keyOf({ name }));
   }
 
   // Loads again the summary of the card of the column `name`, whose values
@@ -466,7 +523,7 @@ export class FilterPane {
   // before is neither kept in the settings (`filterSettings`) nor sent when
   // the conditions stay the same. Resolves once it is loaded.
   async reloadSummary(name) {
-    this.known.delete(name);
+    this.forget(name);
     const card = this.cards.find((c) => c.name === name);
     if (!card) return;
     card.summary = null;
@@ -486,7 +543,7 @@ export class FilterPane {
     if (this.cards.some((c) => c.name === name)) return;
     this.cancelReorder();
     const card = newCard(name, numeric);
-    this.known.set(name, card);
+    this.known.set(keyOf(card), card);
     this.cards.push(card);
     // A new card sets no condition: the state sent has it, so that a request
     // sent now goes back to it (`RestorePoint`).
@@ -496,7 +553,28 @@ export class FilterPane {
     this.render();
     this.loadSummary(card);
     const entry = filterSettings([cardState(newCard(name, numeric))])[0];
-    this.onCards((entries) => (entries.some((e) => e.name === name) ? entries : [...entries, entry]));
+    this.onCards((entries) => (entries.some((e) => keyOf(e) === keyOf(card)) ? entries : [...entries, entry]));
+  }
+
+  // Takes what the dialog of an expression made (`openExpression`): the card
+  // `card` gets the expression `expr`, which reads `columns`, or without
+  // one a new card of it is added last. Its condition is sent at once
+  // (`commit`), as a tick's; a card removed while the dialog was open stays
+  // removed.
+  takeExpression({ card, expr, columns }) {
+    if (card === null) {
+      const added = newExpressionCard(newId(), expr, columns);
+      this.known.set(keyOf(added), added);
+      this.cards.push(added);
+      if (this.state === "collapsed") this.setState("open");
+      this.render();
+    } else {
+      if (!this.cards.includes(card)) return;
+      card.expr = expr;
+      card.columns = [...columns];
+      this.renderCard(card);
+    }
+    this.commit();
   }
 
   remove(card) {
@@ -511,7 +589,7 @@ export class FilterPane {
     this.commit();
     // A card that sets a condition there stays: its removal is a new
     // condition, committed when its result is drawn.
-    this.onCards((entries) => entries.filter((e) => e.name !== card.name || this.hasCondition(e)));
+    this.onCards((entries) => entries.filter((e) => keyOf(e) !== keyOf(card) || this.hasCondition(e)));
   }
 
   // Whether the answers to a card's requests are kept: it is in the pane, or
@@ -620,7 +698,9 @@ export class FilterPane {
       if (!this.isActive(card)) continue;
       const kind = cardKind(card);
       const also = keepsNulls(card) ? { nulls: true } : {};
-      if (kind === "range") {
+      if (kind === "expression") {
+        out.push({ expr: card.expr });
+      } else if (kind === "range") {
         if (narrowed(card)) out.push({ column: card.name, range: [...card.range], ...also });
         else out.push({ column: card.name, nulls: false });
       } else if (kind === "contains" ? card.contains === "" : card.levels.size === 0) {
@@ -637,6 +717,7 @@ export class FilterPane {
   isActive(card) {
     const kind = cardKind(card);
     if (kind === null) return false;
+    if (kind === "expression") return true;
     if (kind === "range") return narrowed(card) || (hasNulls(card) && !card.nulls.range);
     if (kind === "contains") return card.contains !== "" || keepsNulls(card);
     return card.levels.size > 0 || keepsNulls(card);
@@ -645,13 +726,15 @@ export class FilterPane {
   // Returns the conditions in a few words: "g1: 3/10、x: −2〜5、id: 「a1」を含む",
   // with "+null" for a card that keeps the missing rows too, "g1: null" for
   // one that keeps only them and "x: null を除く" for a numeric card that
-  // only leaves them out.
+  // only leaves them out; "式: <expression on one line>" for a card of an
+  // expression.
   summaryText() {
     return this.cards
       .filter((card) => this.isActive(card))
       .map((card) => {
         const kind = cardKind(card);
         const plus = keepsNulls(card) ? "+null" : "";
+        if (kind === "expression") return `式: ${oneLine(card.expr)}`;
         if (kind === "range") {
           if (!narrowed(card)) return `${card.name}: null を除く`;
           return `${card.name}: ${formatBound(card, card.range[0])}〜${formatBound(card, card.range[1])}${plus}`;
@@ -698,56 +781,72 @@ export class FilterPane {
   //
   // A card of candidates gets back its mode and the query and order of its
   // candidates, fetched again when they differ from those listed or when the
-  // card was removed while they loaded.
+  // card was removed while they loaded. A card of an expression gets back its
+  // expression.
   restore(snapshot) {
     clearTimeout(this.timer);
     this.timer = null;
     const refetch = [];
-    this.cards = snapshot.map(({ card, range, levels, contains, nulls, mode, query, order }) => {
-      // A card whose summary came after the snapshot has its whole range.
-      const whole = card.summary?.numeric && card.summary.min !== null ? [card.summary.min, card.summary.max] : null;
-      card.range = range ? [...range] : whole;
-      card.levels = new Set(levels);
-      card.contains = contains;
-      card.nulls = { ...nulls };
-      if (this.searches(card)) {
-        card.mode = mode;
-        card.query = query;
-        card.draft = query;
-        card.order = order;
-        const listed = card.shown && card.shown.query === query && card.shown.order === order;
-        if (card.summary && (card.loading || (card.candidates && !listed))) refetch.push(card);
-      }
-      return card;
-    });
+    this.cards = snapshot.map((state) => (isExpression(state.card) ? restoredExpression(state) : this.restoredColumn(state, refetch)));
     this.committed = JSON.stringify(this.conditions());
     this.sent = snapshot;
     this.render();
     // A card removed while its summary loaded stopped loading it.
     for (const card of this.cards) {
-      if (!card.summary && !card.error) this.loadSummary(card);
+      if (!isExpression(card) && !card.summary && !card.error) this.loadSummary(card);
     }
     for (const card of refetch) this.loadCandidates(card);
+  }
+
+  // Returns the card of a column of `snapshot()` put back (`restore`); one
+  // whose candidates are fetched again goes into `refetch`.
+  restoredColumn({ card, range, levels, contains, nulls, mode, query, order }, refetch) {
+    // A card whose summary came after the snapshot has its whole range.
+    const whole = card.summary?.numeric && card.summary.min !== null ? [card.summary.min, card.summary.max] : null;
+    card.range = range ? [...range] : whole;
+    card.levels = new Set(levels);
+    card.contains = contains;
+    card.nulls = { ...nulls };
+    if (this.searches(card)) {
+      card.mode = mode;
+      card.query = query;
+      card.draft = query;
+      card.order = order;
+      const listed = card.shown && card.shown.query === query && card.shown.order === order;
+      if (card.summary && (card.loading || (card.candidates && !listed))) refetch.push(card);
+    }
+    return card;
   }
 
   // Puts the cards back as the drawing settings `settings` (`filterSettings`)
   // had them, as `restore` does: nothing is sent. A card of a column added
   // before is that card again, with its summary; another one is new, and
-  // loads its summary.
+  // loads its summary. So is a card of an expression, by its id.
   applySettings(settings) {
-    const snapshot = settings.map(({ name, numeric, range, levels, contains, nulls, mode, query, order }) => {
-      const card = this.known.get(name) ?? this.knownCard({ name, numeric, mode, query, order });
+    const snapshot = settings.map((entry) => {
+      if (isExpression(entry)) {
+        const card = this.known.get(keyOf(entry)) ?? this.knownCard(entry);
+        return { card, expr: entry.expr, columns: [...entry.columns] };
+      }
+      const { range, levels, contains, nulls, mode, query, order } = entry;
+      const card = this.known.get(keyOf(entry)) ?? this.knownCard(entry);
       return { card, range, levels: new Set(levels), contains, nulls, mode, query, order };
     });
     this.restore(snapshot);
   }
 
   // Returns a new card of the drawing settings' card `entry`, known from now
-  // on (`known`), with its mode and the query and order of its candidates.
-  knownCard({ name, numeric, mode, query, order }) {
-    const card = newCard(name, numeric);
-    Object.assign(card, { mode, query, draft: query, order });
-    this.known.set(name, card);
+  // on (`known`): a column's with its mode and the query and order of its
+  // candidates, or an expression's.
+  knownCard(entry) {
+    let card;
+    if (isExpression(entry)) {
+      card = newExpressionCard(entry.id, entry.expr, entry.columns);
+    } else {
+      const { name, numeric, mode, query, order } = entry;
+      card = Object.assign(newCard(name, numeric), { mode, query, draft: query, order });
+    }
+    this.known.set(keyOf(card), card);
     return card;
   }
 
@@ -758,9 +857,10 @@ export class FilterPane {
   // summary sets no condition (`cardKind`), nor one of candidates without
   // them, so the conditions taken right after the settings are applied
   // (`conditions`) would lack theirs (Issue #342). Throws when one of them
-  // cannot be loaded: the settings would be drawn without its condition.
+  // cannot be loaded: the settings would be drawn without its condition. A
+  // card of an expression needs nothing.
   async prepare(settings) {
-    const cards = settings.filter(({ name }) => !this.known.has(name)).map((entry) => this.knownCard(entry));
+    const cards = settings.filter((e) => !isExpression(e) && !this.known.has(keyOf(e))).map((entry) => this.knownCard(entry));
     for (const card of cards) this.preparing.add(card);
     try {
       await Promise.all(cards.map((card) => this.loadSummary(card)));
@@ -774,9 +874,11 @@ export class FilterPane {
   }
 
   // Returns whether the card of the drawing settings `entry` (`filterSettings`)
-  // sets a condition, with the summary of its column's card.
+  // sets a condition, with the summary of its column's card; a card of an
+  // expression always does.
   hasCondition(entry) {
-    const card = this.known.get(entry.name);
+    if (isExpression(entry)) return true;
+    const card = this.known.get(keyOf(entry));
     if (!card?.summary) return false;
     const whole = card.summary.numeric && card.summary.min !== null ? [card.summary.min, card.summary.max] : null;
     return this.isActive({
@@ -791,15 +893,21 @@ export class FilterPane {
 
   // Returns the cards of the drawing settings `entries` (`filterSettings`)
   // as the pane has them now, in its order: a card of `entries` as it is
-  // there, a card added since without a condition, and a card of `entries`
-  // removed since only when it sets a condition there (its removal is a new
-  // condition, committed when its result is drawn). The conditions are
-  // those of `entries`: none of the pane's not drawn yet.
+  // there, a card of a column added since without a condition, and a card
+  // of `entries` removed since only when it sets a condition there (its
+  // removal is a new condition, committed when its result is drawn). The
+  // conditions are those of `entries`: none of the pane's not drawn yet, so
+  // a card of an expression added since is not there, and one edited since
+  // has its expression of `entries`.
   withCards(entries) {
-    const byName = new Map(entries.map((entry) => [entry.name, entry]));
-    const out = this.cards.map((card) => byName.get(card.name) ?? filterSettings([cardState(newCard(card.name, card.numeric))])[0]);
+    const byKey = new Map(entries.map((entry) => [keyOf(entry), entry]));
+    const out = this.cards.flatMap((card) => {
+      const entry = byKey.get(keyOf(card));
+      if (entry) return [entry];
+      return isExpression(card) ? [] : filterSettings([cardState(newCard(card.name, card.numeric))]);
+    });
     entries.forEach((entry, i) => {
-      if (!this.cards.some((card) => card.name === entry.name) && this.hasCondition(entry)) {
+      if (!this.cards.some((card) => keyOf(card) === keyOf(entry)) && this.hasCondition(entry)) {
         out.splice(Math.min(i, out.length), 0, entry);
       }
     });
@@ -829,6 +937,7 @@ export class FilterPane {
   }
 
   cardElement(card) {
+    if (isExpression(card)) return this.expressionElement(card);
     const element = document.createElement("div");
     element.className = "filter-card";
     card.element = element;
@@ -841,12 +950,7 @@ export class FilterPane {
     name.className = "filter-card-name";
     name.textContent = card.name;
     name.title = card.name;
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "filter-card-remove";
-    close.textContent = "×";
-    close.title = "このフィルタを外す";
-    close.addEventListener("click", () => this.remove(card));
+    const close = this.removeButton(card);
     head.append(type, name);
     if (!card.numeric && card.summary && (card.summary.levels !== null || this.picks(card))) {
       const sort = document.createElement("button");
@@ -889,6 +993,46 @@ export class FilterPane {
       this.levelBody(card, body);
     }
     if (card.levelList) element.append(this.listHandle(card));
+    return element;
+  }
+
+  // Returns the × button of a card, which removes it.
+  removeButton(card) {
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "filter-card-remove";
+    close.textContent = "×";
+    close.title = "このフィルタを外す";
+    close.addEventListener("click", () => this.remove(card));
+    return close;
+  }
+
+  // Returns the element of a card of an expression: its head (`ƒ`, the
+  // expression on one line, ✎ that edits it and ×), which moves the card as
+  // a column's does, and the expression as written. A right click on the
+  // card edits it too (`openExpression`).
+  expressionElement(card) {
+    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+    const element = make("div", "filter-card filter-expression-card");
+    card.element = element;
+    const head = make("div", "filter-card-head");
+    const name = make("span", "filter-card-name", oneLine(card.expr));
+    name.title = card.expr;
+    const edit = make("button", "filter-card-edit", "✎");
+    edit.type = "button";
+    edit.title = "式を直す";
+    edit.setAttribute("aria-label", "Edit expression");
+    edit.addEventListener("click", () => this.openExpression(card));
+    head.append(make("span", "column-type expression", "ƒ"), name, edit, this.removeButton(card));
+    head.title = "ドラッグでカードの順番を変える";
+    this.attachReorder(card, head);
+    const body = make("div", "filter-card-body");
+    body.append(make("pre", "filter-expression", card.expr));
+    element.append(head, body);
+    element.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      this.openExpression(card);
+    });
     return element;
   }
 
@@ -1074,12 +1218,12 @@ export class FilterPane {
     for (const [e, top] of lists) e.scrollTop = top;
     this.updateSummary();
     // In `entries`, the card goes before the card now after it, or last.
-    const after = rest[index + 1]?.name;
+    const after = rest[index + 1] ? keyOf(rest[index + 1]) : null;
     this.onCards((entries) => {
-      const entry = entries.find((e) => e.name === card.name);
+      const entry = entries.find((e) => keyOf(e) === keyOf(card));
       if (!entry) return entries;
       const out = entries.filter((e) => e !== entry);
-      const at = out.findIndex((e) => e.name === after);
+      const at = out.findIndex((e) => keyOf(e) === after);
       out.splice(at < 0 ? out.length : at, 0, entry);
       return out;
     });

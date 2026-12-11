@@ -10,12 +10,13 @@ from ddcommon.shared.natural import natural_key
 from ddviz.compute.cuts import cut_index, cut_labels, find_cuts
 from ddviz.compute.missing import is_missing, numeric_columns, numeric_roles
 from ddviz.compute.plotscan import plot_scan, range_query
-from ddviz.compute.rowfilter import filter_columns, filter_conditions
+from ddviz.compute.rowfilter import filter_conditions
 from ddviz.shared.missing import MISSING
 from ddviz.shared.scatter import (
     ONE_BAND,
     FilteredLevelsError,
     ScatterSpec,
+    filter_reads,
     filtered_levels_message,
 )
 
@@ -273,7 +274,7 @@ def values_among_filter(
         The distinct values, as text.
     """
     return (
-        plot_scan(spec, [column, *filter_columns(spec.filters)])
+        plot_scan(spec, [column, *filter_reads(spec.filters)])
         .slice(start, length)
         .filter(*filter_conditions(spec.filters))
         .select(pl.col(column).cast(pl.String))
@@ -397,7 +398,7 @@ def has_missing(spec: ScatterSpec, columns: list[str]) -> dict[str, bool]:
         return {}
     found = pl.collect_all(
         [
-            plot_scan(spec, [c, *filter_columns(spec.filters)])
+            plot_scan(spec, [c, *filter_reads(spec.filters)])
             .filter(*filter_conditions(spec.filters))
             .select(is_missing(c, numeric=True).any())
             for c in columns
@@ -610,7 +611,7 @@ def facet_levels(
         keys.append(key.alias(r))
         conditions[(c, numeric, draws_missing)] = valid
     found = (
-        plot_scan(spec, [*facets.values(), *filter_columns(spec.filters)])
+        plot_scan(spec, [*facets.values(), *filter_reads(spec.filters)])
         .filter(*conditions.values(), *filter_conditions(spec.filters))
         .group_by(keys)
         .len()

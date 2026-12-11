@@ -28,7 +28,7 @@ from ddviz.shared.layout import (
     left_margin,
 )
 from ddviz.shared.manifest import PlotManifest
-from ddviz.shared.scatter import ONE_BAND, Filter, ScatterSpec, Selection, View
+from ddviz.shared.scatter import ONE_BAND, LocalFilter, ScatterSpec, Selection, View
 
 
 def facets_of(manifest: PlotManifest) -> dict:
@@ -123,7 +123,7 @@ def _own_cuts(manifest: PlotManifest | None, rows: tuple) -> dict[str, dict]:
 
 
 def _drawn_axis_levels(
-    manifest: PlotManifest | None, filters: list[Filter]
+    manifest: PlotManifest | None, filters: list[LocalFilter]
 ) -> dict[str, list[str]]:
     """Return the levels a result of `filters` draws of each categorical axis column; none for a result of another filter."""
     if manifest is None or manifest.spec.filters != filters:
@@ -278,7 +278,7 @@ def _view(
 
 
 def filtered_spec(
-    spec: ScatterSpec, filters: list[Filter], filter_files: dict[str, list[str]]
+    spec: ScatterSpec, filters: list[LocalFilter], filter_files: dict[str, list[str]]
 ) -> ScatterSpec:
     """Return a spec of the same plot with another local filter.
 
@@ -289,7 +289,7 @@ def filtered_spec(
     ----------
     spec : ScatterSpec
         The spec of the plot (the overview's).
-    filters : list of Filter
+    filters : list of LocalFilter
         Conditions of the local filter.
     filter_files : dict
         Parts of each filter column in the column cache.
@@ -329,7 +329,7 @@ def resized_spec(
     manifest: PlotManifest,
     width: int,
     height: int,
-    filters: list[Filter],
+    filters: list[LocalFilter],
     filter_files: dict[str, list[str]],
     x_ranges: list,
     y_ranges: list,
@@ -379,7 +379,7 @@ def resized_spec(
         Manifest of the overview.
     width, height : int
         Size of the plot area in pixels.
-    filters : list of Filter
+    filters : list of LocalFilter
         Conditions of the local filter.
     filter_files : dict
         Parts of each filter column in the column cache.

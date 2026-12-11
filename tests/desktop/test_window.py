@@ -1145,7 +1145,7 @@ def test_another_draw_file_replaces_the_one_waiting_for_its_join(tmp_path: Path)
         ),
         (
             '{"format": "ddviz-draw-settings", "version": 5}',
-            "These drawing settings cannot be read (version 5; this ddviz reads version 12).",
+            "These drawing settings cannot be read (version 5; this ddviz reads version 13).",
         ),
     ],
     ids=["json", "format", "version"],

@@ -63,7 +63,7 @@ from ddviz.server.join import (
     check_rows,
     choose_columns,
 )
-from ddviz.server.plan import parse_filters
+from ddviz.server.plan import expression_filter, parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.server.tablecache import clear_table_dir, copy_dir, table_dir
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
@@ -82,7 +82,7 @@ from ddviz.shared.joined import (
     joined_part_key,
     map_part_key,
 )
-from ddviz.shared.scatter import RANGE_EXCLUDED, Filter, ScatterSpec
+from ddviz.shared.scatter import RANGE_EXCLUDED, LocalFilter, ScatterSpec
 from ddviz.shared.tasks import (
     CHECK_TYPES,
     CHECKED,
@@ -1537,15 +1537,18 @@ class Source:
         return flag.name
 
     def _type_sources(self, columns: tuple[str, ...]) -> tuple[dict[str, list[str]], list[str]]:
-        """Return where the type of each column is (a schema file and its name there; a column transformed's, the file of its last transformation's type), and the string columns, for `FlagCheckTask`."""
+        """Return where the type of each column is (a schema file and its name there; a column transformed's, the file of its last transformation's type; a flag by expression's, the file of its type), and the string columns, for `FlagCheckTask`."""
         schemas, texts = {}, []
         joined = self.joined.names if self.joined is not None else {}
         for column in columns:
             last = self._last_transform(column)
+            flag = self._flag(column)
             if last is not None:
                 schemas[column] = [str(self._types[self._transform_key(last)]), CHECKED]
             elif self._dtypes[column] == "String":
                 texts.append(column)
+            elif isinstance(flag, ExpressionFlag):
+                schemas[column] = [str(self._types[self._flag_key(flag)]), CHECKED]
             elif column in joined:
                 schemas[column] = [str(self.joined.right.cache.dir / SCHEMA), joined[column]]
             else:
@@ -1574,9 +1577,10 @@ class Source:
 
         Checked in the check pool against the types of the columns it reads,
         reading no row (`FlagCheckTask`); those must be columns of the input
-        or of a join, transformed or not. The type of a transformation's
-        values is kept in an empty Parquet file of it (`_types`), which a
-        later check of an expression that reads its column reads.
+        or of a join, transformed or not. The type of the values is kept in
+        an empty Parquet file of it (`_types`), which a later check of an
+        expression that reads its column reads (a flag's, an expression
+        filter's: Issue #633).
 
         Raises
         ------
@@ -1589,15 +1593,14 @@ class Source:
         ensure_done(end)
         types = self._types_dir / f"{uuid.uuid4().hex}.parquet"
         written = end.out / CHECK_TYPES
-        if replace and written.exists():
+        if written.exists():
             await asyncio.to_thread(self._types_dir.mkdir, parents=True, exist_ok=True)
             await asyncio.to_thread(shutil.move, written, types)
         found = end.take()
         if not found["ok"]:
             return None, found["message"]
         typed = flag.typed(found)
-        if replace:
-            self._types[self._transform_key(typed)] = types
+        self._types[self._transform_key(typed) if replace else self._flag_key(typed)] = types
         return typed, None
 
     async def check_expression_flag(self, expr: str, name: str) -> dict:
@@ -2014,7 +2017,43 @@ class Source:
         self._indexes.pop(name, None)
         self._schema = [c for c in self._schema if c["name"] != name]
 
-    async def filters(self, raw: list[dict]) -> list[Filter]:
+    async def check_filter(self, expr: str) -> dict:
+        """Return whether rows can be filtered by an expression (``POST /api/filters/check``, Issue #633).
+
+        The text is checked here (`ddviz.server.plan.expression_filter`): it
+        may read any column, flag columns included. Its result's type is
+        checked in the check pool, reading no row (`FlagCheckTask` of the
+        values as polars gives them), and must be Boolean.
+
+        Returns
+        -------
+        dict
+            ``{"ok": true, "columns"}`` with the columns it reads, or ``{"ok":
+            false, "message", "start", "end"}`` with where it went wrong in
+            the text (``{"line", "column"}``, or null).
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``cancelled`` when a newer check killed this one.
+        """
+        try:
+            found = expression_filter({"expr": expr}, await self.numeric())
+        except ExpressionError as error:
+            where = [None if p is None else {"line": p.line, "column": p.column} for p in (error.start, error.end)]
+            return {"ok": False, "message": error.message, "start": where[0], "end": where[1]}
+        task = FlagCheckTask(expr, *self._type_sources(tuple(found.columns)), replace=True)
+        end = await self._broker.run(task, "check")
+        ensure_done(end)
+        typed = end.take()
+        message = typed.get("message")
+        if typed["ok"] and typed["dtype"] != "Boolean":
+            message = f"式の結果が Boolean ではありません（{typed['dtype']}）。true か false になる式を書いてください"
+        if message is not None:
+            return {"ok": False, "message": message, "start": None, "end": None}
+        return {"ok": True, "columns": found.columns}
+
+    async def filters(self, raw: list[dict]) -> list[LocalFilter]:
         """Return the checked conditions of the local filter of a request.
 
         Parameters
@@ -2024,7 +2063,7 @@ class Source:
 
         Returns
         -------
-        list of Filter
+        list of LocalFilter
             The conditions (`ddviz.server.plan.parse_filters`).
         """
         try:
