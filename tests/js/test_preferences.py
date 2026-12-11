@@ -306,14 +306,14 @@ def test_the_focus_starts_in_the_first_input_and_tab_stays_in_the_dialog(
     _open(page, tmp_path)
     inside = "document.activeElement.closest('.prefs-dialog') !== null"
     assert page.evaluate("document.activeElement.classList.contains('prefs-slider')")
-    # The slider, 8 text inputs and the DPI's select, Apply and Cancel.
+    # The slider, 9 text inputs and the DPI's select, Apply and Cancel.
     seen = []
-    for _ in range(12):
+    for _ in range(13):
         page.keyboard.press("Tab")
         assert page.evaluate(inside)
         seen.append(page.evaluate("document.activeElement.className"))
     choice = "prefs-text prefs-choice"
-    assert seen == ["prefs-text"] * 3 + [choice] + ["prefs-text"] * 5 + ["prefs-apply", "prefs-cancel", "prefs-slider"]
+    assert seen == ["prefs-text"] * 3 + [choice] + ["prefs-text"] * 6 + ["prefs-apply", "prefs-cancel", "prefs-slider"]
     page.keyboard.press("Shift+Tab")
     assert page.evaluate("document.activeElement.classList.contains('prefs-cancel')")
 
