@@ -2539,13 +2539,13 @@ async function followTransforms(names) {
 // (`[{column, expr}]` in the order made): those after the ones both share
 // first are restored, the last first, then those of the favorite made in
 // order, under the overlay of a conversion. A refusal stops there and is
-// told in the status bar. Returns whether any changed.
+// told in the status bar. Returns the columns changed.
 async function syncTransforms(wanted) {
   const have = transformList;
   let shared = 0;
   const alike = (a, b) => a.column === b.column && a.expr === b.expr;
   while (shared < have.length && shared < wanted.length && alike(have[shared], wanted[shared])) shared++;
-  if (shared === have.length && shared === wanted.length) return false;
+  if (shared === have.length && shared === wanted.length) return [];
   const steps = [
     ...have.slice(shared).reverse().map(({ column }) => ["/api/transforms/restore", { column }]),
     ...wanted.slice(shared).map(({ column, expr }) => ["/api/transforms", { column, expr }]),
@@ -2567,7 +2567,7 @@ async function syncTransforms(wanted) {
     converting.hidden = true;
   }
   if (changed.size) await followTransforms([...changed]);
-  return changed.size > 0;
+  return [...changed];
 }
 
 // Returns the settings a favorite saves and is compared by: the settings of
@@ -2578,21 +2578,24 @@ function favoriteSettings() {
 
 // Recalls a favorite (`favoriteSettings`): its transformations made first
 // (`syncTransforms`), then its settings applied, once the summaries of its
-// filter cards are loaded again when they changed (`FilterPane.prepare`, as
-// the file of the drawing settings does); when the settings draw without a
-// plot, a graph drawn is plotted again once the transformations changed.
+// filter cards are loaded again when they changed (those of the cards shown
+// of the columns changed, `FilterPane.reloadSummary`, and those of the cards
+// to come, `FilterPane.prepare`, as the file of the drawing settings does);
+// when the settings draw without a plot, a graph drawn is plotted again once
+// the transformations changed.
 async function applyFavorite({ transforms, ...settings }) {
   const changed = await syncTransforms(transforms);
   const kept = withoutDeleted(settings);
-  if (changed) {
+  if (changed.length) {
     try {
+      await Promise.all(changed.map((name) => filterPane.reloadSummary(name)));
       await filterPane.prepare(kept.filters);
     } catch (error) {
       statusLine.error(error.message);
     }
   }
   applySettings(kept);
-  if (changed && applying === null) replot();
+  if (changed.length && applying === null) replot();
 }
 
 // ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----

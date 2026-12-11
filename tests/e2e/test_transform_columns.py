@@ -10,7 +10,7 @@ from playwright.sync_api import Locator, Page, expect
 
 from ddviz.server.settings_store import SettingsStore
 from tests.e2e.test_app_menu import in_window
-from tests.e2e.test_axis_freeze import card, set_range
+from tests.e2e.test_axis_freeze import card, set_range, whole_range
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_draw_file import drawn_file, opened_with
 from tests.e2e.test_expression_flags import create
@@ -212,3 +212,29 @@ def test_a_favorite_transforms_again(page: Page, app_page: Page, desktop: bool) 
     wait_idle(page)
     expect(listed(page, "n").locator(".transformed")).to_have_count(0)
     assert page.evaluate(X_TOP) < 100
+
+
+@pytest.mark.parametrize("desktop", [True])
+def test_a_favorite_saved_after_a_range_taken_back_keeps_the_whole_range(page: Page, app_page: Page, desktop: bool) -> None:
+    """A range narrowed and taken back to the whole range before a transformation is not kept: a favorite saved after it draws every row of the new values."""
+    in_window(page)
+    expect(listed(page, "n")).to_be_visible()
+    place(page, "n", "x")
+    place(page, "y", "y")
+    drop_on_filters(page, listed(page, "n"), 1)
+    set_range(page, "n", "1", "5")
+    whole_range(page, "n")
+    with page.expect_response("**/api/plot"):
+        transform(page, "n", EXPR)
+    wait_idle(page)
+    save(page)
+    close_menu(page)
+    restore(page, "n")
+    open_favorites(page)
+    with page.expect_response("**/api/plot"):
+        rows(page).first.click()
+    wait_idle(page)
+    inputs = card(page, "n").locator(".filter-range input")
+    assert [float(v.input_value().replace(",", "")) for v in inputs.all()] == [1000, 20_000]
+    expect(page.locator(".filter-summary")).to_have_text("")
+    assert page.evaluate(X_TOP) > 15_000

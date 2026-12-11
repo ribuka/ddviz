@@ -242,6 +242,35 @@ def test_the_restore_point_is_the_latest_confirmed(js_page: Page) -> None:
     assert result == ["start", "two", "two", "two", "three"]
 
 
+@pytest.mark.parametrize(("narrowed", "sends"), [(False, False), (True, True)])
+def test_a_summary_loaded_again_gives_the_whole_range_of_the_new_values(
+    clock_page: Page, narrowed: bool, sends: bool
+) -> None:
+    """A numeric card whose values changed (a column transformed, Issue #632) takes the whole range of the new values, in the state sent too: a range narrowed before, or taken back to the whole range, is not kept in the settings."""
+    page = clock_page
+    page.evaluate(PANE)
+    result = page.evaluate(
+        """async (narrowed) => {
+          const pane = window.pane;
+          const [n] = pane.cards;
+          n.range = [2, 8];
+          pane.commit();
+          if (!narrowed) {
+            n.range = [0, 10];
+            pane.commit();
+          }
+          window.fetch = async () =>
+            new Response(JSON.stringify({ numeric: true, min: 0, max: 10000, nulls: 0, integer: true, temporal: null }));
+          await pane.reloadSummary("n");
+          const sends = pane.commit();
+          const { filterSettings } = await import("/static/js/filters.js");
+          return { sends, range: n.range, kept: filterSettings(pane.sent)[0].range, conditions: pane.conditions() };
+        }""",
+        narrowed,
+    )
+    assert result == {"sends": sends, "range": [0, 10000], "kept": None, "conditions": []}
+
+
 def test_a_card_without_a_condition_goes_to_the_state_sent(clock_page: Page) -> None:
     """Adding or removing a card that sets no condition sends nothing, but the state sent has it or not, so that a restore to it keeps the cards of the request."""
     page = clock_page

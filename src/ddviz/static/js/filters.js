@@ -462,7 +462,9 @@ export class FilterPane {
   // Loads again the summary of the card of the column `name`, whose values
   // changed (a flag of the selected rows painted over, a column transformed);
   // nothing without one. A numeric card takes the whole range of the new
-  // values (`loadSummary`). Resolves once it is loaded.
+  // values (`loadSummary`), and so does its state sent: a range of the values
+  // before is neither kept in the settings (`filterSettings`) nor sent when
+  // the conditions stay the same. Resolves once it is loaded.
   async reloadSummary(name) {
     this.known.delete(name);
     const card = this.cards.find((c) => c.name === name);
@@ -471,6 +473,7 @@ export class FilterPane {
     card.error = null;
     this.render();
     await this.loadSummary(card);
+    if (this.cards.includes(card)) this.sent = this.sent.map((s) => (s.card === card ? cardState(card) : s));
   }
 
   // Whether the pane has a card of the column `name`.
