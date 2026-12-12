@@ -5,7 +5,9 @@ a chunk at a time, this reads every row, for a caller that picks rows by
 their values with a filter over the same rows of the column cache
 (`ddviz.compute.keyorder`). Each file's values are those
 `ddviz.compute.sourceread.file_values` gives; files after one another
-whose columns have the same types are read with one scan.
+whose columns have the same types are read with one scan. The scans and
+the files' schemas can be kept (`SourceScans`) for a caller that reads
+other columns of the same files again.
 """
 
 from __future__ import annotations
@@ -23,12 +25,46 @@ from ddviz.shared.tasks import SourceFiles
 _ROW = "__ddviz_row"
 
 
-def _groups(source: SourceFiles, columns: list[str]) -> list[list[int]]:
+class SourceScans:
+    """The schemas of source files and their scans, kept for frames of other columns of the same files.
+
+    A scan reads the footer of its first file when a frame made from it is
+    first planned, and keeps what it read for every frame made from it
+    since (polars 2.1.0): a frame of other columns of a kept scan reads no
+    footer again. The footer of a file of many columns is large (6MB for
+    1,001 columns by 50 row groups), and reading it is most of the time a
+    frame of new columns takes (docs/spec.md, "表の読み手の作り直し").
+
+    The files must not change while the scans are kept: a caller keeps
+    them for the same files (paths, sizes and modification times) only.
+    """
+
+    def __init__(self) -> None:
+        self._schemas: dict[str, pl.Schema] = {}
+        self._scans: dict[tuple[str, ...], pl.LazyFrame] = {}
+
+    def schema(self, path: str) -> pl.Schema:
+        """Return the columns of a source file, read once."""
+        found = self._schemas.get(path)
+        if found is None:
+            found = self._schemas[path] = pl.scan_parquet(path).collect_schema()
+        return found
+
+    def scan(self, paths: list[str]) -> pl.LazyFrame:
+        """Return the scan of source files after one another, made once, with the row within it as `_ROW`."""
+        key = tuple(paths)
+        found = self._scans.get(key)
+        if found is None:
+            found = self._scans[key] = pl.scan_parquet(paths, row_index_name=_ROW, extra_columns="ignore")
+        return found
+
+
+def _groups(source: SourceFiles, columns: list[str], scans: SourceScans) -> list[list[int]]:
     """Return the source files in runs of files after one another whose columns among `columns` have the same types (absent for none)."""
     runs: list[list[int]] = []
     last = None
     for i, path in enumerate(source.paths):
-        present = pl.scan_parquet(path).collect_schema()
+        present = scans.schema(path)
         types = tuple(present.get(c) for c in columns if c not in source.generated)
         if runs and types == last:
             runs[-1].append(i)
@@ -43,10 +79,11 @@ def _scan_group(
     files: list[int],
     columns: list[str],
     target: dict[str, pl.DataType],
+    scans: SourceScans,
 ) -> pl.LazyFrame:
     """Return the values of `columns` of source files of the same types, read with one scan."""
     paths = [source.paths[i] for i in files]
-    present = pl.scan_parquet(paths[0]).collect_schema()
+    present = scans.schema(paths[0])
     values = file_values(source, paths[0], columns, present, target)
     added = [c for c in columns if c in source.generated]
     if added:
@@ -63,11 +100,10 @@ def _scan_group(
             values[c] = file.replace_strict(each, return_dtype=pl.String).alias(c)
     # The row in the scan keeps its rows when every value is a literal (a
     # file lacking the columns): a select of literals alone is one row.
-    scan = pl.scan_parquet(paths, row_index_name=_ROW, extra_columns="ignore")
-    return scan.select(_ROW, *values.values()).drop(_ROW)
+    return scans.scan(paths).select(_ROW, *values.values()).drop(_ROW)
 
 
-def scan_source(source: SourceFiles, columns: list[str]) -> pl.LazyFrame:
+def scan_source(source: SourceFiles, columns: list[str], scans: SourceScans | None = None) -> pl.LazyFrame:
     """Return the values of columns not in the column cache, read from the source files, over every row of the input.
 
     Parameters
@@ -76,6 +112,10 @@ def scan_source(source: SourceFiles, columns: list[str]) -> pl.LazyFrame:
         The source files.
     columns : list of str
         The columns, each in ``source.dtypes`` or ``source.generated``.
+    scans : SourceScans or None
+        The kept schemas and scans of the files, which the frame is made
+        from and which keep the scans it makes; None for new ones, kept by
+        nothing.
 
     Returns
     -------
@@ -84,6 +124,7 @@ def scan_source(source: SourceFiles, columns: list[str]) -> pl.LazyFrame:
         rows of the files one after another, without a row index: beside
         the column cache's columns, row for row.
     """
+    kept = SourceScans() if scans is None else scans
     target = source_types(source)
-    frames = [_scan_group(source, g, columns, target) for g in _groups(source, columns)]
+    frames = [_scan_group(source, g, columns, target, kept) for g in _groups(source, columns, kept)]
     return frames[0] if len(frames) == 1 else pl.concat(frames, how="vertical")

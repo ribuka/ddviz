@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 import pytest
+from awesome_datatable.formatting import format_value
 from fastapi.testclient import TestClient
 
 from ddviz.server import tableidle
@@ -231,3 +232,80 @@ def test_hiding_the_table_during_its_columns_and_count_stops_the_worker_after_th
     reused = _reused(started)
     assert [p.wait(TIMEOUT) is not None for p in reused[:-1]] == [True] * (len(reused) - 1)
     assert reused[-1].poll() is None
+
+
+@pytest.fixture
+def added_input(tmp_path: Path) -> tuple[Path, Path, pl.DataFrame]:
+    """Write an input of two files and a table to join to it by rows; return the folder, the table, and every row's values as the table of every row shows them.
+
+    The files hold a number ``x``, a count ``n`` (Int32 in the first file,
+    Int64 in the second), a number ``t`` the test transforms, and a text
+    ``label`` the second file lacks, in row groups of 3 rows; the input
+    adds ``source`` and ``filename``. The table to join holds ``w`` and
+    ``tag``. The frame returned has the transform (``t`` doubled), the
+    joined columns and the flag ``x_flag`` (x at least 4) the test makes.
+    """
+    root = tmp_path / "data"
+    root.mkdir()
+    rows = {"a": range(7), "b": range(7, 12)}
+    for name, numbers in rows.items():
+        frame = pl.DataFrame({
+            "x": [float(i) for i in numbers],
+            "n": pl.Series([i * 10 for i in numbers], dtype=pl.Int32 if name == "a" else pl.Int64),
+            "t": [i / 4 for i in numbers],
+        })
+        if name == "a":
+            frame = frame.with_columns(label=pl.Series([f"l{i}" for i in numbers]))
+        frame.write_parquet(root / f"{name}.parquet", row_group_size=3)
+    right = tmp_path / "right.parquet"
+    total = sum(len(r) for r in rows.values())
+    pl.DataFrame({"w": [i * 1.5 for i in range(total)], "tag": [f"g{i % 3}" for i in range(total)]}).write_parquet(right)
+    every = pl.DataFrame({
+        "x": [float(i) for i in range(total)],
+        "n": [i * 10 for i in range(total)],
+        "t": [i / 2 for i in range(total)],
+        "label": [f"l{i}" if i < 7 else None for i in range(total)],
+        "source": [str(root / ("a.parquet" if i < 7 else "b.parquet")) for i in range(total)],
+        "filename": ["a" if i < 7 else "b" for i in range(total)],
+        "w": [i * 1.5 for i in range(total)],
+        "tag": [f"g{i % 3}" for i in range(total)],
+        "x_flag": [">= 4" if i >= 4 else "< 4" for i in range(total)],
+    })
+    return root, right, every
+
+
+def test_reads_of_other_columns_of_a_table_read_their_own_values(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    added_input: tuple[Path, Path, pl.DataFrame],
+    started: list[subprocess.Popen],
+) -> None:
+    """Reads of one table of every row with a local filter, one range of columns after another (back to the first, as scrolling across and back), each read the values of their own columns and the rows that pass the filter, in the worker that answered the first: the columns of the source files, of a type that differs between the files, one the second file lacks, those the input adds, the column transformed, the columns joined and a flag (Issue #670)."""
+    root, right, every = added_input
+    with serve([root]) as client:
+        for path, body in (
+            ("/api/join/source", {"paths": [str(right)]}),
+            ("/api/join", {"kind": "rows"}),
+            ("/api/flags", {"column": "x", "op": "ge", "value": 4, "name": "x_flag"}),
+            ("/api/transforms", {"column": "t", "expr": 'pl.col("t") * 2'}),
+        ):
+            response = client.post(path, json=body)
+            assert response.status_code == 200, response.text
+        params = _register(client, [{"column": "x", "range": [2, 100]}])
+        info = client.get("/api/table/info", params=params)
+        assert info.status_code == 200, info.text
+        names = [c["name"] for c in info.json()["columns"]]
+        assert sorted(names) == sorted(every.columns)
+        shown = every.with_row_index("i").filter(pl.col("x") >= 2)
+        for seq, span in enumerate([(0, 2), (1, 4), (3, 7), (6, 9), (0, 9), (0, 2)], start=1):
+            read = client.post(
+                "/api/table/read",
+                params={**params, "table": "t"},
+                json={"seq": seq, "rows": [0, len(shown)], "columns": list(span)},
+            )
+            assert read.status_code == 200, read.text
+            response = read.json()
+            columns = names[slice(*span)]
+            assert [c["name"] for c in response["columns"]] == columns
+            assert response["row_numbers"] == shown["i"].to_list()
+            assert response["cells"] == [[None if v is None else format_value(v) for v in shown[c].to_list()] for c in columns]
+        assert len(_reused(started)) == 2
