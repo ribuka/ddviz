@@ -120,20 +120,33 @@ def run_nonnull(
     write_manifest(out, {"kind": "nonnull", "counts": counts, "rows": rows})
 
 
-def run_summary(parts: list[str], column: str, out: Path, emit: Emit) -> None:
-    """Write what the filter pane shows of a column (`ddviz.compute.summary`).
+def run_summary(parts: list[list[str]], columns: list[str], out: Path, emit: Emit) -> None:
+    """Write what the filter pane shows of columns (`ddviz.compute.summary`), one after another.
+
+    A column whose summary fails is listed with its error; the others keep
+    theirs.
 
     Parameters
     ----------
-    parts : list of str
-        Parquet files holding the column, read one after another.
-    column : str
-        The column.
+    parts : list of list of str
+        The Parquet files holding each column, read one after another, in
+        the order of `columns`.
+    columns : list of str
+        The columns.
     out : pathlib.Path
-        Directory to write the result into.
+        Directory to write the result into: the manifest, with
+        ``summaries``, the summary of each column summarized (its
+        ``kind``, ``column`` and `summarize_column`'s fields), and
+        ``errors``, the error of each other column as text.
     emit : callable
         Receives progress messages.
     """
     emit({"type": "progress", "stage": "summary"})
-    summary = summarize_column(parts, column)
-    write_manifest(out, {"kind": "summary", "column": column, **summary})
+    summaries = {}
+    errors = {}
+    for files, column in zip(parts, columns, strict=True):
+        try:
+            summaries[column] = {"kind": "summary", "column": column, **summarize_column(files, column)}
+        except Exception as error:  # noqa: BLE001 - one column's failure leaves the others' summaries
+            errors[column] = f"{type(error).__name__}: {error}"
+    write_manifest(out, {"kind": "summary", "summaries": summaries, "errors": errors})

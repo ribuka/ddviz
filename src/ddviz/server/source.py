@@ -2081,42 +2081,63 @@ class Source:
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
 
-    async def summary(self, column: str) -> dict:
-        """Return what the filter pane shows of a column, over every row.
+    async def summaries(self, columns: list[str]) -> dict:
+        """Return what the filter pane shows of columns, over every row.
 
-        A column not converted yet is converted first, in the summary pool:
+        The columns without a summary yet are converted in one conversion
+        and summarized in one task, so that a drawing settings' cards wait
+        for neither a task per card nor the worker each task after the
+        first starts (docs/spec.md, "フィルタの要約をまとめて求める"). A
+        column not converted yet is converted first, in the summary pool:
         reading a folder's source files one after another with a scan each
         went past 5.9GB at 100 files.
 
+        A column whose summary fails is listed in ``errors`` and summarized
+        again on the next request; a failed conversion or task fails every
+        column it was for, with the status and detail of `ensure_done`.
+
         Parameters
         ----------
-        column : str
-            The column.
+        columns : list of str
+            The columns; one given twice is summarized once.
 
         Returns
         -------
         dict
-            The summary (`ddviz.compute.summary`).
+            ``summaries``, the summary of each column summarized
+            (`ddviz.compute.summary`), and ``errors``, ``{"status",
+            "detail"}`` of each other column: 400 for an unknown column.
         """
-        if column not in await self.numeric():
-            raise HTTPException(400, f"unknown column: {column}")
+        numeric = await self.numeric()
+        names = list(dict.fromkeys(columns))
+        errors = {c: {"status": 400, "detail": f"unknown column: {c}"} for c in names if c not in numeric}
+        known = [c for c in names if c not in errors]
         async with self._summary_lock:
-            if column not in self._summaries:
-                await self.convert([column], "summary")
-                end = await self._broker.run(
-                    SummaryTask(self.parts(column), column), "summary"
-                )
-                ensure_done(end)
-                self._summaries[column] = end.take()
-        return self._summaries[column]
+            missing = [c for c in known if c not in self._summaries]
+            if missing:
+                errors.update(await self._summarize(missing))
+            summaries = {c: self._summaries[c] for c in known if c not in errors}
+        return {"summaries": summaries, "errors": errors}
+
+    async def _summarize(self, columns: list[str]) -> dict:
+        """Convert columns and summarize them in one task, keeping each summary; return the errors of the others as `summaries` gives them."""
+        try:
+            await self.convert(columns, "summary")
+            end = await self._broker.run(SummaryTask([self.parts(c) for c in columns], columns), "summary")
+            ensure_done(end)
+        except HTTPException as error:
+            return {c: {"status": error.status_code, "detail": error.detail} for c in columns}
+        found = end.take()
+        self._summaries.update(found["summaries"])
+        return {c: {"status": 500, "detail": text} for c, text in found["errors"].items()}
 
     async def filter_levels(self, column: str, query: str, order: str) -> dict:
         """Return the levels of a categorical column that match a search, for a filter card.
 
         The first search of a column converts it if needed and writes the
-        index of its levels (`ddviz.compute.levelindex`); later searches read
-        only the index. A column with too many levels is known as such
-        from then on. A failed index is written again on the next search.
+        index of its levels (`ddviz.compute.levelindex`), which the same
+        task searches; later searches read only the index, in a task each.
+        A column with too many levels is known as such from then on. A failed index is written again on the next search.
 
         Parameters
         ----------
@@ -2142,40 +2163,47 @@ class Source:
             raise HTTPException(400, f"unknown order: {order}")
         async with self._levels_lock:
             index = self._indexes.get(column)
+            found = None
             if index is None:
-                index = await self._build_index(column)
+                found = await self._build_index(column, query, order)
+                index = {"index": found["index"], "n_levels": found["n_levels"]}
                 self._indexes[column] = index
             if index["index"] is None:
-                return {
-                    "levels": None,
-                    "truncated": False,
-                    "n_levels": index["n_levels"],
-                }
-            end = await self._broker.run(
-                LevelSearchTask(index["index"], query, order), "levels"
-            )
-            ensure_done(end)
-            found = end.take()
+                return {"levels": None, "truncated": False, "n_levels": index["n_levels"]}
+            if found is None:
+                end = await self._broker.run(
+                    LevelSearchTask(index["index"], query, order), "levels"
+                )
+                ensure_done(end)
+                found = end.take()
         return {k: found[k] for k in ("levels", "truncated", "n_levels")}
 
-    async def _build_index(self, column: str) -> dict:
-        """Convert a column if needed and write the index of its levels, in the levels pool.
+    async def _build_index(self, column: str, query: str, order: str) -> dict:
+        """Convert a column if needed, write the index of its levels and search it, in the levels pool.
 
         The index is named by a hash of the column's parts, which tell its
         type, an added column's kind and the input's paths besides its name.
+        The same task answers the first search: a second task would wait
+        for the worker it starts (docs/spec.md, "フィルタの要約をまとめて求める").
+
+        Returns
+        -------
+        dict
+            ``index`` (None for a column with too many levels) and
+            ``n_levels``; with an index, also the search's ``levels`` and
+            ``truncated``.
         """
         await self.convert([column], "levels")
         parts = self.parts(column)
         name = hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:32]
         path = self._index_dir / f"{name}.parquet"
         await asyncio.to_thread(self._index_dir.mkdir, parents=True, exist_ok=True)
-        end = await self._broker.run(LevelIndexTask(parts, column, str(path)), "levels")
+        end = await self._broker.run(LevelIndexTask(parts, column, str(path), query, order), "levels")
         if end.type != "done":
             # A killed task may leave its file half written.
             path.with_name(path.name + ".partial").unlink(missing_ok=True)
         ensure_done(end)
-        found = end.take()
-        return {"index": found["index"], "n_levels": found["n_levels"]}
+        return end.take()
 
 
 def _write_json(path: Path, value: object) -> None:

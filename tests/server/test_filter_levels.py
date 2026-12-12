@@ -11,8 +11,10 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
+from ddviz.compute import levelindex
+from ddviz.compute.tasks.levels import run_level_index
 from ddviz.server.broker import TaskBroker, TaskEnd
-from ddviz.shared.tasks import LevelIndexTask, Task
+from ddviz.shared.tasks import LevelIndexTask, LevelSearchTask, Task
 
 
 @pytest.fixture
@@ -94,7 +96,55 @@ def test_a_second_search_reads_the_index_only(
     _levels(client, column="id", q="ID1", order="count")
     _levels(client, column="id", order="count")
     kinds = [t.KIND for t in tasks if t.KIND != "convert"]
-    assert kinds == ["level_index", "level_search", "level_search", "level_search"]
+    assert kinds == ["level_index", "level_search", "level_search"]
+
+
+def test_the_first_search_is_answered_by_the_index_task(
+    client: TestClient, tasks: list[Task]
+) -> None:
+    """The first search of a column sends only the index task, which answers it as a search of that index does; the next sends only a search."""
+    # The summary pool converts the column, so the levels pool converts nothing.
+    assert client.get("/api/summary", params={"column": "id"}).status_code == 200
+    first = _levels(client, column="id", q="ID1", order="count")
+    assert [type(t) for t in tasks] == [LevelIndexTask]
+    tasks.clear()
+    second = _levels(client, column="id", q="abc")
+    assert [type(t) for t in tasks] == [LevelSearchTask]
+    assert _levels(client, column="id", q="ID1", order="count") == first
+    assert second == {"levels": [["ABC", 1], ["abc", 1], ["ABC-123", 1]], "truncated": False, "n_levels": 153}
+
+
+def test_a_column_of_too_many_levels_is_answered_by_the_index_task(
+    client: TestClient,
+    tasks: list[Task],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A column with too many levels to search sends only the index task, then none: ``levels`` is None.
+
+    The index task runs in this process, where 10 levels are too many.
+    """
+    monkeypatch.setattr(levelindex, "MAX_SEARCH_LEVELS", 10)
+    run = TaskBroker.run
+
+    async def here(self: TaskBroker, task: Task, pool: str = "plot") -> TaskEnd:
+        if not isinstance(task, LevelIndexTask):
+            return await run(self, task, pool)
+        tasks.append(task)
+        out = tmp_path / "here"
+        out.mkdir()
+        run_level_index(task.parts, task.column, task.index, task.query, task.order, out, lambda message: None)
+        return TaskEnd(0, out, {"type": "done"})
+
+    monkeypatch.setattr(TaskBroker, "run", here)
+    assert client.get("/api/summary", params={"column": "id"}).status_code == 200
+    found = _levels(client, column="id", q="ID1")
+    assert [type(t) for t in tasks] == [LevelIndexTask]
+    assert found["levels"] is None
+    assert found["truncated"] is False
+    assert found["n_levels"] > 10
+    assert _levels(client, column="id", q="ID2") == found
+    assert [type(t) for t in tasks] == [LevelIndexTask]
 
 
 def test_a_failed_index_is_written_again(
@@ -118,7 +168,7 @@ def test_a_failed_index_is_written_again(
     assert not Path(failed[0].index + ".partial").exists()
     assert _levels(client, column="id")["n_levels"] == 153
     kinds = [t.KIND for t in tasks if t.KIND != "convert"]
-    assert kinds == ["level_index", "level_search"]
+    assert kinds == ["level_index"]
 
 
 def test_the_added_columns_of_several_files_are_searched(

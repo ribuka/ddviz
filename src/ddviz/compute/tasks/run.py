@@ -65,7 +65,7 @@ def _columns() -> dict[type, Runner]:
     return {
         SchemaTask: lambda t, out, emit: run_schema(t.paths, out, emit),
         NonnullTask: lambda t, out, emit: run_nonnull(t.paths, t.names, t.generated, out, emit),
-        SummaryTask: lambda t, out, emit: run_summary(t.parts, t.column, out, emit),
+        SummaryTask: lambda t, out, emit: run_summary(t.parts, t.columns, out, emit),
     }
 
 
@@ -81,7 +81,7 @@ def _levels() -> dict[type, Runner]:
     from ddviz.compute.tasks.levels import run_level_index, run_level_search
 
     return {
-        LevelIndexTask: lambda t, out, emit: run_level_index(t.parts, t.column, t.index, out, emit),
+        LevelIndexTask: lambda t, out, emit: run_level_index(t.parts, t.column, t.index, t.query, t.order, out, emit),
         LevelSearchTask: lambda t, out, emit: run_level_search(t.index, t.query, t.order, out, emit),
     }
 

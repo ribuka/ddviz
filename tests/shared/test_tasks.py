@@ -134,8 +134,8 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
             TableCopy("cache/tablecopy", SourceFiles(["a.parquet"], [3], "schema.parquet", {"y": "Int64"}, {})),
         ),
         TableCopyTask(TableCopy("cache/tablecopy", SourceFiles(["a.parquet"], [3], "schema.parquet", {"y": "Int64"}, {}))),
-        SummaryTask(["a/x.parquet", "b/x.parquet"], "x"),
-        LevelIndexTask(["a/g.parquet", "b/g.parquet"], "g", "level-index/1.parquet"),
+        SummaryTask([["a/x.parquet", "b/x.parquet"], ["a/y.parquet", "b/y.parquet"]], ["x", "y"]),
+        LevelIndexTask(["a/g.parquet", "b/g.parquet"], "g", "level-index/1.parquet", "id 7", "count"),
         LevelSearchTask("level-index/1.parquet", "id 7", "count"),
         PlotDataTask(
             "csv",

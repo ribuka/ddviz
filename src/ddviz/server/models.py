@@ -290,6 +290,14 @@ class FlagDeleteRequest(BaseModel):
     name: str
 
 
+class SummariesRequest(BaseModel):
+    """Body of ``POST /api/summaries``: the columns whose summaries the filter pane asks for at once (`ddviz.server.source.Source.summaries`, Issue #661)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    columns: list[str]
+
+
 class FilterCheckRequest(BaseModel):
     """Body of ``POST /api/filters/check``: the expression of a filter of the rows (`ddviz.server.source.Source.check_filter`, Issue #633)."""
 

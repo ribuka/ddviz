@@ -11,12 +11,16 @@ EXPR = '(pl.col("n") > 2)\n    | (pl.col("g") == "a")'
 OTHER = 'pl.col("n") < 9'
 
 SETUP = """async () => {
-  window.fetch = async (url) => {
-    const column = new URL(url, location.href).searchParams.get("column");
+  window.fetch = async (url, init) => {
     const summaries = {
       n: { numeric: true, min: 0, max: 10, nulls: 0, integer: true, temporal: null },
       g: { numeric: false, levels: [["a", 5], ["b", 3]], n_levels: 2, nulls: 0 },
     };
+    if (url === "/api/summaries") {
+      const { columns } = JSON.parse(init.body);
+      return new Response(JSON.stringify({ summaries: Object.fromEntries(columns.map((c) => [c, summaries[c]])), errors: {} }));
+    }
+    const column = new URL(url, location.href).searchParams.get("column");
     return new Response(JSON.stringify(summaries[column]));
   };
   document.body.innerHTML = `

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 
 from ddviz.server.columns import search_columns
 from ddviz.server.flags import SelectionFlag
-from ddviz.server.models import FilterCheckRequest
+from ddviz.server.models import FilterCheckRequest, SummariesRequest
 from ddviz.server.source import Source
 
 
@@ -99,7 +99,19 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
     @router.get("/api/summary")
     async def summary(column: str) -> dict:
         """Return what the filter pane shows of a column (`ddviz.compute.summary`), over every row."""
-        return await source.summary(column)
+        return _one(await source.summaries([column]), column)
+
+    @router.post("/api/summaries")
+    async def summaries(request: SummariesRequest) -> dict:
+        """Return the summaries of columns at once, for the cards of drawing settings (`ddviz.server.source.Source.summaries`).
+
+        ``"summaries"`` holds each column's summary, as `/api/summary`
+        gives it; ``"errors"`` holds ``{"status", "detail"}`` of each other
+        column, as `/api/summary` would fail. An empty list is 400.
+        """
+        if not request.columns:
+            raise HTTPException(400, "no columns")
+        return await source.summaries(request.columns)
 
     @router.get("/api/filter-levels")
     async def filter_levels(column: str, q: str = "", order: str = "name") -> dict:
@@ -116,3 +128,11 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
         return await source.check_filter(request.expr)
 
     return router
+
+
+def _one(found: dict, column: str) -> dict:
+    """Return a column's summary of an answer of `Source.summaries`, or raise its error."""
+    error = found["errors"].get(column)
+    if error is not None:
+        raise HTTPException(error["status"], error["detail"])
+    return found["summaries"][column]
