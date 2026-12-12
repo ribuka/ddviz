@@ -86,15 +86,15 @@ def test_a_filter_without_rows_leaves_an_axis_without_levels(tmp_path: Path) -> 
 
 def test_the_axis_limit_is_of_the_rows_of_the_filter(tmp_path: Path) -> None:
     """``max_axis_levels`` 4 refuses the 6 levels of every row, and draws the 2 of the filter; 3 refuses the 4 of cy among them."""
-    with pytest.raises(ValueError, match="cx は 6 個"):
+    with pytest.raises(ValueError, match="cx has 6 levels"):
         aggregate(_axes(tmp_path, max_axis_levels=4))
     agg = aggregate(_axes(tmp_path, filters=CAT_A, max_axis_levels=4))
     assert agg.axis_levels["cx"] == ["x0", "x3"]
     with pytest.raises(FilteredLevelsError) as refused:
         aggregate(_axes(tmp_path, filters=CAT_A, max_axis_levels=3))
     assert str(refused.value) == (
-        "水準がフィルタの後も上限を超えるため描けない（X・Y のカテゴリの軸の cy は"
-        "上限 3 個）。フィルタで水準を絞るか、別の列を使う"
+        "Too many levels to draw, even after the filter (cy on a categorical axis"
+        " (limit 3)). Narrow the levels with a filter, or use another column"
     )
 
 
@@ -112,7 +112,7 @@ def test_a_symbol_has_the_levels_of_the_filter(tmp_path: Path) -> None:
 
 def test_the_symbol_limit_is_of_the_rows_of_the_filter(tmp_path: Path) -> None:
     """``max_levels`` 3 refuses the 6 levels of f over every row, and draws the 2 of the filter."""
-    with pytest.raises(ValueError, match="f は 6 個"):
+    with pytest.raises(ValueError, match="f has 6 levels"):
         aggregate(_spec(tmp_path, symbol="f", max_levels=3))
     agg = aggregate(_spec(tmp_path, symbol="f", max_levels=3, filters=CAT_A))
     assert agg.levels["symbol"] == ["f0", "f3"]
@@ -132,7 +132,7 @@ def test_a_facet_left_with_missing_rows_alone_has_the_missing_level(
     """Filtered to row 0, whose s is null, a facet drawing its missing rows has the missing panel alone, within ``max_levels`` 2 that the 3 levels of every row pass."""
     only_null = [Filter("v", range=[0.0, 0.0])]
     spec = _spec(tmp_path, null_roles=[role], max_levels=2, **{role: "s"})
-    with pytest.raises(ValueError, match="s は 4 個"):
+    with pytest.raises(ValueError, match="s has 4 levels"):
         aggregate(spec)
     agg = aggregate(replace(spec, filters=only_null))
     assert agg.all_levels[role] == agg.levels[role] == [MISSING]

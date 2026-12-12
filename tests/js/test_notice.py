@@ -83,8 +83,8 @@ def test_a_save_tells_its_name_or_its_error(js_page: Page) -> None:
     """A save shows its name as a plain status; a failed one shows why as an error alert."""
     js_page.evaluate(SAVED, [{"saved": "a (1).csv"}, {"error": "ディスクの空きが足りません。"}])
     assert js_page.evaluate(LOOKS) == [
-        ["ダウンロードに保存しました（a (1).csv）", "status", "toast toast-success"],
-        ["保存できませんでした：ディスクの空きが足りません。", "alert", "toast notice-error"],
+        ["Saved to Downloads (a (1).csv)", "status", "toast toast-success"],
+        ["Could not save: ディスクの空きが足りません。", "alert", "toast notice-error"],
     ]
 
 

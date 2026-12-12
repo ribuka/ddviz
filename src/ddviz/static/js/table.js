@@ -34,6 +34,7 @@
 // the table scrolls it right of the row numbers and lights its header.
 import { mountLargeTable } from "../large/large_table.js";
 import { attachDrag } from "./dragresize.js";
+import { counted } from "./plural.js";
 
 const MIN_HEIGHT = 80;
 // Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
@@ -41,8 +42,8 @@ const MIN_HEIGHT = 80;
 // ▼ step through them.
 const STATES = ["collapsed", "open", "maximized"];
 const TITLES = {
-  up: { open: "描画領域いっぱいに広げる" },
-  down: { open: "表を畳む", maximized: "元の高さに戻す" },
+  up: { open: "Fill the plot area" },
+  down: { open: "Fold the table", maximized: "Back to the previous height" },
 };
 // Where a large table reads (`ddviz.server.api_table`). Each table numbers
 // its requests from 1, so its reads, summaries and cancels name the table
@@ -79,7 +80,7 @@ const PAGE = Math.random().toString(36).slice(2);
 
 // Why the items of the ⋮ menu are off in the table of every row
 // (`selectionFlagBlocked`'s words without a selection).
-export const NO_SELECTION = "範囲選択がありません";
+export const NO_SELECTION = "No selection";
 
 // Returns the bar's title of a table: `kind` "selection" or "all", `rows`
 // its rows. The selected rows' count, `n rows selected`; none for every row
@@ -87,15 +88,15 @@ export const NO_SELECTION = "範囲選択がありません";
 // table).
 export function tableTitle(kind, rows) {
   if (kind !== "selection") return "";
-  return `${rows.toLocaleString()} ${rows === 1 ? "row" : "rows"} selected`;
+  return `${counted(rows, "row")} selected`;
 }
 
 // Returns the label of the opener of a folded table (`tableTitle`'s
 // arguments).
 export function openerLabel(kind, rows, filtered) {
-  const count = rows === null ? "" : ` ${rows.toLocaleString()}`;
-  if (kind === "selection") return `選んだ${count} 行の表を開く`;
-  return filtered ? `フィルタ後の${count} 行の表を開く` : "全行の表を開く";
+  const count = rows === null ? "rows" : counted(rows, "row");
+  if (kind === "selection") return `Open the table of the selected ${count}`;
+  return filtered ? `Open the table of the filtered ${count}` : "Open the table of all rows";
 }
 
 export class SelectionTable {

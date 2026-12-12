@@ -353,16 +353,16 @@ def test_wrong_fields_of_a_temporal_axis_tell_why(page: Page) -> None:
     """Dates that do not exist, wrong times, empty ends, a minimum not below the maximum, wrong intervals and splits are each refused beside their field."""
     cases = [
         (("2026-02-30", "2026-10-31 24:00", "0", "5"),
-         {"min": "存在しない日付です", "max": "時刻が正しくありません", "dtick": "0 より大きくしてください"}),
+         {"min": "The date does not exist", "max": "The time is not valid", "dtick": "0 より大きくしてください"}),
         (("", "2026-10-31 12:00Z", "abc", "11"),
-         {"min": "値を入れてください", "max": "タイムゾーンは付けられません",
+         {"min": "Enter a value", "max": "A time zone is not allowed",
           "dtick": "数値を入れてください", "minor": "2〜10 の整数にしてください"}),
         (("2026-10-31 12:00", "2026-10-31 12:00:00.0", "", "2"),
          {"max": "最小値より大きくしてください", "minor": "間隔を入れたときだけ使えます"}),
         (("2026-10-31 12:61", "2026-10-31", "1", "1"),
-         {"min": "時刻が正しくありません", "minor": "2〜10 の整数にしてください"}),
+         {"min": "The time is not valid", "minor": "2〜10 の整数にしてください"}),
         (("2026-10-31 12:61", "2026-10-31", "1", "1.5"),
-         {"min": "時刻が正しくありません", "minor": "2〜10 の整数にしてください"}),
+         {"min": "The time is not valid", "minor": "2〜10 の整数にしてください"}),
     ]
     fields = [
         {"kind": "datetime", "min": a, "max": b, "dtick": c, "minor": d, "unit": "minute"}
@@ -377,11 +377,11 @@ def test_wrong_fields_of_a_temporal_axis_tell_why(page: Page) -> None:
     for text in ["9" * 309 + ":00", "100000000000000:00", "-100000000000000:00"]:
         dialog.locator("input[name=max]").fill(text)
         dialog.get_by_role("button", name="OK").click()
-        expect(errors.nth(1)).to_have_text("時間が大きすぎます")
+        expect(errors.nth(1)).to_have_text("The duration is too large")
         dialog.locator("input[name=line]").fill(text)
         dialog.get_by_role("button", name="追加").click()
         expect(dialog.locator("input[name=line] ~ .axis-dialog-error")).to_have_text(
-            "時間が大きすぎます"
+            "The duration is too large"
         )
     expect(dialog.locator(".axis-dialog-line")).to_have_count(0)
     assert applied(page) == []

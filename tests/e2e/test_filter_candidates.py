@@ -68,10 +68,10 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
     drop_on_filters(page, columns.filter(has=page.get_by_text("label", exact=True)), 1)
     label = card(page, "label")
     expect(label.locator(".filter-truncated")).to_have_text(
-        "先頭100件を表示しています。検索語を絞ってください"
+        "Showing the first 100. Narrow the search"
     )
     expect(label.locator(".filter-card-body > .filter-levels .filter-level")).to_have_count(100)
-    expect(label.locator(".filter-mode [aria-pressed=true]")).to_have_text("水準を選択")
+    expect(label.locator(".filter-mode [aria-pressed=true]")).to_have_text("Select levels")
     aggregating = api_requests(page)
     status = page.locator("#status")
 
@@ -88,8 +88,8 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
         _box(page, "ABC").check()
     assert drawn.value.ok
     page.wait_for_function(SETTLED)
-    expect(status).to_have_text(f"{ABC_ROWS['ABC']} 行（フィルタ後）")
-    expect(page.locator(".filter-summary")).to_have_text(f"（1）label: 1/{LEVELS}")
+    expect(status).to_have_text(f"{ABC_ROWS['ABC']} rows (filtered)")
+    expect(page.locator(".filter-summary")).to_have_text(f"(1) label: 1/{LEVELS}")
     assert aggregating == ["overview"]
 
     # Count orders the candidates of the same search again.
@@ -121,5 +121,5 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
     # ABC, ticked, is shown apart.
     expect(_box(page, "ABC", ".filter-picked")).to_be_checked()
     page.evaluate("() => new Promise((r) => setTimeout(r, 600))")
-    expect(status).to_have_text(f"{ABC_ROWS['ABC']} 行（フィルタ後）")
+    expect(status).to_have_text(f"{ABC_ROWS['ABC']} rows (filtered)")
     assert aggregating == ["overview"]

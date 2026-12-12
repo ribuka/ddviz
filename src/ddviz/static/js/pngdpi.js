@@ -31,22 +31,22 @@ export function pixelsPerMetre(dpi) {
 // it had. Throws on bytes that are not a PNG.
 export function withDpi(bytes, dpi) {
   if (bytes.length < SIGNATURE.length + FRAME || SIGNATURE.some((b, i) => bytes[i] !== b)) {
-    throw new Error("PNG の形式ではありません");
+    throw new Error("Not a PNG");
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const type = (at) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
   const parts = [bytes.subarray(0, SIGNATURE.length)];
   let at = SIGNATURE.length;
   while (at < bytes.length) {
-    if (at + FRAME > bytes.length) throw new Error("PNG のチャンクが途中で切れています");
+    if (at + FRAME > bytes.length) throw new Error("A PNG chunk is cut short");
     const end = at + FRAME + view.getUint32(at);
-    if (end > bytes.length) throw new Error("PNG のチャンクが途中で切れています");
+    if (end > bytes.length) throw new Error("A PNG chunk is cut short");
     const name = type(at);
     if (name !== "pHYs") parts.push(bytes.subarray(at, end));
     if (name === "IHDR") parts.push(physChunk(dpi));
     at = end;
   }
-  if (type(SIGNATURE.length) !== "IHDR") throw new Error("PNG の IHDR がありません");
+  if (type(SIGNATURE.length) !== "IHDR") throw new Error("The PNG has no IHDR");
   const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
   let offset = 0;
   for (const part of parts) {

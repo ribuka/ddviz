@@ -25,41 +25,41 @@ import { histogramText } from "./histmenu.js";
 
 // What the points' icon tells in a figure of X alone, where it cannot be
 // pressed.
-const POINTS_NEEDS = "Y に列を置くと描ける";
+const POINTS_NEEDS = "Place a column on Y to draw";
 
 export const ELEMENTS = [
   {
     name: "points",
-    label: "点",
+    label: "Points",
     drawn: true,
     svg: '<circle cx="5" cy="12" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="14" cy="13" r="2"/><circle cx="18" cy="5" r="2"/>',
   },
   {
     name: "line",
-    label: "線",
+    label: "Line",
     drawn: true,
-    needs: "X に数値・日付・日時の列、Y に数値の列を置くと描ける",
+    needs: "Place a numeric, date, or datetime column on X and a numeric column on Y to draw",
     svg: '<path d="M2 17L7 9l5 6 4-10 4 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
   },
   {
     name: "box",
-    label: "箱ひげ図",
+    label: "Box plot",
     drawn: true,
-    needs: "X にカテゴリの列か何も置かず、Y に数値の列を置くと描ける",
+    needs: "Place a categorical column or nothing on X and a numeric column on Y to draw",
     svg: '<path d="M11 2v4M11 15v5M8 2h6M8 20h6" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="6" y="6" width="10" height="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 10h10" stroke="currentColor" stroke-width="1.5"/>',
   },
   {
     name: "smooth",
-    label: "平滑線",
+    label: "Smoothing line",
     drawn: true,
-    needs: "X と Y に数値の列を置くと描ける",
+    needs: "Place numeric columns on X and Y to draw",
     svg: '<path d="M2 17C6 17 7 6 11 6s5 9 9 7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
   },
   {
     name: "hist",
-    label: "ヒストグラム",
+    label: "Histogram",
     drawn: true,
-    needs: "X に列を置くと描ける",
+    needs: "Place a column on X to draw",
     svg: '<rect x="2" y="12" width="4" height="8"/><rect x="7" y="5" width="4" height="15"/><rect x="12" y="9" width="4" height="11"/><rect x="17" y="15" width="4" height="5"/>',
   },
 ];
@@ -253,15 +253,15 @@ export class ElementBar {
   // settings drawn (`text`, or "" for none) and how to open the menu
   // (`menu`, or "" while it has none).
   menuTitle(element) {
-    if (element.name === "smooth") return { text: this.smoothText, menu: "。右クリックで方式を選ぶ" };
+    if (element.name === "smooth") return { text: this.smoothText, menu: ". Right-click to choose the method" };
     if (element.name === "hist") {
       const text = this.histogram ? histogramText(this.histogram, this.histOnly) : "";
-      return { text, menu: this.histOnly ? "。右クリックで種類・重ね方・高さを選ぶ" : "。右クリックで軸とビンを選ぶ" };
+      return { text, menu: this.histOnly ? ". Right-click to choose the type, stacking, and height" : ". Right-click to choose the axis and bins" };
     }
     if (element.name === "points" && this.pointsMenu()) {
-      return { text: this.pointsText, menu: "。右クリックで大きさを変える" };
+      return { text: this.pointsText, menu: ". Right-click to change the size" };
     }
-    if (element.name === "line" && this.lineMenu()) return { text: this.lineText, menu: "。右クリックで太さを変える" };
+    if (element.name === "line" && this.lineMenu()) return { text: this.lineText, menu: ". Right-click to change the width" };
     return { text: "", menu: "" };
   }
 
@@ -279,14 +279,14 @@ export class ElementBar {
   // Returns the title of `element`'s icon, shown pressed or not (`on`).
   title(element, on) {
     const { text, menu } = this.menuTitle(element);
-    const label = text ? `${element.label}（${text}）` : element.label;
-    if (!element.drawn) return `${label}（まだ描けない）`;
+    const label = text ? `${element.label} (${text})` : element.label;
+    if (!element.drawn) return `${label} (cannot draw yet)`;
     if (this.histOnly) {
-      if (element.name === "hist") return `${label}（ほかに描く要素がないので外せない）${menu}`;
-      return `${label}（${element.needs ?? POINTS_NEEDS}）`;
+      if (element.name === "hist") return `${label} (cannot remove: nothing else to draw)${menu}`;
+      return `${label} (${element.needs ?? POINTS_NEEDS})`;
     }
-    if (this.blocked.has(element.name)) return `${label}（${element.needs}）`;
-    if (on && !this.othersDrawn(element)) return `${label}（ほかに描く要素がないので外せない）${menu}`;
-    return `${label}：押して${on ? "外す" : "重ねる"}${menu}`;
+    if (this.blocked.has(element.name)) return `${label} (${element.needs})`;
+    if (on && !this.othersDrawn(element)) return `${label} (cannot remove: nothing else to draw)${menu}`;
+    return `${label}: click to ${on ? "remove" : "add"}${menu}`;
   }
 }

@@ -75,7 +75,7 @@ def make_from_menu(page: Page) -> int:
     root = page.locator("#selection-flag")
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="選んだ行").press("Enter")
-    dialog_done(page, "フラグ列を作りました：selection")
+    dialog_done(page, "Created flag column: selection")
     row = page.locator("#columns .column").last
     expect(row).to_have_attribute("data-name", "selection")
     expect(row.locator(".flag")).to_have_attribute("title", "範囲選択（1 回）")
@@ -114,7 +114,7 @@ def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) ->
     sent = plots(page)
     with page.expect_response("**/api/plot"):
         root.get_by_role("button", name="Merge").click()
-    dialog_done(page, "フラグ列に塗り重ねました：selection")
+    dialog_done(page, "Painted over flag column: selection")
     wait_idle(page)
     expect(page.locator(LEGEND_NAMES)).to_have_text(["B", "selected", "unselected"])
     assert len(sent) == 1

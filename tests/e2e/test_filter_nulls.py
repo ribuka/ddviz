@@ -47,7 +47,7 @@ def _rows_after(page: Page, task: str, rows: int) -> None:
     """Wait for a result after `task` and check it draws `rows` rows of the filter."""
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(page.locator("#status")).to_have_text(f"{rows:,} 行（フィルタ後）")
+    expect(page.locator("#status")).to_have_text(f"{rows:,} rows (filtered)")
 
 
 def test_the_null_rows_of_a_categorical_and_a_numeric_card(
@@ -68,13 +68,13 @@ def test_the_null_rows_of_a_categorical_and_a_numeric_card(
     task = drawn_task(page)
     null_g.locator("input").check()
     _rows_after(page, task, missing_g)
-    expect(page.locator(".filter-summary")).to_have_text("（1）g: null")
+    expect(page.locator(".filter-summary")).to_have_text("(1) g: null")
 
     task = drawn_task(page)
     g.locator(".filter-note .filter-reset").click()
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(page.locator("#status")).to_have_text(f"{ROWS:,} 行")
+    expect(page.locator("#status")).to_have_text(f"{ROWS:,} rows")
 
     value = scatter_frame["v"]
     missing = value.is_null() | value.is_nan()
@@ -89,9 +89,9 @@ def test_the_null_rows_of_a_categorical_and_a_numeric_card(
     high.press("Enter")
     within = value.is_between(2, 6).fill_null(False)
     _rows_after(page, task, int((within | missing).sum()))
-    expect(page.locator(".filter-summary")).to_have_text("（1）v: 2〜6+null")
+    expect(page.locator(".filter-summary")).to_have_text("(1) v: 2 – 6+null")
 
     task = drawn_task(page)
     null_v.locator("input").uncheck()
     _rows_after(page, task, int((within & ~missing).sum()))
-    expect(page.locator(".filter-summary")).to_have_text("（1）v: 2〜6")
+    expect(page.locator(".filter-summary")).to_have_text("(1) v: 2 – 6")

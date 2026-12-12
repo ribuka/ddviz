@@ -69,7 +69,7 @@ def test_facet_column_follows_the_filter_unless_locked(app_page: Page) -> None:
     lock(page)
     expect(page.locator(LOCK)).to_have_attribute("aria-pressed", "true")
     set_range(page, "g", "0", "3")
-    expect(page.locator("#status")).to_contain_text("4 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("4 rows (filtered)")
     kept = strips(page)
     assert 0 < len(kept) < len(narrow)
     assert kept == narrow[: len(kept)]

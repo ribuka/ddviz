@@ -136,7 +136,7 @@ def test_the_tick_menu_toggles_a_log_axis(app_page: Page) -> None:
     warning = page.locator("#log-warning")
     expect(warning).to_be_visible()
     expect(warning).to_have_text(
-        "対数表示のため、X の x の0以下の値を持つ行を描画対象から除外しています"
+        "Log scale: rows with values of 0 or less in X x are not drawn"
     )
     # The x axis spans the exponents of the positive values (about 1e-4 to 4).
     lo, hi = page.evaluate(f"{FULL}.xaxis.range")

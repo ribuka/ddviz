@@ -15,7 +15,7 @@ const MODES = [
 ];
 export const DRAG_MODES = MODES.map(([mode, name]) => [mode, name]);
 // The save button's title, without and with a selection.
-const SAVE_TITLES = { plot: "データを保存（CSV / Parquet）", selection: "選んだ行を保存（CSV / Parquet）" };
+const SAVE_TITLES = { plot: "Save data (CSV / Parquet)", selection: "Save selected rows (CSV / Parquet)" };
 const SVG = "http://www.w3.org/2000/svg";
 
 // Returns the SVG of a plotly icon (`{width, height | ascent, descent, path,

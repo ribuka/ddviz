@@ -6,7 +6,7 @@
 // area grows by what the column gave, which app.js aggregates again once the
 // size settles. The state lives in the page alone.
 
-const TITLES = { open: "右の欄を畳む", collapsed: "右の欄を開く" };
+const TITLES = { open: "Fold the right pane", collapsed: "Open the right pane" };
 const ICON =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10 3v10h4V3z" fill="currentColor"/></svg>';
 

@@ -209,9 +209,9 @@ function clockMs(text, maxHours) {
 
 // The reason a text is no value of a date kind.
 const SHAPES = {
-  datetime: "2026-10-31 12:34:56 の形で入れてください",
-  date: "2026-10-31 か 2026-10-31 12:30 の形で入れてください",
-  time: "12:34:56 や -00:01:00 の形で入れてください",
+  datetime: "Enter it as 2026-10-31 12:34:56",
+  date: "Enter it as 2026-10-31 or 2026-10-31 12:30",
+  time: "Enter it as 12:34:56 or -00:01:00",
 };
 
 // Reads a value of an axis of `kind` typed in the dialog (`axisText`):
@@ -224,21 +224,21 @@ export function readAxisValue(kind, text) { // noqa: C901
   const value = text.trim();
   if (!isDateKind(kind)) {
     const seconds = value === "" ? NaN : Number(value);
-    return Number.isFinite(seconds) ? { value: seconds } : { error: "秒数を入れてください" };
+    return Number.isFinite(seconds) ? { value: seconds } : { error: "Enter a number of seconds" };
   }
-  if (value === "") return { error: "値を入れてください" };
+  if (value === "") return { error: "Enter a value" };
   if (kind === "time") {
     const m = /^([+-]?)(.*)$/.exec(value);
     const ms = clockMs(m[2], Infinity);
     if (ms !== null) {
       const signed = m[1] === "-" ? -ms : ms;
       // Past the years plotly's date axis writes, a time cannot be drawn.
-      return signed >= AXIS_FIRST_MS && signed < AXIS_END_MS ? { value: signed } : { error: "時間が大きすぎます" };
+      return signed >= AXIS_FIRST_MS && signed < AXIS_END_MS ? { value: signed } : { error: "The duration is too large" };
     }
     if (AXIS_ZONE.test(value) && clockMs(value.replace(AXIS_ZONE, ""), Infinity) !== null) {
-      return { error: "タイムゾーンは付けられません" };
+      return { error: "A time zone is not allowed" };
     }
-    return { error: /^[+-]?\d+:\d{2}/.test(value) ? "時刻が正しくありません" : SHAPES.time };
+    return { error: /^[+-]?\d+:\d{2}/.test(value) ? "The time is not valid" : SHAPES.time };
   }
   const m = /^(\d{4}-\d{2}-\d{2})(?:(?:\s+|T)(.*))?$/.exec(value);
   const d = m && AXIS_DAY.exec(m[1]);
@@ -247,14 +247,14 @@ export function readAxisValue(kind, text) { // noqa: C901
   const date = new Date(0);
   date.setUTCFullYear(y, mo - 1, dd);
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== dd) {
-    return { error: "存在しない日付です" };
+    return { error: "The date does not exist" };
   }
   if (m[2] === undefined) return { value: date.getTime() };
   const time = m[2].trim();
   const ms = clockMs(time, 23);
   if (ms !== null) return { value: date.getTime() + ms };
   if (AXIS_ZONE.test(time) && clockMs(time.replace(AXIS_ZONE, ""), 23) !== null) {
-    return { error: "タイムゾーンは付けられません" };
+    return { error: "A time zone is not allowed" };
   }
-  return { error: /^\d+:\d{2}/.test(time) ? "時刻が正しくありません" : SHAPES[kind] };
+  return { error: /^\d+:\d{2}/.test(time) ? "The time is not valid" : SHAPES[kind] };
 }

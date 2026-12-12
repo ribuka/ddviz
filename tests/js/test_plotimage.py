@@ -161,7 +161,7 @@ def test_the_copy_is_a_png_of_the_dpi_on_white(page: Page, dpi: int) -> None:
     assert red == [255, 0, 0, 255]
     assert blue == [0, 0, 255, 255]
     assert inside == [255, 255, 255, 255]
-    assert result["toasts"] == [["success", "グラフ画像をクリップボードにコピーしました"]]
+    assert result["toasts"] == [["success", "Copied the graph image to the clipboard"]]
     assert result["running"] is False
 
 
@@ -232,11 +232,11 @@ def test_the_limits_advise_by_the_dpi(js_page: Page) -> None:
           return [m.sizeError({ width: 40000, height: 10 }, 300), m.sizeError({ width: 40000, height: 10 }, 96)];
         }"""
     )
-    assert "40000 × 10 px、300 DPI" in advice[0]
-    assert "Preferences… でグラフ画像のコピーの解像度を 96 DPI にするか、パネル数を減らしてください" in advice[0]
+    assert "40000 × 10 px, 300 DPI" in advice[0]
+    assert "Set the resolution of Copy graph image to 96 DPI in … → Edit → Preferences…, or use fewer panels" in advice[0]
     assert "96 DPI" in advice[1]
     assert "plot.image_copy.dpi" not in advice[1]
-    assert advice[1].endswith("パネル数を減らしてください")
+    assert advice[1].endswith(". Use fewer panels")
 
 
 def test_too_large_an_image_fails_before_any_canvas(page: Page) -> None:
@@ -258,16 +258,16 @@ def test_too_large_an_image_fails_before_any_canvas(page: Page) -> None:
     assert result["running"] is False
     [(kind, text)] = result["toasts"]
     assert kind == "error"
-    assert text.startswith("グラフ画像をコピーできませんでした：画像が大きすぎます（34544 × 482 px")
+    assert text.startswith("Could not copy the graph image: The image is too large (34544 × 482 px")
     assert "300 DPI" in text
 
 
 @pytest.mark.parametrize(
     ("options", "reason"),
     [
-        ({"clipboard": "none"}, "対応していません"),
-        ({"item": False}, "対応していません"),
-        ({"clipboard": "denied"}, "許可されませんでした"),
+        ({"clipboard": "none"}, "cannot write images"),
+        ({"item": False}, "cannot write images"),
+        ({"clipboard": "denied"}, "was not allowed"),
         ({"clipboard": "fail"}, "書き込みの失敗"),
         ({"toImage": "fail"}, "SVG の失敗"),
     ],
@@ -296,7 +296,7 @@ def test_failures_toast_their_reason_and_clean_up(page: Page, options: dict, rea
     assert result["rejections"] == []
     [(kind, text)] = result["toasts"]
     assert kind == "error"
-    assert text.startswith("グラフ画像をコピーできませんでした：")
+    assert text.startswith("Could not copy the graph image: ")
     assert reason in text
     # The output canvas, if made, is emptied; the measuring one is 300 × 150.
     assert all(size in (0, 300 * 150) for size in result["sizes"])

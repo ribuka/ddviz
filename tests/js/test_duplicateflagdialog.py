@@ -150,7 +150,7 @@ def test_the_flag_columns_are_no_candidates(dialog: Page) -> None:
     dialog.locator(f"{D} .join-key-input").fill("d")
     expect(dialog.locator(f"{D} .join-candidate")).to_have_text(["id", "day"])
     dialog.locator(f"{D} .join-key-input").fill("dup")
-    expect(dialog.locator(f"{D} .join-candidate-none")).to_have_text("該当する列はありません")
+    expect(dialog.locator(f"{D} .join-candidate-none")).to_have_text("No matching columns")
 
 
 def test_create_is_on_once_every_row_is_picked_once_and_the_values_can_be_sent(dialog: Page) -> None:

@@ -125,7 +125,7 @@ def test_view_bins_only_the_rows_in_its_ranges(
 
 def test_a_role_with_too_many_levels_is_refused(scatter_spec: ScatterSpec) -> None:
     """A numeric column on color has a level per row and is refused before binning, with its levels over every row or of the filter."""
-    with pytest.raises(ValueError, match="水準が上限を超えるため描けない"):
+    with pytest.raises(ValueError, match="Too many levels to draw"):
         aggregate(replace(scatter_spec, color="x", keep_unfiltered_color_levels=True))
     with pytest.raises(FilteredLevelsError):
         aggregate(replace(scatter_spec, color="x"))
@@ -140,7 +140,7 @@ def test_the_level_limit_comes_from_the_spec(scatter_spec: ScatterSpec) -> None:
         ).to_dict()
     )
     with pytest.raises(
-        ValueError, match="（color は 3 個で、Color・Symbol・Group・Wrap の上限は 2 個）"
+        ValueError, match=r"\(color has 3 levels; the limit of Color, Symbol, Group, and Wrap is 2\)"
     ):
         aggregate(spec)
 
@@ -164,8 +164,8 @@ def test_the_axis_level_limit_is_its_own(
     if limit < 3:
         with pytest.raises(
             ValueError,
-            match=f"（color は 3 個で、X・Y のカテゴリの軸の上限は {limit} 個）。"
-            "フィルタで水準を絞るか、別の列を使う",
+            match=rf"\(color has 3 levels; the limit of categorical X and Y axes is {limit}\)\. "
+            "Narrow the levels with a filter, or use another column",
         ):
             aggregate(spec)
     else:
@@ -189,7 +189,7 @@ def test_the_axis_level_limit_binds_a_categorical_y(tmp_path: Path) -> None:
         categorical=["g"],
         max_axis_levels=2,
     )
-    with pytest.raises(ValueError, match="g は 3 個で、X・Y のカテゴリの軸の上限は 2 個"):
+    with pytest.raises(ValueError, match="g has 3 levels; the limit of categorical X and Y axes is 2"):
         aggregate(spec)
     assert aggregate(replace(spec, max_axis_levels=3)).axis_levels == {"g": ["a", "b", "c"]}
 
@@ -200,9 +200,9 @@ def test_a_column_on_an_axis_and_color_meets_both_limits(
     """The same column on x and color is refused by the lower limit of its roles, either one."""
     both = _axis_spec(scatter_spec, color="color", keep_unfiltered_color_levels=True)
     assert aggregate(replace(both, max_levels=3, max_axis_levels=3)).grid.n_series == 3
-    with pytest.raises(ValueError, match="Color・Symbol・Group・Wrap の上限は 2 個"):
+    with pytest.raises(ValueError, match="the limit of Color, Symbol, Group, and Wrap is 2"):
         aggregate(replace(both, max_levels=2, max_axis_levels=1_000_000))
-    with pytest.raises(ValueError, match="X・Y のカテゴリの軸の上限は 2 個"):
+    with pytest.raises(ValueError, match="the limit of categorical X and Y axes is 2"):
         aggregate(replace(both, max_levels=100, max_axis_levels=2))
 
 

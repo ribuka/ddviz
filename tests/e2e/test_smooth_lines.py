@@ -214,7 +214,7 @@ def hover_line(page: Page, line: list) -> str:
     page.mouse.move(at["x"], at["y"])
     label = page.locator("#hover-label")
     expect(label).to_be_visible()
-    expect(label).to_contain_text("傾き")
+    expect(label).to_contain_text("Slope")
     return label.inner_text()
 
 
@@ -260,9 +260,9 @@ def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
     text = hover_line(page, panel["smooths"][0])
     lines = text.split("\n")
     assert lines[1] == "直線（最小二乗）"
-    slope = float(re.fullmatch(r"傾き: (\S+)", lines[2]).group(1))
+    slope = float(re.fullmatch(r"Slope: (\S+)", lines[2]).group(1))
     assert slope == pytest.approx(2, abs=0.01)
-    assert lines[3].startswith("切片: ")
+    assert lines[3].startswith("Intercept: ")
     assert re.fullmatch(r"r: 0\.99\d+", lines[4])
     assert re.fullmatch(r"R²: 0\.99\d+", lines[5])
     assert lines[6] == "p: < 1e-16"
@@ -297,6 +297,6 @@ def test_a_straight_line_of_a_datetime_x_has_a_slope_per_day(app_page: Page) -> 
     panel = answer.value.json()["meta"]["panels"][0]
     lines = hover_line(page, panel["smooths"][0]).split("\n")
     assert lines[0] == "直線（最小二乗）"
-    slope = re.fullmatch(r"傾き: (\S+) / 日", lines[1])
+    slope = re.fullmatch(r"Slope: (\S+) / day", lines[1])
     assert float(slope.group(1)) == pytest.approx(2, abs=0.01)
-    assert not any(line.startswith("切片") for line in lines)
+    assert not any(line.startswith("Intercept") for line in lines)

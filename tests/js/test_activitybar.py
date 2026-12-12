@@ -192,7 +192,7 @@ def test_the_badge_and_the_summary_follow_the_cards_and_the_state(js_page: Page)
           look();
           bar.setFilter(0, "", 1);
           look();
-          bar.setFilter(1, "x: −2〜5", 1);
+          bar.setFilter(1, "x: −2 – 5", 1);
           look();
           bar.press("columns");
           look();
@@ -206,7 +206,7 @@ def test_the_badge_and_the_summary_follow_the_cards_and_the_state(js_page: Page)
         [None, False, None],
         ["1", False, None],
         ["1", True, None],
-        ["1", True, "フィルタ 1：x: −2〜5"],
+        ["1", True, "1 filter: x: −2 – 5"],
         ["1", False, None],
     ]
 
@@ -245,7 +245,7 @@ def test_the_table_button_calls_the_app_and_shows_the_tables_state(js_page: Page
           return {{ seen, calls, pane }};
         }}"""
     )
-    unselected, selected = "表を開く（フィルタ後の全行）", "選んだ行の表を開く"
+    unselected, selected = "Open the table (all filtered rows)", "Open the table of the selected rows"
     assert shown["seen"] == [
         ["false", unselected, unselected],
         ["true", unselected, unselected],

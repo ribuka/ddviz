@@ -62,8 +62,8 @@ def transform(page: Page, column: str, expr: str) -> None:
     expect(dialog.locator(".flag-expression-ok")).to_be_visible()
     dialog.locator(".flag-create").click()
     expect(dialog).to_be_hidden()
-    expect(page.locator("#toasts .toast").filter(has_text=f"列を置き換えました：{column}")).to_have_count(1)
-    expect(listed(page, column).locator(".transformed")).to_have_attribute("title", f"置き換え：{expr}")
+    expect(page.locator("#toasts .toast").filter(has_text=f"Transformed column: {column}")).to_have_count(1)
+    expect(listed(page, column).locator(".transformed")).to_have_attribute("title", f"Transform: {expr}")
 
 
 def restore(page: Page, column: str) -> None:
@@ -81,7 +81,7 @@ def test_the_values_transformed_draw_filter_show_and_save(app_page: Page) -> Non
     expect(listed(page, "n")).to_be_visible()
     open_menu(page, "n")
     expect(item(page, "Restore column")).to_be_disabled()
-    expect(item(page, "Restore column")).to_have_attribute("title", "置き換えた列だけ")
+    expect(item(page, "Restore column")).to_have_attribute("title", "Transformed columns only")
     page.keyboard.press("Escape")
     transform(page, "n", EXPR)
 
@@ -94,7 +94,7 @@ def test_the_values_transformed_draw_filter_show_and_save(app_page: Page) -> Non
     set_range(page, "n", "1000", "5000")
     expect(page.locator(".filter-summary")).not_to_have_text("")
 
-    button = page.locator('#plot-bar [title^="データを保存"]')
+    button = page.locator('#plot-bar [title^="Save data"]')
     button.click()
     menu = page.locator(".data-menu")
     menu.get_by_role("radio", name="All filtered rows").click()
@@ -112,7 +112,7 @@ def test_the_values_transformed_draw_filter_show_and_save(app_page: Page) -> Non
 
     restore(page, "n")
     expect(listed(page, "n").locator(".transformed")).to_have_count(0)
-    expect(page.locator("#toasts .toast").filter(has_text="列を戻しました：n")).to_have_count(1)
+    expect(page.locator("#toasts .toast").filter(has_text="Restored column: n")).to_have_count(1)
     assert page.evaluate(X_TOP) < 100
     assert errors == []
 
@@ -167,7 +167,7 @@ def test_the_file_of_the_drawing_settings_transforms_again(
         wait_idle(page)
         assert chip_names(page, "x") == ["n"]
         assert page.evaluate(X_TOP) > 15_000
-        expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"置き換え：{EXPR}")
+        expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"Transform: {EXPR}")
         # A favorite saved now keeps the transformation the file made.
         save(page)
         close_menu(page)
@@ -177,7 +177,7 @@ def test_the_file_of_the_drawing_settings_transforms_again(
         with page.expect_response("**/api/plot"):
             rows(page).first.click()
         wait_idle(page)
-        expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"置き換え：{EXPR}")
+        expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"Transform: {EXPR}")
         assert page.evaluate(X_TOP) > 15_000
 
 
@@ -203,7 +203,7 @@ def test_a_favorite_transforms_again(page: Page, app_page: Page, desktop: bool) 
     with page.expect_response("**/api/plot"):
         rows(page).nth(1).click()
     wait_idle(page)
-    expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"置き換え：{EXPR}")
+    expect(listed(page, "n").locator(".transformed")).to_have_attribute("title", f"Transform: {EXPR}")
     assert page.evaluate(X_TOP) > 15_000
 
     open_favorites(page)

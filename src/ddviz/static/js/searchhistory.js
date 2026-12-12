@@ -75,7 +75,7 @@ export function attachSearchHistory(input, onPick) {
     menu.addEventListener("pointerdown", (event) => event.preventDefault());
     const heading = document.createElement("div");
     heading.className = "scale-menu-heading";
-    heading.textContent = "検索の履歴";
+    heading.textContent = "Search history";
     menu.append(heading);
     words.forEach((word) => {
       const row = document.createElement("div");
@@ -90,7 +90,7 @@ export function attachSearchHistory(input, onPick) {
       remove.type = "button";
       remove.className = "search-history-remove";
       remove.textContent = "×";
-      remove.title = "履歴から消す";
+      remove.title = "Remove from history";
       remove.addEventListener("click", () => change("DELETE", `?${new URLSearchParams({ word })}`));
       row.append(text, remove);
       menu.append(row);
@@ -100,7 +100,7 @@ export function attachSearchHistory(input, onPick) {
     const clear = document.createElement("button");
     clear.type = "button";
     clear.className = "scale-menu-item search-history-clear";
-    clear.textContent = "履歴をすべて消す";
+    clear.textContent = "Clear history";
     clear.addEventListener("click", () => change("DELETE"));
     menu.append(separator, clear);
     document.body.append(menu);

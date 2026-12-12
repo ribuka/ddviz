@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja" data-screen="graph">
+<html lang="en" data-screen="graph">
 <head>
   <meta charset="utf-8">
   <title>ddviz</title>
@@ -17,57 +17,57 @@
   <script src="/common/caption.js"></script>
   <script src="/static/js/titlebar.js"></script>
   <div id="app">
-    <nav id="activity" aria-label="欄の切り替え">
-      <button type="button" class="activity-button activity-columns" title="列" aria-label="列" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5h9M5.5 8h9M5.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="2.4" cy="3.5" r="1.1" fill="currentColor"/><circle cx="2.4" cy="8" r="1.1" fill="currentColor"/><circle cx="2.4" cy="12.5" r="1.1" fill="currentColor"/></svg></button>
-      <button type="button" class="activity-button activity-filters" title="フィルタ" aria-label="フィルタ" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="activity-badge" hidden></span></button>
+    <nav id="activity" aria-label="Switch panes">
+      <button type="button" class="activity-button activity-columns" title="Columns" aria-label="Columns" aria-pressed="true"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5h9M5.5 8h9M5.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="2.4" cy="3.5" r="1.1" fill="currentColor"/><circle cx="2.4" cy="8" r="1.1" fill="currentColor"/><circle cx="2.4" cy="12.5" r="1.1" fill="currentColor"/></svg></button>
+      <button type="button" class="activity-button activity-filters" title="Filters" aria-label="Filters" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span class="activity-badge" hidden></span></button>
       <span class="activity-separator" role="separator"></span>
-      <button type="button" class="activity-button activity-table" title="表を開く（フィルタ後の全行）" aria-label="表を開く（フィルタ後の全行）" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.5 6h13M1.5 9.5h13M6 6v7.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
+      <button type="button" class="activity-button activity-table" title="Open the table (all filtered rows)" aria-label="Open the table (all filtered rows)" aria-pressed="false"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.5 6h13M1.5 9.5h13M6 6v7.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
       <button type="button" class="activity-summary" hidden></button>
       <button type="button" class="activity-button activity-preferences" title="Preferences" aria-label="Preferences" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.2 2.2"/><circle cx="8" cy="8" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
     </nav>
     <aside id="left">
       <section id="columns">
-        <div id="elements" role="group" aria-label="グラフの要素"></div>
+        <div id="elements" role="group" aria-label="Graph elements"></div>
         <div class="column-head">
-          <span class="pane-icon" title="列" aria-label="列" role="img"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5h9M5.5 8h9M5.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="2.4" cy="3.5" r="1.1" fill="currentColor"/><circle cx="2.4" cy="8" r="1.1" fill="currentColor"/><circle cx="2.4" cy="12.5" r="1.1" fill="currentColor"/></svg></span>
+          <span class="pane-icon" title="Columns" aria-label="Columns" role="img"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5h9M5.5 8h9M5.5 12.5h9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="2.4" cy="3.5" r="1.1" fill="currentColor"/><circle cx="2.4" cy="8" r="1.1" fill="currentColor"/><circle cx="2.4" cy="12.5" r="1.1" fill="currentColor"/></svg></span>
           <input class="column-search" type="search" placeholder="Search ...">
         </div>
         <div class="column-kinds">
           <button type="button" data-kind="" class="on">All</button>
           <button type="button" data-kind="numeric">Numeric</button>
           <button type="button" data-kind="categorical">Categorical</button>
-          <button type="button" data-kind="added" title="足した列" aria-label="足した列">🚩</button>
+          <button type="button" data-kind="added" title="Added columns" aria-label="Added columns">🚩</button>
         </div>
         <div class="column-shares">
-          <label title="値がすべて null の列を除く"><input type="checkbox" class="column-hide-empty"> null だけの列を隠す</label>
-          <label title="値のある行の割合がこれ以上の列だけを出す">非 null ≥ <input type="number" class="column-min-share" min="0" max="100" step="any" placeholder="0">%</label>
-          <button type="button" class="column-order" title="列の並べ替え（選んでいる項目をもう一度押すと元の順に戻す）">Sort by</button>
+          <label title="Leave out the columns whose values are all null"><input type="checkbox" class="column-hide-empty"> Hide all-null columns</label>
+          <label title="Show only the columns with at least this share of rows with values">Non-null ≥ <input type="number" class="column-min-share" min="0" max="100" step="any" placeholder="0">%</label>
+          <button type="button" class="column-order" title="Sort columns (click the chosen item again for the original order)">Sort by</button>
         </div>
         <div class="column-count"></div>
         <div class="column-list"></div>
       </section>
       <section id="filters">
-        <div class="filter-resize" title="ドラッグで高さを変える"></div>
+        <div class="filter-resize" title="Drag to resize"></div>
         <header class="pane-head filter-head">
-          <span class="pane-icon" title="フィルタ" aria-label="フィルタ" role="img"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span>
+          <span class="pane-icon" title="Filters" aria-label="Filters" role="img"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></span>
           <span class="filter-summary"></span>
-          <button type="button" class="filter-up" title="左ペインいっぱいに広げる">▲</button>
-          <button type="button" class="filter-down" title="フィルタ欄を畳む（条件の要約は見出しに残る）">▼</button>
+          <button type="button" class="filter-up" title="Fill the left pane">▲</button>
+          <button type="button" class="filter-down" title="Fold the filter pane (the head keeps a summary of the conditions)">▼</button>
         </header>
         <div class="filter-body">
-          <button type="button" class="filter-add-expression" title="式で行を絞るカードを足す">Add expression filter…</button>
+          <button type="button" class="filter-add-expression" title="Add a card that filters rows by an expression">Add expression filter…</button>
           <div class="filter-list"></div>
           <div class="filter-drop">Drop a column to filter</div>
         </div>
       </section>
-      <div class="left-resize" title="ドラッグで欄の幅を変える"></div>
+      <div class="left-resize" title="Drag to resize the pane"></div>
     </aside>
     <main id="builder">
       <div id="top">
         <div class="zone horizontal" data-role="color"></div>
         <div class="zone horizontal" data-role="symbol"></div>
         <div class="zone horizontal" data-role="col"></div>
-        <div class="zone horizontal" data-role="wrap" title="Wrap：列の水準ごとのパネルを横に並べて折り返す（facet_col_wrap）"></div>
+        <div class="zone horizontal" data-role="wrap" title="Wrap: a panel for each level of the column, side by side, wrapped (facet_col_wrap)"></div>
       </div>
       <div class="zone vertical" data-role="y"></div>
       <div id="stage">
@@ -78,31 +78,31 @@
             <div id="hover-label" hidden></div>
           </div>
         </div>
-        <div id="empty">左の列を、図の下（X）・左（Y）・上（色・形・パネル分け）へドラッグすると描きます</div>
+        <div id="empty">Drag columns from the left to below the plot (X), its left (Y), or above it (color, shape, panels) to draw</div>
         <div id="no-rows" role="status" hidden></div>
-        <div id="pending" hidden>集約中…</div>
+        <div id="pending" hidden>Aggregating…</div>
       </div>
       <div class="zone vertical" data-role="row"></div>
       <div class="zone horizontal" data-role="x"></div>
-      <button type="button" id="axis-freeze" aria-label="軸と色の範囲を固定" aria-pressed="false" title="軸と色の範囲を固定する" disabled>
+      <button type="button" id="axis-freeze" aria-label="Freeze the axis and color ranges" aria-pressed="false" title="Freeze the axis and color ranges" disabled>
         <svg class="lock-open" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 7V5a3 3 0 0 1 5.8-1.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>
         <svg class="lock-closed" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>
       </button>
       <button type="button" id="table-open" hidden>▲</button>
       <aside id="side">
-        <div id="plot-bar" role="toolbar" aria-label="グラフの操作" hidden></div>
+        <div id="plot-bar" role="toolbar" aria-label="Graph tools" hidden></div>
         <div id="legend"></div>
       </aside>
       <section id="table" hidden>
-        <div class="table-resize" title="ドラッグで高さを変える"></div>
+        <div class="table-resize" title="Drag to resize"></div>
         <header class="table-bar">
-          <button type="button" class="table-menu" aria-label="選んだ行の操作" title="選んだ行の操作" aria-haspopup="menu">⋮</button>
+          <button type="button" class="table-menu" aria-label="Selected rows actions" title="Selected rows actions" aria-haspopup="menu">⋮</button>
           <span class="table-title"></span>
-          <button type="button" class="table-up" title="描画領域いっぱいに広げる">▲</button>
-          <button type="button" class="table-down" title="表を畳む">▼</button>
+          <button type="button" class="table-up" title="Fill the plot area">▲</button>
+          <button type="button" class="table-down" title="Fold the table">▼</button>
         </header>
         <div class="table-body" data-dt-theme="light"></div>
-        <div class="table-wait" role="status" hidden>データを書き出している間は表を表示できません。書き出しが終わると表示します。</div>
+        <div class="table-wait" role="status" hidden>The table cannot show while data is being exported. It shows when the export ends.</div>
       </section>
     </main>
   </div>
@@ -112,13 +112,13 @@
     <span id="hover-warning" class="notice-warning" hidden></span>
     <span id="log-warning" class="notice-warning" hidden></span>
     <span id="total-rows" hidden></span>
-    <span id="memory" title="どちらも各プロセスのワーキングセット（今、物理メモリに載っている量）の合計で、プロセス間で共有するページを重ねて数えた概算です。&#10;バックエンド：ddviz 本体（データの読込と集約を指示するサーバー）と、データを処理するワーカーのプロセス。&#10;フロントエンド：画面を表示する WebView2 のプロセス。">
-      <span>メモリ</span>
-      <span>バックエンド <span id="memory-backend" class="memory-value">—</span></span>
-      <span>フロントエンド <span id="memory-frontend" class="memory-value">—</span></span>
+    <span id="memory" title="Both are the sum of the working sets (the memory now in physical RAM) of their processes, an estimate that counts pages shared between processes more than once.&#10;Backend: ddviz itself (the server that reads the data and directs the aggregation) and the worker processes that process the data.&#10;Frontend: the WebView2 processes that show the screen.">
+      <span>Memory</span>
+      <span>Backend <span id="memory-backend" class="memory-value">—</span></span>
+      <span>Frontend <span id="memory-frontend" class="memory-value">—</span></span>
     </span>
     <details>
-      <summary>計測</summary>
+      <summary>Timing</summary>
       <pre id="info"></pre>
     </details>
   </footer>
@@ -128,7 +128,7 @@
     <p class="casts-text"></p>
     <div class="casts-list">
       <table>
-        <thead><tr><th>列</th><th>ファイルでの型</th><th>読む型</th></tr></thead>
+        <thead><tr><th>Column</th><th>Types in the files</th><th>Read as</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>

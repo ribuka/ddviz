@@ -19,7 +19,7 @@ pytestmark = pytest.mark.e2e
 
 PLOT = re.compile(r"/api/plot$")
 VIEW = re.compile(r"/api/view$")
-UNDO = "元に戻す (Ctrl+Z)"
+UNDO = "Undo (Ctrl+Z)"
 
 # The pixels of the image layers' canvas painted in the lower third of the
 # first panel, where the bars rise from its bottom edge.
@@ -76,7 +76,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     # chosen before, without the bars.
     place(page, "x", "x")
     expect(icon(page)).to_have_attribute("aria-pressed", "true")
-    expect(icon(page)).to_have_attribute("title", re.compile("ほかに描く要素がないので外せない"))
+    expect(icon(page)).to_have_attribute("title", re.compile("cannot remove: nothing else to draw"))
     place(page, "y", "y")
     expect(icon(page)).to_have_attribute("aria-pressed", "false")
     place(page, "c", "color")
@@ -87,7 +87,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
 
     # The icon plots again with the bars of x in 10 bins, under the points.
     expect(icon(page)).to_be_enabled()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"ヒストグラム（X、10 ビン、ratio）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Histogram \(X、10 ビン、ratio\)"))
     with page.expect_response(PLOT) as answer:
         icon(page).click()
     settle(page)
@@ -253,13 +253,13 @@ def test_the_bars_in_front_show_their_hover_without_a_plot(app_page: Page, scatt
     frame = pl.read_parquet(scatter_path)
     highest = frame.row(int(frame["y"].arg_max()), named=True)
     page.mouse.move(*page.evaluate(AT, [highest["x"], highest["y"]]))
-    expect(label).to_contain_text("行番号:")
+    expect(label).to_contain_text("Row:")
     expect(label).not_to_contain_text("Count:")
 
     # Undo goes back to the points in front (a step applied is plotted, as
     # one of another height).
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio\)"))
     settle(page)
     open_menu(page)
     expect(page.locator(".scale-menu .scale-menu-item.checked")).to_have_text(["X", "点", "ratio"])

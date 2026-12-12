@@ -674,7 +674,7 @@ body.filter-reordering * {
 }
 
 /* A list dragged to a height has it, rows or not, with no upper bound
-   (filters.js, fitList); "選択済み" keeps 180px. */
+   (filters.js, fitList); "Selected" keeps 180px. */
 .filter-levels.sized {
   flex: none;
   max-height: none;
@@ -1712,13 +1712,13 @@ body.filter-reordering * {
 }
 
 .notice-error::before {
-  content: "!" / "エラー";
+  content: "!" / "Error";
   border-radius: 50%;
   background: var(--error);
 }
 
 .notice-warning::before {
-  content: "!" / "警告";
+  content: "!" / "Warning";
   width: 16px;
   line-height: 17px;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
@@ -2356,7 +2356,7 @@ html.desktop #toasts {
   cursor: pointer;
 }
 
-/* The native picker, opened from "その他の色…": kept rendered, out of sight. */
+/* The native picker, opened from "More colors…": kept rendered, out of sight. */
 .color-input {
   position: absolute;
   width: 1px;

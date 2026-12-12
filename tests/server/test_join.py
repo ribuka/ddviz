@@ -465,12 +465,12 @@ def test_a_joined_table_without_parquet_is_refused_as_load_refuses(
             "/api/join/source", json={"paths": [str(empty), str(left / "a.parquet")]}
         )
         assert mixed.status_code == 400
-        assert mixed.json()["detail"].startswith("複数を選ぶときはファイルだけにしてください")
+        assert mixed.json()["detail"].startswith("Choose only files when choosing several")
         # A path that does not exist (typed in the join dialog, Issue #344).
         missing = tmp_path / "missing.parquet"
         gone = client.post("/api/join/source", json={"paths": [str(missing)]})
         assert gone.status_code == 400
-        assert gone.json()["detail"] == f"ファイルかフォルダがありません：{missing}"
+        assert gone.json()["detail"] == f"No such file or folder: {missing}"
 
 
 def test_changed_files_are_read_again(

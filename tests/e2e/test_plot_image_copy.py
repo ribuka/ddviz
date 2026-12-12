@@ -211,7 +211,7 @@ def copy_image(page: Page) -> tuple[int, int]:
     page.locator(".plot-menu .scale-menu-item", has_text="Copy graph image").click()
     expect(page.locator(".plot-menu")).to_have_count(0)
     page.wait_for_function(f"window.copied.length > {before}")
-    expect(page.locator("#toasts")).to_contain_text("グラフ画像をクリップボードにコピーしました")
+    expect(page.locator("#toasts")).to_contain_text("Copied the graph image to the clipboard")
     assert page.evaluate("window.copied.at(-1).type") == "image/png"
     return tuple(page.evaluate("decodeCopy()"))
 
@@ -493,12 +493,12 @@ def test_a_selection_panned_out_of_sight_is_cut_at_its_panel(page: Page) -> None
 
 
 def test_a_pan_over_a_selection_shows_its_layer_asked_for(page: Page) -> None:
-    """The view a pan draws asks for the selected rows' layer again: until it comes, the status tells 「選んだ行を集約中…」, not the view's rows, and the copy is disabled (Issue #296)."""
+    """The view a pan draws asks for the selected rows' layer again: until it comes, the status tells "Aggregating selected rows…", not the view's rows, and the copy is disabled (Issue #296)."""
     place(page, "x", "x")
     place(page, "y", "y")
     select_box(page)
     status = page.locator("#status")
-    expect(status).to_contain_text("選んだ行：")
+    expect(status).to_contain_text("Selected: ")
     task = drawn_task(page)
     held: list[Route] = []
     page.route("**/api/selection", lambda route: held.append(route))
@@ -507,14 +507,14 @@ def test_a_pan_over_a_selection_shows_its_layer_asked_for(page: Page) -> None:
         new_result(page, task)
     page.wait_for_function("() => !document.querySelector('#plot').classList.contains('busy')")
     page.evaluate(FRAMES)
-    expect(status).to_have_text("選んだ行を集約中…")
+    expect(status).to_have_text("Aggregating selected rows…")
     open_menu(page)
     expect(page.locator(".plot-menu .scale-menu-item", has_text="Copy graph image")).to_be_disabled()
     page.keyboard.press("Escape")
     assert len(held) == 1
     held[0].continue_()
     page.unroute("**/api/selection")
-    expect(status).to_contain_text("選んだ行：")
+    expect(status).to_contain_text("Selected: ")
     wait_idle(page)
     open_menu(page)
     expect(page.locator(".plot-menu .scale-menu-item", has_text="Copy graph image")).to_be_enabled()
@@ -528,14 +528,14 @@ def expect_copy_enabled(page: Page) -> None:
 
 
 def test_a_failed_request_for_the_selection_shows_an_error_and_asks_again_on_a_pan(page: Page) -> None:
-    """The request for the selected rows' layer fails (no connection): the status shows the error, not 「選んだ行を集約中…」, the copy is enabled, and the next drawn result asks again (Issue #301)."""
+    """The request for the selected rows' layer fails (no connection): the status shows the error, not "Aggregating selected rows…", the copy is enabled, and the next drawn result asks again (Issue #301)."""
     place(page, "x", "x")
     place(page, "y", "y")
     page.route("**/api/selection", lambda route: route.abort())
     select_box(page)
     status = page.locator("#status")
-    expect(status).to_contain_text("選んだ行の集約の要求に失敗した")
-    expect(status).not_to_contain_text("選んだ行を集約中…")
+    expect(status).to_contain_text("The request to aggregate the selected rows failed")
+    expect(status).not_to_contain_text("Aggregating selected rows…")
     expect_copy_enabled(page)
     # The box stays, and the view a pan draws asks for its layer again.
     expect(page.locator("#plot .selectionlayer path").first).to_be_attached()
@@ -544,20 +544,20 @@ def test_a_failed_request_for_the_selection_shows_an_error_and_asks_again_on_a_p
     with page.expect_request("**/api/selection"):
         pan_down(page)
         new_result(page, task)
-    expect(status).to_contain_text("選んだ行：")
+    expect(status).to_contain_text("Selected: ")
     wait_idle(page)
     expect_copy_enabled(page)
 
 
 def test_a_selection_answer_that_is_not_json_shows_an_error(page: Page) -> None:
-    """An answer of 200 whose body is not JSON shows the error, not 「選んだ行を集約中…」, and the copy is enabled (Issue #301)."""
+    """An answer of 200 whose body is not JSON shows the error, not "Aggregating selected rows…", and the copy is enabled (Issue #301)."""
     place(page, "x", "x")
     place(page, "y", "y")
     page.route("**/api/selection", lambda route: route.fulfill(status=200, body="not json"))
     select_box(page)
     status = page.locator("#status")
-    expect(status).to_contain_text("選んだ行の集約の要求に失敗した")
-    expect(status).not_to_contain_text("選んだ行を集約中…")
+    expect(status).to_contain_text("The request to aggregate the selected rows failed")
+    expect(status).not_to_contain_text("Aggregating selected rows…")
     expect_copy_enabled(page)
 
 
@@ -633,7 +633,7 @@ def test_the_menu_ends_with_the_copy_disabled_while_unsettled(page: Page) -> Non
     expect(page.locator(".plot-menu .scale-menu-item", has_text="Copy graph image")).to_be_disabled()
     page.keyboard.press("Escape")
     page.evaluate("window.holdCopy = false; window.releaseCopy()")
-    expect(page.locator("#toasts")).to_contain_text("グラフ画像をクリップボードにコピーしました")
+    expect(page.locator("#toasts")).to_contain_text("Copied the graph image to the clipboard")
     # A result held on its way: the item is disabled until it is drawn.
     held: list[Route] = []
     hold = [True]

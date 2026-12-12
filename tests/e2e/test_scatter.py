@@ -40,7 +40,7 @@ PAINTED_PIXEL = """() => {
 # Whether the status shows a result: no plot is being aggregated.
 SETTLED = """() => {
   const text = document.querySelector("#status").textContent;
-  return text.includes("行") && !text.includes("集約中");
+  return text.includes("row") && !text.includes("Aggregating");
 }"""
 
 
@@ -63,14 +63,14 @@ def new_result(page: Page, task: str) -> None:
 # Whether nothing is being aggregated: no conversion covers the page, the
 # plot area is not busy (`markBusy` in app.js: a plot in flight, or a result
 # of a view or a new size waited for, also before a new size or margin is
-# aggregated), and the status shows neither "集約中" (the selected rows) nor
+# aggregated), and the status shows neither "Aggregating" (the selected rows) nor
 # a task's progress (`task N: <stage>`; a result, which may start with its
 # task, an error or nothing is fine).
 IDLE = r"""() => {
   const text = document.querySelector("#status").textContent;
   return document.getElementById("converting").hidden
     && !document.getElementById("plot").classList.contains("busy")
-    && !text.includes("集約中")
+    && !text.includes("Aggregating")
     && !/^task \d+: [a-z ]+$/.test(text);
 }"""
 # Waits two frames: a drawn figure may resize the plot area or move the chips
@@ -150,25 +150,25 @@ def test_a_scatter_plot_draws_and_hovers(
     page.mouse.move(pixel["x"], pixel["y"])
     label = page.locator("#hover-label")
     expect(label).to_be_visible()
-    expect(label).to_contain_text("行番号: ")
+    expect(label).to_contain_text("Row: ")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    row = scatter_frame.row(int(lines["行番号"]), named=True)
+    row = scatter_frame.row(int(lines["Row"]), named=True)
     for column in ["x", "y"]:
         assert float(lines[column]) == pytest.approx(row[column], rel=1e-5)
     # Without a color column the pixel's count names no series ("None" once).
-    assert re.fullmatch(r"\d+ 行", lines["このピクセル"])
+    assert re.fullmatch(r"\d+ rows?", lines["This pixel"])
 
     rows = scatter_frame.filter(pl.col("x").is_finite(), pl.col("y").is_finite()).height
     status = page.locator("#status")
-    expect(status).to_have_text(f"{rows:,} 行")
+    expect(status).to_have_text(f"{rows:,} rows")
     task = drawn_task(page)
     # Coloring keeps the rows: the new result is known by its task.
     place(page, "color", "color")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(status).to_have_text(f"{rows:,} 行")
+    expect(status).to_have_text(f"{rows:,} rows")
     texts = page.evaluate("window.statusTexts")
-    assert any(text.endswith("中…") for text in texts), texts
+    assert any(text.endswith("…") for text in texts), texts
     assert not any(re.search(r"task\s*\d", text) for text in texts), texts
 
 
@@ -370,7 +370,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     expect(wrap.locator(".chip-name")).to_have_text("color")
     # The error's toast lies over Wrap.
     toasts = page.locator("#toasts .toast")
-    toasts.get_by_role("button", name="閉じる").click()
+    toasts.get_by_role("button", name="Close").click()
     expect(toasts).to_have_count(0)
     wrap.locator(".chip-name").click(button="right")
     expect(field).to_have_value("2")
@@ -427,7 +427,7 @@ def test_box_plots_draw_over_the_bands_and_hover(
         """(median) => {
           const gd = document.getElementById("plot");
           const full = gd._fullLayout;
-          if (!full?.xaxis || !document.querySelector("#status").textContent.includes("行")) return null;
+          if (!full?.xaxis || !document.querySelector("#status").textContent.includes("row")) return null;
           const rect = gd.getBoundingClientRect();
           return {
             x: rect.left + full.xaxis._offset + full.xaxis.l2p(1),
@@ -442,7 +442,7 @@ def test_box_plots_draw_over_the_bands_and_hover(
     expect(label).to_be_visible()
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
     assert lines["color"] == "b"
-    assert int(lines["行数"].replace(",", "")) == values.len()
+    assert int(lines["Rows"].replace(",", "")) == values.len()
     assert float(lines["50%"]) == pytest.approx(median, rel=1e-5)
 
     # A numeric column on X cannot have box plots: the points come back.
@@ -484,7 +484,7 @@ def test_box_plots_without_x_lie_in_one_band(
           const gd = document.getElementById("plot");
           const full = gd._fullLayout;
           const status = document.querySelector("#status").textContent;
-          if (!full?.xaxis || !status.includes("外れ値")) return null;
+          if (!full?.xaxis || !status.includes("outliers")) return null;
           const rect = gd.getBoundingClientRect();
           return {
             x: rect.left + full.xaxis._offset + full.xaxis.l2p(full.xaxis.tickvals[1]),
@@ -500,7 +500,7 @@ def test_box_plots_without_x_lie_in_one_band(
     # The one band is no column: the series comes first.
     assert next(iter(lines)) == "color"
     assert lines["color"] == "b"
-    assert int(lines["行数"].replace(",", "")) == values.len()
+    assert int(lines["Rows"].replace(",", "")) == values.len()
     assert float(lines["50%"]) == pytest.approx(median, rel=1e-5)
 
 
@@ -524,7 +524,7 @@ def test_smoothing_lines_draw_alone_and_change_their_method(app_page: Page) -> N
     points.click()
     expect(points).to_have_attribute("aria-pressed", "false")
     status = page.locator("#status")
-    expect(status).to_contain_text("点は描いていない")
+    expect(status).to_contain_text("no points drawn")
     page.wait_for_function(PAINTED_PIXEL)
     task = drawn_task(page)
 
@@ -537,7 +537,7 @@ def test_smoothing_lines_draw_alone_and_change_their_method(app_page: Page) -> N
     expect(menu).to_have_count(0)
     expect(smooth).to_have_attribute("title", re.compile("lowess、frac = 2/3"))
     new_result(page, task)
-    expect(status).to_contain_text("点は描いていない")
+    expect(status).to_contain_text("no points drawn")
     page.wait_for_function(PAINTED_PIXEL)
 
 
@@ -559,7 +559,7 @@ def keyword_frame() -> pl.DataFrame:
 def test_a_column_with_too_many_levels_filters_by_contained_text(
     app_page: Page, scatter_frame: pl.DataFrame
 ) -> None:
-    """The label column, one level per row, switched to its text box (部分一致); the plot then draws only the rows whose label holds every keyword, in any case and order; a blank box keeps every row."""
+    """The label column, one level per row, switched to its text box (Contains); the plot then draws only the rows whose label holds every keyword, in any case and order; a blank box keeps every row."""
     page = app_page
     columns = page.locator("#columns .column")
     expect(columns.filter(has_text="label")).to_be_visible()
@@ -570,7 +570,7 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     card = page.locator(".filter-card")
     # Its 2000 levels are few enough to search: the card starts with them.
     card.locator('.filter-mode [data-mode="contains"]').click()
-    expect(card).to_contain_text("2,000 水準から部分一致で絞る")
+    expect(card).to_contain_text("Filter 2,000 levels by text")
     status = page.locator("#status")
     task = drawn_task(page)
     box = card.locator(".filter-contains input")
@@ -585,16 +585,16 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     box.fill("r12")
     box.press("Enter")
     new_result(page, task)
-    expect(status).to_contain_text("（フィルタ後）")
+    expect(status).to_contain_text(" (filtered)")
     page.wait_for_function(SETTLED)
     kept = scatter_frame.filter(
         pl.col("label").str.contains("r12", literal=True),
         pl.col("x").is_finite(),
         pl.col("y").is_finite(),
     ).height
-    expect(status).to_have_text(f"{kept:,} 行（フィルタ後）")
+    expect(status).to_have_text(f"{kept:,} rows (filtered)")
     summary = page.locator(".filter-summary")
-    expect(summary).to_have_text("（1）label: 「r12」を含む")
+    expect(summary).to_have_text('(1) label: contains "r12"')
 
     # Every keyword, in any case and order: ABC-123 and 123-abc stay.
     task = drawn_task(page)
@@ -602,8 +602,8 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     box.press("Enter")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(status).to_have_text("2 行（フィルタ後）")
-    expect(summary).to_have_text("（1）label: 「abc 123」を含む")
+    expect(status).to_have_text("2 rows (filtered)")
+    expect(summary).to_have_text('(1) label: contains "abc 123"')
 
     # A blank box sends no condition.
     task = drawn_task(page)
@@ -611,7 +611,7 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     box.press("Enter")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(status).to_have_text(f"{scatter_frame.height:,} 行")
+    expect(status).to_have_text(f"{scatter_frame.height:,} rows")
     expect(summary).to_have_text("")
     expect(card.get_by_role("button", name="Sort by")).to_have_count(0)
 
@@ -647,7 +647,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     new_result(page, task)
     page.wait_for_function(SETTLED)
     summary = page.locator(".filter-summary")
-    expect(summary).to_have_text("（1）color: 1/3")
+    expect(summary).to_have_text("(1) color: 1/3")
     task = drawn_task(page)
     counts = dict(
         zip(
@@ -699,7 +699,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     page.wait_for_timeout(600)
     assert requests == []
     expect(status).to_have_attribute("data-task", task)
-    expect(summary).to_have_text("（1）color: 1/3")
+    expect(summary).to_have_text("(1) color: 1/3")
 
     # A button at the bottom of the window opens the menu above it, within the window.
     height = page.viewport_size["height"]
@@ -800,7 +800,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     expect(shapes.first.locator("canvas")).to_have_attribute("width", "7")
     page.wait_for_function(PAINTED_PIXEL)
     points = page.locator('#elements .element[data-element="points"]')
-    expect(points).to_have_attribute("title", re.compile("7〜11 px"))
+    expect(points).to_have_attribute("title", re.compile("7–11 px"))
 
     # The points' icon sizes every level, dropping the level's own size.
     task = drawn_task(page)
@@ -813,7 +813,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     page.wait_for_function(SETTLED)
     expect(shapes.nth(1).locator("canvas")).to_have_attribute("width", "7")
     expect(shapes.first.locator("canvas")).to_have_attribute("width", "7")
-    expect(points).to_have_attribute("title", re.compile("（7 px）"))
+    expect(points).to_have_attribute("title", re.compile(r"\(7 px\)"))
 
 
 
@@ -833,7 +833,7 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
     before = sample.evaluate("(canvas) => canvas.toDataURL()")
     marker = shapes.nth(1).locator(".legend-marker")
     expect(marker).to_have_attribute(
-        "title", "右クリックでこの水準の形と大きさを変える"
+        "title", "Right-click to change this level's shape and size"
     )
 
     # The color legend's markers have no shape item.
@@ -872,7 +872,7 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
     # The size stays as it was.
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("7 px")
     task = drawn_task(page)
-    panel.get_by_text("既定の形に戻す").click()
+    panel.get_by_text("Reset to default shape").click()
     new_result(page, task)
     page.wait_for_function(SETTLED)
     assert sample.evaluate("(canvas) => canvas.toDataURL()") == before
@@ -932,7 +932,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     swatch = legend.locator(".legend-item .swatch").first
     expect(swatch).to_have_css("background-color", "rgb(31, 119, 180)")
     marker = legend.locator(".legend-marker").first
-    expect(marker).to_have_attribute("title", "右クリックで色と点の大きさを変える")
+    expect(marker).to_have_attribute("title", "Right-click to change the color and the marker size")
 
     marker.click(button="right")
     menu = page.locator(".shape-menu")
@@ -942,7 +942,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     # Hues in columns, five shades under them and a row of grays.
     expect(panel.locator(".color-cell")).to_have_count(70)
     expect(panel.locator(".color-cell.current")).to_have_attribute("title", "#1f77b4")
-    expect(panel.get_by_text("その他の色…")).to_be_visible()
+    expect(panel.get_by_text("More colors…")).to_be_visible()
     # Away to a size, the panel closes; back on the color, it opens again.
     menu.get_by_text("9 px", exact=True).hover()
     expect(panel).to_have_count(0)
@@ -957,7 +957,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     marker.click(button="right")
     menu.get_by_text("色", exact=True).hover()
     expect(panel.locator(".color-cell.current")).to_have_attribute("title", "#000000")
-    panel.get_by_text("既定の色に戻す").click()
+    panel.get_by_text("Reset to default color").click()
     expect(swatch).to_have_css("background-color", "rgb(31, 119, 180)")
     page.wait_for_function(f"() => !({HAS_COLOR})([0, 0, 0])")
     assert len(plots) == asked
@@ -997,7 +997,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     # The title is the column's name alone, without how it is cut.
     expect(legend.locator(".legend-title")).to_have_text("x")
     marker = legend.locator(".legend-marker").first
-    expect(marker).to_have_attribute("title", "右クリックで色の付け方を変える")
+    expect(marker).to_have_attribute("title", "Right-click to change the coloring")
     marker.click(button="right")
     menu = page.locator(".scale-menu")
     expect(menu.get_by_label("区間数")).to_have_value("3")
@@ -1249,7 +1249,7 @@ def test_points_are_circles_sized_by_the_legend_and_the_color_bar(
     page.wait_for_function(PAINTED_PIXEL)
     small = page.evaluate(PAINTED_COUNT)
     expect(points).to_have_attribute(
-        "title", re.compile("5 px.*右クリックで大きさを変える")
+        "title", re.compile("5 px.*Right-click to change the size")
     )
     points.click(button="right")
     menu = page.locator(".shape-menu")
@@ -1343,7 +1343,7 @@ def test_the_plot_bar_replaces_the_mode_bar_and_stays_in_sight(app_page: Page) -
     # The top margin has no row of the mode bar.
     assert page.evaluate("document.getElementById('plot')._fullLayout.margin.t") == 30
     titles = bar.get_by_role("button").evaluate_all("(els) => els.map((e) => e.title)")
-    assert titles == ["Zoom", "Pan", "Box Select", "Reset axes", "データを保存（CSV / Parquet）"]
+    assert titles == ["Zoom", "Pan", "Box Select", "Reset axes", "Save data (CSV / Parquet)"]
     pressed = bar.locator('[aria-pressed="true"]')
     expect(pressed).to_have_attribute("aria-label", "Pan")
     # At the top of the right column, above the legend, out of the area that scrolls.
@@ -1368,7 +1368,7 @@ def test_the_plot_bar_replaces_the_mode_bar_and_stays_in_sight(app_page: Page) -
     page.mouse.down()
     page.mouse.move(cx + 30, cy + 30, steps=5)
     page.mouse.up()
-    expect(status).to_contain_text("表示範囲に")
+    expect(status).to_contain_text("In view:")
     page.wait_for_function(SETTLED)
     plots: list[str] = []
     page.on(
@@ -1376,7 +1376,7 @@ def test_the_plot_bar_replaces_the_mode_bar_and_stays_in_sight(app_page: Page) -
         lambda request: "/api/plot" in request.url and plots.append(request.url),
     )
     bar.get_by_role("button", name="Reset axes").click()
-    expect(status).not_to_contain_text("表示範囲に")
+    expect(status).not_to_contain_text("In view:")
     assert plots == []
     # The drag mode stays as it was.
     expect(pressed).to_have_attribute("aria-label", "Zoom")
@@ -1387,7 +1387,7 @@ def test_the_plot_bar_saves_the_plot_data(app_page: Page) -> None:
     page = app_page
     place(page, "x", "x")
     place(page, "y", "y")
-    button = page.locator('#plot-bar [title^="データを保存"]')
+    button = page.locator('#plot-bar [title^="Save data"]')
     button.click()
     menu = page.locator(".data-menu")
     expect(menu).to_be_visible()
@@ -1414,7 +1414,7 @@ def test_the_plot_bar_saves_the_plot_data(app_page: Page) -> None:
     table = pl.read_csv(download.path())
     assert table.columns == ["index", "x", "y"]
     status = page.locator("#status").text_content()
-    assert status.startswith(f"{table.height:,} 行")
+    assert status.startswith(f"{table.height:,} rows")
     expect(menu).to_have_count(0)
 
     # The radios keep the menu open, and stay picked when it opens again.
@@ -1560,8 +1560,8 @@ def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     expect(page.locator(".filter-drop")).to_have_text("Drop a column to filter")
     tabs = page.locator(".column-kinds button")
     expect(tabs).to_have_text(["All", "Numeric", "Categorical", "🚩"])
-    expect(tabs.nth(3)).to_have_attribute("title", "足した列")
-    expect(tabs.nth(3)).to_have_attribute("aria-label", "足した列")
+    expect(tabs.nth(3)).to_have_attribute("title", "Added columns")
+    expect(tabs.nth(3)).to_have_attribute("aria-label", "Added columns")
     on = {"background-color": "rgb(42, 111, 219)", "color": "rgb(255, 255, 255)"}
     for name, value in on.items():
         expect(tabs.nth(0)).to_have_css(name, value)
@@ -1679,7 +1679,7 @@ WATCH_PENDING = """() => {
 
 
 def test_the_pending_mark_shows_only_on_a_slow_result(app_page: Page) -> None:
-    """A zoom fades the images and shows "集約中…" only when its result takes long; a fast one is drawn without them (Issue #45)."""
+    """A zoom fades the images and shows "Aggregating…" only when its result takes long; a fast one is drawn without them (Issue #45)."""
     page = app_page
     place(page, "x", "x")
     place(page, "y", "y")
@@ -1693,16 +1693,16 @@ def test_the_pending_mark_shows_only_on_a_slow_result(app_page: Page) -> None:
     # importing polars after the plot (over 1s on Windows).
     zoom = "Plotly.relayout('plot', {'xaxis.range': [0.2, 0.8]})"
     page.evaluate(zoom)
-    expect(page.locator("#status")).to_contain_text("表示範囲")
+    expect(page.locator("#status")).to_contain_text("In view")
     page.wait_for_function(SETTLED)
     page.evaluate("Plotly.relayout('plot', {'xaxis.autorange': true})")
-    expect(page.locator("#status")).not_to_contain_text("表示範囲")
+    expect(page.locator("#status")).not_to_contain_text("In view")
     page.wait_for_function(SETTLED)
     page.evaluate(WATCH_PENDING)
     with page.expect_response("**/api/view") as answer:
         page.evaluate(zoom)
     assert answer.value.json()["meta"]["task_seconds"] == 0
-    expect(page.locator("#status")).to_contain_text("表示範囲")
+    expect(page.locator("#status")).to_contain_text("In view")
     page.wait_for_function(SETTLED)
     assert not page.evaluate("window.pendingShown")
     expect(plot).not_to_have_class(re.compile(r"\bpending\b"))
@@ -1716,7 +1716,7 @@ def test_the_pending_mark_shows_only_on_a_slow_result(app_page: Page) -> None:
     page.route("**/api/view", hold)
     page.evaluate("Plotly.relayout('plot', {'xaxis.range': [0.3, 0.7]})")
     page.wait_for_function(
-        "() => document.getElementById('status').textContent.includes('表示範囲を集約中')"
+        "() => document.getElementById('status').textContent.includes('Aggregating the view')"
     )
     expect(notice).to_be_hidden()
     expect(plot).not_to_have_class(re.compile(r"\bpending\b"))
@@ -1770,11 +1770,11 @@ def test_a_right_click_on_the_plot_picks_the_drag_mode_and_resets_the_axes(  # n
     page.mouse.down()
     page.mouse.move(cx + 60, cy + 60, steps=5)
     page.mouse.up()
-    expect(status).to_contain_text("表示範囲に")
+    expect(status).to_contain_text("In view:")
     page.wait_for_function(SETTLED)
 
     pick("Reset axes")
-    expect(status).not_to_contain_text("表示範囲に")
+    expect(status).not_to_contain_text("In view:")
     assert plots == []
 
     pick("Box Select")
@@ -1873,7 +1873,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     tick = page.locator("#plot .ytick text").first.bounding_box()
     page.mouse.dblclick(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2)
     expect(dialog).to_be_visible()
-    expect(dialog.locator("h2")).to_have_text("Y 軸: y")
+    expect(dialog.locator("h2")).to_have_text("Y axis: y")
     shown = page.evaluate(f"{full}.yaxis.range")
     assert float(dialog.locator("input[name=min]").input_value()) == pytest.approx(
         shown[0]
@@ -1898,7 +1898,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     dialog.get_by_role("button", name="追加").click()
     expect(dialog.locator(".axis-dialog-line")).to_have_count(1)
     dialog.get_by_role("button", name="Apply").click()
-    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    expect(page.locator("#status")).to_contain_text("In view:")
     page.wait_for_function(SETTLED)
     expect(dialog).to_be_visible()
     assert len(views) == 1
@@ -1916,7 +1916,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     # ticks and the line stay.
     box = page.locator("#plot .nsewdrag").first.bounding_box()
     page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    expect(page.locator("#status")).not_to_contain_text("表示範囲に")
+    expect(page.locator("#status")).not_to_contain_text("In view:")
     assert page.evaluate(f"{full}.yaxis.range") == pytest.approx(shown)
     assert page.evaluate(f"[{full}.yaxis.dtick, {full}.shapes.length]") == [0.5, 2]
     assert len(views) == 1
@@ -1974,7 +1974,7 @@ def test_two_presses_on_an_axis_within_plotlys_delay_open_its_dialog(
     page.mouse.up()
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog).to_be_visible()
-    expect(dialog.locator("h2")).to_have_text("Y 軸: y")
+    expect(dialog.locator("h2")).to_have_text("Y axis: y")
     assert page.evaluate(f"{full}.yaxis.range") == pytest.approx(shown)
 
 
@@ -1991,7 +1991,7 @@ def test_the_strips_of_a_scrolled_grid_open_the_axis_dialog(app_page: Page) -> N
     dialog = page.locator("dialog.axis-dialog")
     full = "document.getElementById('plot')._fullLayout"
 
-    for side, title in [("y", "Y 軸: y"), ("x", "X 軸: x")]:
+    for side, title in [("y", "Y axis: y"), ("x", "X axis: x")]:
         tick = page.locator(f".sticky-strip .tick.{side}").evaluate_all(BOXES)[-1]
         page.mouse.dblclick(
             tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2
@@ -2113,7 +2113,7 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     hi.press("Enter")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(status).to_contain_text("（フィルタ後）")
+    expect(status).to_contain_text(" (filtered)")
     summary = page.locator(".filter-summary")
     expect(summary).to_contain_text("x:")
     condition = summary.inner_text()
@@ -2126,7 +2126,7 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=5)
     # The drag starts on the first moves; this one is a dragover on the pane.
     page.mouse.move(box["x"] + box["width"] / 2 + 1, box["y"] + box["height"] / 2)
-    expect(page.locator("#statusbar #drop-reason")).to_have_text("x はフィルタにある")
+    expect(page.locator("#statusbar #drop-reason")).to_have_text("x is already a filter")
     expect(filters).not_to_have_class(re.compile(r"\bover\b"))
     page.mouse.up()
     expect(page.locator("#drop-reason")).to_be_hidden()
@@ -2199,7 +2199,7 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     page.evaluate("Plotly.relayout('plot', {'yaxis.range': [-0.5, 0.5]})")
     page.wait_for_timeout(300)
     page.wait_for_function(SETTLED)
-    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    expect(page.locator("#status")).to_contain_text("In view:")
     asked: list[str] = []
     page.on(
         "request",
@@ -2208,9 +2208,9 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     margins = y_margins(page)
     (row,) = margins["rows"]
     for x, y in margin_points(margins, row):
-        assert dialog_at(page, x, y) == "Y 軸: y", (x, y)
+        assert dialog_at(page, x, y) == "Y axis: y", (x, y)
     assert page.evaluate(f"{full}.yaxis.range") == [-0.5, 0.5]
-    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    expect(page.locator("#status")).to_contain_text("In view:")
 
     # The y zone, its blank and its chip, open no dialog.
     middle = (row["top"] + row["bottom"]) / 2
@@ -2235,7 +2235,7 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     points = [(x, y) for x, y in margin_points(margins, row) if y < below - 2]
     assert len(points) >= 4
     for x, y in points:
-        assert dialog_at(page, x, y) == "Y 軸: y", (x, y)
+        assert dialog_at(page, x, y) == "Y axis: y", (x, y)
     assert selections == []
     expect(page.locator("#table-open")).to_be_visible()
     assert page.evaluate(f"{full}.yaxis.range") == shown
@@ -2252,7 +2252,7 @@ def test_the_margin_of_an_axis_without_a_dialog_opens_none(app_page: Page) -> No
     margins = y_margins(page)
     (row,) = margins["rows"]
     point = ((margins["zone"] + row["left"]) / 2, row["between"])
-    assert dialog_at(page, *point) == "Y 軸: color"
+    assert dialog_at(page, *point) == "Y axis: color"
 
     place(page, "y", "y")
     margins = y_margins(page)
@@ -2357,8 +2357,8 @@ def test_the_folded_table_leaves_the_plot_free(app_page: Page) -> None:
     expect(table).to_be_hidden()
     expect(opener).to_be_visible()
     expect(opener).to_have_text("▲")
-    expect(opener).to_have_attribute("title", re.compile(r"^選んだ [\d,]+ 行の表を開く$"))
-    expect(opener).to_have_attribute("aria-label", re.compile(r"^選んだ [\d,]+ 行の表を開く$"))
+    expect(opener).to_have_attribute("title", re.compile(r"^Open the table of the selected [\d,]+ rows$"))
+    expect(opener).to_have_attribute("aria-label", re.compile(r"^Open the table of the selected [\d,]+ rows$"))
     rect = opener.bounding_box()
     stage = page.locator("#stage").bounding_box()
     x_zone = page.locator('#builder > .zone[data-role="x"]').bounding_box()
@@ -2457,7 +2457,7 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
             column = ["y", "x"][i % 2]
             x, y = xs[checked % len(xs)], (seen[0] + seen[1]) / 2
             assert menu_at(page, x, y) == f"Y 軸: {column}", (x, y, size)
-            assert dialog_at(page, x, y) == f"Y 軸: {column}", (x, y, size)
+            assert dialog_at(page, x, y) == f"Y axis: {column}", (x, y, size)
             checked += 1
         # The x strip at the bottom left is not y's.
         assert menu_at(page, margins["zone"] + 1, bottom + 5) is None
@@ -2487,7 +2487,7 @@ def drop_on_filters(page: Page, source: Locator, cards: int) -> None:
     """
     source.drag_to(page.locator("#filters"))
     expect(page.locator(".filter-card")).to_have_count(cards)
-    expect(page.locator(".filter-card-body").filter(has_text="集計中")).to_have_count(0)
+    expect(page.locator(".filter-card-body").filter(has_text="Counting…")).to_have_count(0)
 
 
 def pane_height(locator: Locator) -> float:
@@ -2516,11 +2516,11 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     expect(filters).not_to_have_class(re.compile(r"\b(collapsed|maximized)\b"))
     expect(up).to_be_enabled()
     expect(down).to_be_enabled()
-    expect(up).to_have_attribute("title", "左ペインいっぱいに広げる")
+    expect(up).to_have_attribute("title", "Fill the left pane")
     expect(down).to_have_attribute(
-        "title", "フィルタ欄を畳む（条件の要約は見出しに残る）"
+        "title", "Fold the filter pane (the head keeps a summary of the conditions)"
     )
-    expect(handle).to_have_attribute("title", "ドラッグで高さを変える")
+    expect(handle).to_have_attribute("title", "Drag to resize")
     assert handle.evaluate("e => getComputedStyle(e).cursor") == "ns-resize"
 
     # A condition, applied.
@@ -2553,7 +2553,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     expect(filters).to_have_class(re.compile(r"\bmaximized\b"))
     expect(columns).to_be_hidden()
     expect(up).to_be_disabled()
-    expect(down).to_have_attribute("title", "元の高さに戻す")
+    expect(down).to_have_attribute("title", "Back to the previous height")
     assert abs(pane_height(filters) - left.evaluate("e => e.clientHeight")) <= 2
     expect(summary).to_have_text(condition)
     down.click()
@@ -2565,7 +2565,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     down.click()
     expect(filters).to_have_class(re.compile(r"\bcollapsed\b"))
     expect(down).to_be_disabled()
-    expect(up).to_have_attribute("title", "フィルタ欄を開く")
+    expect(up).to_have_attribute("title", "Open the filter pane")
     expect(handle).to_be_hidden()
     expect(summary).to_have_text(condition)
 

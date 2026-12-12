@@ -70,12 +70,12 @@ export function colorPanel(current, onPick) {
   const other = document.createElement("button");
   other.type = "button";
   other.className = "scale-menu-item";
-  other.textContent = "その他の色…";
+  other.textContent = "More colors…";
   other.addEventListener("click", () => input.click());
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "scale-menu-item";
-  reset.textContent = "既定の色に戻す";
+  reset.textContent = "Reset to default color";
   reset.addEventListener("click", () => onPick(null));
   panel.append(grid, code, other, input, reset);
   return panel;

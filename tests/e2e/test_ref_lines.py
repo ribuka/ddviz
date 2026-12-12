@@ -21,8 +21,8 @@ pytestmark = pytest.mark.e2e
 
 ROWS = 2_000
 PLOT = re.compile(r"/api/plot$")
-UNDO = "元に戻す (Ctrl+Z)"
-REDO = "やり直す (Ctrl+Y)"
+UNDO = "Undo (Ctrl+Z)"
+REDO = "Redo (Ctrl+Y)"
 # The lines of the statistics drawn: each one's y axis, place and label.
 SHAPES = """() => (document.getElementById('plot').layout.shapes ?? [])
   .filter((s) => s.label)

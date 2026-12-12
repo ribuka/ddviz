@@ -160,7 +160,7 @@ def test_the_folded_table_reads_nothing_until_opened(app_page: Page) -> None:
 
     page.on("request", table_read)
     rows = drag_box(page, -40, -40, 80)
-    expect(page.locator("#table-open")).to_have_attribute("title", f"選んだ {rows:,} 行の表を開く")
+    expect(page.locator("#table-open")).to_have_attribute("title", f"Open the table of the selected {rows:,} rows")
     wait_idle(page)
     assert asked == []
     with page.expect_request(is_read):

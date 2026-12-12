@@ -102,13 +102,13 @@ export class ColumnField {
       const item = element("div", "join-candidate", column.name);
       item.setAttribute("role", "option");
       item.dataset.name = column.name;
-      item.title = `${column.name}（${column.dtype}）`;
+      item.title = `${column.name} (${column.dtype})`;
       // The press keeps the focus in the field, which a blur would close.
       item.addEventListener("mousedown", (event) => event.preventDefault());
       item.addEventListener("click", () => this.pick(column.name));
       return item;
     });
-    if (!items.length) items.push(element("div", "join-candidate-none", "該当する列はありません"));
+    if (!items.length) items.push(element("div", "join-candidate-none", "No matching columns"));
     this.list.replaceChildren(...items);
     this.list.style.minWidth = `${this.input.offsetWidth}px`;
     this.active = -1;

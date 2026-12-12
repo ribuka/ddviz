@@ -149,7 +149,7 @@ def test_the_bar_holds_the_menu_button_the_title_and_the_heights(table_page: Pag
         }"""
     )
     assert result["order"] == ["table-menu", "table-title", "table-up", "table-down"]
-    assert result["label"] == ["⋮", "選んだ行の操作", "選んだ行の操作"]
+    assert result["label"] == ["⋮", "Selected rows actions", "Selected rows actions"]
     no_rows, rows, hidden = result["states"]
     assert no_rows == {"hidden": False, "title": "0 rows selected"}
     assert rows == {"hidden": False, "title": "5 rows selected"}
@@ -212,15 +212,15 @@ def test_the_folded_table_hides_and_the_opener_opens_it(table_page: Page) -> Non
         "state": "collapsed",
         "tableHidden": True,
         "openerHidden": False,
-        "title": "選んだ 1,234 行の表を開く",
-        "label": "選んだ 1,234 行の表を開く",
+        "title": "Open the table of the selected 1,234 rows",
+        "label": "Open the table of the selected 1,234 rows",
         # The focus on ▼, hidden with the table, moves to the opener.
         "focused": "table-open",
     }
     # A new selection while folded keeps the table folded, with its count.
     assert seen["show folded"]["state"] == "collapsed"
     assert seen["show folded"]["openerHidden"] is False
-    assert seen["show folded"]["label"] == "選んだ 5 行の表を開く"
+    assert seen["show folded"]["label"] == "Open the table of the selected 5 rows"
     # The opener raises the table one step, to the height it was given, and
     # its focus moves to ▼, which folds it again.
     assert seen["open"]["state"] == "open"
@@ -419,14 +419,14 @@ def test_the_table_of_every_row_registers_its_filter_then_mounts(all_page: Page,
     assert parse_qs(urlparse(urls["readUrl"]).query)["mode"] == ["all"]
     assert parse_qs(urlparse(urls["cancelUrl"]).query)["generation"] == ["3"]
     bar = all_page.evaluate(BAR)
-    assert bar == {"title": "", "menu": False, "opener": "全行の表を開く"}
+    assert bar == {"title": "", "menu": False, "opener": "Open the table of all rows"}
 
     filters = [{"column": "x", "range": [0, 1]}]
     all_page.evaluate("async (f) => { table.step(-1); await table.showAll(f); }", filters)
     assert registered == [[], filters]
     bar = all_page.evaluate(BAR)
     assert bar["title"] == ""
-    assert bar["opener"] == "フィルタ後の 1,234,567 行の表を開く"
+    assert bar["opener"] == "Open the table of the filtered 1,234,567 rows"
     # Folded, nothing is mounted until it opens.
     assert [c[0] for c in all_page.evaluate("() => window.calls.splice(0)")][-2:] == ["cancel", "destroy"]
 
