@@ -6,6 +6,7 @@
 - `docs/spec/` holds design decisions (with their reasons) and verified facts, one file per area. Before changing code, read the files for the area: [docs/spec/README.md](docs/spec/README.md) lists them and when to read each.
   - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update the file for its area in the same change.
   - Add a file only when no area fits, and add its row to the table in `docs/spec/README.md`.
+  - When you replace a decision or remove a feature, move the old decision's sentences to `docs/spec/history.md` in the same change.
   - For investigation, questions, or review requests, do NOT edit anything under `docs/spec/`. Report findings in your reply (or an Issue comment) instead.
 - This repository is in development (0.x); backward compatibility is NOT required.
   - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
