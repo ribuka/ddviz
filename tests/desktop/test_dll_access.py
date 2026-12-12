@@ -455,10 +455,10 @@ def test_failure_message_names_the_path_the_error_and_both_fixes() -> None:
     dll = root / "pythonnet" / "runtime" / "Python.Runtime.dll"
     error = UnblockError(dll, "remove", PermissionError(13, "Access is denied"))
     text = failure_message(root, error)
-    assert "インターネットから取得した DLL のブロックを解除できませんでした" in text
+    assert "Could not unblock a DLL downloaded from the internet." in text
     assert str(dll) in text
     assert "Access is denied" in text
-    assert "「許可する」" in text
+    assert 'check "Unblock"' in text
     assert (
         r"Get-ChildItem -LiteralPath 'C:\共有 フォルダ\o''neil\ddviz\_internal' "
         "-Recurse -File -Filter '*.dll' | Unblock-File"

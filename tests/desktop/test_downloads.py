@@ -216,13 +216,13 @@ def test_a_folder_that_cannot_be_resolved_is_told_once(tmp_path: Path) -> None:
     """Without the Downloads folder the download is cancelled and the page told why, once."""
 
     def missing() -> Path:
-        raise OSError("ダウンロードのフォルダーが見つかりません。")
+        raise OSError("The Downloads folder was not found.")
 
     core = _Core(tmp_path)
     args = _start(Downloads(missing), core)
     assert args.Cancel
     assert core.told == [
-        ({"file": "abc", "error": "ダウンロードのフォルダーが見つかりません。"}, [])
+        ({"file": "abc", "error": "The Downloads folder was not found."}, [])
     ]
 
 
@@ -239,10 +239,10 @@ def test_a_folder_that_cannot_be_created_is_told_once(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("reason", "message"),
     [
-        ("FileNoSpace", "ディスクの空きが足りません。"),
-        ("FileAccessDenied", "ダウンロードのフォルダーに書き込めません。"),
-        ("NetworkFailed", "転送が中断されました（NetworkFailed）。"),
-        ("UserShutdown", "保存の途中でアプリが終了しました。"),
+        ("FileNoSpace", "Not enough disk space."),
+        ("FileAccessDenied", "Cannot write to the Downloads folder."),
+        ("NetworkFailed", "The transfer was interrupted (NetworkFailed)."),
+        ("UserShutdown", "The app was closed while saving."),
     ],
 )
 def test_an_interrupted_save_is_told_once_and_leaves_nothing(

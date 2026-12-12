@@ -680,7 +680,7 @@ class _App:
             webview.FileDialog.SAVE,
             directory=str(first.parent),
             save_filename=self._draw_files.default_name(first),
-            file_types=("描画設定 (*.json)",),
+            file_types=("Drawing settings (*.json)",),
         )
         if not chosen:
             return None
@@ -910,9 +910,9 @@ def run_window(
     try:
         if log.start():
             show_warning(
-                "前回の ddviz は正常に終了しませんでした。\n"
-                f"ログ：{log.path}\n\n"
-                "問題が続く場合は、このログを開発者に送ってください。"
+                "ddviz did not exit normally last time.\n"
+                f"Log: {log.path}\n\n"
+                "If the problem continues, send this log to the developer."
             )
         _log.info("using %s", runtime)
         if not _run(paths, recursive, make_app, label, has_parquet, preferences, draw_files):

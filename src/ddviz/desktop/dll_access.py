@@ -290,13 +290,13 @@ def failure_message(root: Path, error: UnblockError) -> str:
         "-Recurse -File -Filter '*.dll' | Unblock-File"
     )
     return (
-        "インターネットから取得した DLL のブロックを解除できませんでした。\n"
-        f"対象：{error.path}\n"
-        f"エラー：{error.error}\n\n"
-        "次のどちらかで解除してから、もう一度起動してください。\n"
-        "1. 元の ZIP のプロパティで「許可する」にチェックを入れて適用し、"
-        "書き込みのできる別のフォルダへ展開し直す。\n"
-        "2. 共有フォルダに置いたときは、管理者が PowerShell で次を実行する。\n"
+        "Could not unblock a DLL downloaded from the internet.\n"
+        f"File: {error.path}\n"
+        f"Error: {error.error}\n\n"
+        "Unblock the files in one of these ways, then start the app again.\n"
+        "1. In the properties of the original ZIP, check \"Unblock\", apply, "
+        "and extract it again to another folder you can write to.\n"
+        "2. If the app is in a shared folder, an administrator runs this in PowerShell:\n"
         f"{command}"
     )
 

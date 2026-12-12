@@ -62,12 +62,12 @@ PROGRESS_SECONDS = 0.25
 #: Why a transfer stopped (``CoreWebView2DownloadInterruptReason``), in words;
 #: ``UserCanceled`` is told as cancelled, not as an error.
 INTERRUPTED = {
-    "FileAccessDenied": "ダウンロードのフォルダーに書き込めません。",
-    "FileNoSpace": "ディスクの空きが足りません。",
-    "FileNameTooLong": "ファイル名が長すぎます。",
-    "FileTooLarge": "ファイルが大きすぎて、ダウンロードのフォルダーに置けません。",
-    "FileBlockedByPolicy": "ポリシーでダウンロードが禁止されています。",
-    "UserShutdown": "保存の途中でアプリが終了しました。",
+    "FileAccessDenied": "Cannot write to the Downloads folder.",
+    "FileNoSpace": "Not enough disk space.",
+    "FileNameTooLong": "The file name is too long.",
+    "FileTooLarge": "The file is too large for the Downloads folder.",
+    "FileBlockedByPolicy": "Downloads are blocked by policy.",
+    "UserShutdown": "The app was closed while saving.",
 }
 
 
@@ -90,7 +90,7 @@ def downloads_folder() -> Path:
         or this is not Windows.
     """
     if sys.platform != "win32":
-        raise OSError("ダウンロードのフォルダーは Windows でだけ使えます。")
+        raise OSError("The Downloads folder is available only on Windows.")
     guid = _GUID.from_buffer_copy(FOLDERID_DOWNLOADS.bytes_le)
     path = ctypes.c_wchar_p()
     shell32 = ctypes.windll.shell32
@@ -105,7 +105,7 @@ def downloads_folder() -> Path:
     try:
         if result != 0:
             raise OSError(
-                f"ダウンロードのフォルダーが見つかりません（HRESULT {result & 0xFFFFFFFF:#010x}）。"
+                f"The Downloads folder was not found (HRESULT {result & 0xFFFFFFFF:#010x})."
             )
         return Path(path.value)
     finally:
@@ -171,7 +171,7 @@ def publish(source: Path, folder: Path, name: str) -> str:
         except FileExistsError:
             continue
         return candidate
-    raise OSError(f"同じ名前のファイルが多すぎます（{name}）。")
+    raise OSError(f"Too many files with the same name ({name}).")
 
 
 def suggested_name(disposition: str, fallback: str) -> str:
@@ -371,7 +371,7 @@ class Downloads:
                     result = {"cancelled": True}
                 else:
                     result = {
-                        "error": INTERRUPTED.get(reason, f"転送が中断されました（{reason}）。")
+                        "error": INTERRUPTED.get(reason, f"The transfer was interrupted ({reason}).")
                     }
         finally:
             self._remove(save)
@@ -422,7 +422,7 @@ class Downloads:
         if path is None:
             raise KeyError(file)
         if not path.is_file():
-            raise FileNotFoundError(errno.ENOENT, "ファイルが見つかりません", str(path))
+            raise FileNotFoundError(errno.ENOENT, "File not found", str(path))
         return path
 
     def open(self, file: str) -> None:

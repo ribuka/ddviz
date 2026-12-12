@@ -1231,7 +1231,7 @@ def test_saving_a_draw_file_writes_it_with_the_paths_from_it(tmp_path: Path) -> 
     assert window.dialogs == [(webview.FileDialog.SAVE, False)]
     assert asked[0]["save_filename"] == "sales.ddviz.json"
     assert asked[0]["directory"] == str(data.parent)
-    assert asked[0]["file_types"] == ("描画設定 (*.json)",)
+    assert asked[0]["file_types"] == ("Drawing settings (*.json)",)
     saved = json.loads(target.read_text(encoding="utf-8"))
     assert saved["source"]["relative"] == [str(Path("..") / "data" / "sales.parquet")]
     assert saved["settings"] == SETTINGS
