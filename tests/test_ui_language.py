@@ -125,10 +125,17 @@ def _regex_starts(chars: list[str], start: int) -> bool:
     i = start - 1
     while i >= 0 and chars[i].isspace():
         i -= 1
-    if i < 0 or chars[i] in BEFORE_REGEX:
+    if i < 0:
+        return True
+    # After `x++` or `x--` comes a division: a regular expression cannot follow
+    # a value.
+    if chars[i] in "+-" and i > 0 and chars[i - 1] == chars[i]:
+        return False
+    if chars[i] in BEFORE_REGEX:
         return True
     end = i + 1
-    while i >= 0 and (chars[i].isalnum() or chars[i] in "_$"):
+    # The word before, with the `#` of a private property (`this.#await`).
+    while i >= 0 and (chars[i].isalnum() or chars[i] in "_$#"):
         i -= 1
     word = "".join(chars[i + 1 : end])
     while i >= 0 and chars[i].isspace():
@@ -273,6 +280,9 @@ def test_js_strings_are_checked_but_not_comments() -> None:
         "const k = obj.return / 2; // 日本語\n"
         'async function m() { return await /[//]/.test("保存"); }\n'
         'function* n() { yield /[//]/.test("保存"); }\n'
+        "const p = this.#await / 2; // 日本語\n"
+        "const q = this.#yield / 2; // 日本語\n"
+        "i++ / 2; i-- / 2; // 日本語\n"
     )
 
     assert _japanese_lines(_without_comments(source, js=True)) == [
