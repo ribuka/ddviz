@@ -89,7 +89,6 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
     assert drawn.value.ok
     page.wait_for_function(SETTLED)
     expect(status).to_have_text(f"{ABC_ROWS['ABC']} rows (filtered)")
-    expect(page.locator(".filter-summary")).to_have_text(f"(1) label: 1/{LEVELS}")
     assert aggregating == ["overview"]
 
     # Count orders the candidates of the same search again.

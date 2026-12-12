@@ -82,18 +82,13 @@ PANE = """async () => {
     return new Response(JSON.stringify(summaries[column]));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head">
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
     <span id="drop-reason" hidden></span>`;
   const { FilterPane, RestorePoint } = await import("/static/js/filters.js");
   window.changes = 0;
-  window.summary = "";
-  const pane = new FilterPane(
-    document.getElementById("filters"),
-    () => window.changes++,
-    (count, text) => (window.summary = text),
-  );
+  const pane = new FilterPane(document.getElementById("filters"), () => window.changes++);
   for (const [name, numeric] of [["n", true], ["g", false], ["id", false]]) pane.add({ name, numeric });
   while (pane.cards.some((c) => !c.summary)) await new Promise((r) => setTimeout(r, 10));
   window.pane = pane;
@@ -132,7 +127,6 @@ def test_restore_puts_back_the_conditions_without_sending(clock_page: Page) -> N
             names: pane.cards.map((c) => c.name),
             changes: window.changes - sent,
             order: g.order,
-            summary: window.summary,
             checked: [...pane.root.querySelectorAll(".filter-level input")].map((b) => b.checked),
           };
         }"""
@@ -143,7 +137,6 @@ def test_restore_puts_back_the_conditions_without_sending(clock_page: Page) -> N
     assert result["changes"] == 1
     # What only shows stays as it is.
     assert result["order"] == "count"
-    assert result["summary"] == 'n: 2 – 8, g: 1/3, id: contains "x1"'
     assert result["checked"] == [True, False, False]
 
 
@@ -336,7 +329,7 @@ CANDIDATES = """async () => {
     return new Promise((r) => setTimeout(r, 20));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head">
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
     <span id="drop-reason" hidden></span>`;
@@ -345,7 +338,6 @@ CANDIDATES = """async () => {
   const pane = new FilterPane(
     document.getElementById("filters"),
     (conditions) => window.sent.push(conditions),
-    () => {},
   );
   pane.add({ name: "id", numeric: false });
   while (!window.requests.length) await new Promise((r) => setTimeout(r, 10));
@@ -603,10 +595,10 @@ def test_the_modes_keep_their_own_state(js_page: Page) -> None:
           const picked = window.sent.at(-1);
           mode("contains");
           const again = window.card.element.querySelector(".filter-contains input").value;
-          const summary = window.pane.summaryText();
+          const againConditions = window.pane.conditions();
           mode("pick");
           return {
-            text, contains, back, picked, again, summary,
+            text, contains, back, picked, again, againConditions,
             input: window.card.element.querySelector(".filter-search input").value,
             requests: window.requests.length,
           };
@@ -621,7 +613,7 @@ def test_the_modes_keep_their_own_state(js_page: Page) -> None:
     assert result["input"] == "v9"
     assert result["picked"] == [{"column": "id", "levels": ["v9"]}]
     assert result["again"] == "v1 0"
-    assert result["summary"] == 'id: contains "v1 0"'
+    assert result["againConditions"] == [{"column": "id", "contains": "v1 0"}]
     # Switching shows what was fetched: no search is sent.
     assert result["requests"] == 3
 
@@ -750,12 +742,12 @@ FOUR_KINDS = """async () => {
     return new Response(JSON.stringify(body));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head">
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
     <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
-  const pane = new FilterPane(document.getElementById("filters"), () => {}, () => {});
+  const pane = new FilterPane(document.getElementById("filters"), () => {});
   for (const [name, numeric] of [["n", true], ["g", false], ["id", false], ["t", false]]) pane.add({ name, numeric });
   const ready = () => pane.cards.every((c) => c.summary && (c.summary.levels !== null || c.candidates !== null));
   while (!ready()) await new Promise((r) => setTimeout(r, 10));
@@ -764,14 +756,14 @@ FOUR_KINDS = """async () => {
   g.levels = new Set(["b", "a"]);
   id.levels = new Set(["v2", "v1"]);
   t.contains = "ab";
-  return { conditions: pane.conditions(), summary: pane.summaryText() };
+  return { conditions: pane.conditions() };
 }"""
 
 
-def test_the_four_kinds_of_cards_give_their_conditions_and_summary(
+def test_the_four_kinds_of_cards_give_their_conditions(
     js_page: Page,
 ) -> None:
-    """Each kind of card sends its own condition, in the order of the columns, and says it in its own words, in the order of the cards."""
+    """Each kind of card sends its own condition, in the order of the columns."""
     got = js_page.evaluate(FOUR_KINDS)
     assert got["conditions"] == [
         {"column": "g", "levels": ["a", "b"]},
@@ -779,7 +771,6 @@ def test_the_four_kinds_of_cards_give_their_conditions_and_summary(
         {"column": "n", "range": [2, 7]},
         {"column": "t", "contains": "ab"},
     ]
-    assert got["summary"] == 'n: 2 – 7, g: 2/3, id: 2/5000, t: contains "ab"'
 
 
 def test_enter_in_an_end_of_a_numeric_card_leaves_it_unless_it_commits_a_conversion(
@@ -816,12 +807,12 @@ NULLS = """async () => {
     return new Response(JSON.stringify(body));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head">
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
     <span id="drop-reason" hidden></span>`;
   const { FilterPane } = await import("/static/js/filters.js");
-  const pane = new FilterPane(document.getElementById("filters"), () => {}, () => {});
+  const pane = new FilterPane(document.getElementById("filters"), () => {});
   for (const [name, numeric] of [["n", true], ["g", false], ["t", false], ["e", true]]) pane.add({ name, numeric });
   const ready = () => pane.cards.every((c) => c.summary && (c.summary.levels !== null || c.candidates !== null));
   while (!ready()) await new Promise((r) => setTimeout(r, 10));
@@ -836,7 +827,7 @@ NULLS = """async () => {
 
 
 def test_the_null_row_of_a_card_of_levels(js_page: Page) -> None:
-    """The (null) row comes last in either order, unticked, marks a real "(null)" text, and sets the condition and its words with the levels or alone; Clear all unticks it."""
+    """The (null) row comes last in either order, unticked, marks a real "(null)" text, and sets the condition with the levels or alone; Clear all unticks it."""
     page = js_page
     page.evaluate(NULLS)
     result = page.evaluate(
@@ -850,11 +841,11 @@ def test_the_null_row_of_a_card_of_levels(js_page: Page) -> None:
           g.arrange();
           out.byCount = window.names("g");
           window.untick("g");
-          out.alone = { conditions: pane.conditions(), summary: pane.summaryText(), counter: window.counter("g") };
+          out.alone = { conditions: pane.conditions(), counter: window.counter("g") };
           const boxes = [...g.element.querySelectorAll(".filter-level input")];
           boxes[0].click();
           boxes[2].click();
-          out.both = { conditions: pane.conditions(), summary: pane.summaryText(), counter: window.counter("g") };
+          out.both = { conditions: pane.conditions(), counter: window.counter("g") };
           g.element.querySelector(".filter-note .filter-reset").click();
           out.cleared = {
             conditions: pane.conditions(),
@@ -871,12 +862,10 @@ def test_the_null_row_of_a_card_of_levels(js_page: Page) -> None:
     assert result["count"] == "2"
     assert result["alone"] == {
         "conditions": [{"column": "g", "nulls": True}],
-        "summary": "g: null",
         "counter": "null selected",
     }
     assert result["both"] == {
         "conditions": [{"column": "g", "levels": ["(null)", "b"], "nulls": True}],
-        "summary": "g: 2/3+null",
         "counter": "2 of 3 levels and null selected",
     }
     assert result["cleared"] == {
@@ -896,7 +885,6 @@ def test_the_null_row_of_a_numeric_card(js_page: Page) -> None:
           const n = pane.cards[0];
           const state = () => ({
             conditions: pane.conditions().filter((c) => c.column === "n"),
-            summary: pane.summaryText(),
           });
           const out = { ticked: window.nullRow("n").querySelector("input").checked, whole: state() };
           n.range = [2, 7];
@@ -911,18 +899,15 @@ def test_the_null_row_of_a_numeric_card(js_page: Page) -> None:
         }"""
     )
     assert result["ticked"]
-    assert result["whole"] == {"conditions": [], "summary": ""}
+    assert result["whole"] == {"conditions": []}
     assert result["narrowed"] == {
         "conditions": [{"column": "n", "range": [2, 7], "nulls": True}],
-        "summary": "n: 2 – 7+null",
     }
     assert result["narrowedOff"] == {
         "conditions": [{"column": "n", "range": [2, 7]}],
-        "summary": "n: 2 – 7",
     }
     assert result["wholeOff"] == {
         "conditions": [{"column": "n", "nulls": False}],
-        "summary": "n: not null",
         "ticked": False,
     }
     assert result["empty"]
@@ -940,11 +925,11 @@ def test_the_null_row_of_a_text_box(js_page: Page) -> None:
           const row = window.nullRow("t");
           const out = { below: row.previousElementSibling.className, ticked: row.querySelector("input").checked };
           window.untick("t");
-          out.alone = { conditions: pane.conditions(), summary: pane.summaryText() };
+          out.alone = { conditions: pane.conditions() };
           const box = t.element.querySelector(".filter-contains input");
           box.value = "a1";
           box.dispatchEvent(new Event("change"));
-          out.both = { conditions: pane.conditions(), summary: pane.summaryText() };
+          out.both = { conditions: pane.conditions() };
           out.note = t.element.querySelector(".filter-note").textContent;
           return out;
         }"""
@@ -953,11 +938,9 @@ def test_the_null_row_of_a_text_box(js_page: Page) -> None:
     assert not result["ticked"]
     assert result["alone"] == {
         "conditions": [{"column": "t", "nulls": True}],
-        "summary": "t: null",
     }
     assert result["both"] == {
         "conditions": [{"column": "t", "contains": "a1", "nulls": True}],
-        "summary": 't: contains "a1"+null',
     }
     assert "null" not in result["note"]
 
@@ -986,7 +969,7 @@ def test_the_null_row_of_candidates(js_page: Page) -> None:
           const out = { first: window.view(), last: rows().at(-1).classList.contains("filter-null") };
           window.tick("(null)");
           window.tick("v2");
-          out.ticked = { conditions: pane.conditions(), summary: pane.summaryText(), counter: counter() };
+          out.ticked = { conditions: pane.conditions(), counter: counter() };
           window.search("zzz");
           await window.answer(1);
           out.none = window.view();
@@ -1008,7 +991,6 @@ def test_the_null_row_of_candidates(js_page: Page) -> None:
     assert result["last"]
     assert result["ticked"] == {
         "conditions": [{"column": "id", "levels": ["v2"], "nulls": True}],
-        "summary": "id: 1/300+null",
         "counter": "1 of 300 levels and null selected",
     }
     assert result["none"]["status"] == "No matching candidates"
@@ -1093,7 +1075,7 @@ PREPARE = """async () => {
     return new Response(JSON.stringify({ levels: [["v1", 2], ["v2", 1]], truncated: false, n_levels: 5000 }));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head">
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div><div class="filter-list"></div></div>
     <span id="drop-reason" hidden></span>`;
@@ -1102,7 +1084,6 @@ PREPARE = """async () => {
   window.pane = new FilterPane(
     document.getElementById("filters"),
     (conditions) => window.sent.push(conditions),
-    () => {},
   );
   const nulls = { range: true, pick: false, contains: false, listed: false };
   const entry = (name, numeric, more) =>
@@ -1131,7 +1112,6 @@ def test_prepared_settings_give_their_conditions_at_once(js_page: Page) -> None:
             sent: window.sent,
             requests: window.requests,
             fetchedAfter: window.requests.length - fetched,
-            summary: document.querySelector(".filter-summary").textContent,
           };
         }"""
     )
@@ -1146,7 +1126,6 @@ def test_prepared_settings_give_their_conditions_at_once(js_page: Page) -> None:
         ["/api/filter-levels", {"column": "id", "q": "v", "order": "count"}],
     ]
     assert result["fetchedAfter"] == 0
-    assert result["summary"] == "(3) n: 2 – 5, g: 1/3, id: 1/5000"
 
 
 def test_prepare_asks_again_for_the_columns_cancelled_only(clock_page: Page) -> None:

@@ -429,7 +429,6 @@ def expect_lo(page: Page) -> None:
     expect(page.locator(".filter-card")).to_have_count(1)
     expect(box(page, "half", "lo")).to_be_checked()
     expect(box(page, "half", "hi")).not_to_be_checked()
-    expect(page.locator(".filter-summary")).to_have_text("(1) half: 1/2")
 
 
 def test_a_filter_past_the_limit_goes_back_to_the_last_drawn(app_page: Page) -> None:  # noqa: PLR0915

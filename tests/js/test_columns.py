@@ -1,4 +1,4 @@
-"""JS: columns.js jumps the table to a clicked column only while it can, with a pointer and a title that say so (Issue #509)."""
+"""JS: columns.js jumps the table to a clicked column only while it can, with a pointer and a title that say so (Issue #509); it marks a flag column with the flag icon and asks for the columns with values only while all-null columns are hidden (Issue #676)."""
 
 from __future__ import annotations
 
@@ -31,6 +31,20 @@ def _column(name: str, nonnull: int) -> dict:
 
 COLUMNS = [_column("alpha", 7), _column("beta", 10)]
 
+# A flag column, a column a join added and a column transformed, with the
+# definitions and expressions the answer gives them.
+ADDED = [
+    {**_column("mine", 10), "flag": True},
+    {**_column("picked", 10), "flag": True},
+    {**_column("joined", 10), "joined": True},
+    _column("scaled", 10),
+]
+FLAGS = {
+    "mine": {"kind": "label", "column": "label", "labels": ["mine"]},
+    "picked": {"kind": "selection", "labels": ["a"]},
+}
+TRANSFORMS = {"scaled": 'pl.col("scaled") * 2'}
+
 # Makes the column list from the app's markup and styles, with `onJump`
 # recording into `window.jumps`, and keeps it as `window.list`.
 SETUP = """async (html) => {
@@ -62,6 +76,30 @@ CLICK = """() => {
 }"""
 
 
+def serve_columns(page: Page, listed: list[dict], flags: dict, transforms: dict) -> list[dict]:
+    """Answer `GET /api/columns` with the columns of `listed` whose names hold the keyword, and return the list the queries asked go into."""
+    queries: list[dict] = []
+
+    def columns(route: Route) -> None:
+        query = parse_qs(urlparse(route.request.url).query)
+        queries.append(query)
+        keyword = query.get("q", [""])[0]
+        found = [c for c in listed if keyword in c["name"]]
+        body = {
+            "total": len(listed),
+            "matched": len(found),
+            "rows": 10,
+            "columns": found,
+            "shares": "done",
+            "flags": flags,
+            "transforms": transforms,
+        }
+        route.fulfill(body=json.dumps(body), content_type="application/json")
+
+    page.route("**/api/columns?*", columns)
+    return queries
+
+
 @pytest.fixture
 def list_page(clock_page: Page) -> Page:
     """Return a page of its own with the column list of `SETUP`.
@@ -69,21 +107,7 @@ def list_page(clock_page: Page) -> Page:
     `GET /api/columns` answers the columns of `COLUMNS` whose names hold the
     keyword.
     """
-
-    def columns(route: Route) -> None:
-        keyword = parse_qs(urlparse(route.request.url).query).get("q", [""])[0]
-        found = [c for c in COLUMNS if keyword in c["name"]]
-        body = {
-            "total": len(COLUMNS),
-            "matched": len(found),
-            "rows": 10,
-            "columns": found,
-            "shares": "done",
-            "flags": {},
-        }
-        route.fulfill(body=json.dumps(body), content_type="application/json")
-
-    clock_page.route("**/api/columns?*", columns)
+    serve_columns(clock_page, COLUMNS, {}, {})
     clock_page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
     return clock_page
 
@@ -122,3 +146,55 @@ def test_items_a_search_makes_take_the_hint(list_page: Page) -> None:
     }
     list_page.evaluate("() => list.setJumpable(false)")
     assert list_page.evaluate(CLICK)["items"] == [{"title": beta, "cursor": "grab"}]
+
+
+# The marks right of each listed column's name: class, text, title and the
+# `d` of the paths of its icon.
+MARKS = """() => [...document.querySelectorAll(".column-list .column")].map((item) =>
+  [...item.querySelectorAll(".joined, .flag, .transformed")].map((mark) => ({
+    kind: mark.className,
+    text: mark.textContent,
+    title: mark.title,
+    paths: [...mark.querySelectorAll("svg path")].map((p) => p.getAttribute("d")),
+    svgs: mark.querySelectorAll("svg").length,
+  })))"""
+
+
+def test_a_flag_column_has_the_flag_icon_of_the_tab_and_the_others_keep_their_letters(clock_page: Page) -> None:
+    """A flag column's mark is the flag icon of the tab of the added columns (no text, one `svg` of the same path), titled by its condition; J and T stay letters."""
+    page = clock_page
+    serve_columns(page, ADDED, FLAGS, TRANSFORMS)
+    page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
+    tab = page.evaluate(
+        """() => [...document.querySelectorAll('[data-kind="added"] svg path')].map((p) => p.getAttribute("d"))"""
+    )
+    assert len(tab) == 1
+    flag = {"kind": "flag", "text": "", "paths": tab, "svgs": 1}
+    assert page.evaluate(MARKS) == [
+        [{**flag, "title": "フラグ：label mine"}],
+        [{**flag, "title": "範囲選択（1 回）"}],
+        [{"kind": "joined", "text": "J", "title": "Joined: ", "paths": [], "svgs": 0}],
+        [{"kind": "transformed", "text": "T", "title": 'Transform: pl.col("scaled") * 2', "paths": [], "svgs": 0}],
+    ]
+
+
+def test_hiding_the_all_null_columns_asks_for_a_share_of_zero(clock_page: Page) -> None:
+    """Ticked, Hide all-null columns asks `/api/columns` with `min_share=0`; unticked, without `min_share`."""
+    page = clock_page
+    queries = serve_columns(page, COLUMNS, {}, {})
+    page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
+    for ticked in (True, False):
+        before = len(queries)
+        page.evaluate(
+            """(ticked) => {
+              const box = document.querySelector(".column-hide-empty");
+              box.checked = ticked;
+              box.dispatchEvent(new Event("change"));
+            }""",
+            ticked,
+        )
+        page.evaluate("() => list.refresh()")
+        asked = queries[before:]
+        assert asked, ticked
+        assert all(q.get("min_share") == (["0"] if ticked else None) for q in asked), asked
+    assert queries[0].get("min_share") is None

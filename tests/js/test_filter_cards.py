@@ -52,7 +52,7 @@ CARDS = """async ([height, extra]) => {
   document.body.innerHTML = `
     <div id="left" style="display: flex; flex-direction: column; width: 260px; height: ${height}px">
       <div id="columns" style="flex: 1"></div>
-      <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+      <div id="filters"><div class="filter-head">
         <button class="filter-up"></button><button class="filter-down"></button></div>
         <div class="filter-resize"></div>
         <div class="filter-body"><div class="filter-list"></div><div class="filter-drop">Drop</div></div>
@@ -63,7 +63,7 @@ CARDS = """async ([height, extra]) => {
   window.changes = 0;
   window.errors = [];
   window.addEventListener("error", (e) => window.errors.push(String(e.message)));
-  const pane = new FilterPane(document.getElementById("filters"), () => window.changes++, () => {});
+  const pane = new FilterPane(document.getElementById("filters"), () => window.changes++);
   for (const name of ["n", "g", "s", "id", "t", ...extra]) pane.add({ name, numeric: !summaries[name] || name === "n" });
   const ready = () => pane.cards.every((c) => c.summary && (c.name !== "id" || c.candidates) && (c.name !== "t" || c.candidates === false));
   while (!ready()) await new Promise((r) => setTimeout(r, 10));
@@ -378,7 +378,7 @@ def tall(clock_page: Page) -> Iterator[Page]:
 
 
 def test_a_card_moves_by_its_head(tall: Page) -> None:
-    """A card pressed on its icon, name or padding moves before, among or after the others, up or down; until let go the order stays and a copy and a line show; then the cards and their elements are in one order and the summary follows it; a short move or the same place changes nothing."""
+    """A card pressed on its icon, name or padding moves before, among or after the others, up or down; until let go the order stays and a copy and a line show; then the cards and their elements are in one order; a short move or the same place changes nothing."""
     page = tall
     order = page.evaluate("() => window.names()")
     assert order == ["n", "g", "s", "id", "t"]
@@ -445,18 +445,12 @@ def test_a_card_moves_by_its_head(tall: Page) -> None:
     page.evaluate(
         "() => { window.card('n').range = [2, 8]; window.card('s').levels.add('a'); window.pane.commit(); }"
     )
-    summary = page.evaluate(
-        "() => document.querySelector('.filter-summary').textContent"
-    )
-    assert summary.index("s:") < summary.index("n:")
     press_head(page, "n")
     s = at(page, "s")
     move_to(page, s["x"], s["top"] + 1)
     page.mouse.up()
-    summary = page.evaluate(
-        "() => document.querySelector('.filter-summary').textContent"
-    )
-    assert summary.index("n:") < summary.index("s:")
+    order = ["t", "n", "s", "id", "g"]
+    assert page.evaluate("() => [window.names(), window.dom()]") == [order, order]
     assert page.evaluate("() => [window.changes, window.errors]") == [1, []]
 
 
@@ -606,7 +600,7 @@ def test_the_pane_scrolls_at_its_edges_while_a_card_moves(clock_page: Page) -> N
 
 
 def test_a_move_keeps_what_every_card_holds(clock_page: Page) -> None:
-    """Moved, every card keeps its range, ticks, text, query typed but not sent, order of levels, mode and height; the summary takes the new order, the conditions stay in the order of their columns and nothing is sent again, a tick waiting is still sent; redraws keep the order, a new card goes last, a known one changes nothing, and a restore goes back to the order of its snapshot with the heights kept."""
+    """Moved, every card keeps its range, ticks, text, query typed but not sent, order of levels, mode and height; the conditions stay in the order of their columns and nothing is sent again, a tick waiting is still sent; redraws keep the order, a new card goes last, a known one changes nothing, and a restore goes back to the order of its snapshot with the heights kept."""
     page = clock_page
     page.evaluate(CARDS, [600, []])
     result = page.evaluate(
@@ -647,7 +641,6 @@ def test_a_move_keeps_what_every_card_holds(clock_page: Page) -> None:
           pane.moveCard(card('t'), 0);
           pane.moveCard(card('n'), 4);
           const names = window.names();
-          const summary = document.querySelector('.filter-summary').textContent;
           const after = state();
           const kept = elements.every((e) => pane.cards.some((c) => c.element === e));
           const afterConditions = conditions === JSON.stringify(pane.conditions().filter((c) => c.column !== 's'));
@@ -664,7 +657,7 @@ def test_a_move_keeps_what_every_card_holds(clock_page: Page) -> None:
           const added = window.names();
           pane.restore(snapshot);
           return {
-            names, summary, kept, afterConditions, tickSent, again, redrawn, added,
+            names, kept, afterConditions, tickSent, again, redrawn, added,
             same: JSON.stringify(before) === JSON.stringify(after.map((c) => (c.name === 's' ? before.find((b) => b.name === 's') : c))),
             restored: window.names(),
             heights: [window.height('g'), window.height('id')],
@@ -674,9 +667,6 @@ def test_a_move_keeps_what_every_card_holds(clock_page: Page) -> None:
         }"""
     )
     assert result["names"] == ["t", "g", "s", "id", "n"]
-    assert [result["summary"].index(f"{n}:") for n in ("t", "g", "id", "n")] == sorted(
-        result["summary"].index(f"{n}:") for n in ("t", "g", "id", "n")
-    )
     assert result["kept"] and result["same"] and result["afterConditions"]
     assert [result["tickSent"], result["again"]] == [1, 1]
     assert result["redrawn"] == result["names"]
@@ -710,7 +700,7 @@ EMPTY = """async () => {
   document.body.innerHTML = `
     <div id="left" style="display: flex; flex-direction: column; width: 260px; height: 600px">
       <div id="columns" style="flex: 1"></div>
-      <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+      <div id="filters"><div class="filter-head">
         <button class="filter-up"></button><button class="filter-down"></button></div>
         <div class="filter-resize"></div>
         <div class="filter-body"><div class="filter-list"></div><div class="filter-drop">Drop a column to filter</div></div>
@@ -720,7 +710,7 @@ EMPTY = """async () => {
   const { FilterPane, filterSettings } = await import("/static/js/filters.js");
   window.errors = [];
   window.addEventListener("error", (e) => window.errors.push(String(e.message)));
-  window.pane = new FilterPane(document.getElementById("filters"), () => {}, () => {});
+  window.pane = new FilterPane(document.getElementById("filters"), () => {});
   window.filterSettings = filterSettings;
   window.card = (name) => window.pane.cards.find((c) => c.name === name);
   window.shown = () => {

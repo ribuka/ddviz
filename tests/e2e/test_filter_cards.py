@@ -117,7 +117,6 @@ def pane_state(page: Page) -> dict:
         """() => {
           const pane = document.getElementById("filters");
           return {
-            summary: document.querySelector(".filter-summary").textContent,
             classes: pane.className,
             dragged: pane.style.getPropertyValue("--filter-height"),
             checked: [...document.querySelectorAll(".filter-card input:checked")].length,
@@ -231,7 +230,7 @@ def test_the_bottom_edge_sets_the_height_of_a_list_alone(app_page: Page) -> None
     page.set_viewport_size({"width": 1280, "height": 800})
     wait_idle(page)
     assert [height(cat), height(label)] == heights
-    expect(page.locator(".filter-summary")).to_have_text(state["summary"])
+    assert pane_state(page)["checked"] == state["checked"]
 
     # A new page starts undragged.
     page.reload()
@@ -322,8 +321,9 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     new_result(page, task)
     page.wait_for_function(SETTLED)
     wait_idle(page)
-    summary = page.locator(".filter-summary")
-    expect(summary).to_have_text('(2) cat: 1/40, word: contains "W1"')
+    ticked = card(page, "cat").locator(".filter-level input:checked")
+    expect(ticked).to_have_count(1)
+    expect(word).to_have_value("W1")
     calls = api_calls(page)
     assert (
         card(page, "x")
@@ -349,7 +349,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     assert page.evaluate(
         "() => [...document.querySelectorAll('.filter-list > .filter-card')].every((e, i, all) => !i || all[i - 1].getBoundingClientRect().bottom <= e.getBoundingClientRect().top)"
     )
-    expect(summary).to_have_text('(2) word: contains "W1", cat: 1/40')
+    expect(ticked).to_have_count(1)
     assert word.input_value() == "W1"
     assert calls == []
 
@@ -360,7 +360,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     task = drawn_task(page)
     card(page, "cat").locator(".filter-level input").nth(1).check()
     new_result(page, task)
-    expect(summary).to_have_text('(2) word: contains "W1", cat: 2/40')
+    expect(ticked).to_have_count(2)
 
     # The buttons, the body and the edge move no card: … opens its menu, × removes.
     for part in (".filter-card-sort", ".filter-level", ".filter-list-resize"):
