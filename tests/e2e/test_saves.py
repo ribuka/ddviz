@@ -30,7 +30,7 @@ pytestmark = pytest.mark.e2e
 # The export of a plot's data (`POST /api/plot-data/{task}`), not its cancel.
 PLOT_DATA = re.compile(r"/api/plot-data/\d+$")
 # The plot bar's save button, whatever it saves (its title says which).
-SAVE_BUTTON = '#plot-bar [title$="（CSV / Parquet）"]'
+SAVE_BUTTON = '#plot-bar [title$="(CSV / Parquet)"]'
 
 
 def open_menu(page: Page) -> Locator:
@@ -100,7 +100,7 @@ def test_a_save_shows_its_progress_and_is_cancelled_from_its_toast(app_page: Pag
     menu = open_menu(page)
     expect(menu.get_by_role("button", name="CSV")).to_be_disabled()
     expect(menu.get_by_role("button", name="Parquet")).to_be_disabled()
-    expect(menu.locator(".data-menu-note")).to_have_text("書き出しが終わると保存できます")
+    expect(menu.locator(".data-menu-note")).to_have_text("You can save when the export ends")
     page.keyboard.press("Escape")
 
     with page.expect_request("**/api/plot-data/cancel") as cancelled:
@@ -146,7 +146,7 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
     open_menu(page).get_by_role("button", name="Parquet").click()
     running = page.locator("#toasts .toast-save").filter(has_text="Parquet を書き出しています")
     expect(running).to_have_count(1)
-    running.get_by_role("button", name="閉じる").click()
+    running.get_by_role("button", name="Close").click()
     expect(running).to_have_count(0)
     route = held_one(page, held)
     with page.expect_download() as info:
@@ -174,7 +174,7 @@ def test_the_table_waits_for_an_export(app_page: Page) -> None:
     page.locator("#table-open").click()
     expect(wait).to_be_visible()
     expect(wait).to_have_text(
-        "データを書き出している間は表を表示できません。書き出しが終わると表示します。"
+        "The table cannot show while data is being exported. It shows when the export ends."
     )
     with page.expect_download():
         route.continue_()
@@ -188,7 +188,7 @@ def test_the_history_in_a_browser(app_page: Page) -> None:
     page = app_page
     draw(page)
     menu = open_menu(page)
-    expect(menu.get_by_role("button", name="保存の履歴…")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Save history…")).to_be_disabled()
     page.keyboard.press("Escape")
     names = []
     for format in ("CSV", "Parquet"):
@@ -196,7 +196,7 @@ def test_the_history_in_a_browser(app_page: Page) -> None:
             open_menu(page).get_by_role("button", name=format).click()
         names.append(info.value.suggested_filename)
 
-    open_menu(page).get_by_role("button", name="保存の履歴…").click()
+    open_menu(page).get_by_role("button", name="Save history…").click()
     expect(page.locator(".data-menu")).to_have_count(0)
     panel = page.get_by_role("dialog", name="保存の履歴")
     expect(panel).to_be_visible()
@@ -209,7 +209,7 @@ def test_the_history_in_a_browser(app_page: Page) -> None:
     page.keyboard.press("Escape")
     expect(panel).to_have_count(0)
 
-    open_menu(page).get_by_role("button", name="保存の履歴…").click()
+    open_menu(page).get_by_role("button", name="Save history…").click()
     expect(panel).to_be_visible()
     page.locator("#columns").click()
     expect(panel).to_have_count(0)
@@ -364,7 +364,7 @@ def test_a_save_takes_a_filter_whose_overview_has_not_come(
 # The export of the selected rows (`POST /api/plot-data/selection`).
 SELECTION_DATA = "**/api/plot-data/selection"
 # The items of the menu of the selected rows, in a browser.
-SELECTED_MENU = ["選んだ行を保存", "Columns", "Drawn columns", "All columns", "CSV", "Parquet", "保存の履歴…"]
+SELECTED_MENU = ["Save selected rows", "Columns", "Drawn columns", "All columns", "CSV", "Parquet", "Save history…"]
 
 
 def end_selection(page: Page) -> None:
@@ -385,7 +385,7 @@ def test_the_plot_bars_save_saves_the_selected_rows_during_a_selection(
     menu.get_by_role("radio", name="All filtered rows").click()
     page.keyboard.press("Escape")
     box_select(page)
-    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "選んだ行を保存（CSV / Parquet）")
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save selected rows (CSV / Parquet)")
     # Folded, the table hides with its bar: open it (Issue #474).
     page.locator("#table-open").click()
     rows = selected_rows(page)
@@ -415,9 +415,9 @@ def test_the_plot_bars_save_saves_the_selected_rows_during_a_selection(
     ).to_have_count(1)
 
     end_selection(page)
-    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "データを保存（CSV / Parquet）")
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save data (CSV / Parquet)")
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading").first).to_have_text("データを保存")
+    expect(menu.locator(".scale-menu-heading").first).to_have_text("Save data")
     expect(menu.get_by_role("radio", name="All filtered rows")).to_have_attribute("aria-checked", "true")
     expect(menu.get_by_role("radio", name="All columns")).to_have_attribute("aria-checked", "true")
 
@@ -454,10 +454,10 @@ def test_the_save_of_the_selected_rows_waits_for_an_export_and_says_a_lost_selec
     route = held_one(page, held)
     box_select(page)
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading").first).to_have_text("選んだ行を保存")
+    expect(menu.locator(".scale-menu-heading").first).to_have_text("Save selected rows")
     expect(menu.get_by_role("button", name="CSV")).to_be_disabled()
     expect(menu.get_by_role("button", name="Parquet")).to_be_disabled()
-    expect(menu.locator(".data-menu-note")).to_have_text("書き出しが終わると保存できます")
+    expect(menu.locator(".data-menu-note")).to_have_text("You can save when the export ends")
     menu.get_by_role("radio", name="All columns").click()
     expect(menu.get_by_role("radio", name="All columns")).to_have_attribute("aria-checked", "true")
     page.keyboard.press("Escape")

@@ -84,7 +84,7 @@ def test_x_alone_draws_the_bars_and_switches_their_height_without_a_plot(app_pag
     color = meta["colors"][0]
     assert painted_color(page) == [pytest.approx(int(color[i : i + 2], 16), abs=6) for i in (1, 3, 5)]
     expect(y_zone(page)).to_have_text("Ratio (%)")
-    expect(page.locator("#status")).to_contain_text(f"{N:,} 行")
+    expect(page.locator("#status")).to_contain_text(f"{N:,} rows")
     assert y_range(page) == pytest.approx([0, meta["hist_max"]["ratio"] * 1.05])
     expect(icon(page)).to_have_attribute("aria-pressed", "true")
     expect(page.locator('#elements .element[data-element="points"]')).to_be_disabled()
@@ -231,7 +231,7 @@ def test_a_box_selects_the_rows_of_its_x_range(app_page: Page, scatter_frame: pl
     assert layer["rows"] == expected > 0
     assert table.value.json()["total_rows"] == expected
     expect(page.locator("#table")).to_be_visible()
-    expect(page.locator("#status")).to_contain_text(f"選んだ行：{expected:,} 行")
+    expect(page.locator("#status")).to_contain_text(f"Selected: {expected:,} rows")
     assert page.evaluate(ALPHAS, points) == pytest.approx([OVER, DIMMED], abs=0.02)
     settle(page)
     assert selections == ["POST"]
@@ -285,7 +285,7 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
     open_menu(page).get_by_text("積む", exact=True).click()
     wait_y_top(page, max(sum(rows / rows.sum() * 100 for rows in counts.values())) * 1.05)
     expect(y_zone(page)).to_have_text("Ratio (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio\)"))
     open_menu(page).get_by_text("ratio (panel)", exact=True).click()
     wait_y_top(page, bins.max() / N * 100 * 1.05)
     expect(y_zone(page)).to_have_text("Ratio of panel (%)")
@@ -294,7 +294,7 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
     wait_y_top(page, 100)
     assert y_range(page) == [0, 100]
     expect(y_zone(page)).to_have_text("Share (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、割合）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、割合\)"))
     menu = open_menu(page)
     expect(menu.locator(".scale-menu-heading")).to_have_text(["図の種類", "重ね方", "ビンの数"])
     page.keyboard.press("Escape")
@@ -319,7 +319,7 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
 
     page.get_by_role("button", name=UNDO).click()
     expect(y_zone(page)).to_have_text("Ratio of panel (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio \(panel\)）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio \(panel\)\)"))
     assert errors == []
 
 
@@ -344,7 +344,7 @@ def test_the_ecdf_is_counted_in_1000_bins_and_hovers_its_lines(app_page: Page) -
     assert len(hist["edges"]) == 1001
     expect(y_zone(page)).to_have_text("Cumulative ratio (%)")
     wait_y_top(page, 105)
-    expect(icon(page)).to_have_attribute("title", re.compile(r"ECDF、ratio）"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"ECDF、ratio\)"))
     menu = open_menu(page)
     expect(menu.locator(".scale-menu-heading")).to_have_text(["図の種類", "高さ"])
     page.keyboard.press("Escape")

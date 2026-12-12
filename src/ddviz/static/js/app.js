@@ -55,6 +55,7 @@ import { MemoryMeter } from "./memory.js";
 import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { PlotBar } from "./plotbar.js";
 import { openPlotMenu } from "./plotmenu.js";
+import { counted } from "./plural.js";
 import { attachSideToggle } from "./sidepane.js";
 import { SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
 import { openSelectionMenu } from "./selectionmenu.js";
@@ -167,7 +168,7 @@ const convertingBar = document.getElementById("converting-bar");
 // click, so the plot cannot be edited.
 function showConverting(
   message,
-  text = `列を初めて使うため変換しています（${message.done + 1} / ${message.total}）：${message.column}`,
+  text = `Converting columns on first use (${message.done + 1} / ${message.total}): ${message.column}`,
 ) {
   converting.hidden = false;
   convertingText.textContent = text;
@@ -178,23 +179,23 @@ function showConverting(
 // What each stage of a plot pool's task does, as the status shows it while
 // the task runs. The task number stays internal (Issue #134).
 const STAGES = {
-  schema: "列を読み込み中…",
-  levels: "範囲と水準を調べ中…",
-  ranges: "フィルタ後の軸の範囲を調べ中…",
-  scale: "フィルタ後の色の範囲を調べ中…",
-  cuts: "フィルタ後の区間を調べ中…",
-  filtered_levels: "フィルタ後の水準を調べ中…",
-  facets: "パネルの水準を調べ中…",
-  boxes: "箱ひげを計算中…",
-  smooth: "平滑化を計算中…",
-  hist: "ヒストグラムを計算中…",
-  ref_stats: "統計を計算中…",
-  lines: "点を結ぶ線を計算中…",
-  bins: "点を集約中…",
-  rows: "ホバー用のデータを読み込み中…",
-  selection: "選んだ行を集約中…",
-  raster: "画像を描画中…",
-  write: "結果を書き出し中…",
+  schema: "Reading columns…",
+  levels: "Finding ranges and levels…",
+  ranges: "Finding the axis ranges after the filter…",
+  scale: "Finding the color range after the filter…",
+  cuts: "Finding the intervals after the filter…",
+  filtered_levels: "Finding the levels after the filter…",
+  facets: "Finding the panels' levels…",
+  boxes: "Computing box plots…",
+  smooth: "Computing smoothing…",
+  hist: "Computing histograms…",
+  ref_stats: "Computing statistics…",
+  lines: "Computing lines between points…",
+  bins: "Aggregating points…",
+  rows: "Reading hover data…",
+  selection: "Aggregating selected rows…",
+  raster: "Rendering images…",
+  write: "Writing results…",
 };
 
 const events = new EventSource("/api/events");
@@ -220,7 +221,7 @@ events.onmessage = (event) => {
   // The join of a file of the drawing settings keeps its overlay up while
   // the joined table's columns are read (`joinInitialDraw`).
   if (!joiningInitialDraw) converting.hidden = true;
-  statusLine.show(waitingText(message) ?? STAGES[message.stage] ?? "処理中…");
+  statusLine.show(waitingText(message) ?? STAGES[message.stage] ?? "Working…");
 };
 
 // The overview (whole data range) as the server sent it with the size it was
@@ -520,18 +521,18 @@ function drawnAxes(role) {
 function showLogWarning(nonpositive) {
   logWarning.hidden = !nonpositive?.length;
   if (logWarning.hidden) return;
-  const names = nonpositive.map(([axis, column]) => `${axis.toUpperCase()} の ${column}`).join("、");
-  logWarning.textContent = `対数表示のため、${names} の0以下の値を持つ行を描画対象から除外しています`;
+  const names = nonpositive.map(([axis, column]) => `${axis.toUpperCase()} ${column}`).join(", ");
+  logWarning.textContent = `Log scale: rows with values of 0 or less in ${names} are not drawn`;
 }
 
 // Tells, in the status bar, which hover columns a result left out to keep its
 // hover files within the limit of the settings, or that it has no hover.
 function showHoverWarning({ files, dropped, kept, limit_gb: limit }) {
   hoverWarning.hidden = files && !dropped.length;
-  const why = `ホバー用のファイルが上限（${Number(limit.toPrecision(3))}GB）を超えるため、`;
+  const why = `The hover files exceed the limit (${Number(limit.toPrecision(3))} GB), so `;
   hoverWarning.textContent = files
-    ? `${why}ホバーに出す列を ${kept.join("、")} だけにした`
-    : `${why}この表示ではホバーを出さない`;
+    ? `${why}the hover shows only ${kept.join(", ")}`
+    : `${why}this view has no hover`;
 }
 
 // Frees images that are neither drawn (`shownImages`) nor the overview's:
@@ -570,7 +571,7 @@ function setOverview(next) {
 // zoomed view without rows does not count: the legend tells of that.
 function showNoRows(meta) {
   noRows.hidden = meta.rows !== 0;
-  noRows.textContent = meta.filters.length ? "フィルタの条件に合う行が無い" : "描く列に値のある行が無い";
+  noRows.textContent = meta.filters.length ? "No rows match the filter" : "No rows have values in the drawn columns";
 }
 
 // Fetches and decodes the images of a result, timing it; null on failure
@@ -839,7 +840,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   const settings = captureSettings(candidate, filterCandidate.state);
   const askedSize = requestedSize;
   requestedSize = size;
-  statusLine.show("集約中…");
+  statusLine.show("Aggregating…");
   const mine = ++generation;
   // The plot is in flight until it is drawn or has failed, its images
   // included: meanwhile no view, size or selection is asked for, which would
@@ -861,7 +862,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     if (mine !== generation) return null;
     // The answer was lost: the server may have taken the plot.
     serverAhead = true;
-    return plotFailed(`描画の要求に失敗した（${error.message}）`, askedSize, restoring);
+    return plotFailed(`The plot request failed (${error.message})`, askedSize, restoring);
   }
   // Superseded by a newer request. The server drops a plot that a newer plot
   // superseded while it ran (409), but not one it finished before.
@@ -872,7 +873,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   if (!response.ok) {
     settled();
     // A cancel that no newer request of this page made is a failure too.
-    return plotFailed(response.status === 409 ? "描画が中断された" : errorText(text), askedSize, restoring);
+    return plotFailed(response.status === 409 ? "The plot was interrupted" : errorText(text), askedSize, restoring);
   }
   converting.hidden = true;
   // The server's results are this plot's until it is drawn.
@@ -883,7 +884,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   } catch (error) {
     console.error(error);
     settled();
-    return plotFailed(`描画の応答を読めなかった（${error.message}）`, askedSize, restoring);
+    return plotFailed(`Could not read the plot response (${error.message})`, askedSize, restoring);
   }
   // The images come before the drawn figure changes: a failure keeps it.
   const bitmaps = await fetchImages(meta);
@@ -894,7 +895,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   }
   if (!bitmaps) {
     settled();
-    return plotFailed("図の画像を読み込めなかった", askedSize, restoring);
+    return plotFailed("Could not load the plot images", askedSize, restoring);
   }
   const kept = keptView();
   // The ranges zoomed of the axes this edit kept, read just before the switch.
@@ -913,7 +914,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     settled();
     releaseImages(bitmaps);
     if (mine !== generation) return null;
-    return plotFailed(`図を描けなかった（${error.message}）`, askedSize, restoring, kept);
+    return plotFailed(`Could not draw the plot (${error.message})`, askedSize, restoring, kept);
   } finally {
     if (drawing === mine) drawing = 0;
   }
@@ -1037,7 +1038,7 @@ function resumeShown() {
 // Shows the status of a result drawn, and marks the status with its task:
 // tests wait for a new result by the mark, as the text may stay the same.
 // While the selected rows' layer is asked for, the status keeps that
-// request's 「選んだ行を集約中…」 until its layer shows its rows: a view
+// request's "Aggregating selected rows…" until its layer shows its rows: a view
 // drawn asks for the layer (`setPending(false)`) before it shows its rows.
 function showRows(meta, where = "") {
   statusLine.element.dataset.task = meta.task;
@@ -1260,7 +1261,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
     console.error(error);
     if (mine === generation) {
       setPending(false);
-      statusLine.error(`集約の要求に失敗した（${error.message}）`);
+      statusLine.error(`The aggregation request failed (${error.message})`);
       onFailed?.();
     }
     return;
@@ -1279,9 +1280,9 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
   try {
     ({ figure, meta } = await response.json());
   } catch (error) {
-    return againFailed(mine, `集約の応答を読めなかった（${error.message}）`, onFailed, error);
+    return againFailed(mine, `Could not read the aggregation response (${error.message})`, onFailed, error);
   }
-  const drawFailed = (error) => againFailed(mine, `図を描けなかった（${error.message}）`, onFailed, error);
+  const drawFailed = (error) => againFailed(mine, `Could not draw the plot (${error.message})`, onFailed, error);
   try {
     drawn = isDrawn(meta, figure.layout);
   } catch (error) {
@@ -1296,7 +1297,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
   if (mine !== generation || !bitmaps) {
     releaseImages(bitmaps);
     // `fetchImages` told the console of the images it could not get.
-    if (!bitmaps) againFailed(mine, "図の画像を読み込めなかった", onFailed);
+    if (!bitmaps) againFailed(mine, "Could not load the plot images", onFailed);
     return;
   }
   timings.viewFetch = Math.round(performance.now() - started);
@@ -1350,7 +1351,7 @@ async function showAgain({ figure, meta, size, bitmaps, ranges, whole, drawn, mi
   // settings are those of the step shown (a zoom, a pan, a new size).
   if (mine === generation) record({ ...shownSettings(), filters: filterSettings(filterCandidate.state) });
   if (mine === generation) setPending(false);
-  showRows(meta, whole ? "" : "表示範囲に ");
+  showRows(meta, whole ? "" : "In view: ");
   setInfo();
   if (mine === generation) followMargin(true);
 }
@@ -1364,7 +1365,7 @@ async function requestOverview({ onFailed = null } = {}) {
     body: {},
     ranges: { x: [], y: [] },
     whole: true,
-    status: "大きさに合わせて集約中…",
+    status: "Aggregating for the new size…",
     onFailed,
   });
 }
@@ -1405,7 +1406,7 @@ async function requestView({ x: xRanges, y: yRanges }, { onFailed = null } = {})
     body: { x_ranges: values.x, y_ranges: values.y, range_levels: rangeLevels({ x: xRanges, y: yRanges }) },
     ranges: { x: xRanges, y: yRanges },
     whole: false,
-    status: "表示範囲を集約中…",
+    status: "Aggregating the view…",
     onFailed,
   });
 }
@@ -1517,7 +1518,7 @@ function shownScale() {
 function showFreeze() {
   const on = axisRanges.frozen;
   freezeButton.setAttribute("aria-pressed", String(on));
-  freezeButton.title = on ? "軸と色の範囲の固定を解除して自動調整する" : "軸と色の範囲を固定する";
+  freezeButton.title = on ? "Unfreeze the axis and color ranges (fit them automatically)" : "Freeze the axis and color ranges";
   freezeButton.disabled = !overview || !lockable(overview.meta);
 }
 
@@ -2263,8 +2264,8 @@ window.ddvizCanSaveDrawFile = canSaveDrawFile;
 window.ddvizDrawFile = async () => (canSaveDrawFile() ? (await drawFileResponse()).text() : null);
 window.ddvizDrawFileSaved = (result) => {
   if (!result) return;
-  if (result.saved) toasts.show(`描画設定を保存しました（${result.saved}）`, "success");
-  else toasts.show(`描画設定を保存できませんでした：${result.error}`);
+  if (result.saved) toasts.show(`Saved the drawing settings (${result.saved})`, "success");
+  else toasts.show(`Could not save the drawing settings: ${result.error}`);
 };
 
 // ---- the join (docs/spec.md, "横の結合") ----
@@ -2298,7 +2299,7 @@ const joinDialog = new JoinDialog(document.getElementById("join"), {
 // filter and the selection.
 const totalRows = document.getElementById("total-rows");
 function showTotalRows(rows) {
-  totalRows.textContent = `全 ${rows.toLocaleString()} 行`;
+  totalRows.textContent = `${counted(rows, "row")} in all`;
   totalRows.hidden = false;
 }
 
@@ -2381,7 +2382,7 @@ async function joinInitialDraw(join) {
   await sourceRead;
   // Joined already (the page loaded again): its columns are listed.
   if (joined === true) return;
-  convertingText.textContent = "結合しています…";
+  convertingText.textContent = "Joining…";
   convertingBar.removeAttribute("value");
   converting.hidden = false;
   joiningInitialDraw = true;
@@ -2399,7 +2400,7 @@ async function joinInitialDraw(join) {
     }
   } catch (error) {
     console.error(error);
-    statusLine.error(`描画設定の結合ができませんでした（${error.message}）`);
+    statusLine.error(`Could not make the join of the drawing settings (${error.message})`);
     return;
   } finally {
     joiningInitialDraw = false;
@@ -2507,7 +2508,7 @@ window.ddvizOpenSaveTable = () => {
 // menu), that of a flag by expression titled for it: it may open as that
 // one does.
 const transformDialog = new FlagExpressionDialog(document.getElementById("transform"), {
-  created: (name) => columnChanged(name, `列を置き換えました：${name}`),
+  created: (name) => columnChanged(name, `Transformed column: ${name}`),
   // Its parts are written under the overlay of a conversion, as a flag by
   // expression's.
   answered: () => {
@@ -2535,7 +2536,7 @@ async function restoreColumn(name) {
     statusLine.error(errorText(await response.text(), response.status));
     return;
   }
-  await columnChanged(name, `列を戻しました：${name}`);
+  await columnChanged(name, `Restored column: ${name}`);
 }
 
 // After the values of the column `name` changed (transformed or restored),
@@ -2618,7 +2619,7 @@ async function syncTransforms(wanted) {
       changed.add(body.column);
     }
   } catch (error) {
-    statusLine.error(`お気に入りの置き換えを作り直せませんでした（${error.message}）`);
+    statusLine.error(`Could not make the favorites' transforms again (${error.message})`);
   } finally {
     converting.hidden = true;
   }
@@ -2698,7 +2699,7 @@ function openSelectionFlag() {
 // After a flag of the selected rows made or painted over from the dialog:
 // `flagPainted` with the toast of either.
 function selectionFlagMade({ name, merged }) {
-  return flagPainted(name, merged, merged ? `フラグ列に塗り重ねました：${name}` : `フラグ列を作りました：${name}`);
+  return flagPainted(name, merged, merged ? `Painted over flag column: ${name}` : `Created flag column: ${name}`);
 }
 
 // After a flag of the selected rows made or painted over (`merged`), from
@@ -2793,7 +2794,7 @@ window.ddvizToggleRangeExclude = () => {
 // list is searched again as it is, and a toast tells it.
 async function flagCreated(name) {
   await forgetDeleted(name);
-  toasts.show(`フラグ列を作りました：${name}`, "success");
+  toasts.show(`Created flag column: ${name}`, "success");
   try {
     await columnList.refresh();
   } catch (error) {
@@ -2897,7 +2898,7 @@ async function applyInitialDraw(draw) {
     applySettings(checked.settings);
   } catch (error) {
     console.error(error);
-    statusLine.error(`描画設定を適用できませんでした（${error.message}）`);
+    statusLine.error(`Could not apply the drawing settings (${error.message})`);
     builder.rollback();
     revertSettings();
     recordFirst();

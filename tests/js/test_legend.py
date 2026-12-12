@@ -157,4 +157,4 @@ def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_ano
     assert result["rescaled"] == {"color": [], "shape": []}
     assert [i["empty"] for i in result["items"]] == [False, False, True, False, True]
     assert [i["text"] for i in result["items"]] == ["a", "b", "c", "p", "q"]
-    assert result["items"][2]["title"] == "c\n全体の範囲に描く行が無い"
+    assert result["items"][2]["title"] == "c\nNo rows to draw in the whole range"

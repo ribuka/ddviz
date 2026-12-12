@@ -27,7 +27,7 @@ export const COLOR_SETS = {
     stops: ["#0d0887", "#4c02a1", "#7e03a8", "#a92395", "#cc4778", "#e56b5d", "#f89540", "#fdc527", "#f0f921"],
   },
   bluered: {
-    label: "青–白–赤",
+    label: "Blue–White–Red",
     stops: ["#2166ac", "#4393c3", "#92c5de", "#d1e5f0", "#f7f7f7", "#fddbc7", "#f4a582", "#d6604d", "#b2182b"],
   },
 };

@@ -36,8 +36,8 @@ def test_the_numbers_of_a_least_squares_line(js_page: Page) -> None:
     assert found == [
         "a",
         "直線（最小二乗）",
-        "傾き: 2.00012",
-        "切片: 1.50000",
+        "Slope: 2.00012",
+        "Intercept: 1.50000",
         "r: 0.987654",
         "R²: 0.975461",
         "p: 0.000123",
@@ -51,16 +51,16 @@ def test_the_lines_follow_the_method_and_the_coefficient(js_page: Page) -> None:
     tls = {**FIT, "method": "tls", "coef": None, "r2": None, "p": None, "n": 2}
     zero = {**FIT, "p": 0}
     found = texts(js_page, [[fixed, "", None], [tls, "", None], [zero, "", None]])
-    assert found[0][:2] == ["直線（最小二乗・切片 = 2.5）", "傾き: 2.00012"]
+    assert found[0][:2] == ["Line (least squares, intercept = 2.5)", "Slope: 2.00012"]
     assert found[0][3:5] == ["ρ: 0.987654", "R²: 0.975461"]
     assert found[0][5] == "p: < 1e-16"
-    assert found[1] == ["直線（直交回帰）", "傾き: 2.00012", "切片: 1.50000", "n: 2"]
+    assert found[1] == ["直線（直交回帰）", "Slope: 2.00012", "Intercept: 1.50000", "n: 2"]
     assert found[2][-2] == "p: < 1e-16"
 
 
 @pytest.mark.parametrize(
     ("kind", "slope"),
-    [("datetime", "傾き: 0.0123000 / 日"), ("date", "傾き: 0.0123000 / 日"), ("time", "傾き: 0.0123000 / 日"), ("duration", "傾き: 0.0123000 / 秒")],
+    [("datetime", "Slope: 0.0123000 / day"), ("date", "Slope: 0.0123000 / day"), ("time", "Slope: 0.0123000 / day"), ("duration", "Slope: 0.0123000 / s")],
 )
 def test_a_temporal_x_has_a_slope_per_day_or_second_and_no_intercept(js_page: Page, kind: str, slope: str) -> None:
     """The slope of a date axis's x (milliseconds) is per day, of a duration's (seconds) per second; the intercept is not shown."""

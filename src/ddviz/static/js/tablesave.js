@@ -13,7 +13,7 @@ const ROWS = [
   ["filtered", "All filtered rows"],
   ["all", "All rows"],
 ];
-export const WAIT_NOTE = "書き出しが終わると保存できます";
+export const WAIT_NOTE = "You can save when the export ends";
 
 function element(tag, className, text) {
   const made = document.createElement(tag);
@@ -57,7 +57,7 @@ export class TableSaveDialog {
     cancel.addEventListener("click", () => dialog.close());
     const buttons = element("div", "join-buttons");
     buttons.append(this.saveButton, cancel);
-    dialog.replaceChildren(element("h2", "join-title", "表を Parquet で保存"), choice, this.note, buttons);
+    dialog.replaceChildren(element("h2", "join-title", "Save table as Parquet"), choice, this.note, buttons);
   }
 
   get isOpen() {

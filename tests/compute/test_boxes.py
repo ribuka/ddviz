@@ -268,7 +268,7 @@ def test_the_box_column_on_color_too_meets_the_series_limit(tmp_path: Path) -> N
     spec = replace(_months(tmp_path), color="month", keep_unfiltered_color_levels=True)
     with pytest.raises(
         ValueError,
-        match="month は 420 個で、Color・Symbol・Group・Wrap の上限は 100 個",
+        match="month has 420 levels; the limit of Color, Symbol, Group, and Wrap is 100",
     ):
         aggregate(spec)
 

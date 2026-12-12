@@ -13,6 +13,7 @@
 // selected rows when there is a selection, else every row that passes the
 // local filter; it shows the line of the accent while the drawer is open
 // and leaves the left pane as it is.
+import { counted } from "./plural.js";
 
 // The state each button moves the left pane to, from each state.
 const NEXT = {
@@ -41,17 +42,17 @@ export function filterBadge(cards, active) {
   return { text: String(cards), filtered: active > 0 };
 }
 
-// Returns the conditions in words for the closed pane ("フィルタ 2：g1:
-// 3/10、x: −2〜5"), from `count` conditions and their `text`
+// Returns the conditions in words for the closed pane ("2 filters: g1:
+// 3/10, x: −2 – 5"), from `count` conditions and their `text`
 // (`FilterPane.summaryText`), or null without a condition.
 export function filterSummary(count, text) {
-  return count ? `フィルタ ${count}：${text}` : null;
+  return count ? `${counted(count, "filter")}: ${text}` : null;
 }
 
 // Returns the label of the table button: what it opens, the selected rows
 // when there is a selection (`selected`), else every row.
 export function tableButtonLabel(selected) {
-  return selected ? "選んだ行の表を開く" : "表を開く（フィルタ後の全行）";
+  return selected ? "Open the table of the selected rows" : "Open the table (all filtered rows)";
 }
 
 export class ActivityBar {

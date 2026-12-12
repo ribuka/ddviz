@@ -87,9 +87,9 @@ def test_the_histograms_icon_stays_pressed_and_the_others_cannot_be_pressed(js_p
         "smooth": True,
         "hist": False,
     }
-    assert icons["hist"]["title"] == "ヒストグラム（10 ビン、ratio）（ほかに描く要素がないので外せない）。右クリックで種類・重ね方・高さを選ぶ"
-    assert icons["points"]["title"] == "点（Y に列を置くと描ける）"
-    assert icons["smooth"]["title"] == "平滑線（X と Y に数値の列を置くと描ける）"
+    assert icons["hist"]["title"] == "Histogram (10 ビン、ratio) (cannot remove: nothing else to draw). Right-click to choose the type, stacking, and height"
+    assert icons["points"]["title"] == "Points (Place a column on Y to draw)"
+    assert icons["smooth"]["title"] == "Smoothing line (Place numeric columns on X and Y to draw)"
     js_page.locator('[data-element="hist"]').click()
     js_page.locator('[data-element="smooth"]').click(force=True)
     assert js_page.evaluate("window.sent") == [["hist"]]
@@ -118,4 +118,4 @@ def test_y_alone_cannot_have_the_histograms(js_page: Page) -> None:
     js_page.evaluate("() => window.bar.allow({ line: false, box: true, smooth: false, hist: false })")
     icon = _icons(js_page)["hist"]
     assert icon["disabled"] is True
-    assert icon["title"] == "ヒストグラム（Y、10 ビン、ratio）（X に列を置くと描ける）"
+    assert icon["title"] == "Histogram (Y、10 ビン、ratio) (Place a column on X to draw)"

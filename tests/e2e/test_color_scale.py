@@ -71,7 +71,7 @@ def test_a_gradient_follows_the_filter_unless_locked(app_page: Page) -> None:
     # Up from 20..40: the card refuses a low end above its high end.
     whole_range(page, "c")
     set_range(page, "c", "50", "60")
-    expect(page.locator("#status")).to_contain_text("101 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("101 rows (filtered)")
     assert ticks(page) == narrow
     # Off: at once the scale of the latest filter.
     lock(page)
@@ -102,7 +102,7 @@ def test_intervals_follow_the_filter_and_the_lock_keeps_them_through_edits(
     # Up from 20..40: the card refuses a low end above its high end.
     whole_range(page, "c")
     set_range(page, "c", "50", "60")
-    expect(page.locator("#status")).to_contain_text("101 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("101 rows (filtered)")
     assert names(page) == ["[20, 30)", "[30, 40]"]
     # An edit of the graph that keeps the color as it is cut keeps them.
     page.locator('#elements .element[data-element="smooth"]').click()

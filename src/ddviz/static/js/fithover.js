@@ -69,9 +69,9 @@ function number(value) {
 // "datetime", "date" or "time", whose values are milliseconds), per second
 // for a duration.
 function slopeLine(slope, kind) {
-  if (kind === "duration") return `傾き: ${number(slope)} / 秒`;
-  if (kind) return `傾き: ${number(slope * MS_PER_DAY)} / 日`;
-  return `傾き: ${number(slope)}`;
+  if (kind === "duration") return `Slope: ${number(slope)} / s`;
+  if (kind) return `Slope: ${number(slope * MS_PER_DAY)} / day`;
+  return `Slope: ${number(slope)}`;
 }
 
 // Returns the lines of the hover of a straight line's `fit` (`fitAt`): the
@@ -80,9 +80,9 @@ function slopeLine(slope, kind) {
 export function fitText(fit, name, kind) {
   const lines = name === "" ? [] : [name];
   const method = METHODS.find(([key]) => key === fit.method)[1];
-  lines.push(fit.method === "ols_fixed" ? `直線（最小二乗・切片 = ${fit.intercept}）` : method);
+  lines.push(fit.method === "ols_fixed" ? `Line (least squares, intercept = ${fit.intercept})` : method);
   lines.push(slopeLine(fit.slope, kind));
-  if (!kind) lines.push(`切片: ${number(fit.intercept)}`);
+  if (!kind) lines.push(`Intercept: ${number(fit.intercept)}`);
   if (fit.coef !== null) lines.push(`${fit.coef_name === "spearman" ? "ρ" : "r"}: ${number(fit.coef)}`);
   if (fit.r2 !== null) lines.push(`R²: ${number(fit.r2)}`);
   if (fit.p !== null) lines.push(fit.p < P_FLOOR ? `p: < ${P_FLOOR}` : `p: ${fit.p.toPrecision(3)}`);

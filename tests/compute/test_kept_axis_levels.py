@@ -85,9 +85,9 @@ def test_the_limit_of_a_kept_axis_counts_every_row(tmp_path: Path) -> None:
             )
         )
     assert str(refused.value) == (
-        "水準が上限を超えるため描けない（g は 6 個で、X・Y のカテゴリの軸の上限は 4 個）。"
-        "水準はフィルタの前の行から数える設定のため、別の列を使うか、"
-        "「フィルタで除外された水準も軸に残す」を外す"
+        "Too many levels to draw (g has 6 levels; the limit of categorical X and Y axes is 4)."
+        " The levels are counted over the rows before the filter: use another"
+        ' column, or uncheck "Keep levels filtered out on the axis"'
     )
     agg = aggregate(_spec(tmp_path, filters=CAT_A, max_axis_levels=4))
     assert agg.axis_levels["g"] == ["g0", "g10"]
@@ -95,9 +95,9 @@ def test_the_limit_of_a_kept_axis_counts_every_row(tmp_path: Path) -> None:
 
 def test_without_a_filter_the_advice_names_the_setting(tmp_path: Path) -> None:
     """Without a filter too, a kept axis past its limit is told to turn the setting off; an axis without it, to filter."""
-    with pytest.raises(ValueError, match="「フィルタで除外された水準も軸に残す」を外す"):
+    with pytest.raises(ValueError, match='uncheck "Keep levels filtered out on the axis"'):
         aggregate(_spec(tmp_path, max_axis_levels=4, keep_unfiltered_axis_levels=["g"]))
-    with pytest.raises(ValueError, match="フィルタで水準を絞るか、別の列を使う"):
+    with pytest.raises(ValueError, match="Narrow the levels with a filter, or use another column"):
         aggregate(_spec(tmp_path, max_axis_levels=4))
 
 

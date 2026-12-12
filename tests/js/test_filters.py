@@ -143,7 +143,7 @@ def test_restore_puts_back_the_conditions_without_sending(clock_page: Page) -> N
     assert result["changes"] == 1
     # What only shows stays as it is.
     assert result["order"] == "count"
-    assert result["summary"] == "n: 2〜8、g: 1/3、id: 「x1」を含む"
+    assert result["summary"] == 'n: 2 – 8, g: 1/3, id: contains "x1"'
     assert result["checked"] == [True, False, False]
 
 
@@ -177,7 +177,7 @@ def test_restore_drops_a_card_added_since_and_keeps_sending_after(
 def test_the_status_bar_says_why_the_pane_refuses_a_carded_column(
     js_page: Page,
 ) -> None:
-    """Over the pane, a column that has a card shows "<列> はフィルタにある" in the status bar until it leaves the pane, is dropped or the drag ends; a column without a card shows nothing."""
+    """Over the pane, a column that has a card shows "<column> is already a filter" in the status bar until it leaves the pane, is dropped or the drag ends; a column without a card shows nothing."""
     js_page.evaluate(PANE)
     result = js_page.evaluate(
         """async () => {
@@ -210,8 +210,8 @@ def test_the_status_bar_says_why_the_pane_refuses_a_carded_column(
         }"""
     )
     assert result == {
-        "over": "g はフィルタにある",
-        "overChild": "g はフィルタにある",
+        "over": "g is already a filter",
+        "overChild": "g is already a filter",
         "left": None,
         "dropped": [None, 3],
         "ended": None,
@@ -403,14 +403,14 @@ def test_the_first_search_shows_the_candidates(js_page: Page) -> None:
     """Until the first answer the card tells it counts; then the first 100 by name, the note of the limit, the modes and Sort by."""
     page = js_page
     _candidates(page)
-    assert page.evaluate("() => window.view().body") == "候補を集計中…"
+    assert page.evaluate("() => window.view().body") == "Counting candidates…"
     page.evaluate("() => window.answer(0)")
     view = page.evaluate("() => window.view()")
     assert len(view["listed"]) == 100
     assert view["listed"][0] == {"name": "v1", "checked": False}
-    assert view["more"] == "先頭100件を表示しています。検索語を絞ってください"
+    assert view["more"] == "Showing the first 100. Narrow the search"
     assert view["status"] is None
-    assert view["modes"] == ["水準を選択", "部分一致"]
+    assert view["modes"] == ["Select levels", "Contains"]
     assert view["sort"]
     params = page.evaluate("() => window.requests.map((r) => r.params)")
     assert params == [{"column": "id", "q": "", "order": "name"}]
@@ -462,7 +462,7 @@ def test_the_ticks_stay_over_searches_and_orders(js_page: Page) -> None:
 
 
 def test_a_ticked_level_apart_is_unticked_and_all_are_cleared(js_page: Page) -> None:
-    """A level apart from the candidates unticks there; "すべて外す" clears those apart too."""
+    """A level apart from the candidates unticks there; "Clear all" clears those apart too."""
     page = js_page
     _candidates(page)
     result = page.evaluate(
@@ -533,7 +533,7 @@ def test_a_column_with_too_many_levels_gets_the_text_box_alone(js_page: Page) ->
     assert view["modes"] == []
     assert not view["sort"]
     assert view["body"].startswith(
-        "水準が多すぎる（約 3,000,000 個）ため、部分一致で絞る"
+        "Too many levels (about 3,000,000): filter by text"
     )
 
 
@@ -558,7 +558,7 @@ def test_a_failure_shows_the_error_and_retries_with_the_same_search(
           return { failed, retried, after: window.view(), levels: [...window.card.levels] };
         }"""
     )
-    assert result["failed"]["status"] == "エラー: worker failed再試行"
+    assert result["failed"]["status"] == "Error: worker failedRetry"
     assert result["failed"]["picked"] == [{"name": "v4", "checked": True}]
     assert result["retried"] == {"column": "id", "q": "v4", "order": "count"}
     assert result["after"]["status"] is None
@@ -570,7 +570,7 @@ def test_a_failed_first_search_retries(js_page: Page) -> None:
     page = js_page
     _candidates(page)
     page.evaluate("() => window.answer(0, { detail: 'boom' }, 500)")
-    assert page.evaluate("() => window.view().body") == "エラー: boom再試行"
+    assert page.evaluate("() => window.view().body") == "Error: boomRetry"
     page.evaluate(
         "() => window.card.element.querySelector('.filter-error button').click()"
     )
@@ -621,7 +621,7 @@ def test_the_modes_keep_their_own_state(js_page: Page) -> None:
     assert result["input"] == "v9"
     assert result["picked"] == [{"column": "id", "levels": ["v9"]}]
     assert result["again"] == "v1 0"
-    assert result["summary"] == "id: 「v1 0」を含む"
+    assert result["summary"] == 'id: contains "v1 0"'
     # Switching shows what was fetched: no search is sent.
     assert result["requests"] == 3
 
@@ -779,7 +779,7 @@ def test_the_four_kinds_of_cards_give_their_conditions_and_summary(
         {"column": "n", "range": [2, 7]},
         {"column": "t", "contains": "ab"},
     ]
-    assert got["summary"] == "n: 2〜7、g: 2/3、id: 2/5000、t: 「ab」を含む"
+    assert got["summary"] == 'n: 2 – 7, g: 2/3, id: 2/5000, t: contains "ab"'
 
 
 def test_enter_in_an_end_of_a_numeric_card_leaves_it_unless_it_commits_a_conversion(
@@ -836,7 +836,7 @@ NULLS = """async () => {
 
 
 def test_the_null_row_of_a_card_of_levels(js_page: Page) -> None:
-    """The (null) row comes last in either order, unticked, marks a real "(null)" text, and sets the condition and its words with the levels or alone; すべて外す unticks it."""
+    """The (null) row comes last in either order, unticked, marks a real "(null)" text, and sets the condition and its words with the levels or alone; Clear all unticks it."""
     page = js_page
     page.evaluate(NULLS)
     result = page.evaluate(
@@ -864,30 +864,30 @@ def test_the_null_row_of_a_card_of_levels(js_page: Page) -> None:
           return out;
         }"""
     )
-    assert result["names"] == ["(null)（文字列）", "a", "b", "(null)"]
-    assert result["byCount"] == ["b", "a", "(null)（文字列）", "(null)"]
-    assert result["idle"] == "3 水準（選ぶと絞る）"
+    assert result["names"] == ["(null)(text)", "a", "b", "(null)"]
+    assert result["byCount"] == ["b", "a", "(null)(text)", "(null)"]
+    assert result["idle"] == "3 levels (select to filter)"
     assert not result["ticked"]
     assert result["count"] == "2"
     assert result["alone"] == {
         "conditions": [{"column": "g", "nulls": True}],
         "summary": "g: null",
-        "counter": "null を選択",
+        "counter": "null selected",
     }
     assert result["both"] == {
         "conditions": [{"column": "g", "levels": ["(null)", "b"], "nulls": True}],
         "summary": "g: 2/3+null",
-        "counter": "2 / 3 水準と null を選択",
+        "counter": "2 of 3 levels and null selected",
     }
     assert result["cleared"] == {
         "conditions": [],
-        "counter": "3 水準（選ぶと絞る）",
+        "counter": "3 levels (select to filter)",
         "ticked": False,
     }
 
 
 def test_the_null_row_of_a_numeric_card(js_page: Page) -> None:
-    """The (null) row of a numeric card is ticked: unticked it leaves the missing rows out, ticked with a range narrowed it keeps them too; 全範囲 keeps the tick; a column without finite values has it too."""
+    """The (null) row of a numeric card is ticked: unticked it leaves the missing rows out, ticked with a range narrowed it keeps them too; Full range keeps the tick; a column without finite values has it too."""
     page = js_page
     page.evaluate(NULLS)
     result = page.evaluate(
@@ -914,15 +914,15 @@ def test_the_null_row_of_a_numeric_card(js_page: Page) -> None:
     assert result["whole"] == {"conditions": [], "summary": ""}
     assert result["narrowed"] == {
         "conditions": [{"column": "n", "range": [2, 7], "nulls": True}],
-        "summary": "n: 2〜7+null",
+        "summary": "n: 2 – 7+null",
     }
     assert result["narrowedOff"] == {
         "conditions": [{"column": "n", "range": [2, 7]}],
-        "summary": "n: 2〜7",
+        "summary": "n: 2 – 7",
     }
     assert result["wholeOff"] == {
         "conditions": [{"column": "n", "nulls": False}],
-        "summary": "n: null を除く",
+        "summary": "n: not null",
         "ticked": False,
     }
     assert result["empty"]
@@ -957,7 +957,7 @@ def test_the_null_row_of_a_text_box(js_page: Page) -> None:
     }
     assert result["both"] == {
         "conditions": [{"column": "t", "contains": "a1", "nulls": True}],
-        "summary": "t: 「a1」を含む+null",
+        "summary": 't: contains "a1"+null',
     }
     assert "null" not in result["note"]
 
@@ -974,7 +974,7 @@ def test_a_card_without_missing_values_has_no_null_row(js_page: Page) -> None:
 
 
 def test_the_null_row_of_candidates(js_page: Page) -> None:
-    """The (null) row comes last past the 100 candidates and with none found, is not one of them nor of the picked ones, keeps its tick per mode and is unticked by すべて外す."""
+    """The (null) row comes last past the 100 candidates and with none found, is not one of them nor of the picked ones, keeps its tick per mode and is unticked by Clear all."""
     page = js_page
     _candidates(page)
     result = page.evaluate(
@@ -1009,9 +1009,9 @@ def test_the_null_row_of_candidates(js_page: Page) -> None:
     assert result["ticked"] == {
         "conditions": [{"column": "id", "levels": ["v2"], "nulls": True}],
         "summary": "id: 1/300+null",
-        "counter": "1 / 300 水準と null を選択",
+        "counter": "1 of 300 levels and null selected",
     }
-    assert result["none"]["status"] == "一致する候補がありません"
+    assert result["none"]["status"] == "No matching candidates"
     assert result["none"]["listed"] == []
     assert result["none"]["nulls"] == [{"name": "(null)", "checked": True}]
     assert result["none"]["picked"] == [{"name": "v2", "checked": True}]
@@ -1146,7 +1146,7 @@ def test_prepared_settings_give_their_conditions_at_once(js_page: Page) -> None:
         ["/api/filter-levels", {"column": "id", "q": "v", "order": "count"}],
     ]
     assert result["fetchedAfter"] == 0
-    assert result["summary"] == "（3）n: 2〜5、g: 1/3、id: 1/5000"
+    assert result["summary"] == "(3) n: 2 – 5, g: 1/3, id: 1/5000"
 
 
 def test_prepare_asks_again_for_the_columns_cancelled_only(clock_page: Page) -> None:
@@ -1210,9 +1210,9 @@ def test_prepare_skips_the_cards_the_pane_knows(js_page: Page) -> None:
 @pytest.mark.parametrize(
     ("column", "message"),
     [
-        ("g", "フィルタの列 g の要約を読めませんでした：broken"),
-        ("n", "フィルタの列 n の要約を読めませんでした：broken"),
-        ("id", "フィルタの列 id の候補を読めませんでした：broken"),
+        ("g", "Could not read the summary of the filter column g: broken"),
+        ("n", "Could not read the summary of the filter column n: broken"),
+        ("id", "Could not read the candidates of the filter column id: broken"),
     ],
 )
 def test_prepare_fails_when_a_summary_or_candidates_fail(js_page: Page, column: str, message: str) -> None:

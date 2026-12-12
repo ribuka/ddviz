@@ -123,7 +123,7 @@ def test_the_footer_counts_every_row_whatever_the_filter_and_the_selection(
     """Loaded, the footer shows the rows of the whole data left of the memory; a condition of a filter and a selection leave it as it is (Issue #662)."""
     page = loaded_page
     total = page.locator("#total-rows")
-    every_row = f"全 {scatter_frame.height:,} 行"
+    every_row = f"{scatter_frame.height:,} rows in all"
     expect(total).to_have_text(every_row)
     shown = total.bounding_box()
     memory = page.locator("#memory").bounding_box()

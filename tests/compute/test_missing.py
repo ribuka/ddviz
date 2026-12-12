@@ -239,7 +239,7 @@ def test_the_missing_level_counts_against_max_levels(path: Path) -> None:
     """A categorical column at the limit fails once its drawn missing level is one more."""
     spec = _spec(path, color="g", max_levels=2)
     assert aggregate(spec).levels["color"] == ["p", "q"]
-    with pytest.raises(ValueError, match="上限"):
+    with pytest.raises(ValueError, match="limit"):
         aggregate(replace(spec, null_roles=["color"]))
     assert aggregate(replace(spec, max_levels=3, null_roles=["color"])).levels[
         "color"
@@ -313,7 +313,7 @@ def test_a_text_equal_to_the_missing_level_is_refused(tmp_path: Path) -> None:
         height=100,
         hover=["x", "y"],
     )
-    with pytest.raises(ValueError, match="内部名"):
+    with pytest.raises(ValueError, match="internal name of the null level"):
         aggregate(spec)
 
 
@@ -374,7 +374,7 @@ def test_a_facet_column_at_the_limit_fails_with_its_missing_level(path: Path) ->
     """The drawn missing panel counts as one level against max_levels."""
     spec = _spec(path, col="g", max_levels=2)
     assert aggregate(spec).levels["col"] == ["p", "q"]
-    with pytest.raises(ValueError, match="上限"):
+    with pytest.raises(ValueError, match="limit"):
         aggregate(replace(spec, null_roles=["col"]))
 
 

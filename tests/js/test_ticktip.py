@@ -35,8 +35,8 @@ def test_a_cut_label_has_its_whole_text_and_a_whole_label_none(js_page: Page) ->
 
 def test_an_empty_level_has_its_placeholder(js_page: Page) -> None:
     """An empty level cut gives its placeholder; shown whole, it gives none."""
-    assert whole_texts(js_page, [["（空…", 0], ["（空文字列）", 0]], [""]) == [
-        "（空文字列）",
+    assert whole_texts(js_page, [["(empt…", 0], ["(empty string)", 0]], [""]) == [
+        "(empty string)",
         None,
     ]
 

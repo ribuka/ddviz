@@ -25,8 +25,8 @@ function button(name, label, onClick) {
 // Makes the two buttons and puts them right of `menu` (the title bar's `…`);
 // returns them as `{undo, redo}`, disabled until the page enables them.
 export function undoButtons(menu, onUndo, onRedo) {
-  const undo = button("undo", "元に戻す (Ctrl+Z)", onUndo);
-  const redo = button("redo", "やり直す (Ctrl+Y)", onRedo);
+  const undo = button("undo", "Undo (Ctrl+Z)", onUndo);
+  const redo = button("redo", "Redo (Ctrl+Y)", onRedo);
   undo.classList.add("titlebar-undo");
   redo.classList.add("titlebar-undo");
   menu.after(undo, redo);

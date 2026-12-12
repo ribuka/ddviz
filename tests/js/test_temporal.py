@@ -73,16 +73,16 @@ def test_the_values_of_each_kind_read_and_write(js_page: Page, kind: str) -> Non
 def test_wrong_values_tell_why(js_page: Page) -> None:
     """Dates that do not exist, wrong times, time zones, empty text and times past plotly's dates are refused with their reason."""
     cases = [
-        ("datetime", "2026-02-30", "存在しない日付です"),
-        ("datetime", "2026-13-01", "存在しない日付です"),
-        ("datetime", "2026-10-31 24:00", "時刻が正しくありません"),
-        ("datetime", "2026-10-31 12:61", "時刻が正しくありません"),
-        ("datetime", "", "値を入れてください"),
-        ("datetime", "2026-10-31 12:00Z", "タイムゾーンは付けられません"),
-        ("time", "9" * 309 + ":00", "時間が大きすぎます"),
-        ("time", "100000000000000:00", "時間が大きすぎます"),
-        ("time", "-100000000000000:00", "時間が大きすぎます"),
-        ("duration", "abc", "秒数を入れてください"),
+        ("datetime", "2026-02-30", "The date does not exist"),
+        ("datetime", "2026-13-01", "The date does not exist"),
+        ("datetime", "2026-10-31 24:00", "The time is not valid"),
+        ("datetime", "2026-10-31 12:61", "The time is not valid"),
+        ("datetime", "", "Enter a value"),
+        ("datetime", "2026-10-31 12:00Z", "A time zone is not allowed"),
+        ("time", "9" * 309 + ":00", "The duration is too large"),
+        ("time", "100000000000000:00", "The duration is too large"),
+        ("time", "-100000000000000:00", "The duration is too large"),
+        ("duration", "abc", "Enter a number of seconds"),
     ]
     read = js_page.evaluate(
         """async (cases) => {

@@ -76,7 +76,7 @@ def test_the_color_levels_are_those_of_the_filter(tmp_path: Path) -> None:
     assert agg.all_levels["color"] == agg.levels["color"]
     assert agg.grid.n_series == 10
     with pytest.raises(
-        ValueError, match="g は 150 個で、Color・Symbol・Group・Wrap の上限は 100 個"
+        ValueError, match="g has 150 levels; the limit of Color, Symbol, Group, and Wrap is 100"
     ):
         aggregate(replace(spec, keep_unfiltered_color_levels=True))
 
@@ -107,15 +107,15 @@ def test_exactly_the_limit_draws_and_one_more_is_refused(tmp_path: Path) -> None
     with pytest.raises(FilteredLevelsError) as refused:
         aggregate(replace(spec, filters=[_first(101)]))
     assert str(refused.value) == (
-        "水準がフィルタの後も上限を超えるため描けない（Color の g は上限 100 個）。"
-        "フィルタで水準を絞るか、別の列を使う"
+        "Too many levels to draw, even after the filter (g on Color (limit 100))."
+        " Narrow the levels with a filter, or use another column"
     )
 
 
 def test_the_limit_comes_from_the_spec(tmp_path: Path) -> None:
     """``max_levels`` sets the limit and its number in the message."""
     spec = _spec(tmp_path, _frame(), filters=[_first(4)], max_levels=3)
-    with pytest.raises(FilteredLevelsError, match="g は上限 3 個"):
+    with pytest.raises(FilteredLevelsError, match=r"g on Color \(limit 3\)"):
         aggregate(spec)
     assert len(aggregate(replace(spec, max_levels=4)).levels["color"]) == 4
 
@@ -220,9 +220,9 @@ def test_a_color_that_keeps_its_levels_has_its_limit_over_every_row(
         aggregate(spec)
     assert not isinstance(refused.value, FilteredLevelsError)
     assert str(refused.value) == (
-        "水準が上限を超えるため描けない（g は 150 個で、Color・Symbol・Group・Wrap の"
-        "上限は 100 個）。水準はフィルタの前の行から数える設定のため、別の列を使うか、"
-        "「フィルタで除外された水準も凡例に残す」を外す"
+        "Too many levels to draw (g has 150 levels; the limit of Color, Symbol, Group,"
+        " and Wrap is 100). The levels are counted over the rows before the filter:"
+        ' use another column, or uncheck "Keep levels filtered out in the legend"'
     )
 
 

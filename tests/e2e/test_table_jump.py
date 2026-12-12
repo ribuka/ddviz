@@ -107,7 +107,7 @@ def maximized(page: Page) -> None:
     """Draw, select a box, and raise its table over the whole builder, its first rows drawn."""
     # The list moves up when the count of its non-null rows ends (the line
     # of the count gets shorter): a drag meanwhile takes another column.
-    expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
+    expect(page.locator("#columns .column-count")).to_have_text("202 of 202 columns")
     draw(page)
     box_select(page)
     page.locator("#table-open").click()
@@ -203,7 +203,7 @@ def test_the_later_click_wins_and_a_right_click_does_not_jump(app_page: Page) ->
 def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> None:
     """The table of every row, opened by the activity bar before any graph, jumps the same way: maximized, a click scrolls the column right of the row numbers and lights its header, asking its position with the table's registration; at its own height a click asks nothing."""
     page = app_page
-    expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
+    expect(page.locator("#columns .column-count")).to_have_text("202 of 202 columns")
     page.locator(".activity-table").click()
     expect(page.locator("#table .dt-large-corner")).to_have_attribute("title", "2000 rows")
     asked = positions_asked(page)

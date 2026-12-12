@@ -208,7 +208,7 @@ def test_local_filter_opens_the_pane_and_refuses_a_second_card(app_page: Page) -
     pick(page, "kind", "Add to Local filter")
     expect(page.locator("#filters .filter-card")).to_have_count(1)
     expect(page.locator("#filters.collapsed")).to_have_count(0)
-    expect_refused(page, "kind", "Add to Local filter", "既に配置済み")
+    expect_refused(page, "kind", "Add to Local filter", "Already placed")
     open_menu(page, "kind")
     item(page, "Add to Local filter").click(force=True)
     page.keyboard.press("Escape")
@@ -228,7 +228,7 @@ def test_overwrite_and_append_on_an_axis(app_page: Page, role: str, axis: str) -
     append = f"Add to {axis} (Append)"
     expect(page.locator("#columns .column").filter(has_text="grp")).to_be_visible()
 
-    expect_refused(page, "p1", overwrite, "置き換える軸がない")
+    expect_refused(page, "p1", overwrite, "No axis to replace")
     # Y alone draws a graph (X does not): each one is waited for.
     plots = role == "y"
     pick(page, "p1", append, plots=plots)
@@ -259,8 +259,8 @@ def test_overwrite_and_append_on_an_axis(app_page: Page, role: str, axis: str) -
 
     # A column on the axis cannot go on it again, by either item; it can go
     # on the other axis and on another role.
-    expect_refused(page, "p4", overwrite, "既に配置済み")
-    expect_refused(page, "p4", append, "既に配置済み")
+    expect_refused(page, "p4", overwrite, "Already placed")
+    expect_refused(page, "p4", append, "Already placed")
     other = "Yaxis" if axis == "Xaxis" else "Xaxis"
     pick(page, "p4", f"Add to {other} (Append)", plots=True)
     pick(page, "p4", "Add to Color", plots=True)
@@ -282,7 +282,7 @@ def test_single_roles_replace_and_wrap_excludes_facets_and_axes(app_page: Page) 
     pick(page, "kind", "Add to Symbol", plots=True)
     pick(page, "site", "Add to Symbol", plots=True)
     pick(page, "kind", "Add to Color", plots=True)
-    expect_refused(page, "kind", "Add to Color", "既に配置済み")
+    expect_refused(page, "kind", "Add to Color", "Already placed")
     pick(page, "site", "Add to Facet column", plots=True)
     pick(page, "grp", "Add to Facet row", plots=True)
     names = placed_names(page)
@@ -293,8 +293,8 @@ def test_single_roles_replace_and_wrap_excludes_facets_and_axes(app_page: Page) 
     names = placed_names(page)
     assert (names["col"], names["row"], names["wrap"]) == ([], [], ["grp"])
     # With Wrap, Append beside an axis is refused; Overwrite still replaces.
-    expect_refused(page, "p3", "Add to Xaxis (Append)", "Wrap が配置されている")
-    expect_refused(page, "p3", "Add to Yaxis (Append)", "Wrap が配置されている")
+    expect_refused(page, "p3", "Add to Xaxis (Append)", "Wrap has a column")
+    expect_refused(page, "p3", "Add to Yaxis (Append)", "Wrap has a column")
     open_menu(page, "p3")
     item(page, "Add to Yaxis (Append)").click(force=True)
     page.keyboard.press("Escape")
@@ -308,8 +308,8 @@ def test_single_roles_replace_and_wrap_excludes_facets_and_axes(app_page: Page) 
     assert (names["row"], names["wrap"]) == (["site"], [])
     pick(page, "p4", "Add to Yaxis (Append)", plots=True)
     assert placed_names(page)["y"] == ["p2", "p4"]
-    expect_refused(page, "grp", "Add to Wrap", "第2軸以降がある")
-    expect_refused(page, "site", "Add to Wrap", "第2軸以降がある")
+    expect_refused(page, "grp", "Add to Wrap", "There is a second axis")
+    expect_refused(page, "site", "Add to Wrap", "There is a second axis")
     page.wait_for_function(SETTLED)
     assert errors == []
 
@@ -336,7 +336,7 @@ def test_a_failed_plot_takes_back_a_placement(app_page: Page) -> None:
     ]
     for i, (column, text) in enumerate(picks, 1):
         pick(page, column, text)
-        expect(status).to_have_text(f"エラー: 集約に失敗した {i}")
+        expect(status).to_have_text(f"Error: 集約に失敗した {i}")
         assert placed_names(page) == before, i
     assert len(count) == len(picks)
 
@@ -360,9 +360,9 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
         reasons[column] = [item(page, text).get_attribute("title") for text in FLAG_ITEMS]
         page.keyboard.press("Escape")
     assert reasons == {
-        "p1": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
-        "day": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
-        "kind": ["", "", "フラグ列だけ", "", "置き換えた列だけ"],
+        "p1": ["", "", "Flag columns only", "", "Transformed columns only"],
+        "day": ["", "", "Flag columns only", "", "Transformed columns only"],
+        "kind": ["", "", "Flag columns only", "", "Transformed columns only"],
     }
     open_menu(page, "p1")
     expect(item(page, "Create flag…")).to_be_enabled()
@@ -374,10 +374,10 @@ def test_the_flag_items_are_always_there_and_tell_why_they_are_off(app_page: Pag
     expect(flag).to_have_attribute("data-name", "p1_ge_0")
     open_menu(page, "p1_ge_0")
     expect(item(page, "Create flag…")).to_be_disabled()
-    expect(item(page, "Create flag…")).to_have_attribute("title", "フラグ列は対象外")
+    expect(item(page, "Create flag…")).to_have_attribute("title", "Not for flag columns")
     expect(item(page, "Flag duplicates…")).to_be_disabled()
-    expect(item(page, "Flag duplicates…")).to_have_attribute("title", "フラグ列は対象外")
+    expect(item(page, "Flag duplicates…")).to_have_attribute("title", "Not for flag columns")
     expect(item(page, "Transform column…")).to_be_disabled()
-    expect(item(page, "Transform column…")).to_have_attribute("title", "フラグ列は対象外")
+    expect(item(page, "Transform column…")).to_have_attribute("title", "Not for flag columns")
     expect(item(page, "Delete flag")).to_be_enabled()
     assert errors == []

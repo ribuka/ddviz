@@ -79,7 +79,7 @@ def test_long_names_end_in_an_ellipsis_inside_their_boxes(app_page: Page) -> Non
     title = legend.locator(".legend-title")
     expect(title).to_have_attribute("title", "g")
     names = legend.locator(".legend-name")
-    expect(names).to_have_text(["（空文字列）", "b", LONG_LEVEL])
+    expect(names).to_have_text(["(empty string)", "b", LONG_LEVEL])
     long_item = legend.locator(".legend-item").nth(2)
     expect(long_item).to_have_attribute("title", LONG_LEVEL)
     assert overflows(names.nth(2))
@@ -101,7 +101,7 @@ def test_a_long_level_without_rows_stays_on_one_line(app_page: Page) -> None:
     assert plotted.value.ok
     page.wait_for_function(SETTLED)
     items = page.locator("#legend .legend-item")
-    expect(items.locator(".legend-name")).to_have_text(["（空文字列）", "b", LONG_LEVEL])
+    expect(items.locator(".legend-name")).to_have_text(["(empty string)", "b", LONG_LEVEL])
     long_item = items.nth(2)
     expect(long_item).to_have_class(re.compile(r"\bempty\b"))
     assert overflows(long_item.locator(".legend-name"))
@@ -132,11 +132,11 @@ def test_a_filter_that_leaves_no_rows_is_told(app_page: Page) -> None:
     hi.press("Enter")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(status).to_have_text(re.compile(r"^0 行"))
-    expect(no_rows).to_have_text("フィルタの条件に合う行が無い")
+    expect(status).to_have_text(re.compile(r"^0 rows"))
+    expect(no_rows).to_have_text("No rows match the filter")
     expect(no_rows).to_be_visible()
 
-    card.get_by_role("button", name="全範囲").click()
+    card.get_by_role("button", name="Full range").click()
     expect(no_rows).to_be_hidden()
 
 
@@ -159,7 +159,7 @@ def test_a_long_error_keeps_the_status_bar_on_one_line(app_page: Page) -> None:
     drop(page, "x", "x")
     status = page.locator("#status")
     expect(status).to_have_class("notice-error")
-    expect(status).to_have_attribute("title", f"エラー: 読めない: {path}")
+    expect(status).to_have_attribute("title", f"Error: 読めない: {path}")
     assert overflows(status)
     # One line: a font for the Japanese text may make it a few pixels taller
     # (2px on the CI runner); a second line would add a line of 12px text.

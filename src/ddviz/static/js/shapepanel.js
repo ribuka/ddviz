@@ -50,7 +50,7 @@ export function shapePanel(current, choices, onPick) {
   const reset = document.createElement("button");
   reset.type = "button";
   reset.className = "scale-menu-item";
-  reset.textContent = "既定の形に戻す";
+  reset.textContent = "Reset to default shape";
   reset.addEventListener("click", () => onPick(null));
   panel.append(grid, reset);
   return panel;

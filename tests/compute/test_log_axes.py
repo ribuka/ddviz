@@ -104,7 +104,7 @@ def test_the_same_column_on_x_and_y_has_a_scale_each(tmp_path: Path) -> None:
 def test_a_log_axis_without_a_positive_value_is_refused(tmp_path: Path) -> None:
     """The overview of a log axis whose rows have no positive value fails with the footer's message."""
     frame = pl.DataFrame({"x": [-1.0, 0.0], "y": [1.0, 2.0]})
-    with pytest.raises(NoPositiveValuesError, match="X の x に正の値がない"):
+    with pytest.raises(NoPositiveValuesError, match="no positive values in X x"):
         aggregate(_spec(tmp_path, frame, log_x=["x"]))
 
 

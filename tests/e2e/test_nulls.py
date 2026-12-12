@@ -51,7 +51,7 @@ def test_show_null_rows_toggles_per_zone_and_the_missing_level_is_colored(  # no
     page.wait_for_function(PAINTED_PIXEL)
     items = page.locator("#legend .legend-item")
     expect(items.locator(".legend-name")).to_have_text(
-        ["(null)（文字列）", "a", "b", "(null)"]
+        ["(null)(text)", "a", "b", "(null)"]
     )
     expect(items.last.locator(".swatch")).to_have_css("background-color", GRAY)
     page.wait_for_function(HAS_COLOR, arg=[128, 128, 128])
@@ -114,7 +114,7 @@ def test_show_null_rows_toggles_per_zone_and_the_missing_level_is_colored(  # no
     page.wait_for_function(HAS_COLOR, arg=[0, 0, 0])
     items.last.locator(".legend-marker").click(button="right")
     menu.get_by_text("色", exact=True).hover()
-    panel.get_by_text("既定の色に戻す").click()
+    panel.get_by_text("Reset to default color").click()
     expect(items.last.locator(".swatch")).to_have_css("background-color", GRAY)
 
 
@@ -173,7 +173,7 @@ def test_show_null_rows_of_the_facets_toggles_the_null_panel(app_page: Page) -> 
     expect_panels(page, 4)
     labels = page.locator("#plot .annotation-text")
     expect(labels).to_have_text(
-        ["k = (null)（文字列）", "k = a", "k = b", "k = (null)"]
+        ["k = (null)(text)", "k = a", "k = b", "k = (null)"]
     )
 
     # Facet column's menu has Show null rows alone, checked; off, the panel goes.
@@ -311,7 +311,7 @@ def test_a_show_null_rows_whose_plot_fails_turns_back(app_page: Page) -> None:
 def close_toasts(page: Page) -> None:
     """Close the error's toasts, which may lie over the zones."""
     toasts = page.locator("#toasts .toast")
-    for button in toasts.get_by_role("button", name="閉じる").all():
+    for button in toasts.get_by_role("button", name="Close").all():
         button.click()
     expect(toasts).to_have_count(0)
 
@@ -346,7 +346,7 @@ def test_a_failed_show_null_rows_of_wrap_keeps_the_form_and_its_draft(
 
     page.route("**/api/images/*", images)
     box.click()
-    expect(page.locator("#status")).to_contain_text("図の画像を読み込めなかった")
+    expect(page.locator("#status")).to_contain_text("Could not load the plot images")
     expect(form).to_be_visible()
     expect(box).to_be_checked()
     expect(manual).to_be_checked()

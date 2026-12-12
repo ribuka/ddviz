@@ -19,7 +19,7 @@ def test_rows_text_tells_the_filter_and_what_is_drawn(js_page: Page) -> None:
           const meta = (panels, filters = []) => ({ rows: 1234, filters, panels });
           return [
             rowsText(meta([points])),
-            rowsText(meta([points], [{ column: "a" }]), "表示範囲に "),
+            rowsText(meta([points], [{ column: "a" }]), "In view: "),
             rowsText(meta([outliers])),
             rowsText(meta([lines])),
             rowsText({ ...meta([lines]), hist_only: true }),
@@ -27,11 +27,11 @@ def test_rows_text_tells_the_filter_and_what_is_drawn(js_page: Page) -> None:
         }"""
     )
     assert result == [
-        "1,234 行",
-        "表示範囲に 1,234 行（フィルタ後）",
-        "1,234 行（外れ値）",
-        "1,234 行（点は描いていない）",
-        "1,234 行",
+        "1,234 rows",
+        "In view: 1,234 rows (filtered)",
+        "1,234 rows (outliers)",
+        "1,234 rows (no points drawn)",
+        "1,234 rows",
     ]
 
 
@@ -47,4 +47,4 @@ def test_marker_size_text_is_a_size_or_a_range(js_page: Page) -> None:
           ];
         }"""
     )
-    assert result == ["5 px", "5 px", "3〜11 px"]
+    assert result == ["5 px", "5 px", "3–11 px"]

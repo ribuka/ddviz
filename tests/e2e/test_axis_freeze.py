@@ -73,7 +73,7 @@ def set_range(page: Page, column: str, low: str, high: str) -> None:
 
 def whole_range(page: Page, column: str) -> None:
     """Take a card back to its whole range, and wait for the result."""
-    card(page, column).get_by_role("button", name="全範囲").click()
+    card(page, column).get_by_role("button", name="Full range").click()
     settle(page)
 
 
@@ -131,7 +131,7 @@ def test_the_lock_sits_in_the_corner_and_toggles(app_page: Page) -> None:
     button = page.locator(LOCK)
     expect(button).to_be_disabled()
     expect(button).to_have_attribute("aria-pressed", "false")
-    expect(button).to_have_attribute("aria-label", "軸と色の範囲を固定")
+    expect(button).to_have_attribute("aria-label", "Freeze the axis and color ranges")
     # Two categorical axes: nothing to lock.
     place(page, "g", "x")
     place(page, "g", "y")
@@ -149,11 +149,11 @@ def test_the_lock_sits_in_the_corner_and_toggles(app_page: Page) -> None:
     assert box["y"] <= x_zone["y"] + 0.5
     button.click()
     expect(button).to_have_attribute("aria-pressed", "true")
-    expect(button).to_have_attribute("title", "軸と色の範囲の固定を解除して自動調整する")
+    expect(button).to_have_attribute("title", "Unfreeze the axis and color ranges (fit them automatically)")
     button.focus()
     page.keyboard.press("Enter")
     expect(button).to_have_attribute("aria-pressed", "false")
-    expect(button).to_have_attribute("title", "軸と色の範囲を固定する")
+    expect(button).to_have_attribute("title", "Freeze the axis and color ranges")
     page.keyboard.press("Space")
     expect(button).to_have_attribute("aria-pressed", "true")
     wait_idle(page)
@@ -171,14 +171,14 @@ def test_a_filter_narrows_the_axes_unless_locked(app_page: Page) -> None:
     set_range(page, "x", "20", "40")
     assert near(shown(page, "xaxis"), NARROW_X, 0.01)
     assert near(shown(page, "yaxis"), [39.2, 80.8], 0.01)
-    expect(page.locator("#status")).to_contain_text("201 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("201 rows (filtered)")
     whole_range(page, "x")
     assert near(shown(page, "xaxis"), WHOLE_X, 0.01)
     lock(page)
     set_range(page, "x", "20", "40")
     assert near(shown(page, "xaxis"), WHOLE_X, 0.01)
     assert near(shown(page, "yaxis"), [-4.0, 204.0], 0.01)
-    expect(page.locator("#status")).to_contain_text("201 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("201 rows (filtered)")
     # Off again: at once over the automatic ranges of the filter.
     lock(page)
     settle(page)
@@ -200,12 +200,12 @@ def test_a_datetime_filter_narrows_its_axis(app_page: Page) -> None:
     pad = (last - first) * 0.02
     assert lo == pytest.approx(first - pad, abs=1000)
     assert hi == pytest.approx(last + pad, abs=1000)
-    expect(page.locator("#status")).to_contain_text("61 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("61 rows (filtered)")
     # Locked, half the hour keeps the axis over the whole hour.
     lock(page)
     set_range(page, "at", "2026-11-01 02:30", "2026-11-01 03:00")
     assert shown(page, "xaxis") == pytest.approx([lo, hi], abs=1000)
-    expect(page.locator("#status")).to_contain_text("31 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text("31 rows (filtered)")
     assert errors == []
 
 
@@ -451,7 +451,7 @@ def test_the_latest_operation_wins_and_a_failure_restores(app_page: Page) -> Non
     release()
     settle(page)
     assert shown(page, "xaxis") == pytest.approx([30, 35])
-    expect(page.locator("#status")).to_contain_text("（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text(" (filtered)")
     # Locked over the pan, then off over an overview that fails.
     lock(page)
     page.route(
@@ -500,7 +500,7 @@ def test_the_lock_turned_on_while_waiting_keeps_the_ranges_shown(
     settle(page)
     for key, range_ in before.items():
         assert shown(page, key) == pytest.approx(range_)
-    expect(page.locator("#status")).to_contain_text("（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text(" (filtered)")
     assert errors == []
 
 

@@ -189,7 +189,7 @@ def test_lines_join_the_points_alone_or_under_them_and_hover_their_rows(  # noqa
     expect(points).to_have_attribute("aria-pressed", "false")
     new_result(page, task)
     wait_idle(page)
-    expect(page.locator("#status")).to_contain_text("点は描いていない")
+    expect(page.locator("#status")).to_contain_text("no points drawn")
     # Lines alone: the hover still finds the rows at their points, and none
     # in the middle of a segment, far from its ends.
     assert painted(page, 1.5, 5) > 0
@@ -464,7 +464,7 @@ def test_lines_of_a_categorical_x_join_its_bands_and_aggregate_the_rows_of_one( 
     points.click()
     new_result(page, task)
     wait_idle(page)
-    expect(page.locator("#status")).to_contain_text("点は描いていない")
+    expect(page.locator("#status")).to_contain_text("no points drawn")
     # Lines alone: item_1 (0) to the first row of item_2 (10), its
     # rows in their order, its last (2) to item_10 (0).
     assert painted_beside(page, 0, 0, 20) == 0

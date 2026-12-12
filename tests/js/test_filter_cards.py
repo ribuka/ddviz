@@ -131,13 +131,13 @@ def drag_edge(page: Page, name: str, dy: float, *, button: str = "left") -> None
 
 
 def test_only_lists_of_levels_to_tick_get_a_handle(page: Page) -> None:
-    """The listed card and the candidates in 水準を選択 have the edge; numbers, the text box and 部分一致 do not; an undragged list is as high as its rows, 180px at most."""
+    """The listed card and the candidates in Select levels have the edge; numbers, the text box and Contains do not; an undragged list is as high as its rows, 180px at most."""
     handles = "() => window.pane.cards.filter((c) => c.element.querySelector('.filter-list-resize')).map((c) => c.name)"
     assert page.evaluate(handles) == ["g", "s", "id"]
     title = page.evaluate(
         "() => window.card('g').element.querySelector('.filter-list-resize').title"
     )
-    assert title == "ドラッグで一覧の高さを変える"
+    assert title == "Drag to resize the list"
     assert abs(height(page, "g") - 180) <= 1
     assert abs(height(page, "id") - 180) <= 1
     assert height(page, "s") < 100
@@ -198,7 +198,7 @@ def test_the_bottom_edge_drags_the_list_alone(page: Page) -> None:
 
 
 def test_the_height_stays_over_searches_redraws_and_modes(page: Page) -> None:
-    """A dragged height stays over a search, no candidate, a failure and its retry, the ticked ones apart, 部分一致 and back, another order, a redraw and other cards added and removed; a card removed and added again starts undragged; a restore keeps it, and gives it back to a card it brings back."""
+    """A dragged height stays over a search, no candidate, a failure and its retry, the ticked ones apart, Contains and back, another order, a redraw and other cards added and removed; a card removed and added again starts undragged; a restore keeps it, and gives it back to a card it brings back."""
     drag_edge(page, "id", 60)
     h = height(page, "id")
     assert abs(h - 240) <= 1
@@ -207,7 +207,7 @@ def test_the_height_stays_over_searches_redraws_and_modes(page: Page) -> None:
         page.evaluate(
             "() => window.card('id').element.querySelector('.filter-candidates-status').textContent"
         )
-        == "一致する候補がありません"
+        == "No matching candidates"
     )
     assert height(page, "id") == h
     drag_edge(page, "id", -20)
@@ -386,7 +386,7 @@ def test_a_card_moves_by_its_head(tall: Page) -> None:
         page.evaluate(
             "() => window.card('n').element.querySelector('.filter-card-head').title"
         )
-        == "ドラッグでカードの順番を変える"
+        == "Drag to reorder the cards"
     )
     assert (
         page.evaluate(
@@ -736,7 +736,7 @@ def test_the_drop_zone_shows_only_without_cards(clock_page: Page) -> None:
     page.evaluate(EMPTY)
     seen = {"created": page.evaluate("() => window.shown()")}
     page.evaluate("() => window.pane.add({ name: 'a', numeric: true })")
-    # The card still waits for its summary: "集計中…".
+    # The card still waits for its summary: "Counting…".
     assert page.evaluate("() => window.card('a').summary") is None
     seen["add, loading"] = page.evaluate("() => window.shown()")
     page.evaluate("() => window.answer()")
