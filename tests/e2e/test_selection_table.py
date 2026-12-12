@@ -6,7 +6,7 @@ import re
 from urllib.parse import urlparse
 
 import pytest
-from playwright.sync_api import Page, Request, expect
+from playwright.sync_api import Locator, Page, Request, expect
 
 from tests.e2e.test_scatter import box_select, place, wait_idle
 
@@ -70,10 +70,32 @@ def table_headers(page: Page) -> list[str]:
     return headers.all_text_contents()
 
 
+def selected_title(rows: int) -> str:
+    """Return the title of the table's bar for `rows` selected rows (Issue #662)."""
+    return f"{rows:,} {'row' if rows == 1 else 'rows'} selected"
+
+
 def selected_rows(page: Page) -> int:
     """Return the selected rows the table's bar counts."""
     title = page.locator("#table .table-title").text_content()
-    return int(re.fullmatch(r"選んだ行：([\d,]+) 行", title)[1].replace(",", ""))
+    return int(re.fullmatch(r"([\d,]+) rows? selected", title)[1].replace(",", ""))
+
+
+def selection_item(page: Page, text: str) -> Locator:
+    """Open the ⋮ menu of the table's bar and return its item `text` (Issue #662)."""
+    page.locator("#table .table-menu").click()
+    return page.locator(".selection-menu .scale-menu-item", has_text=text)
+
+
+def expect_bar(page: Page) -> None:
+    """Check that the table's bar holds ⋮ at its left, then the title, ▲ and ▼, and nothing else (Issue #662)."""
+    bar = page.locator("#table .table-bar")
+    classes = bar.evaluate("(bar) => [...bar.children].map((child) => child.className)")
+    assert classes == ["table-menu", "table-title", "table-up", "table-down"]
+    menu = bar.locator(".table-menu")
+    expect(menu).to_have_text("⋮")
+    expect(menu).to_be_enabled()
+    assert menu.bounding_box()["x"] < bar.locator(".table-title").bounding_box()["x"]
 
 
 def drag_box(page: Page, dx: float, dy: float, size: float) -> int:
@@ -87,7 +109,7 @@ def drag_box(page: Page, dx: float, dy: float, size: float) -> int:
         page.mouse.move(x + size, y + size, steps=5)
         page.mouse.up()
     rows = selected.value.json()["rows"]
-    expect(page.locator("#table .table-title")).to_have_text(f"選んだ行：{rows:,} 行")
+    expect(page.locator("#table .table-title")).to_have_text(selected_title(rows))
     return rows
 
 
@@ -100,6 +122,7 @@ def test_the_table_lists_every_selected_row_by_its_number(app_page: Page) -> Non
     rows = selected_rows(page)
     assert rows > 0
     expect(page.locator("#table .dt-large-corner")).to_have_attribute("title", f"{rows} rows")
+    expect_bar(page)
     expect(page.locator("#table .table-prev, #table .table-pager, #table .table-next")).to_have_count(0)
     # Every column, the plot's first; the headers out of view are not drawn.
     expect(page.locator("#table .dt-large-grid")).to_have_attribute("aria-colcount", "6")
@@ -169,8 +192,8 @@ def test_a_new_box_starts_from_the_top_and_a_click_beside_it_hides_the_table(app
     expect(page.locator("#table-open")).to_be_hidden()
 
 
-def test_a_sort_in_the_table_orders_the_selected_rows_and_leaves_the_save_whole(app_page: Page) -> None:
-    """The column menu's sort orders the selected rows within the table, the corner still counting them; the bar's save still opens its menu."""
+def test_a_sort_in_the_table_orders_the_selected_rows_and_leaves_the_menu_whole(app_page: Page) -> None:
+    """The column menu's sort orders the selected rows within the table, the corner still counting them; the bar's ⋮ still opens its menu."""
     page = app_page
     draw(page)
     box_select(page)
@@ -189,12 +212,12 @@ def test_a_sort_in_the_table_orders_the_selected_rows_and_leaves_the_save_whole(
     # The rows on top are now others than the first rows by number.
     assert {n for n, _ in index} != before
     expect(page.locator("#table .dt-large-corner")).to_have_attribute("title", f"{rows} rows")
-    page.locator("#table .table-save").click()
-    expect(page.locator(".data-menu")).to_be_visible()
+    page.locator("#table .table-menu").click()
+    expect(page.locator(".selection-menu")).to_be_visible()
 
 
-def test_a_box_of_no_rows_disables_the_save(app_page: Page) -> None:
-    """A box where no point lies shows the table of 0 rows, whose save button is disabled and says why."""
+def test_a_box_of_no_rows_turns_the_menu_items_off(app_page: Page) -> None:
+    """A box where no point lies shows the table of 0 rows, whose ⋮ menu has its items off, saying why (Issue #662)."""
     page = app_page
     draw(page)
     plot = page.locator("#plot .nsewdrag").first.bounding_box()
@@ -206,7 +229,11 @@ def test_a_box_of_no_rows_disables_the_save(app_page: Page) -> None:
         page.mouse.move(plot["x"] + 40, plot["y"] + 40, steps=5)
         page.mouse.up()
     assert selected.value.json()["rows"] == 0
-    expect(page.locator("#table .table-title")).to_have_text("選んだ行：0 行")
-    save = page.locator("#table .table-save")
-    expect(save).to_be_disabled()
-    expect(save).to_have_attribute("title", "選んだ行がありません")
+    expect(page.locator("#table .table-title")).to_have_text("0 rows selected")
+    wait_idle(page)
+    page.locator("#table .table-menu").click()
+    items = page.locator(".selection-menu .scale-menu-item")
+    expect(items).to_have_count(3)
+    for i in range(3):
+        expect(items.nth(i)).to_be_disabled()
+        expect(items.nth(i)).to_have_attribute("title", re.compile(r"^選んだ行がありません"))

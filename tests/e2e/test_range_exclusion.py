@@ -1,4 +1,4 @@
-"""E2E: the rows of a box left out of the automatic ranges and put back (Issue #493): from the table's `Ex` button and the plot's menu, then the flag deleted."""
+"""E2E: the rows of a box left out of the automatic ranges and put back (Issue #493): from the table's ⋮ menu (Issue #662), then the flag deleted."""
 
 from __future__ import annotations
 
@@ -13,7 +13,8 @@ from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_kept_ranges import settle, shown, zoom
 from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
 from tests.e2e.test_scatter import wait_idle, watch_errors
-from tests.e2e.test_selection_flag_columns import dialog_done, select
+from tests.e2e.test_selection_flag_columns import dialog_done, menu_entry, select
+from tests.e2e.test_selection_table import selection_item
 from tests.e2e.test_undo import plots, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -50,10 +51,10 @@ def toast(page: Page, text: str) -> None:
 
 
 def exclude_from_the_table(page: Page, box: tuple[tuple[float, float], tuple[float, float]] = AROUND_OUTLIER) -> int:
-    """Select the rows of `box` (the outlier) and leave them out with the table's `Ex` button, which plots the graph again once; return the rows selected."""
+    """Select the rows of `box` (the outlier) and leave them out with `Exclude selection from auto range` of the table's ⋮ menu, which plots the graph again once; return the rows selected."""
     rows = select(page, *box)
-    button = page.locator("#table .table-exclude")
-    expect(button).to_have_attribute("title", "選んだ行を自動範囲から除外する")
+    button = selection_item(page, "Exclude selection from auto range")
+    expect(button).to_be_enabled()
     sent = plots(page)
     with page.expect_response("**/api/plot"):
         button.click()
@@ -64,7 +65,7 @@ def exclude_from_the_table(page: Page, box: tuple[tuple[float, float], tuple[flo
 
 
 def test_the_outlier_is_left_out_put_back_and_deleted(app_page: Page) -> None:
-    """`Ex` narrows y to the other points, which all stay; Include from the plot's menu widens it again; deleting the flag too."""
+    """Exclude narrows y to the other points, which all stay; Include widens it again; deleting the flag too; both from the table's ⋮ menu."""
     page = app_page
     errors = watch_errors(page)
     x_and_y(page)
@@ -78,11 +79,10 @@ def test_the_outlier_is_left_out_put_back_and_deleted(app_page: Page) -> None:
     # Every point but the outlier is still drawn, and selected by a box.
     assert select(page, *AROUND_THE_REST) == 100
 
-    # Zoomed out to see it, the outlier is put back from the plot's menu.
+    # Zoomed out to see it, the outlier is put back from the ⋮ menu.
     zoom(page, {"yaxis.range": [-10.0, 1015.0]})
     assert select(page, *AROUND_OUTLIER) == 1
-    open_plot_menu(page)
-    include = page.locator(".plot-menu .scale-menu-item", has_text="Include selection in auto range")
+    include = selection_item(page, "Include selection in auto range")
     expect(include).to_be_enabled()
     with page.expect_response("**/api/plot"):
         include.click()
@@ -114,7 +114,7 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     root = page.locator("#selection-flag")
 
     assert select(page, *AROUND_OUTLIER) == 1
-    page.locator("#table .table-flag").click()
+    menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("range_excluded")
     root.get_by_role("textbox", name="選ばなかった行").fill("included")
@@ -129,7 +129,7 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
 
     zoom(page, {"yaxis.range": [-10.0, 1015.0]})
     assert select(page, *AROUND_OUTLIER) == 1
-    page.locator("#table .table-flag").click()
+    menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("range_excluded")
     expect(root.locator(".selection-flag-merge")).to_have_text("range_excluded に塗り重ねます")

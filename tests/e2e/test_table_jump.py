@@ -205,7 +205,7 @@ def test_a_click_jumps_the_maximized_table_of_every_row_only(app_page: Page) -> 
     page = app_page
     expect(page.locator("#columns .column-count")).to_have_text("202 列中 202 件")
     page.locator(".activity-table").click()
-    expect(page.locator("#table .table-title")).to_have_text("全行：2,000 行")
+    expect(page.locator("#table .dt-large-corner")).to_have_attribute("title", "2000 rows")
     asked = positions_asked(page)
     search(page, "c150")
     page.locator("#columns .column").click()

@@ -22,22 +22,25 @@ from tests.e2e.test_axis_freeze import set_range
 from tests.e2e.test_color_levels import add_filter as add_levels_filter
 from tests.e2e.test_color_levels import box, tick
 from tests.e2e.test_kept_ranges import settle, zoom
-from tests.e2e.test_scatter import box_select, place
+from tests.e2e.test_scatter import box_select, place, wait_idle
+from tests.e2e.test_selection_table import selected_rows, table_index
 
 pytestmark = pytest.mark.e2e
 
 # The export of a plot's data (`POST /api/plot-data/{task}`), not its cancel.
 PLOT_DATA = re.compile(r"/api/plot-data/\d+$")
+# The plot bar's save button, whatever it saves (its title says which).
+SAVE_BUTTON = '#plot-bar [title$="（CSV / Parquet）"]'
 
 
 def open_menu(page: Page) -> Locator:
-    """Open the save menu of the plot bar and return it.
+    """Open the save menu of the plot bar and return it: of the plot's rows, or of the selected rows while there is a selection (Issue #662).
 
     The toasts lie over the plot bar at the top right, a save's for as long
     as it runs: the click is dispatched to the button (`test_scatter.py`
     clicks it).
     """
-    page.locator('#plot-bar [title^="データを保存"]').dispatch_event("click")
+    page.locator(SAVE_BUTTON).dispatch_event("click")
     menu = page.locator(".data-menu")
     expect(menu).to_be_visible()
     return menu
@@ -159,10 +162,12 @@ def test_the_table_waits_for_an_export(app_page: Page) -> None:
     """While the plot's data is written, the open table says it waits; once the export ends the note hides and the rows show (Issue #194)."""
     page = app_page
     draw(page)
-    box_select(page)
+    # The plot's rows: during a selection, the save button saves the
+    # selected rows instead (Issue #662).
     held = hold(page)
     open_menu(page).get_by_role("button", name="CSV").click()
     route = held_one(page, held)
+    box_select(page)
     wait = page.locator("#table .table-wait")
     # Folded, the table says nothing.
     expect(wait).to_be_hidden()
@@ -358,78 +363,98 @@ def test_a_save_takes_a_filter_whose_overview_has_not_come(
 
 # The export of the selected rows (`POST /api/plot-data/selection`).
 SELECTION_DATA = "**/api/plot-data/selection"
+# The items of the menu of the selected rows, in a browser.
+SELECTED_MENU = ["選んだ行を保存", "Columns", "Drawn columns", "All columns", "CSV", "Parquet", "保存の履歴…"]
 
 
-def open_table_menu(page: Page) -> Locator:
-    """Open the save menu of the selection table's bar and return it."""
-    page.locator("#table .table-save").click()
-    menu = page.locator(".data-menu")
-    expect(menu).to_be_visible()
-    return menu
+def end_selection(page: Page) -> None:
+    """Click beside the box of `box_select` to end the selection, and wait until the table hides."""
+    stage = page.locator("#stage").bounding_box()
+    with page.expect_request(lambda r: "/api/selection" in r.url and r.method == "DELETE"):
+        page.mouse.click(stage["x"] + stage["width"] / 2 - 120, stage["y"] + stage["height"] / 2)
+    expect(page.locator("#table")).to_be_hidden()
 
 
-def test_the_tables_save_button_saves_the_selected_rows(
+def test_the_plot_bars_save_saves_the_selected_rows_during_a_selection(
     app_page: Page, scatter_path: Path
 ) -> None:
-    """The table bar's save button, left of ▲, opens a menu of the columns and formats; a format downloads every selected row; the columns picked are the plot bar menu's too (Issue #328)."""
+    """While there is a selection, the plot bar's save button saves the selected rows: no radios of the rows, the columns picked, a format downloads every selected row; once the selection ends, the menu of the plot's rows comes back with the rows picked before (Issue #662)."""
     page = app_page
     draw(page)
+    menu = open_menu(page)
+    menu.get_by_role("radio", name="All filtered rows").click()
+    page.keyboard.press("Escape")
     box_select(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "選んだ行を保存（CSV / Parquet）")
     # Folded, the table hides with its bar: open it (Issue #474).
     page.locator("#table-open").click()
-    save = page.locator("#table .table-save").bounding_box()
-    up = page.locator("#table .table-up").bounding_box()
-    assert save["x"] + save["width"] <= up["x"]
-    assert abs((save["y"] + save["height"] / 2) - (up["y"] + up["height"] / 2)) <= 2
-    title = page.locator("#table .table-title").text_content()
-    rows = int(re.fullmatch(r"選んだ行：([\d,]+) 行", title)[1].replace(",", ""))
+    rows = selected_rows(page)
     assert rows > 0
+    shown = {n for n, _ in table_index(page)}
 
-    menu = open_table_menu(page)
-    expect(menu.locator(".scale-menu-heading, .scale-menu-item")).to_have_text(
-        ["選んだ行を保存", "Columns", "Drawn columns", "All columns", "CSV", "Parquet"]
-    )
-    for absent in ("Drawn rows", "All filtered rows", "保存の履歴…"):
-        expect(menu.get_by_role("button", name=absent)).to_have_count(0)
+    menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading, .scale-menu-item")).to_have_text(SELECTED_MENU)
+    for absent in ("Drawn rows", "All filtered rows"):
+        expect(menu.get_by_role("radio", name=absent)).to_have_count(0)
     menu.get_by_role("radio", name="All columns").click()
     expect(menu.get_by_role("radio", name="All columns")).to_have_attribute("aria-checked", "true")
     with page.expect_download() as info:
-        menu.get_by_role("button", name="CSV").click()
+        menu.get_by_role("button", name="Parquet").click()
     expect(menu).to_have_count(0)
     name = info.value.suggested_filename
-    assert re.search(r"_selected_\d{8}-\d{6}\.csv$", name)
-    saved = pl.read_csv(info.value.path())
+    assert re.search(r"_selected_\d{8}-\d{6}\.parquet$", name)
+    saved = pl.read_parquet(info.value.path())
+    # Every selected row, once each: the rows the table counts, and those it
+    # shows among them by their numbers.
     assert saved.height == rows
+    assert saved["index"].n_unique() == rows
+    assert shown <= set(saved["index"].to_list())
     assert saved.columns == ["index", *pl.read_parquet_schema(scatter_path)]
-    assert saved["x"].is_sorted() and saved["index"].n_unique() == rows
     expect(
         page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
     ).to_have_count(1)
 
-    # The columns picked are shared with the plot bar's menu, both ways.
+    end_selection(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "データを保存（CSV / Parquet）")
     menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading").first).to_have_text("データを保存")
+    expect(menu.get_by_role("radio", name="All filtered rows")).to_have_attribute("aria-checked", "true")
     expect(menu.get_by_role("radio", name="All columns")).to_have_attribute("aria-checked", "true")
-    menu.get_by_role("radio", name="Drawn columns").click()
-    page.keyboard.press("Escape")
-    expect(menu).to_have_count(0)
-    menu = open_table_menu(page)
-    expect(menu.get_by_role("radio", name="Drawn columns")).to_have_attribute(
-        "aria-checked", "true"
-    )
 
 
-def test_the_tables_save_waits_for_an_export_and_says_a_lost_selection(
-    app_page: Page,
-) -> None:
-    """While the plot bar's save is written, the table's menu disables its formats and says why, its radios still picked; a selection gone by the time it is asked for ends in an error toast."""
+def test_a_selection_of_no_rows_cannot_be_saved(app_page: Page) -> None:
+    """A selection whose panel a filter has taken away has no rows: the plot bar's menu of the selected rows keeps its columns, its formats off, and says why (Issue #662)."""
     page = app_page
     draw(page)
+    place(page, "color", "col")
+    wait_idle(page)
+    # The box in the middle of the stage lies in the middle panel, `b`.
     box_select(page)
-    page.locator("#table-open").click()
+    assert selected_rows(page) > 0
+    add_levels_filter(page, "color")
+    with page.expect_response("**/api/selection"):
+        tick(page, "color", ["a"])
+    expect(page.locator("#table .table-title")).to_have_text("0 rows selected")
+    wait_idle(page)
+    menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading, .scale-menu-item")).to_have_text(SELECTED_MENU)
+    expect(menu.get_by_role("button", name="CSV")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Parquet")).to_be_disabled()
+    expect(menu.locator(".data-menu-note")).to_have_text("選んだ行がありません")
+
+
+def test_the_save_of_the_selected_rows_waits_for_an_export_and_says_a_lost_selection(
+    app_page: Page,
+) -> None:
+    """While the plot's rows are written, the menu of the selected rows disables its formats and says why, its radios still picked; a selection gone by the time it is asked for ends in an error toast."""
+    page = app_page
+    draw(page)
     held = hold(page)
     open_menu(page).get_by_role("button", name="CSV").click()
     route = held_one(page, held)
-    menu = open_table_menu(page)
+    box_select(page)
+    menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading").first).to_have_text("選んだ行を保存")
     expect(menu.get_by_role("button", name="CSV")).to_be_disabled()
     expect(menu.get_by_role("button", name="Parquet")).to_be_disabled()
     expect(menu.locator(".data-menu-note")).to_have_text("書き出しが終わると保存できます")
@@ -439,7 +464,7 @@ def test_the_tables_save_waits_for_an_export_and_says_a_lost_selection(
     with page.expect_download():
         route.continue_()
     page.unroute(PLOT_DATA)
-    expect(open_table_menu(page).get_by_role("button", name="CSV")).to_be_enabled()
+    expect(open_menu(page).get_by_role("button", name="CSV")).to_be_enabled()
 
     page.route(
         SELECTION_DATA,

@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import Locator, Page, Response, expect
 
 from ddviz.server.settings_store import SettingsStore
-from tests.e2e.test_all_rows_table import expect_every_row, press_table
+from tests.e2e.test_all_rows_table import expect_every_row, filtered_rows, press_table
 from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_draw_file import drawn_file, opened_with
 from tests.e2e.test_favorites import close_menu, rows, save
@@ -123,12 +123,12 @@ def test_a_card_of_an_expression_filters_the_graph_and_the_table(app_page: Page,
     assert 0 < rows_kept < ROWS
     expect_rows(page, rows_kept)
     press_table(page)
-    expect_every_row(page, f"フィルタ後の行：{rows_kept:,} 行", rows_kept)
+    expect_every_row(page, filtered_rows(rows_kept), rows_kept)
 
     edit_expression(page, OTHER)
     rows_kept = kept(scatter_frame, pl.col("n") < pl.col("y"))
     expect_rows(page, rows_kept)
-    expect_every_row(page, f"フィルタ後の行：{rows_kept:,} 行", rows_kept)
+    expect_every_row(page, filtered_rows(rows_kept), rows_kept)
     expect(cards(page)).to_have_count(1)
     assert errors == []
 

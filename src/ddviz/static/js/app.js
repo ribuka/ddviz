@@ -13,7 +13,7 @@ import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } fro
 import { columnSettings, KEEPING_ROLES, loadWaiting, savedWaiting, setColumnSettings } from "./columnsettings.js";
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
-import { openDataMenu, openSelectionDataMenu } from "./datamenu.js";
+import { openDataMenu } from "./datamenu.js";
 import { droppedText, holdsKind, reconcile, referencedColumns } from "./drawfile.js";
 import { ElementBar } from "./elements.js";
 import { Favorites, FavoritesMenu } from "./favorites.js";
@@ -56,7 +56,8 @@ import { showSaveResult, StatusLine, Toasts, errorText } from "./notice.js";
 import { PlotBar } from "./plotbar.js";
 import { openPlotMenu } from "./plotmenu.js";
 import { attachSideToggle } from "./sidepane.js";
-import { SELECTION_FLAG_TITLE, SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
+import { SelectionFlagDialog, selectionFlagBlocked } from "./selectionflagdialog.js";
+import { openSelectionMenu } from "./selectionmenu.js";
 import { captureScene, PlotImageCopy, thumbnail } from "./plotimage.js";
 import {
   RANGE_EXCLUDED,
@@ -66,7 +67,6 @@ import {
   resultRowsKey,
   rowsKey,
   sendExclusion,
-  showExcludeButton,
 } from "./rangeexclude.js";
 import { PlotOptions } from "./plotoptions.js";
 import {
@@ -96,7 +96,7 @@ import {
 import { openSmoothMenu, smoothingText, smoothRequest } from "./smoothmenu.js";
 import { StickyLabels } from "./sticky.js";
 import { TickTip } from "./ticktip.js";
-import { SelectionTable } from "./table.js";
+import { NO_SELECTION, SelectionTable } from "./table.js";
 import { TableSaveDialog } from "./tablesave.js";
 import { forPlotly } from "./temporal.js";
 import { attachUndoKeys, keyTaken, undoButtons } from "./undo.js";
@@ -308,8 +308,6 @@ const axes = new AxisControls({
       gd,
       { setDragMode: (mode) => plotBar.setDragMode(mode), resetAxes: () => resetAxes() },
       imageCopy,
-      { blocked: selectionFlagReason, open: openSelectionFlag },
-      { blocked: exclusionReason, paint: paintExclusion },
     ),
   // Drawn at once, without a plot: committed at once (`recordImmediate`).
   changed: (edit) => recordImmediate("axes", edit),
@@ -390,7 +388,6 @@ let favoritesMenu = null;
 function markBusy() {
   gd.classList.toggle("busy", waiting || plotting !== 0);
   showUndo();
-  showSelectionButtons();
 }
 // Bumped by every plot, view request and return to the overview, so that a
 // late answer to an older request is dropped.
@@ -459,7 +456,12 @@ const PLOT_CONFIG = {
 const plotBar = new PlotBar(document.getElementById("plot-bar"), gd, {
   resetAxes: () => resetAxes(),
   openData: (button) =>
-    openDataMenu(button, () => (overview ? { task: overview.meta.task, filters } : null), saves),
+    openDataMenu(
+      button,
+      () => (overview ? { task: overview.meta.task, filters } : null),
+      saves,
+      selectionFlagState,
+    ),
 });
 
 // Sets the meta of the result whose images are drawn. Only a grid laid out
@@ -1133,10 +1135,17 @@ function markPending() {
 // The selection of rows with a box, its layer and the table of its rows.
 const table = new SelectionTable(document.getElementById("table"), document.getElementById("table-open"), stage);
 table.exporting = () => saves.running;
-table.onSave = (button) => openSelectionDataMenu(button, saves);
-table.onFlag = () => openSelectionFlag();
-table.onExclude = () => paintExclusion(false);
-table.onRows = () => showSelectionButtons();
+// The ⋮ menu of the table's bar: what the selected rows can do. In the
+// table of every row there is no selection, so every item is off with that
+// one reason.
+table.onMenu = (button) => {
+  const all = () => table.kind === "all";
+  openSelectionMenu(
+    button,
+    { blocked: () => (all() ? NO_SELECTION : selectionFlagReason()), open: openSelectionFlag },
+    { blocked: (include) => (all() ? NO_SELECTION : exclusionReason(include)), paint: paintExclusion },
+  );
+};
 const boxSelection = new BoxSelection({
   gd,
   layers,
@@ -1146,7 +1155,7 @@ const boxSelection = new BoxSelection({
   busy: () => ({ plotting: plotting !== 0, waiting }),
   showRows,
   changed: () => {
-    showSelectionButtons();
+    plotBar.showSelection(boxSelection.state !== null);
     showTableButton();
   },
 });
@@ -2284,6 +2293,15 @@ const joinDialog = new JoinDialog(document.getElementById("join"), {
   toasts,
 });
 
+// The rows of the whole data in the footer, left of the memory: those of
+// the input after Load and the join (`GET /api/source`), whatever the
+// filter and the selection.
+const totalRows = document.getElementById("total-rows");
+function showTotalRows(rows) {
+  totalRows.textContent = `全 ${rows.toLocaleString()} 行`;
+  totalRows.hidden = false;
+}
+
 // The number of the last `readSource` sent: an answer to an older one does
 // not overwrite what a newer one read.
 let sourceSeq = 0;
@@ -2302,6 +2320,7 @@ async function readSource() {
     joined = found.join !== null;
     joinLabel = found.join?.label ?? "";
     transformList = found.transforms;
+    showTotalRows(found.rows);
     return found;
   } catch (error) {
     console.error(error);
@@ -2638,7 +2657,7 @@ async function applyFavorite({ transforms, ...settings }) {
 // ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----
 
 // The dialog of a flag of the selected rows (`Create flag from selection…`
-// of the plot's menu, the `F` button of the table's bar), which paints over
+// of the table's ⋮ menu), which paints over
 // the flags of the selected rows the column list's last answer knows.
 const selectionFlagDialog = new SelectionFlagDialog(document.getElementById("selection-flag"), {
   flags: () => columnList.flags(),
@@ -2669,17 +2688,6 @@ function selectionFlagState() {
 // can (`selectionFlagBlocked`).
 function selectionFlagReason() {
   return selectionFlagBlocked(selectionFlagState());
-}
-
-// Turns the `F` and `Ex` buttons of the table's bar off with their reasons
-// as their titles.
-function showSelectionButtons() {
-  // The table of every row turns them off itself (`SelectionTable.updateTitle`).
-  if (table.kind === "all") return;
-  const reason = selectionFlagReason();
-  table.flag.disabled = reason !== "";
-  table.flag.title = reason || SELECTION_FLAG_TITLE;
-  showExcludeButton(table.exclude, exclusionReason(false));
 }
 
 function openSelectionFlag() {
@@ -3136,8 +3144,6 @@ if (titlebarMenu) {
 showUndo();
 // The overlay of a conversion turns the buttons and keys off while shown.
 new MutationObserver(showUndo).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
-new MutationObserver(showSelectionButtons).observe(converting, { attributes: true, attributeFilter: ["hidden"] });
-showSelectionButtons();
 // The chips of X and Y follow the drawn axes, and their zones' sizes.
 builder.setAxes(drawnAxes);
 const axisZones = builderRoot.querySelectorAll(':scope > .zone[data-role="x"], :scope > .zone[data-role="y"]');

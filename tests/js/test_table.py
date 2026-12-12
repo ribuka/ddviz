@@ -1,4 +1,4 @@
-"""JS: table.js disables the selection table's save button without selected rows (Issue #328), its opener stands in for the folded table (Issue #474), it mounts the large table only while shown and open (Issue #544), the maximized table jumps to a column (Issue #509), and it shows every row through the activity bar's button (Issue #545)."""
+"""JS: table.js titles its bar by the selected rows and opens the ⋮ menu (Issue #662), its opener stands in for the folded table (Issue #474), it mounts the large table only while shown and open (Issue #544), the maximized table jumps to a column (Issue #509), and it shows every row through the activity bar's button (Issue #545)."""
 
 from __future__ import annotations
 
@@ -109,28 +109,52 @@ def _calls(page: Page) -> list[list]:
     return _named(page.evaluate("() => window.calls.splice(0)"))
 
 
-def test_the_save_button_needs_selected_rows(table_page: Page) -> None:
-    """Without rows the button is disabled and says why; with rows it opens the menu; without a selection the table hides."""
+def test_the_title_counts_the_selected_rows_only(table_page: Page) -> None:
+    """The title is `n rows selected` (`1 row selected` for one) for a selection, and empty for every row, filtered or not, its rows known or not (Issue #662)."""
+    titles = table_page.evaluate(
+        """async () => {
+          const { tableTitle } = await import("/static/js/table.js");
+          return [
+            tableTitle("selection", 0),
+            tableTitle("selection", 1),
+            tableTitle("selection", 1234),
+            tableTitle("all", 9000),
+            tableTitle("all", null),
+          ];
+        }"""
+    )
+    assert titles == ["0 rows selected", "1 row selected", "1,234 rows selected", "", ""]
+
+
+def test_the_bar_holds_the_menu_button_the_title_and_the_heights(table_page: Page) -> None:
+    """The bar is ⋮, the title, ▲ and ▼ in that order; ⋮ hands itself to `onMenu`; without a selection the table hides (Issue #662)."""
     result = table_page.evaluate(
         """() => {
           const pressed = [];
-          table.onSave = (button) => pressed.push(button.className);
-          const save = table.root.querySelector(".table-save");
+          table.onMenu = (button) => pressed.push(button.className);
           const states = [];
           for (const rows of [0, 5, null]) {
             table.show(rows);
-            if (rows !== null) save.click();
-            states.push({ hidden: table.root.hidden, disabled: save.disabled, title: save.title });
+            if (rows !== null) table.root.querySelector(".table-menu").click();
+            states.push({ hidden: table.root.hidden, title: table.title.textContent });
           }
-          return { states, pressed };
+          const bar = table.root.querySelector(".table-bar");
+          const menu = bar.querySelector(".table-menu");
+          return {
+            states,
+            pressed,
+            order: [...bar.children].map((child) => child.className),
+            label: [menu.textContent, menu.getAttribute("aria-label"), menu.title],
+          };
         }"""
     )
+    assert result["order"] == ["table-menu", "table-title", "table-up", "table-down"]
+    assert result["label"] == ["⋮", "選んだ行の操作", "選んだ行の操作"]
     no_rows, rows, hidden = result["states"]
-    assert no_rows == {"hidden": False, "disabled": True, "title": "選んだ行がありません"}
-    assert rows == {"hidden": False, "disabled": False, "title": "選んだ行を保存（CSV / Parquet）"}
+    assert no_rows == {"hidden": False, "title": "0 rows selected"}
+    assert rows == {"hidden": False, "title": "5 rows selected"}
     assert hidden["hidden"] is True
-    # Only the press with rows reaches the app.
-    assert result["pressed"] == ["table-save"]
+    assert result["pressed"] == ["table-menu", "table-menu"]
 
 
 # Steps through a selection's folding and opening, and returns, after each
@@ -373,13 +397,9 @@ def all_page(table_page: Page, registered: list[list]) -> Page:
 # What the drawer's bar and opener show.
 BAR = """() => {
   const root = table.root;
-  const button = (name) => ({ disabled: root.querySelector(name).disabled, title: root.querySelector(name).title });
   return {
     title: root.querySelector(".table-title").textContent,
-    note: root.querySelector(".table-note").hidden,
-    save: button(".table-save"),
-    flag: button(".table-flag"),
-    exclude: button(".table-exclude"),
+    menu: root.querySelector(".table-menu").disabled,
     opener: table.opener.getAttribute("aria-label"),
   };
 }"""
@@ -391,29 +411,28 @@ def _mounted_urls(page: Page) -> dict:
 
 
 def test_the_table_of_every_row_registers_its_filter_then_mounts(all_page: Page, registered: list[list]) -> None:
-    """`showAll` registers the filter, reads the count, then mounts a table whose URLs carry the registration; the bar says every row or the filtered rows, hides the note, and turns the selection's buttons off; a selection takes its place (Issue #545)."""
+    """`showAll` registers the filter, reads the count, then mounts a table whose URLs carry the registration; the bar has no title, ⋮ still pressable, the opener says every row or the filtered rows; a selection takes its place (Issue #545, Issue #662)."""
     all_page.evaluate("() => table.showAll([])")
     all_page.wait_for_function("() => window.calls.some((c) => c[0] === 'mount')")
     urls = _mounted_urls(all_page)
     assert urls["infoUrl"] == "/api/table/info?mode=all&generation=3"
     assert parse_qs(urlparse(urls["readUrl"]).query)["mode"] == ["all"]
     assert parse_qs(urlparse(urls["cancelUrl"]).query)["generation"] == ["3"]
-    off = {"disabled": True, "title": "範囲選択がありません"}
     bar = all_page.evaluate(BAR)
-    assert bar == {"title": "全行：9,000 行", "note": True, "save": off, "flag": off, "exclude": off, "opener": "全行の表を開く"}
+    assert bar == {"title": "", "menu": False, "opener": "全行の表を開く"}
 
     filters = [{"column": "x", "range": [0, 1]}]
     all_page.evaluate("async (f) => { table.step(-1); await table.showAll(f); }", filters)
     assert registered == [[], filters]
     bar = all_page.evaluate(BAR)
-    assert bar["title"] == "フィルタ後の行：1,234,567 行"
+    assert bar["title"] == ""
     assert bar["opener"] == "フィルタ後の 1,234,567 行の表を開く"
     # Folded, nothing is mounted until it opens.
     assert [c[0] for c in all_page.evaluate("() => window.calls.splice(0)")][-2:] == ["cancel", "destroy"]
 
     all_page.evaluate("() => table.show(5)")
     bar = all_page.evaluate(BAR)
-    assert (bar["title"], bar["note"], bar["save"]["disabled"]) == ("選んだ行：5 行", False, False)
+    assert (bar["title"], bar["menu"]) == ("5 rows selected", False)
     assert all_page.evaluate("() => [table.kind, table.showsAll()]") == ["selection", False]
 
 
@@ -423,7 +442,7 @@ def test_a_selection_shown_before_the_registration_answers_drops_it(all_page: Pa
     mounts = [c for c in _calls(all_page) if c[0] == "mount"]
     assert len(mounts) == 1
     assert mounts[0][3] == 1
-    assert all_page.evaluate("() => table.title.textContent") == "選んだ行：5 行"
+    assert all_page.evaluate("() => table.title.textContent") == "5 rows selected"
 
 
 # Presses the bar's table button (`toggle`) in turn, and returns after each

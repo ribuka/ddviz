@@ -1,16 +1,18 @@
 // The menus that save rows of the plot (`ddviz.compute.tasks.plotdata`) as a
 // CSV or a Parquet file: the plot bar's save button saves the plot's rows,
-// the selection table's save button the selected rows, and the join dialog's
-// save button the rows of both tables of its dry run (its own radios of the
-// columns, `joindialog.js`). Radios pick the rows
-// (drawn, or every row the filter keeps; the plot bar's menu only) and the
-// columns (drawn, or all; both menus share them), kept by the page until it
-// is reloaded. A format closes the menu and starts the save (`saves.js`),
-// whose progress and end show in a toast; no format while an export runs. A
-// click outside or Esc closes the menu. In a browser, the plot bar menu's
-// last item opens the history of the saves (in the window, the title bar's
-// button does).
+// or the selected rows while there is a selection (Issue #662), and the join
+// dialog's save button the rows of both tables of its dry run (its own
+// radios of the columns, `joindialog.js`). Radios pick the rows (drawn, or
+// every row the filter keeps; not while there is a selection) and the
+// columns (drawn, or all), kept by the page until it is reloaded: the rows
+// picked come back once the selection ends. A format closes the menu and
+// starts the save (`saves.js`), whose progress and end show in a toast; no
+// format while an export runs, nor while the selected rows are gathered or
+// there are none. A click outside or Esc closes the menu. In a browser, the
+// plot bar menu's last item opens the history of the saves (in the window,
+// the title bar's button does).
 import { Popup } from "./popup.js";
+import { selectionFlagBlocked } from "./selectionflagdialog.js";
 
 const FORMATS = [
   ["csv", "CSV"],
@@ -82,11 +84,20 @@ function separator() {
   return line;
 }
 
+// Returns a note of the menu, under its formats.
+function menuNote(text) {
+  const note = document.createElement("div");
+  note.className = "data-menu-note";
+  note.textContent = text;
+  return note;
+}
+
 // Returns a new menu with its heading, the radios of `choices` (their values
 // in `picked`) and a separator, then a button of each format, which closes
-// the menu and calls `start(format)`; while an export runs, the formats are
-// disabled and a note says why.
-function saveMenu(heading, choices, picked, saves, start) {
+// the menu and calls `start(format)`. The formats are disabled, and a note
+// says why, when `blocked` tells why the rows cannot be saved, and while an
+// export runs.
+function saveMenu(heading, choices, picked, saves, start, blocked = "") {
   close();
   saves.closeHistory();
   const menu = document.createElement("div");
@@ -100,30 +111,25 @@ function saveMenu(heading, choices, picked, saves, start) {
     button.type = "button";
     button.className = "scale-menu-item";
     button.textContent = text;
-    button.disabled = saves.running;
+    button.disabled = saves.running || blocked !== "";
     button.addEventListener("click", () => {
       close();
       start(format);
     });
     menu.append(button);
   }
-  if (saves.running) {
-    const note = document.createElement("div");
-    note.className = "data-menu-note";
-    note.textContent = "書き出しが終わると保存できます";
-    menu.append(note);
-  }
+  if (blocked !== "") menu.append(menuNote(blocked));
+  if (saves.running) menu.append(menuNote("書き出しが終わると保存できます"));
   return menu;
 }
 
-// Opens the menu under `anchor` (the plot bar's button). `drawn` returns
-// `{task, filters}`, the task of the overview drawn and the page's local
-// filter, or null without a plot; the rows are chosen by that filter, not
-// the overview's, which is older while zoomed or under the lock of the axes,
-// and until the overview of a new filter comes (Issue #438). `saves` runs
-// the saves (`saves.js`).
-export function openDataMenu(anchor, drawn, saves) {
-  const menu = saveMenu("データを保存", CHOICES, picked, saves, (format) => {
+// Returns the menu of the plot's rows: `drawn` returns `{task, filters}`,
+// the task of the overview drawn and the page's local filter, or null
+// without a plot; the rows are chosen by that filter, not the overview's,
+// which is older while zoomed or under the lock of the axes, and until the
+// overview of a new filter comes (Issue #438).
+function plotRowsMenu(drawn, saves) {
+  return saveMenu("データを保存", CHOICES, picked, saves, (format) => {
     const plot = drawn();
     const request =
       plot === null
@@ -131,6 +137,30 @@ export function openDataMenu(anchor, drawn, saves) {
         : { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
     saves.start(format, request);
   });
+}
+
+// Returns the menu of the selected rows (`POST /api/plot-data/selection`),
+// so no radios of the rows; the columns are those `picked` holds. Its
+// formats are off while the selected rows are gathered or there are none
+// (`selection`, `selectionFlagBlocked`'s reasons of the selection).
+function selectedRowsMenu(selection, saves) {
+  const columns = CHOICES.filter((c) => c.key === "columns");
+  const { gathering, rows } = selection;
+  const blocked = selectionFlagBlocked({ selected: true, gathering, rows });
+  const start = (format) =>
+    saves.start(format, { url: "/api/plot-data/selection", fields: { columns: picked.columns } });
+  return saveMenu("選んだ行を保存", columns, picked, saves, start, blocked);
+}
+
+// Opens the menu under `anchor` (the plot bar's button): of the selected
+// rows while there is a selection, of the plot's rows otherwise.
+// `selection()` returns `{selected, gathering, rows}`, whether there is a
+// selection, whether its rows are gathered and how many there are
+// (`selectionFlagState`); `drawn` is `plotRowsMenu`'s. `saves` runs the
+// saves (`saves.js`).
+export function openDataMenu(anchor, drawn, saves, selection) {
+  const state = selection();
+  const menu = state.selected ? selectedRowsMenu(state, saves) : plotRowsMenu(drawn, saves);
   if (!saves.desktop) {
     const history = document.createElement("button");
     history.type = "button";
@@ -143,18 +173,6 @@ export function openDataMenu(anchor, drawn, saves) {
     });
     menu.append(separator(), history);
   }
-  popup.openUnder(menu, anchor, { align: "right", gap: 4 });
-}
-
-// Opens the menu of the selection table's save button under `anchor`: the
-// selected rows (`POST /api/plot-data/selection`), so no radios of the rows;
-// the columns are those `picked` holds, shared with the plot bar's menu. No
-// history item: the plot bar's menu or the title bar opens it.
-export function openSelectionDataMenu(anchor, saves) {
-  const columns = CHOICES.filter((c) => c.key === "columns");
-  const menu = saveMenu("選んだ行を保存", columns, picked, saves, (format) =>
-    saves.start(format, { url: "/api/plot-data/selection", fields: { columns: picked.columns } }),
-  );
   popup.openUnder(menu, anchor, { align: "right", gap: 4 });
 }
 

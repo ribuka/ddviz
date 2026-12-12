@@ -11,16 +11,16 @@
 // columns in the input's order, in the same drawer: the server registers
 // the filter and numbers it (`POST /api/table/all`), and the table's URLs
 // carry that number, so that the server refuses the requests of an older
-// one. A selection shows its rows instead; saving, flagging and excluding
-// are of the selected rows only, so they are off there.
+// one. A selection shows its rows instead; the bar's ⋮ menu acts on the
+// selected rows only (`selectionmenu.js`), so its items are off there.
 // It reads its columns, cells and summaries from the server
 // (`/api/table/*`, `ddviz.server.api_table`), which runs a task for each
 // request; its worker of the reads stays to answer the next read fast, and
 // the drawer tells the server once it is hidden (`POST /api/table/hide`),
 // so that the worker stops and gives its memory back (Issue #630). This
-// module keeps the drawer: its bar, its three heights, the
-// opener of the folded drawer (Issue #474), the save of the selected rows
-// (`datamenu.js`, Issue #328), and the note shown while the plot's data is
+// module keeps the drawer: its bar (the ⋮ button, the title, ▲ and ▼;
+// Issue #662), its three heights, the opener of the folded drawer
+// (Issue #474), and the note shown while the plot's data is
 // written: the server holds the table's requests until the export ends
 // (Issue #194). A new selection mounts a new table; a selection shown while
 // the drawer is folded is mounted when it opens, so that nothing is read
@@ -77,18 +77,17 @@ async function fetchJson(url, init) {
 // Names this page's tables apart from those of a page loaded before.
 const PAGE = Math.random().toString(36).slice(2);
 
-const SAVE_TITLE = "選んだ行を保存（CSV / Parquet）";
-// Why saving, flagging and excluding are off in the table of every row
+// Why the items of the ⋮ menu are off in the table of every row
 // (`selectionFlagBlocked`'s words without a selection).
 export const NO_SELECTION = "範囲選択がありません";
 
 // Returns the bar's title of a table: `kind` "selection" or "all", `rows`
-// its rows (null while not known), `filtered` whether a condition of the
-// local filter picks the rows of every row.
-export function tableTitle(kind, rows, filtered) {
-  const count = rows === null ? "…" : rows.toLocaleString();
-  if (kind === "selection") return `選んだ行：${count} 行`;
-  return `${filtered ? "フィルタ後の行" : "全行"}：${count} 行`;
+// its rows. The selected rows' count, `n rows selected`; none for every row
+// (the footer has the rows of the whole data, the opener those of the
+// table).
+export function tableTitle(kind, rows) {
+  if (kind !== "selection") return "";
+  return `${rows.toLocaleString()} ${rows === 1 ? "row" : "rows"} selected`;
 }
 
 // Returns the label of the opener of a folded table (`tableTitle`'s
@@ -110,29 +109,15 @@ export class SelectionTable {
     this.area = area;
     this.mount = mount;
     this.title = root.querySelector(".table-title");
-    // Says where the plot's columns are and how to end the selection;
-    // hidden in the table of every row.
-    this.note = root.querySelector(".table-note");
+    // Opens the menu of what the selected rows can do under the button; set
+    // by the app (`selectionmenu.js`), which asks each item's reason as it
+    // opens.
+    this.menu = root.querySelector(".table-menu");
+    this.onMenu = () => {};
     // The element the large table fills.
     this.body = root.querySelector(".table-body");
     this.up = root.querySelector(".table-up");
     this.down = root.querySelector(".table-down");
-    // Opens the menu that saves the selected rows; disabled without rows.
-    this.save = root.querySelector(".table-save");
-    // Opens the menu of the save under the button; set by the app
-    // (`datamenu.js`, `openSelectionDataMenu`).
-    this.onSave = () => {};
-    // Opens the dialog of a flag of the selected rows; set by the app
-    // (`selectionflagdialog.js`), which turns it off with its reason.
-    this.flag = root.querySelector(".table-flag");
-    this.onFlag = () => {};
-    // Leaves the selected rows out of the automatic ranges; set by the app
-    // (`rangeexclude.js`), which turns it off with its reason.
-    this.exclude = root.querySelector(".table-exclude");
-    this.onExclude = () => {};
-    // Called when the rows shown change (`show`): the app follows them with
-    // the flag and exclude buttons.
-    this.onRows = () => {};
     // Called when whether the table can jump to a column (`jumpable`) may
     // have changed (`setState`, `show`): the app follows it with the column
     // list's clicks.
@@ -167,9 +152,7 @@ export class SelectionTable {
     this.up.addEventListener("click", () => this.step(1));
     this.opener.addEventListener("click", () => this.step(1));
     this.down.addEventListener("click", () => this.step(-1));
-    this.save.addEventListener("click", () => this.onSave(this.save));
-    this.flag.addEventListener("click", () => this.onFlag());
-    this.exclude.addEventListener("click", () => this.onExclude());
+    this.menu.addEventListener("click", () => this.onMenu(this.menu));
     this.attachResize(root.querySelector(".table-resize"));
   }
 
@@ -399,11 +382,10 @@ export class SelectionTable {
   }
 
   // Follows what the drawer shows with the opener, the note of the export,
-  // and the app's buttons, column list and activity bar.
+  // and the app's column list and activity bar.
   shown() {
     this.showOpener();
     this.exportChanged();
-    this.onRows();
     this.onJumpable();
     this.onState();
   }
@@ -421,23 +403,9 @@ export class SelectionTable {
     this.opener.setAttribute("aria-label", label);
   }
 
-  // The bar's title, its note, and the save; in the table of every row, the
-  // flag and exclude buttons too, which the app sets for a selection
-  // (`onRows`).
+  // The bar's title.
   updateTitle() {
-    this.title.textContent = tableTitle(this.kind, this.rows, this.filtered());
-    const all = this.kind === "all";
-    this.note.hidden = all;
-    if (all) {
-      for (const button of [this.save, this.flag, this.exclude]) {
-        button.disabled = true;
-        button.title = NO_SELECTION;
-      }
-      return;
-    }
-    // No rows to save, as when a filter has hidden the box's panel.
-    this.save.disabled = this.rows === 0;
-    this.save.title = this.rows ? SAVE_TITLE : "選んだ行がありません";
+    this.title.textContent = tableTitle(this.kind, this.rows);
   }
 
   // An export of the plot's data has started or ended: the note says the

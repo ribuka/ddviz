@@ -22,6 +22,7 @@ from ddviz.server.settings import ImageCopySettings, PlotSettings, Settings
 from tests.e2e.conftest import close_start_table
 from tests.e2e.test_scatter import (
     FRAMES,
+    box_select,
     drawn_task,
     new_result,
     place,
@@ -607,21 +608,20 @@ def test_a_dpi_applied_from_the_preferences_sizes_the_next_png(page: Page) -> No
 
 
 def test_the_menu_ends_with_the_copy_disabled_while_unsettled(page: Page) -> None:
-    """The item follows Reset axes after a separator, before a separator and the flag of the selected rows (Issue #464); it is disabled while a result is awaited and while a copy runs, and no copy starts from it."""
+    """The item follows Reset axes after a separator and ends the menu, with a selection too: what the selected rows can do is in the table's ⋮ menu (Issue #662); it is disabled while a result is awaited and while a copy runs, and no copy starts from it."""
     place(page, "x", "x")
     place(page, "y", "y")
+    box_select(page)
     open_menu(page)
     rows = page.locator(".plot-menu > *")
-    expect(rows).to_have_count(11)
-    texts = [rows.nth(i).text_content() for i in range(11)]
-    classes = [rows.nth(i).get_attribute("class") for i in range(11)]
+    expect(rows).to_have_count(7)
+    texts = [rows.nth(i).text_content() for i in range(7)]
+    classes = [rows.nth(i).get_attribute("class") for i in range(7)]
     assert texts[:3] == ["Zoom", "Pan", "Box Select"]
     assert "scale-menu-separator" in classes[3]
     assert texts[4] == "Reset axes"
     assert "scale-menu-separator" in classes[5]
     assert texts[6] == "Copy graph image"
-    assert "scale-menu-separator" in classes[7]
-    assert texts[8:] == ["Create flag from selection…", "Exclude selection from auto range", "Include selection in auto range"]
     expect(rows.nth(6)).to_be_enabled()
     page.keyboard.press("Escape")
     # A copy that waits for the clipboard: the item is disabled meanwhile.

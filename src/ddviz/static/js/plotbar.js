@@ -1,6 +1,7 @@
 // The plot bar at the top of the right column (`#side`), in place of
 // plotly's mode bar: Zoom, Pan and Box Select, the drag modes of the plot,
-// then Reset axes and the button that saves the plot's data (`datamenu.js`).
+// then Reset axes and the button that saves the plot's data (`datamenu.js`),
+// or the selected rows while there is a selection (Issue #662).
 // The drag mode in use shows as its button pressed, whatever set it (a
 // button, the plot's menu, a new draw), so that it is always in sight. The
 // bar shows only while there is a figure. The icons are plotly's own
@@ -13,6 +14,8 @@ const MODES = [
   ["select", "Box Select", "selectbox"],
 ];
 export const DRAG_MODES = MODES.map(([mode, name]) => [mode, name]);
+// The save button's title, without and with a selection.
+const SAVE_TITLES = { plot: "データを保存（CSV / Parquet）", selection: "選んだ行を保存（CSV / Parquet）" };
 const SVG = "http://www.w3.org/2000/svg";
 
 // Returns the SVG of a plotly icon (`{width, height | ascent, descent, path,
@@ -55,13 +58,17 @@ export class PlotBar {
     }
     const separator = document.createElement("span");
     separator.className = "plot-bar-separator";
-    root.append(
-      ...this.modes.values(),
-      separator,
-      button("Reset axes", "home", () => resetAxes()),
-      button("データを保存（CSV / Parquet）", "disk", (b) => openData(b)),
-    );
+    this.save = button(SAVE_TITLES.plot, "disk", (b) => openData(b));
+    root.append(...this.modes.values(), separator, button("Reset axes", "home", () => resetAxes()), this.save);
     this.sync();
+  }
+
+  // Titles the save button by what it saves: the selected rows while there
+  // is a selection (`selected`), the plot's rows otherwise.
+  showSelection(selected) {
+    const title = selected ? SAVE_TITLES.selection : SAVE_TITLES.plot;
+    this.save.title = title;
+    this.save.setAttribute("aria-label", title);
   }
 
   // Sets the drag mode of the plot, as plotly's mode bar did.
