@@ -610,7 +610,10 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     new_result(page, task)
     page.wait_for_function(SETTLED)
     expect(status).to_have_text(f"{scatter_frame.height:,} rows")
-    expect(card.get_by_role("button", name="Sort by")).to_have_count(0)
+    # Its "…" menu has "Stash" alone: no "Sort by" (Issue #679).
+    card.get_by_role("button", name="Card actions").click()
+    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Stash"])
+    page.keyboard.press("Escape")
 
 
 # Requests that aggregate a plot.
@@ -618,7 +621,7 @@ AGGREGATING = ("/api/plot", "/api/overview", "/api/view")
 
 
 def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # noqa: PLR0915
-    """"Sort by" puts the levels in the order of their counts and back, keeping the ticks and aggregating nothing; Escape and a click outside close it; a numeric card has no button."""
+    """"Sort by" puts the levels in the order of their counts and back, keeping the ticks and aggregating nothing; Escape and a click outside close it; a numeric card's "…" menu has "Stash" alone (Issue #679)."""
     page = app_page
     columns = page.locator("#columns .column")
     expect(columns.filter(has_text="label")).to_be_visible()
@@ -635,7 +638,9 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     names = levels.locator(".filter-level-name")
     every = card.locator(".filter-level-name")
     expect(names).to_have_text(["a", "b", "c"])
-    expect(cards.nth(0).get_by_role("button", name="Sort by")).to_have_count(0)
+    cards.nth(0).get_by_role("button", name="Card actions").click()
+    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Stash"])
+    page.keyboard.press("Escape")
     status = page.locator("#status")
     task = drawn_task(page)
     card.locator(".filter-level").filter(
@@ -664,11 +669,11 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
         "request",
         lambda r: requests.append(r.url) if r.url.endswith(AGGREGATING) else None,
     )
-    button = card.get_by_role("button", name="Sort by")
+    button = card.get_by_role("button", name="Card actions")
     button.click()
-    menu = page.locator(".filter-sort-menu")
+    menu = page.locator(".filter-card-actions")
     expect(menu.locator(".scale-menu-heading")).to_have_text("Sort by")
-    expect(menu.locator(".scale-menu-item")).to_have_text(["Name", "Count"])
+    expect(menu.locator(".scale-menu-item")).to_have_text(["Name", "Count", "Stash"])
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("Name")
     menu.get_by_text("Count", exact=True).click()
     expect(menu).to_have_count(0)
@@ -714,7 +719,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     # Another card's button switches to its own menu; its own button closes it.
     columns.filter(has=page.get_by_text("facet", exact=True)).drag_to(filters)
     expect(cards).to_have_count(3)
-    other = cards.nth(2).get_by_role("button", name="Sort by")
+    other = cards.nth(2).get_by_role("button", name="Card actions")
     expect(cards.nth(2).locator(".filter-level-name")).to_have_text(["p", "q"])
     button.click()
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("Count")

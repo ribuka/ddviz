@@ -24,7 +24,7 @@ from ddviz.shared.joined import SAME_NAMES
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 13
+VERSION = 14
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -359,7 +359,7 @@ SETTINGS_SHAPE = {
     "filters": _List(
         _Keyed(
             "expr",
-            {"id": str, "expr": str, "columns": _NAMES},
+            {"id": str, "expr": str, "columns": _NAMES, "stashed": bool},
             {
                 "name": str,
                 "numeric": bool,
@@ -370,6 +370,7 @@ SETTINGS_SHAPE = {
                 "mode": str,
                 "query": str,
                 "order": str,
+                "stashed": bool,
             },
         )
     ),

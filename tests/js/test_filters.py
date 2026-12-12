@@ -364,7 +364,14 @@ CANDIDATES = """async (nulls = 4) => {
       search: !!root.querySelector(".filter-search"),
       contains: !!root.querySelector(".filter-contains"),
       modes: [...root.querySelectorAll(".filter-mode button")].map((b) => b.textContent),
-      sort: !!root.querySelector(".filter-card-sort"),
+      // Whether the card's "…" menu has "Sort by" (opened and closed again).
+      sort: (() => {
+        const button = root.querySelector(".filter-card-menu");
+        button.click();
+        const sorts = document.querySelector(".filter-card-actions [data-order]") !== null;
+        button.click();
+        return sorts;
+      })(),
       body: root.querySelector(".filter-card-body").textContent,
     };
   };
@@ -381,8 +388,8 @@ CANDIDATES = """async (nulls = 4) => {
     window.card.element.querySelector(".filter-search-go").click();
   };
   window.sortBy = (order) => {
-    window.card.element.querySelector(".filter-card-sort").click();
-    document.querySelector(`.filter-sort-menu [data-order="${order}"]`).click();
+    window.card.element.querySelector(".filter-card-menu").click();
+    document.querySelector(`.filter-card-actions [data-order="${order}"]`).click();
   };
 }"""
 
@@ -1683,3 +1690,233 @@ def test_select_all_of_no_candidates_without_nulls_is_disabled(js_page: Page) ->
         }}"""
     )
     assert result == {"text": "Select all", "title": "No levels to select", "disabled": True}
+
+
+# A filter pane for the stash of its cards (Issue #679): g (levels a, b, c
+# and 1 missing; a ticked), h (levels x, y; none ticked), n (numeric 0 to
+# 10 and 2 missing; 2 to 7), id (candidates v1, v2 listed; v1 and v9, which
+# the list lacks, ticked; "q" in its Contains), t (the text box alone; "ab")
+# and an expression card. `window.sent` holds each call of `onChange`;
+# `window.card(name)` is a card (the expression's is "expr"), `window.stash(name)`
+# picks "Stash" in its "…" menu, `window.stashItem(name)` whether that item is
+# checked (the menu opened and closed again).
+STASH = """async () => {
+  const summaries = {
+    g: { numeric: false, levels: [["a", 5], ["b", 3], ["c", 1]], n_levels: 3, nulls: 1 },
+    h: { numeric: false, levels: [["x", 2], ["y", 4]], n_levels: 2, nulls: 0 },
+    n: { numeric: true, min: 0, max: 10, nulls: 2, integer: true, temporal: null },
+    id: { numeric: false, levels: null, n_levels: 5000, nulls: 0 },
+    t: { numeric: false, levels: null, n_levels: 90000, nulls: 0 },
+  };
+  const candidates = {
+    id: { levels: [["v1", 2], ["v2", 1]], n_levels: 5000, truncated: false },
+    t: { levels: null, n_levels: 90000 },
+  };
+  window.fetch = async (url) => {
+    const u = new URL(url, location.href);
+    const column = u.searchParams.get("column");
+    const body = u.pathname === "/api/summary" ? summaries[column] : candidates[column];
+    return new Response(JSON.stringify(body));
+  };
+  document.body.innerHTML = `
+    <div id="filters"><div class="filter-head">
+    <button class="filter-up"></button><button class="filter-down"></button></div>
+    <div class="filter-resize"></div><div class="filter-list"></div></div>
+    <span id="drop-reason" hidden></span>`;
+  const { FilterPane, filterSettings } = await import("/static/js/filters.js");
+  window.filterSettings = filterSettings;
+  window.sent = [];
+  const pane = new FilterPane(document.getElementById("filters"), (conditions) => window.sent.push(conditions));
+  for (const [name, numeric] of [["g", false], ["h", false], ["n", true], ["id", false], ["t", false]]) pane.add({ name, numeric });
+  const ready = () => pane.cards.every((c) => c.summary && (c.summary.levels !== null || c.candidates !== null));
+  while (!ready()) await new Promise((r) => setTimeout(r, 10));
+  pane.takeExpression({ card: null, expr: "pl.col('n') > 1", columns: ["n"] });
+  window.pane = pane;
+  window.card = (name) => pane.cards.find((c) => (name === "expr" ? c.expr !== undefined : c.name === name));
+  const [g, , n, id, t] = pane.cards;
+  g.levels = new Set(["a"]);
+  n.range = [2, 7];
+  id.levels = new Set(["v1", "v9"]);
+  id.contains = "q";
+  t.contains = "ab";
+  pane.render();
+  pane.commit();
+  window.sent = [];
+  window.menu = (name) => window.card(name).element.querySelector(".filter-card-menu");
+  window.stash = (name) => {
+    window.menu(name).click();
+    document.querySelector('.filter-card-actions [data-item="stash"]').click();
+  };
+  window.stashItem = (name) => {
+    window.menu(name).click();
+    const checked = document.querySelector('.filter-card-actions [data-item="stash"]').classList.contains("checked");
+    window.menu(name).click();
+    return checked;
+  };
+  window.shown = (name) => ({
+    stashed: window.card(name).stashed,
+    marked: window.card(name).element.classList.contains("stashed"),
+    item: window.stashItem(name),
+  });
+}"""
+
+# The conditions of the cards of `STASH` before any change, each by its column.
+STASH_CONDITIONS = {
+    "g": {"column": "g", "levels": ["a"]},
+    "id": {"column": "id", "levels": ["v1", "v9"]},
+    "n": {"column": "n", "range": [2, 7], "nulls": True},
+    "t": {"column": "t", "contains": "ab"},
+    "expr": {"expr": "pl.col('n') > 1"},
+}
+
+
+def _conditions(*left_out: str, **changed: dict | None) -> list:
+    """Return the conditions of `STASH` without the cards `left_out` and with those `changed` (None: none), in the order they are sent."""
+    out = {**STASH_CONDITIONS, **changed}
+    for name in left_out:
+        out.pop(name)
+    keyed = [(f"1{c['expr']}" if "expr" in c else f"0{c['column']}", c) for c in out.values() if c is not None]
+    return [c for _, c in sorted(keyed, key=lambda pair: pair[0])]
+
+
+def test_a_stashed_card_leaves_its_condition_out_until_stashed_again(js_page: Page) -> None:
+    """Stash sends the conditions once without the card's, which keeps its ticks, gets the class stashed, a title that says so and the item checked; Stash again sends the same conditions as before."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """() => {
+          const ticks = () => [...window.card("g").element.querySelectorAll(".filter-level input:checked")].length;
+          const title = () => window.card("g").element.querySelector(".filter-card-name").title;
+          const before = { shown: window.shown("g"), title: title() };
+          window.stash("g");
+          const stashed = { sent: structuredClone(window.sent), shown: window.shown("g"), ticks: ticks(), title: title(),
+            levels: [...window.card("g").levels], menu: document.querySelector(".filter-card-actions") };
+          window.stash("g");
+          return { before, stashed, back: { sent: window.sent, shown: window.shown("g"), ticks: ticks(), title: title() } };
+        }"""
+    )
+    assert result["before"] == {"shown": {"stashed": False, "marked": False, "item": False}, "title": "g"}
+    assert result["stashed"] == {
+        "sent": [_conditions("g")],
+        "shown": {"stashed": True, "marked": True, "item": True},
+        "ticks": 1,
+        "title": "g (stashed: its condition is left out. … > Stash to bring it back)",
+        "levels": ["a"],
+        "menu": None,
+    }
+    assert result["back"] == {
+        "sent": [_conditions("g"), _conditions()],
+        "shown": {"stashed": False, "marked": False, "item": False},
+        "ticks": 1,
+        "title": "g",
+    }
+
+
+def test_a_card_without_a_condition_is_stashed_without_sending(js_page: Page) -> None:
+    """A card that sets no condition can be stashed: it looks stashed, but nothing is sent either way."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """() => {
+          window.stash("h");
+          const stashed = { sent: window.sent.length, shown: window.shown("h") };
+          window.stash("h");
+          return { stashed, back: { sent: window.sent.length, shown: window.shown("h") } };
+        }"""
+    )
+    assert result == {
+        "stashed": {"sent": 0, "shown": {"stashed": True, "marked": True, "item": True}},
+        "back": {"sent": 0, "shown": {"stashed": False, "marked": False, "item": False}},
+    }
+
+
+def test_an_expression_card_is_stashed_and_its_title_says_so(js_page: Page) -> None:
+    """The stash of a card of an expression leaves its expression out; the title of its expression says it is stashed."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """() => {
+          window.stash("expr");
+          return { sent: window.sent, shown: window.shown("expr"),
+            title: window.card("expr").element.querySelector(".filter-card-name").title };
+        }"""
+    )
+    assert result == {
+        "sent": [_conditions("expr")],
+        "shown": {"stashed": True, "marked": True, "item": True},
+        "title": "pl.col('n') > 1 (stashed: its condition is left out. … > Stash to bring it back)",
+    }
+
+
+# Changes of a card's condition of `STASH`: the card, what the page does,
+# whether the conditions are sent after the ticks settle, and the card's
+# condition after it (None: none).
+UNSTASHING = {
+    "level": ("g", "[...el.querySelectorAll('.filter-level')].find((l) => l.textContent.startsWith('c')).querySelector('input').click()", True, {"column": "g", "levels": ["a", "c"]}),
+    "null": ("g", "el.querySelector('.filter-null input').click()", True, {"column": "g", "levels": ["a"], "nulls": True}),
+    "clear-all": ("g", "el.querySelector('.filter-note .filter-reset').click()", False, None),
+    "select-all": ("h", "el.querySelector('.filter-note .filter-reset').click()", False, {"column": "h", "levels": ["x", "y"]}),
+    "selected": ("id", "el.querySelector('.filter-picked input').click()", True, {"column": "id", "levels": ["v1"]}),
+    "range-box": ("n", "const i = el.querySelector('.filter-range input'); i.value = '3'; i.dispatchEvent(new Event('change'))", False, {"column": "n", "range": [3, 7], "nulls": True}),
+    "full-range": ("n", "el.querySelector('.filter-range .filter-reset').click()", False, None),
+    "contains": ("t", "const i = el.querySelector('.filter-contains input'); i.value = 'yz'; i.dispatchEvent(new Event('change'))", False, {"column": "t", "contains": "yz"}),
+    "mode": ("id", "el.querySelector('.filter-mode [data-mode=\"contains\"]').click()", False, {"column": "id", "contains": "q"}),
+    "expression": ("expr", "window.pane.takeExpression({ card: window.card('expr'), expr: \"pl.col('n') < 9\", columns: ['n'] })", False, {"expr": "pl.col('n') < 9"}),
+}
+
+
+@pytest.mark.parametrize("change", list(UNSTASHING))
+def test_a_change_of_the_condition_takes_the_stash_off(js_page: Page, change: str) -> None:
+    """A tick, (null), Clear all, Select all, an untick under Selected, a bound typed, Full range, the text, the mode or the expression of a stashed card takes its stash off: the conditions sent last have its condition after the change."""
+    page = js_page
+    page.evaluate(STASH)
+    name, action, settles, condition = UNSTASHING[change]
+    result = page.evaluate(
+        f"""async (name) => {{
+          window.stash(name);
+          const el = window.card(name).element;
+          {action};
+          const marked = window.card(name).element.classList.contains("stashed");
+          if ({"true" if settles else "false"}) await new Promise((r) => setTimeout(r, 500));
+          return {{ stashed: window.card(name).stashed, marked, last: window.sent.at(-1), now: window.pane.conditions() }};
+        }}""",
+        name,
+    )
+    expected = _conditions(**{name: condition})
+    assert result == {"stashed": False, "marked": False, "last": expected, "now": expected}
+
+
+def test_snapshot_restore_and_settings_keep_the_stash(js_page: Page) -> None:
+    """The stash goes into the state sent and the drawing settings: restore and applySettings put it back, its condition left out, nothing sent; a stashed card of the settings sets no condition (`hasCondition`)."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """() => {
+          window.stash("g");
+          window.stash("expr");
+          const snapshot = window.pane.snapshot();
+          const settings = JSON.parse(JSON.stringify(window.filterSettings(snapshot)));
+          window.stash("g");
+          window.stash("expr");
+          const sent = window.sent.length;
+          window.pane.restore(snapshot);
+          const restored = { g: window.shown("g"), expr: window.shown("expr"), conditions: window.pane.conditions() };
+          window.stash("g");
+          window.stash("expr");
+          const again = window.sent.length;
+          window.pane.applySettings(settings);
+          const applied = { g: window.shown("g"), expr: window.shown("expr"), conditions: window.pane.conditions() };
+          return {
+            stashed: settings.map((e) => [e.name ?? "expr", e.stashed]),
+            restored, applied, sends: [sent, again, window.sent.length],
+            hasCondition: settings.map((e) => window.pane.hasCondition(e)),
+          };
+        }"""
+    )
+    shown = {"stashed": True, "marked": True, "item": True}
+    left_out = _conditions("g", "expr")
+    assert result["stashed"] == [["g", True], ["h", False], ["n", False], ["id", False], ["t", False], ["expr", True]]
+    assert result["restored"] == {"g": shown, "expr": shown, "conditions": left_out}
+    assert result["applied"] == {"g": shown, "expr": shown, "conditions": left_out}
+    assert result["sends"] == [4, 6, 6]
+    assert result["hasCondition"] == [False, False, True, True, True, False]

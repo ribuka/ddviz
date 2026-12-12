@@ -244,8 +244,8 @@ def test_the_height_stays_over_searches_redraws_and_modes(page: Page) -> None:
     drag_edge(page, "g", 50)
     g = height(page, "g")
     page.evaluate("""async () => {
-      window.card('g').element.querySelector('.filter-card-sort').click();
-      document.querySelector('.filter-sort-menu [data-order="count"]').click();
+      window.card('g').element.querySelector('.filter-card-menu').click();
+      document.querySelector('.filter-card-actions [data-order="count"]').click();
       window.pane.render();
       window.pane.remove(window.card('s'));
       window.pane.add({ name: 's', numeric: false });
@@ -459,7 +459,7 @@ def test_buttons_the_body_and_the_edge_start_no_move(tall: Page) -> None:
     page = tall
     order = page.evaluate("() => window.names()")
     for sel in [
-        ".filter-card-sort",
+        ".filter-card-menu",
         ".filter-card-remove",
         ".filter-level",
         ".filter-search input",
@@ -481,12 +481,12 @@ def test_buttons_the_body_and_the_edge_start_no_move(tall: Page) -> None:
     assert page.evaluate("() => window.names()") == order
 
     page.evaluate(
-        "() => window.card('g').element.querySelector('.filter-card-sort').click()"
+        "() => window.card('g').element.querySelector('.filter-card-menu').click()"
     )
-    assert page.locator(".filter-sort-menu").count() == 1
+    assert page.locator(".filter-card-actions").count() == 1
     p = press_head(page, "s")
     move_to(page, p["x"], p["y"] + 20)
-    assert page.locator(".filter-sort-menu").count() == 0
+    assert page.locator(".filter-card-actions").count() == 0
     page.keyboard.press("Escape")
     page.mouse.up()
     assert page.evaluate("() => [window.names(), window.moving(), window.errors]") == [
@@ -801,3 +801,122 @@ def test_the_last_card_keeps_8px_below_it(clock_page: Page) -> None:
     assert abs(got["gap"] - 8) <= 1, got
     assert got["handle"], got
     assert page.evaluate("() => window.errors") == []
+
+
+# Opens the "…" menu of a card, reads it and closes it again with a second
+# click: the button's place in the head and its attributes, and the menu's
+# items ("# " before a heading, "|" for a separator).
+READ_MENU = """(card) => {
+  const head = card.element.querySelector(".filter-card-head");
+  const button = head.querySelector(".filter-card-menu");
+  button.click();
+  const menu = document.querySelector(".filter-card-actions");
+  const items = [...menu.children].map((e) =>
+    e.classList.contains("scale-menu-separator") ? "|" : e.classList.contains("scale-menu-heading") ? `# ${e.textContent}` : e.textContent);
+  const out = {
+    head: [...head.children].map((e) => e.className.split(" ")[0]),
+    text: button.textContent,
+    title: button.title,
+    label: button.getAttribute("aria-label"),
+    popup: button.getAttribute("aria-haspopup"),
+    role: menu.getAttribute("role"),
+    items,
+    stash: menu.querySelector('[data-item="stash"]').textContent,
+  };
+  button.click();
+  out.closed = document.querySelector(".filter-card-actions") === null;
+  return out;
+}"""
+
+COLUMN_HEAD = ["column-type", "filter-card-name", "filter-card-menu", "filter-card-remove"]
+SORTS = ["# Sort by", "Name", "Count", "|", "Stash"]
+
+
+def test_every_kind_of_card_has_a_menu_of_its_own(page: Page) -> None:
+    """Every card has "…" (Card actions, a popup of a menu) before × (before ✎ on an expression's): "Sort by", a separator and "Stash" on a card of listed levels and of candidates in Select levels; "Stash" alone on the others, counting or failed too."""
+    result = page.evaluate(
+        f"""async () => {{
+          const read = {READ_MENU};
+          const seen = {{}};
+          for (const name of ["n", "g", "id", "t"]) seen[name] = read(window.card(name));
+          window.card("id").element.querySelector('.filter-mode [data-mode="contains"]').click();
+          seen["id-contains"] = read(window.card("id"));
+          window.pane.takeExpression({{ card: null, expr: "pl.col('n') > 1", columns: ["n"] }});
+          seen.expr = read(window.pane.cards.at(-1));
+          window.fetch = () => new Promise(() => {{}});
+          window.pane.add({{ name: "slow", numeric: true }});
+          seen.counting = read(window.card("slow"));
+          window.fetch = async () => new Response("broken", {{ status: 500 }});
+          window.pane.add({{ name: "bad", numeric: true }});
+          while (!window.card("bad").error) await new Promise((r) => setTimeout(r, 10));
+          seen.failed = read(window.card("bad"));
+          seen.bodies = {{ counting: window.card("slow").element.querySelector(".filter-card-body").textContent,
+            failed: window.card("bad").element.querySelector(".filter-card-body").textContent }};
+          return seen;
+        }}"""
+    )
+    bodies = result.pop("bodies")
+    assert bodies["counting"] == "Counting…"
+    assert bodies["failed"].startswith("Error: ")
+    common = {"text": "…", "title": "Card actions", "label": "Card actions", "popup": "menu", "role": "menu", "stash": "Stash", "closed": True}
+    head = dict.fromkeys(result, COLUMN_HEAD)
+    head["expr"] = ["column-type", "filter-card-name", "filter-card-menu", "filter-card-edit", "filter-card-remove"]
+    items = {name: ["Stash"] for name in result}
+    items["g"] = items["id"] = SORTS
+    assert result == {name: {**common, "head": head[name], "items": items[name]} for name in result}
+
+
+def test_what_only_shows_keeps_the_stash(tall: Page) -> None:
+    """On stashed cards, Sort by, the search of the levels and of the candidates, Retry, the list's height and the cards' order send nothing and leave them stashed."""
+    page = tall
+    page.evaluate(
+        """() => {
+          for (const name of ["g", "id"]) {
+            window.card(name).element.querySelector(".filter-level input").click();
+            window.card(name).element.querySelector(".filter-card-menu").click();
+            document.querySelector('.filter-card-actions [data-item="stash"]').click();
+          }
+          window.changes = 0;
+        }"""
+    )
+    page.evaluate(
+        """async () => {
+          window.card("g").element.querySelector(".filter-card-menu").click();
+          document.querySelector('.filter-card-actions [data-order="count"]').click();
+          const input = window.card("g").element.querySelector(".filter-search input");
+          input.value = "g1";
+          input.dispatchEvent(new Event("input"));
+          window.card("id").element.querySelector(".filter-card-menu").click();
+          document.querySelector('.filter-card-actions [data-order="count"]').click();
+          await window.search("v2");
+          window.fail = true;
+          await window.search("v3");
+          window.fail = false;
+          window.card("id").element.querySelector(".filter-error .filter-reset").click();
+          await new Promise((r) => setTimeout(r, 30));
+        }"""
+    )
+    drag_edge(page, "g", 30)
+    press_head(page, "n")
+    s = at(page, "s")
+    move_to(page, s["x"], s["y"] + 1)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    result = page.evaluate(
+        """() => ({
+          names: window.names(),
+          stashed: ["g", "id"].map((n) => [window.card(n).stashed, window.card(n).element.classList.contains("stashed")]),
+          order: [window.card("g").order, window.card("id").order, window.card("id").query],
+          height: window.card("g").listHeight !== null,
+          changes: window.changes,
+          errors: window.errors,
+        })"""
+    )
+    assert result == {
+        "names": ["g", "s", "n", "id", "t"],
+        "stashed": [[True, True], [True, True]],
+        "order": ["count", "count", "v3"],
+        "height": True,
+        "changes": 0,
+        "errors": [],
+    }

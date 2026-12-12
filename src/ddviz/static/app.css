@@ -441,8 +441,8 @@ body.filter-reordering * {
   color: var(--danger);
 }
 
-/* "…" opens the "Sort by" menu of the levels (filters.js). */
-.filter-card-sort {
+/* "…" opens the menu of a card: "Sort by" and "Stash" (filters.js). */
+.filter-card-menu {
   border: 0;
   background: none;
   padding: 0 3px;
@@ -450,8 +450,19 @@ body.filter-reordering * {
   cursor: pointer;
 }
 
-.filter-card-sort:hover {
+.filter-card-menu:hover {
   color: var(--text);
+}
+
+/* A stashed card (filters.js, `toggleStash`): its condition is left out of
+   the plot. The marks of a stashed chip: its name struck through, its body
+   faint; its buttons and its body work as ever. */
+.filter-card.stashed .filter-card-name {
+  text-decoration: line-through;
+}
+
+.filter-card.stashed .filter-card-body {
+  opacity: 0.5;
 }
 
 /* ✎ edits the expression of a card of an expression (filters.js). */

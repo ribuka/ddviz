@@ -363,7 +363,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     expect(ticked).to_have_count(2)
 
     # The buttons, the body and the edge move no card: … opens its menu, × removes.
-    for part in (".filter-card-sort", ".filter-level", ".filter-list-resize"):
+    for part in (".filter-card-menu", ".filter-level", ".filter-list-resize"):
         box = card(page, "cat").locator(part).first.bounding_box()
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         page.mouse.down()
@@ -372,8 +372,8 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
         page.mouse.up()
     wait_idle(page)
     assert names(page) == order
-    card(page, "cat").locator(".filter-card-sort").click()
-    expect(page.locator(".filter-sort-menu")).to_be_visible()
+    card(page, "cat").locator(".filter-card-menu").click()
+    expect(page.locator(".filter-card-actions")).to_be_visible()
     page.keyboard.press("Escape")
     task = drawn_task(page)
     card(page, "x").locator(".filter-card-remove").click()
