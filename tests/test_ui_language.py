@@ -20,9 +20,10 @@ SETTINGS = ROOT / "config" / "settings.toml"
 SUFFIXES = (".py", ".js", ".css", ".html")
 
 # Kana, kanji, and the full-width forms (`！` to `｠`).
-JAPANESE = re.compile("[぀-ヿ一-鿿！-｠]")
-# The characters, and the keywords, after which a `/` in JS starts a regular
-# expression, not a division.
+JAPANESE = re.compile("[\u3040-\u30ff\u4e00-\u9fff\uff01-\uff60]")
+# The characters, and the reserved words, after which a `/` in JS starts a
+# regular expression, not a division. Words that may also name a variable
+# (`of`, `yield`, `await`) are left out: a division after them is more likely.
 BEFORE_REGEX = set("(,=:[!&|?{};+-*%<>~^")
 KEYWORDS_BEFORE_REGEX = {
     "return",
@@ -36,9 +37,6 @@ KEYWORDS_BEFORE_REGEX = {
     "delete",
     "void",
     "throw",
-    "yield",
-    "await",
-    "of",
 }
 
 
@@ -129,7 +127,11 @@ def _regex_starts(chars: list[str], start: int) -> bool:
     end = i + 1
     while i >= 0 and (chars[i].isalnum() or chars[i] in "_$"):
         i -= 1
-    return "".join(chars[i + 1 : end]) in KEYWORDS_BEFORE_REGEX
+    word = "".join(chars[i + 1 : end])
+    while i >= 0 and chars[i].isspace():
+        i -= 1
+    # A word after a `.` names a property (`obj.return`), not a keyword.
+    return word in KEYWORDS_BEFORE_REGEX and (i < 0 or chars[i] != ".")
 
 
 def _blank(chars: list[str], start: int, end: int) -> None:
@@ -264,6 +266,8 @@ def test_js_strings_are_checked_but_not_comments() -> None:
         "const e = x / 2; // 日本語\n"
         'function f() { return /[//]/.test("保存"); }\n'
         "const g = a[0] / b / 2; // 日本語\n"
+        "const of = 4; const h = of / 2; // 日本語\n"
+        "const k = obj.return / 2; // 日本語\n"
     )
 
     assert _japanese_lines(_without_comments(source, js=True)) == [
