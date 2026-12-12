@@ -5,8 +5,10 @@ substring filter of a categorical column (`ddviz.compute.rowfilter`): the
 input splits on white space into lower-cased keywords, and a value matches
 when its lower-cased text holds every keyword, in any order and literally.
 Lower-casing uses `str.lower` here and `str.to_lowercase` in polars, not
-`casefold`, which polars lacks. The module does not import polars, since the
-UI server does not load it.
+`casefold`, which polars lacks. The page narrows the levels listed on a
+filter card by the same rule in `static/js/keywords.js`
+(`tests/js/test_keywords.py` checks that the two agree). The module does not
+import polars, since the UI server does not load it.
 """
 
 from __future__ import annotations
