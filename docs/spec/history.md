@@ -245,3 +245,25 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 ### 描画設定のファイル（2026-11-19 決定・実装。Issue #287。結合は 2026-11-21 決定・実装。Issue #345）
 
 - ブラウザでお気に入りのボタンを出さなくしたため、それまでの入口（お気に入りのプルダウンの最下段の「描画設定を保存…」。`FavoritesMenu` の `saveFile`。`POST /api/draw-file` の応答を Blob の `<a download>` で通常のダウンロードにし、名前は応答の `Content-Disposition` から取っていた）は無くした。
+
+## selection-and-table.md
+
+### 表の常駐の子（2026-12-11 決定・実装。Issue #630。計画 #628 の 2。計測は「表の常駐の子の読み出し」）
+
+当時の Viewer（Issue #636 で消した）は同じ作り方（#568）で速くした。
+
+### 表の写し（2026-12-13 にやめた。Issue #669。ユーザー判断）
+
+- 2026-12-11 から 12-13 は作っていた：Issue #631・#646）
+
+- 消したもの：`ddviz.compute.tablecopy`（写しを作るタスクと、読み出しの間に写しを待たせる仕組み）、`ddviz.compute.readmarks`（プロセスをまたぐ読み出しの印）、`ddviz.server.tablecopier`、タスク `TableCopyTask` と `TableCopy`、`LargeTableTask.copy`、`ddviz.compute.tableframe.table_frame` の `copy`、`Source.table_copy`・`Source.clear_table_copy`、`tablecopy` のプールとその待機プロセス（約 50MB）、写しのフォルダ（`ddviz.server.tablecache.copy_dir`）とその消去（Load とサーバーの終了）、設定 `cache.copy_max_gb`（Preferences の項目と配布用の `config/settings.toml` も）、関連するテスト。設定のファイルに残った `copy_max_gb` は、ほかの知らないキーと同じく読み飛ばす（`ddviz.server.settings.settings_from`）。
+
+- それまでの作り（2026-12-11 から 12-13）：Load したデータ 1 つにつき 1 つ、写しのためのプール `tablecopy` の子が写しを作り（Issue #646 で表の読み出しの常駐の子から移した）、表の読み出しは写しができたら元のファイルの列を写しから読んだ。表の読み出しが走っている間は、ファイルのロックの印で写しの子を待たせた。上限は `cache.copy_max_gb`（既定 30）。詳しくは Issue #631・#646・#647・#648 と、この節の 2026-12-12 の版。
+
+### 範囲選択
+
+- それまでは `#stage` だけを覆い、枠などは見えたままだった。
+
+- 2026-11-19 から 2026-12-11 までは、▲ のすぐ左に保存のボタン（`.table-save`。Issue #328）、その左に `F`（`.table-flag`。Issue #464）と `Ex`（`.table-exclude`。Issue #493）、見出しの右に説明文を置き、見出しは「選んだ行：N 行」だった。保存は選んだ行が 0 行のとき押せず、`title` を`No selected rows`にしていた。
+
+- 2026-12-11 までは、題は条件が無ければ「全行：N 行」、あれば「フィルタ後の行：N 行」（数えるまでは「…」）で、注記は `visibility: hidden` で隠し、保存・`F`・`Ex` を押せなくして `title` を`No selection`にしていた（`[auto]`）。
