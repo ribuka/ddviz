@@ -18,14 +18,14 @@ pytestmark = pytest.mark.e2e
 COLLAPSED = re.compile(r"\bcollapsed\b")
 # The title of the table's bar for the selected rows.
 SELECTED_TITLE = re.compile(r"^[\d,]+ rows? selected$")
-NO_SELECTION = "範囲選択がありません"
+NO_SELECTION = "No selection"
 # The label of the opener of the folded table of every row, unfiltered.
-EVERY_ROW = "全行の表を開く"
+EVERY_ROW = "Open the table of all rows"
 
 
 def filtered_rows(rows: int) -> str:
     """Return the label of the opener of the folded table of `rows` filtered rows."""
-    return f"フィルタ後の {rows:,} 行の表を開く"
+    return f"Open the table of the filtered {rows:,} rows"
 
 
 def press_table(page: Page) -> None:
@@ -80,7 +80,7 @@ def test_the_button_opens_every_row_and_follows_the_filter(app_page: Page, scatt
     """Before any graph, the button opens every row, the corner counting them, the ⋮ menu's items off; a condition of a filter card shows the filtered rows from the top; the button hides the table again, and is pressed only while it shows."""
     page = app_page
     expect(page.locator(".activity-table")).to_be_enabled()
-    expect(page.locator(".activity-table")).to_have_attribute("title", "表を開く（フィルタ後の全行）")
+    expect(page.locator(".activity-table")).to_have_attribute("title", "Open the table (all filtered rows)")
     expect_pressed(page, False)
     press_table(page)
     expect_every_row(page, EVERY_ROW, scatter_frame.height)
@@ -113,10 +113,10 @@ def test_a_box_takes_the_place_of_every_row_and_the_button_folds_it(app_page: Pa
     place(page, "x", "x")
     place(page, "y", "y")
     expect_every_row(page, EVERY_ROW, scatter_frame.height)
-    expect(page.locator(".activity-table")).to_have_attribute("title", "表を開く（フィルタ後の全行）")
+    expect(page.locator(".activity-table")).to_have_attribute("title", "Open the table (all filtered rows)")
 
     select_box(page)
-    expect(page.locator(".activity-table")).to_have_attribute("title", "選んだ行の表を開く")
+    expect(page.locator(".activity-table")).to_have_attribute("title", "Open the table of the selected rows")
     expect_pressed(page, True)
     press_table(page)
     expect(page.locator("#table")).to_have_class(COLLAPSED)
@@ -134,4 +134,4 @@ def test_a_box_takes_the_place_of_every_row_and_the_button_folds_it(app_page: Pa
         page.mouse.click(stage["x"] + stage["width"] / 2 - 120, stage["y"] + stage["height"] / 2)
     expect(page.locator("#table")).to_be_hidden()
     expect_pressed(page, False)
-    expect(page.locator(".activity-table")).to_have_attribute("title", "表を開く（フィルタ後の全行）")
+    expect(page.locator(".activity-table")).to_have_attribute("title", "Open the table (all filtered rows)")

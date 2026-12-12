@@ -1000,7 +1000,7 @@ def _menu(page: Page) -> list[list]:
 
 
 MENU = [
-    ["scale-menu-heading", "行の一覧を保存", None],
+    ["scale-menu-heading", "Save row list", None],
     ["scale-menu-heading", "Columns", None],
     ["scale-menu-item data-menu-radio", "Key columns", "true"],
     ["scale-menu-item data-menu-radio", "All columns", "false"],

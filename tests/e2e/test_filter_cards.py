@@ -139,7 +139,7 @@ def test_the_bottom_edge_sets_the_height_of_a_list_alone(app_page: Page) -> None
     assert abs(height(cat) - 180) <= 1
     expect(card(page, "x").locator(".filter-list-resize")).to_have_count(0)
     handle = card(page, "cat").locator(".filter-list-resize")
-    expect(handle).to_have_attribute("title", "ドラッグで一覧の高さを変える")
+    expect(handle).to_have_attribute("title", "Drag to resize the list")
     assert handle.evaluate("e => getComputedStyle(e).cursor") == "ns-resize"
 
     # A condition, applied, and a search that shows the ticked one apart.
@@ -299,7 +299,7 @@ def move_card(
 
 
 def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: PLR0915
-    """The numeric, datetime, listed, candidates and 部分一致 cards move up and down to the top, the middle and the end by the name, the icon or the padding; the order only shows: nothing is sent, a commit of the same values sends nothing again, another value is applied; the buttons, the body and the edge keep their own work; the column drop, a list's edge and the pane's edge still work."""
+    """The numeric, datetime, listed, candidates and Contains cards move up and down to the top, the middle and the end by the name, the icon or the padding; the order only shows: nothing is sent, a commit of the same values sends nothing again, another value is applied; the buttons, the body and the edge keep their own work; the column drop, a list's edge and the pane's edge still work."""
     page = app_page
     errors = watch_errors(page)
     page.set_viewport_size({"width": 1280, "height": 1000})
@@ -323,7 +323,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     page.wait_for_function(SETTLED)
     wait_idle(page)
     summary = page.locator(".filter-summary")
-    expect(summary).to_have_text("（2）cat: 1/40、word: 「W1」を含む")
+    expect(summary).to_have_text('(2) cat: 1/40, word: contains "W1"')
     calls = api_calls(page)
     assert (
         card(page, "x")
@@ -341,7 +341,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     # Down into the middle by the padding.
     move_card(page, "when", card(page, "word"), below=True, part=".filter-card-head")
     assert names(page) == ["label", "cat", "word", "when", "x"]
-    # Up into the middle, the 部分一致 and the numeric cards.
+    # Up into the middle, the Contains and the numeric cards.
     move_card(page, "x", card(page, "cat"))
     move_card(page, "word", card(page, "label"))
     order = ["word", "label", "x", "cat", "when"]
@@ -349,7 +349,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     assert page.evaluate(
         "() => [...document.querySelectorAll('.filter-list > .filter-card')].every((e, i, all) => !i || all[i - 1].getBoundingClientRect().bottom <= e.getBoundingClientRect().top)"
     )
-    expect(summary).to_have_text("（2）word: 「W1」を含む、cat: 1/40")
+    expect(summary).to_have_text('(2) word: contains "W1", cat: 1/40')
     assert word.input_value() == "W1"
     assert calls == []
 
@@ -360,7 +360,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     task = drawn_task(page)
     card(page, "cat").locator(".filter-level input").nth(1).check()
     new_result(page, task)
-    expect(summary).to_have_text("（2）word: 「W1」を含む、cat: 2/40")
+    expect(summary).to_have_text('(2) word: contains "W1", cat: 2/40')
 
     # The buttons, the body and the edge move no card: … opens its menu, × removes.
     for part in (".filter-card-sort", ".filter-level", ".filter-list-resize"):

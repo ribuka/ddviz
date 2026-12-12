@@ -69,7 +69,7 @@ def listed(page: Page) -> Locator:
 def made(page: Page, name: str) -> None:
     """Wait for the flag `name` to be made and listed last."""
     expect(dialog(page)).not_to_be_visible()
-    expect(page.locator("#toasts .toast").filter(has_text=f"フラグ列を作りました：{name}")).to_have_count(1)
+    expect(page.locator("#toasts .toast").filter(has_text=f"Created flag column: {name}")).to_have_count(1)
     expect(listed(page).last).to_have_attribute("data-name", name)
 
 

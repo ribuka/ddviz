@@ -222,7 +222,7 @@ def test_the_warning_lists_the_columns(js_page: Page) -> None:
         }"""
     )
     assert result == [
-        "描画設定のうち、データに無い列か種類の違う列を外しました：a, b",
+        "Removed the columns of the drawing settings that the data lacks or holds as another kind: a, b",
     ]
 
 

@@ -74,5 +74,5 @@ def test_420_levels_on_x_tick_what_reads_and_name_every_band_zoomed_in(
           return t.length === names.length && t.every((s, i) => s === names[i]); }""",
         arg=MONTHS[10:20],
     )
-    expect(page.locator("#status")).to_contain_text("表示範囲に ")
+    expect(page.locator("#status")).to_contain_text("In view: ")
     assert [t["text"] for t in ticks(page)] == MONTHS[10:20]

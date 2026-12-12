@@ -182,13 +182,13 @@ def test_a_column_format_follows_it_to_every_axis_and_view(app_page: Page) -> No
     page.evaluate(
         "Plotly.relayout(document.getElementById('plot'), {'yaxis.range': [99000, 101000]})"
     )
-    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    expect(page.locator("#status")).to_contain_text("In view:")
     settle(page)
     assert formats(page)["yaxis"] == ",.0f"
     assert "100,000" in plotly_y_labels(page)
     box = page.locator("#plot .nsewdrag").first.bounding_box()
     page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    expect(page.locator("#status")).not_to_contain_text("表示範囲に")
+    expect(page.locator("#status")).not_to_contain_text("In view:")
     settle(page)
     assert formats(page)["yaxis"] == ",.0f"
     assert "100,000" in plotly_y_labels(page)
@@ -207,7 +207,7 @@ def test_a_column_format_follows_it_to_every_axis_and_view(app_page: Page) -> No
     tick = page.locator(".sticky-strip .tick.y").last.bounding_box()
     page.mouse.dblclick(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2)
     dialog = page.locator("dialog.axis-dialog")
-    expect(dialog.locator("h2")).to_have_text("Y 軸: pay")
+    expect(dialog.locator("h2")).to_have_text("Y axis: pay")
     pick(dialog, "auto", separators=False)
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)

@@ -10,6 +10,7 @@ import { ecdfAt } from "./ecdf.js";
 import { fitAt, fitText } from "./fithover.js";
 import { GRADIENT_BAR, barAt, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
+import { counted } from "./plural.js";
 import { formatTemporal, linearRange } from "./temporal.js";
 
 const HOVER_DISTANCE = 20;
@@ -226,10 +227,10 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
     const lines = Object.entries(hit.values)
       .filter(([k]) => !others.has(k))
       .map(([k, v]) => valueLine(meta, k, v));
-    lines.push(`行番号: ${hit.row}`);
+    lines.push(`Row: ${hit.row}`);
     const series = seriesName(meta, hit.series);
-    const ofSeries = series === "" ? "" : `（${series}: ${hit.count} 行）`;
-    lines.push(`このピクセル: ${hit.pixel_count} 行${ofSeries}`);
+    const ofSeries = series === "" ? "" : ` (${series}: ${counted(hit.count, "row")})`;
+    lines.push(`This pixel: ${counted(hit.pixel_count, "row")}${ofSeries}`);
     label.textContent = lines.join("\n");
     const column = meta.color.column;
     label.style.background =
@@ -262,12 +263,12 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
       lines.push(`${meta.symbol.column}: ${levelText(meta.symbol.levels[series % shapes], meta.symbol.levels)}`);
     }
     lines.push(
-      `ひげの上端: ${formatValue(high, kind)}`,
+      `Upper whisker: ${formatValue(high, kind)}`,
       `75%: ${formatValue(q3, kind)}`,
       `50%: ${formatValue(median, kind)}`,
       `25%: ${formatValue(q1, kind)}`,
-      `ひげの下端: ${formatValue(low, kind)}`,
-      `行数: ${n.toLocaleString()}`,
+      `Lower whisker: ${formatValue(low, kind)}`,
+      `Rows: ${n.toLocaleString("en-US")}`,
     );
     label.textContent = lines.join("\n");
     label.style.background = seriesColors(meta)[series] ?? "#444";

@@ -40,8 +40,8 @@ def test_the_footer_shows_both_sides_and_explains_them(opened: Page, app_url: st
     open_app(page, app_url)
     expect(page.locator("#memory-backend")).to_have_text("420 MiB")
     expect(page.locator("#memory-frontend")).to_have_text("—")
-    expect(page.locator("#memory")).to_contain_text("メモリ")
+    expect(page.locator("#memory")).to_contain_text("Memory")
     title = page.locator("#memory").get_attribute("title")
-    assert "ワーキングセット" in title
-    assert "WebView2 のプロセス" in title
+    assert "working sets" in title
+    assert "WebView2 processes" in title
     assert "同じプロファイル" not in title

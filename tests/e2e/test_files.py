@@ -46,7 +46,7 @@ def test_several_files_load_draw_and_hover_as_one_table(
     page = app_page
     casts = page.locator("#casts")
     expect(casts).to_be_visible()
-    expect(casts.locator(".casts-text")).to_contain_text("3 個のファイル")
+    expect(casts.locator(".casts-text")).to_contain_text("across 3 files")
     expect(casts.locator("tbody tr")).to_have_count(1)
     casts.get_by_role("button", name="OK").click()
     expect(casts).to_be_hidden()
@@ -56,8 +56,8 @@ def test_several_files_load_draw_and_hover_as_one_table(
     pixel = page.wait_for_function(PAINTED_PIXEL).json_value()
     page.mouse.move(pixel["x"], pixel["y"])
     label = page.locator("#hover-label")
-    expect(label).to_contain_text("行番号: ")
+    expect(label).to_contain_text("Row: ")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    row = folder_frame.row(int(lines["行番号"]), named=True)
+    row = folder_frame.row(int(lines["Row"]), named=True)
     for column in ["x", "y"]:
         assert float(lines[column]) == pytest.approx(row[column], rel=1e-5)

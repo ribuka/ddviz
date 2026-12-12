@@ -84,7 +84,7 @@ def test_the_button_adds_a_card_whose_condition_is_sent_at_once(pane: Page) -> N
     assert result["head"] == '(pl.col("n") > 2) | (pl.col("g") == "a")'
     assert result["body"] == EXPR
     assert result["type"] == "ƒ"
-    assert result["summary"] == '（1）式: (pl.col("n") > 2) | (pl.col("g") == "a")'
+    assert result["summary"] == '(1) Expression: (pl.col("n") > 2) | (pl.col("g") == "a")'
     assert result["drop"] is True
 
 

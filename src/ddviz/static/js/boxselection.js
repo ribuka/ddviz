@@ -5,6 +5,7 @@ import { axisKey } from "./axiskey.js";
 import { isLogAxis, toValues } from "./axisscale.js";
 import { closeImages, loadImages } from "./layers.js";
 import { errorText } from "./notice.js";
+import { counted } from "./plural.js";
 import { resultRowsKey } from "./rangeexclude.js";
 import { boxOf, panelKey, samePanels } from "./selectionbox.js";
 
@@ -114,7 +115,7 @@ export class BoxSelection {
     }
     selection.base = meta.task;
     this.changed();
-    statusLine.show("選んだ行を集約中…");
+    statusLine.show("Aggregating selected rows…");
     // Once the server holds the selection, it is asked again by its facet
     // levels, which the server keeps, not by the panel's index.
     const { panel, x_range, y_range } = box;
@@ -154,7 +155,7 @@ export class BoxSelection {
       // next drawn result asks again.
       if (mine !== this.#generation || !this.#state) return;
       this.#state.base = null;
-      statusLine.error(`選んだ行の集約の要求に失敗した（${error.message}）`);
+      statusLine.error(`The request to aggregate the selected rows failed (${error.message})`);
       console.error(error);
       return;
     }
@@ -181,7 +182,7 @@ export class BoxSelection {
     state.held = true;
     // A figure of X alone draws the selected rows' bars (`layer.hists`).
     layers.setSelection({ meta, bitmaps, hists: layer.hists });
-    statusLine.show(`選んだ行：${layer.rows.toLocaleString()} 行（${layer.task_seconds.toFixed(1)} 秒）`);
+    statusLine.show(`Selected: ${counted(layer.rows, "row")} (${layer.task_seconds.toFixed(1)} s)`);
     // A new filter changes the selected rows: the table starts again; so
     // does other rows left out of the automatic ranges (`resultRowsKey`).
     const key = resultRowsKey(meta);

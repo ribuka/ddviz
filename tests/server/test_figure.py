@@ -626,7 +626,7 @@ def test_long_facet_labels_are_cut_to_their_panels(tmp_path: Path) -> None:
     assert all(a["hovertext"] == "g = level_" + "x" * 100 for a in cut)
     # The level is kept; the short ones are whole.
     texts = [a["text"] for a in labels]
-    assert "g = （空文字列）" in texts
+    assert "g = (empty string)" in texts
     assert "g = &lt;b&gt;bold&lt;/b&gt;" in texts
 
 
@@ -688,6 +688,6 @@ def test_the_missing_panel_is_labeled_null_apart_from_the_null_text(
             *result["figure"]["layout"].get("annotations", []),
         ]
     ]
-    shown = ["(null)（文字列）", "a", "(null)"]
+    shown = ["(null)(text)", "a", "(null)"]
     expected = shown if wrap else [f"g = {s}" for s in shown]
     assert labels[: len(shown)] == expected

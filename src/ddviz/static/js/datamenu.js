@@ -119,7 +119,7 @@ function saveMenu(heading, choices, picked, saves, start, blocked = "") {
     menu.append(button);
   }
   if (blocked !== "") menu.append(menuNote(blocked));
-  if (saves.running) menu.append(menuNote("書き出しが終わると保存できます"));
+  if (saves.running) menu.append(menuNote("You can save when the export ends"));
   return menu;
 }
 
@@ -129,11 +129,11 @@ function saveMenu(heading, choices, picked, saves, start, blocked = "") {
 // which is older while zoomed or under the lock of the axes, and until the
 // overview of a new filter comes (Issue #438).
 function plotRowsMenu(drawn, saves) {
-  return saveMenu("データを保存", CHOICES, picked, saves, (format) => {
+  return saveMenu("Save data", CHOICES, picked, saves, (format) => {
     const plot = drawn();
     const request =
       plot === null
-        ? { error: "グラフがありません" }
+        ? { error: "No graph" }
         : { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
     saves.start(format, request);
   });
@@ -149,7 +149,7 @@ function selectedRowsMenu(selection, saves) {
   const blocked = selectionFlagBlocked({ selected: true, gathering, rows });
   const start = (format) =>
     saves.start(format, { url: "/api/plot-data/selection", fields: { columns: picked.columns } });
-  return saveMenu("選んだ行を保存", columns, picked, saves, start, blocked);
+  return saveMenu("Save selected rows", columns, picked, saves, start, blocked);
 }
 
 // Opens the menu under `anchor` (the plot bar's button): of the selected
@@ -165,7 +165,7 @@ export function openDataMenu(anchor, drawn, saves, selection) {
     const history = document.createElement("button");
     history.type = "button";
     history.className = "scale-menu-item";
-    history.textContent = "保存の履歴…";
+    history.textContent = "Save history…";
     history.disabled = saves.empty;
     history.addEventListener("click", () => {
       close();
@@ -192,7 +192,7 @@ const JOIN_COLUMNS = {
 // `picked.columns` the dialog holds, and the formats, which call
 // `start(format)`.
 export function openJoinRowsMenu(anchor, saves, picked, start) {
-  const menu = saveMenu("行の一覧を保存", [JOIN_COLUMNS], picked, saves, start);
+  const menu = saveMenu("Save row list", [JOIN_COLUMNS], picked, saves, start);
   popup.openUnder(menu, anchor, { align: "right", gap: 4 });
 }
 

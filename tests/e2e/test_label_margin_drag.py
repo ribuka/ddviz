@@ -320,7 +320,7 @@ def test_the_margins_off_the_edges_keep_the_menu_and_the_dialog(app_page: Page) 
     wait_apart(page)
     page.mouse.dblclick((label["left"] + label["right"]) / 2, (label["top"] + label["bottom"]) / 2)
     dialog = page.locator("dialog.axis-dialog")
-    expect(dialog.locator("h2")).to_have_text("X 軸: name")
+    expect(dialog.locator("h2")).to_have_text("X axis: name")
     enabled = (
         dialog.locator(".axis-dialog-section")
         .locator("input, select, button")

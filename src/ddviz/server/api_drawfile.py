@@ -87,7 +87,8 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
         kinds = await _kinds(source, request.columns)
         unknown = [name for name, kind in kinds.items() if kind is None]
         if unknown:
-            raise HTTPException(400, f"データに無い列です：{', '.join(unknown)}")
+            noun = "Column" if len(unknown) == 1 else "Columns"
+            raise HTTPException(400, f"{noun} not in the data: {', '.join(unknown)}")
         paths = [str(Path(p).absolute()) for p in source.paths]
         content = build(
             request.settings,

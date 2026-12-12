@@ -47,8 +47,8 @@ def no_positive_message(columns: list[tuple[str, str]]) -> str:
     str
         The message shown in the footer.
     """
-    names = "、".join(f"{role.upper()} の {name}" for role, name in columns)
-    return f"{names} に正の値がないため、対数表示に切り替えられません"
+    names = ", ".join(f"{role.upper()} {name}" for role, name in columns)
+    return f"Cannot switch to a log scale: no positive values in {names}"
 
 
 def loggable(column: str, numeric: dict[str, bool], temporal: dict[str, str]) -> bool:

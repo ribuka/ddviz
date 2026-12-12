@@ -250,7 +250,7 @@ export class Legend {
     if (scale) {
       title.classList.add("scale");
       title.title = `${text}
-右クリックで色の付け方を変える`;
+Right-click to change the coloring`;
       title.addEventListener("contextmenu", (event) => {
         event.preventDefault();
         this.onMenu(event);
@@ -281,7 +281,7 @@ export class Legend {
     name.className = "legend-name";
     name.textContent = text;
     item.title = empty ? `${text}
-全体の範囲に描く行が無い` : text;
+No rows to draw in the whole range` : text;
     item.append(marker, name);
     item.addEventListener("click", () => this.toggle(kind, i));
     item.addEventListener("contextmenu", (event) => {
@@ -300,9 +300,9 @@ export class Legend {
 
   // The tooltip of a marker of a legend (`kind` "color" or "shape").
   markerTip(kind, i) {
-    if (kind === "shape") return "右クリックでこの水準の形と大きさを変える";
-    if (this.color.kind === "bins" && !isMissingLevel(this.meta, i)) return "右クリックで色の付け方を変える";
-    return "右クリックで色と点の大きさを変える";
+    if (kind === "shape") return "Right-click to change this level's shape and size";
+    if (this.color.kind === "bins" && !isMissingLevel(this.meta, i)) return "Right-click to change the coloring";
+    return "Right-click to change the color and the marker size";
   }
 
   barNode({ stops, ticks, inactive }) {
@@ -319,7 +319,7 @@ export class Legend {
       labels.append(tick);
     }
     bar.append(strip, labels);
-    bar.title = "右クリックで色の付け方を変える";
+    bar.title = "Right-click to change the coloring";
     bar.classList.toggle("inactive", inactive);
     bar.addEventListener("contextmenu", (event) => {
       event.preventDefault();

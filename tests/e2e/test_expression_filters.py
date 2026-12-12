@@ -85,7 +85,7 @@ def edit_expression(page: Page, expr: str) -> None:
 
 def expect_rows(page: Page, count: int, filtered: bool = True) -> None:
     """Wait until the status bar counts `count` rows drawn, after the filter or not."""
-    expect(page.locator("#status")).to_have_text(f"{count:,} 行" + ("（フィルタ後）" if filtered else ""))
+    expect(page.locator("#status")).to_have_text(f"{count:,} row{'' if count == 1 else 's'}" + (" (filtered)" if filtered else ""))
 
 
 def step(page: Page, label: str) -> list[dict]:

@@ -23,7 +23,7 @@ pytestmark = pytest.mark.e2e
 
 ROWS = 400
 CHECKED = re.compile(r"(^|\s)checked(\s|$)")
-TITLE = "（Stash 中：描画では無いものとして扱う。右クリックの Stash で戻す）"
+TITLE = " (stashed: left out of the plot. Right-click > Stash to bring it back)"
 
 
 @pytest.fixture

@@ -50,7 +50,7 @@ export class StatusLine {
 
   // Shows an error with its icon, and tells of it in a toast too.
   error(text) {
-    const message = `エラー: ${text}`;
+    const message = `Error: ${text}`;
     this.element.classList.add("notice-error");
     this.element.textContent = message;
     this.element.title = message;
@@ -143,8 +143,8 @@ export class Toasts {
     const close = document.createElement("button");
     close.type = "button";
     close.className = "toast-close";
-    close.title = "閉じる";
-    close.setAttribute("aria-label", "閉じる");
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close");
     close.textContent = "×";
     close.addEventListener("click", () => this.close(toast));
     toast.append(content, close);
@@ -194,8 +194,8 @@ export class Toasts {
 // others in their own toasts).
 export function showSaveResult(toasts, result) {
   if (result.saved !== undefined) {
-    toasts.show(`ダウンロードに保存しました（${result.saved}）`, "success");
+    toasts.show(`Saved to Downloads (${result.saved})`, "success");
   } else {
-    toasts.show(`保存できませんでした：${result.error}`);
+    toasts.show(`Could not save: ${result.error}`);
   }
 }

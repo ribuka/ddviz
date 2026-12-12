@@ -277,7 +277,6 @@ def test_new_asks_first_and_keeps_the_graph_when_cancelled(menu_page: Page) -> N
     open_item(page, "File", "New")
     lines = dialog.locator("p").inner_text().split("\n")
     assert lines == [
-        "現在のグラフ設定とフィルタを破棄し、Parquet 選択画面に戻ります。",
         (
             "This discards the current graph settings and filters"
             " and returns to the Parquet file selection."

@@ -1527,7 +1527,7 @@ def test_a_failed_plot_keeps_the_drawn_results_and_selection(client: TestClient)
         },
     )
     assert refused.status_code >= 400
-    assert "label は 2,003 個で、Color・Symbol・Group・Wrap の上限は 100 個" in (
+    assert "label has 2,003 levels; the limit of Color, Symbol, Group, and Wrap is 100" in (
         refused.json()["detail"]
     )
     # Refused before any task: a bad number of wrapped panels.
@@ -1604,7 +1604,7 @@ def test_keep_unfiltered_color_levels_is_off_unless_asked_and_checked(
     assert plotted.json()["meta"]["series"] == ["r2", "r10"]
     kept = client.post("/api/plot", json={**body, "keep_unfiltered_color_levels": True})
     assert kept.status_code >= 400
-    assert "label は 2,003 個で" in kept.json()["detail"]
+    assert "label has 2,003 levels;" in kept.json()["detail"]
     for bad in ("yes", 1, None, [True]):
         response = client.post(
             "/api/plot", json={**body, "keep_unfiltered_color_levels": bad}
@@ -1713,8 +1713,8 @@ def test_too_many_levels_of_a_filter_keep_the_drawn_results(
 
     every = [{"column": "label", "contains": "r"}]
     message = (
-        "水準がフィルタの後も上限を超えるため描けない（Color の label は上限 100 個）。"
-        "フィルタで水準を絞るか、別の列を使う"
+        "Too many levels to draw, even after the filter (label on Color (limit 100))."
+        " Narrow the levels with a filter, or use another column"
     )
     for path, request in (
         ("/api/overview", {**SIZE, "filters": every}),
@@ -1836,7 +1836,7 @@ def test_a_log_axis_without_positive_values_at_all_is_refused(
 
         refused = plot({"n": "log"}, [])
         assert refused.status_code == 400
-        assert "X の n に正の値がないため" in refused.json()["detail"]
+        assert "no positive values in X n" in refused.json()["detail"]
         filtered = plot({"n": "log"}, [{"column": "y", "range": [3, 4]}])
         assert filtered.status_code == 400
         left = plot({"x": "log"}, [{"column": "y", "range": [1, 2]}])

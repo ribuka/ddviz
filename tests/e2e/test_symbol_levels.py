@@ -60,7 +60,7 @@ def test_kept_symbol_levels_stay_in_the_legend_without_rows(app_page: Page) -> N
     expect(page.locator(SHAPE_NAMES)).to_have_text(["s1", "s2"])
 
     open_symbol_menu(page)
-    expect(page.locator(KEEP)).to_have_text("フィルタで除外された水準も凡例に残す")
+    expect(page.locator(KEEP)).to_have_text("Keep levels filtered out in the legend")
     expect(page.locator(KEEP)).to_have_class("scale-menu-item")
     with page.expect_response("**/api/plot") as plotted:
         page.locator(KEEP).click()
@@ -111,9 +111,9 @@ def test_kept_symbol_levels_past_the_limit_turn_back(app_page: Page) -> None:
     with page.expect_response("**/api/plot") as refused:
         page.locator(KEEP).click()
     assert refused.value.status >= 400
-    expect(page.locator("#status")).to_contain_text("g は 150 個で")
+    expect(page.locator("#status")).to_contain_text("g has 150 levels")
     expect(page.locator("#status")).to_contain_text(
-        "「フィルタで除外された水準も凡例に残す」を外す"
+        'uncheck "Keep levels filtered out in the legend"'
     )
     wait_idle(page)
     open_symbol_menu(page)

@@ -25,6 +25,7 @@ import { beginDrag } from "./builder.js";
 import { closeColumnMenuIfGone } from "./columnmenu.js";
 import { flagTitle } from "./flagtexts.js";
 
+import { counted } from "./plural.js";
 import { Popup } from "./popup.js";
 import { attachSearchHistory } from "./searchhistory.js";
 
@@ -84,15 +85,15 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     if (!response.ok) {
       const error = await response.text();
       if (mine !== generation) return true;
-      count.textContent = `エラー: ${error}`;
+      count.textContent = `Error: ${error}`;
       return false;
     }
     const found = await response.json();
     if (mine !== generation) return true;
     flags = found.flags ?? {};
-    const shown = found.matched > found.columns.length ? `、上位 ${found.columns.length} 件を表示` : "";
-    const shares = { pending: "（非 null の行数を計算中）", failed: "（非 null の行数は求められませんでした）" }[found.shares] ?? "";
-    count.textContent = `${found.total.toLocaleString()} 列中 ${found.matched.toLocaleString()} 件${shown}${shares}`;
+    const shown = found.matched > found.columns.length ? `, showing the first ${found.columns.length}` : "";
+    const shares = { pending: " (counting non-null rows)", failed: " (could not count non-null rows)" }[found.shares] ?? "";
+    count.textContent = `${found.matched.toLocaleString("en-US")} of ${counted(found.total, "column")}${shown}${shares}`;
     sharesDone = found.shares === "done";
     for (const control of [hideEmpty, minShare]) control.disabled = !sharesDone;
     const countItem = sortMenu.element?.querySelector('[data-order="count"]');
@@ -131,7 +132,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
   return {
     loaded: search(),
     async refresh() {
-      if (!(await search())) throw new Error("列の一覧を取得できませんでした");
+      if (!(await search())) throw new Error("Could not get the list of columns");
     },
     flags: () => flags,
     setJumpable(on) {
@@ -141,7 +142,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
   };
 }
 
-const JUMP_HINT = "クリックで表のこの列へ移動";
+const JUMP_HINT = "Click to go to this column in the table";
 
 // Marks the list and its items' titles as jumping on a click, or not.
 function showJumpable(list, on) {
@@ -170,8 +171,8 @@ function openSortMenu(button, order, sharesDone, pick) {
   const menu = document.createElement("div");
   menu.className = "scale-menu sort-menu";
   for (const [key, text, title] of [
-    ["name", "Name", "列名の順（数字は値の順）"],
-    ["count", "Count", "非 null の行数が多い順"],
+    ["name", "Name", "By column name (numbers by value)"],
+    ["count", "Count", "Most non-null rows first"],
   ]) {
     const row = document.createElement("button");
     row.type = "button";
@@ -179,7 +180,7 @@ function openSortMenu(button, order, sharesDone, pick) {
     row.dataset.order = key;
     row.classList.toggle("checked", order === key);
     row.textContent = text;
-    row.title = order === key ? `${title}（もう一度押すと元の順に戻す）` : title;
+    row.title = order === key ? `${title} (click again for the original order)` : title;
     row.disabled = key === "count" && !sharesDone;
     row.addEventListener("click", () => {
       closeSortMenu();
@@ -218,13 +219,13 @@ function showColumns(list, found, placed, onMenu, label) {
   if (!same) {
     list.replaceChildren(...found.columns.map((column) => columnItem(column, transforms[column.name], placed, onMenu)));
   }
-  for (const mark of list.querySelectorAll(".joined")) mark.title = `結合：${label}`;
+  for (const mark of list.querySelectorAll(".joined")) mark.title = `Joined: ${label}`;
   for (const mark of list.querySelectorAll(".flag")) {
     const flag = found.flags?.[mark.parentElement.dataset.name];
     if (flag) mark.title = flagTitle(flag);
   }
   for (const mark of list.querySelectorAll(".transformed")) {
-    mark.title = `置き換え：${transforms[mark.parentElement.dataset.name]}`;
+    mark.title = `Transform: ${transforms[mark.parentElement.dataset.name]}`;
   }
   found.columns.forEach((column, i) => showShare(list.children[i], column, found.shares, found.rows));
 }
@@ -277,12 +278,12 @@ function showShare(item, column, sharesState, rows) {
     share.classList.add("unknown");
     share.textContent = sharesState === "pending" ? "…" : "?";
     share.style.removeProperty("--share");
-    item.dataset.title = `${column.name}（${column.dtype}）`;
+    item.dataset.title = `${column.name} (${column.dtype})`;
   } else {
     share.classList.remove("unknown");
     share.textContent = compactCount(column.nonnull, rows);
     share.style.setProperty("--share", `${column.share * 100}%`);
-    item.dataset.title = `${column.name}（${column.dtype}、非 null ${column.nonnull.toLocaleString()} 行）`;
+    item.dataset.title = `${column.name} (${column.dtype}, ${counted(column.nonnull, "non-null row")})`;
   }
   item.title = item.dataset.title;
 }

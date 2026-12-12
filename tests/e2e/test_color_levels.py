@@ -48,8 +48,8 @@ NAME_STYLES = """() => [...document.querySelectorAll('#legend .legend-item')].ma
 SWATCHES = """() => [...document.querySelectorAll('#legend .legend-item .swatch')].map(
   (s) => getComputedStyle(s).backgroundColor)"""
 REFUSED = (
-    "エラー: 水準がフィルタの後も上限を超えるため描けない（Color の g は上限 100 個）。"
-    "フィルタで水準を絞るか、別の列を使う"
+    "Error: Too many levels to draw, even after the filter (g on Color (limit 100))."
+    " Narrow the levels with a filter, or use another column"
 )
 
 
@@ -220,12 +220,12 @@ def test_the_levels_of_the_filter_and_the_menu_item(app_page: Page) -> None:
     shown = page.evaluate(X_RANGE)
     layout = page.evaluate(LAYOUT)
     open_color_menu(page)
-    expect(page.locator(KEEP)).to_have_text("フィルタで除外された水準も凡例に残す")
+    expect(page.locator(KEEP)).to_have_text("Keep levels filtered out in the legend")
     expect(page.locator(KEEP)).to_have_class("scale-menu-item")
     with page.expect_response("**/api/plot") as refused:
         page.locator(KEEP).click()
     assert refused.value.status >= 400
-    expect(page.locator("#status")).to_contain_text("g は 150 個で")
+    expect(page.locator("#status")).to_contain_text("g has 150 levels")
     wait_idle(page)
     open_color_menu(page)
     expect(page.locator(KEEP)).to_have_class("scale-menu-item")
@@ -429,7 +429,7 @@ def expect_lo(page: Page) -> None:
     expect(page.locator(".filter-card")).to_have_count(1)
     expect(box(page, "half", "lo")).to_be_checked()
     expect(box(page, "half", "hi")).not_to_be_checked()
-    expect(page.locator(".filter-summary")).to_have_text("（1）half: 1/2")
+    expect(page.locator(".filter-summary")).to_have_text("(1) half: 1/2")
 
 
 def test_a_filter_past_the_limit_goes_back_to_the_last_drawn(app_page: Page) -> None:  # noqa: PLR0915
@@ -530,7 +530,7 @@ def test_a_higher_limit_saved_draws_the_refused_filter(
     assert drawn.value.status == 200
     expect(page.locator(LEGEND_NAMES)).to_have_count(150)
     settle(page)
-    expect(status).not_to_contain_text("エラー")
+    expect(status).not_to_contain_text("Error")
     assert errors == []
 
 
@@ -595,7 +595,7 @@ def test_an_older_refusal_after_a_newer_success_changes_nothing(app_page: Page) 
         content_type="application/json",
         body=json.dumps(
             {
-                "detail": REFUSED.removeprefix("エラー: "),
+                "detail": REFUSED.removeprefix("Error: "),
                 "error": "filtered_levels",
             }
         ),
@@ -636,7 +636,7 @@ def test_the_hover_selection_and_lines_follow_the_new_levels(app_page: Page) -> 
     expect(label).to_be_visible()
     lines = dict(row.split(": ", 1) for row in label.inner_text().splitlines())
     assert lines["s"] == "s9"
-    assert "（s9: " in lines["このピクセル"]
+    assert " (s9: " in lines["This pixel"]
     expect(label).to_have_css("background-color", PALETTE[0])
     page.mouse.move(0, 0)
 

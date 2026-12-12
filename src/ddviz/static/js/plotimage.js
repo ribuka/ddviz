@@ -57,11 +57,11 @@ export function sizeError({ width, height }, dpi) {
   if (width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_AREA) return null;
   const advice =
     dpi === CSS_DPI
-      ? "パネル数を減らしてください"
-      : "… → Edit → Preferences… でグラフ画像のコピーの解像度を 96 DPI にするか、パネル数を減らしてください";
+      ? "Use fewer panels"
+      : "Set the resolution of Copy graph image to 96 DPI in … → Edit → Preferences…, or use fewer panels";
   return (
-    `画像が大きすぎます（${width} × ${height} px、${dpi} DPI。上限は辺 ${MAX_SIDE} px、` +
-    `面積 ${MAX_AREA.toLocaleString("en-US")} px）。${advice}`
+    `The image is too large (${width} × ${height} px, ${dpi} DPI; the limit is ${MAX_SIDE} px a side, ` +
+    `${MAX_AREA.toLocaleString("en-US")} px in area). ${advice}`
   );
 }
 
@@ -228,7 +228,7 @@ export function composeImage(scene, layout, size, scale, toImage) {
   canvas.width = size.width;
   canvas.height = size.height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new CopyError("描画用の canvas を作れませんでした");
+  if (!ctx) throw new CopyError("Could not make a canvas to draw on");
   paintNow(ctx, scene, layout, scale);
   return { canvas, done: composeAxes(canvas, ctx, scene, layout, scale, toImage).then(() => canvas) };
 }
@@ -253,7 +253,7 @@ async function composeAxes(canvas, ctx, scene, layout, scale, toImage) {
 // Returns the PNG of the image composed on `canvas`, with a pHYs of `dpi`.
 async function pngOf(canvas, dpi) {
   const png = await new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new CopyError("PNG にできませんでした"))), "image/png");
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new CopyError("Could not make a PNG"))), "image/png");
   });
   return new Blob([withDpi(new Uint8Array(await png.arrayBuffer()), dpi)], { type: "image/png" });
 }
@@ -312,7 +312,7 @@ function svgText(url) {
 export function splitSvg(text, selection, scale) {
   const parse = (t) => new DOMParser().parseFromString(t, "image/svg+xml").documentElement;
   const below = parse(text);
-  if (below.nodeName !== "svg") throw new CopyError("軸を描けませんでした");
+  if (below.nodeName !== "svg") throw new CopyError("Could not draw the axes");
   const above = below.cloneNode(true);
   const kids = (svg) => [...svg.children];
   const defs = kids(below).flatMap((child, i) => (child.nodeName === "defs" ? [i] : []));
@@ -345,7 +345,7 @@ async function svgImage(text) {
     await image.decode();
     return image;
   } catch {
-    throw new CopyError("軸の画像を読めませんでした");
+    throw new CopyError("Could not read the image of the axes");
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -389,14 +389,14 @@ export class PlotImageCopy {
         canvas.height = 0;
       }
       this.#running = false;
-      if (ok) this.toasts.show("グラフ画像をクリップボードにコピーしました", "success");
-      else this.toasts.show(`グラフ画像をコピーできませんでした：${reason(error)}`);
+      if (ok) this.toasts.show("Copied the graph image to the clipboard", "success");
+      else this.toasts.show(`Could not copy the graph image: ${reason(error)}`);
       return ok;
     };
     let image;
     try {
       if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") {
-        throw new CopyError("この環境はクリップボードへの画像の書き込みに対応していません");
+        throw new CopyError("This environment cannot write images to the clipboard");
       }
       const dpi = this.dpi();
       const scene = captureScene(this.capture());
@@ -429,6 +429,6 @@ export class PlotImageCopy {
 // Returns the reason of a failure as the toast tells it.
 function reason(error) {
   if (error instanceof CopyError) return error.message;
-  if (error?.name === "NotAllowedError") return `クリップボードへの書き込みが許可されませんでした（${error.message}）`;
+  if (error?.name === "NotAllowedError") return `Writing to the clipboard was not allowed (${error.message})`;
   return error?.message || String(error);
 }

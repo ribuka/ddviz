@@ -105,13 +105,13 @@ def test_the_badge_and_the_summary_show_the_filter(app_page: Page) -> None:
     press(page, "columns")
     text = page.locator(".filter-summary").get_attribute("title")
     expect(summary).to_be_visible()
-    expect(summary).to_have_text(f"フィルタ 1：{text}")
+    expect(summary).to_have_text(f"1 filter: {text}")
     expect(summary).to_have_css("writing-mode", "vertical-rl")
 
     # Pressing the words opens the filters (③ → ②).
     summary.click()
     assert left_state(page) == FILTERS
-    card(page, "x").get_by_role("button", name="全範囲").click()
+    card(page, "x").get_by_role("button", name="Full range").click()
     expect(badge).not_to_have_class(re.compile(r"\bfiltered\b"))
     press(page, "filters")
     assert left_state(page) == CLOSED_MAXIMIZED
@@ -146,7 +146,7 @@ def test_a_column_dropped_on_the_filter_button_gets_a_card(app_page: Page) -> No
     button = page.locator(".activity-filters")
     assert drag_to(page, column(page, "color"), button) == "dashed"
     expect(page.locator(".filter-card")).to_have_count(1)
-    expect(page.locator(".filter-card-body").filter(has_text="集計中")).to_have_count(0)
+    expect(page.locator(".filter-card-body").filter(has_text="Counting…")).to_have_count(0)
     drag_to(page, column(page, "color"), button)
     expect(page.locator(".activity-badge")).to_have_text("1")
     expect(page.locator(".filter-card")).to_have_count(1)
@@ -165,7 +165,7 @@ def test_the_table_button_opens_the_table_and_leaves_the_left_pane(app_page: Pag
     page = app_page
     button = page.locator(".activity-table")
     expect(button).to_be_enabled()
-    expect(button).to_have_attribute("title", "表を開く（フィルタ後の全行）")
+    expect(button).to_have_attribute("title", "Open the table (all filtered rows)")
     assert left_state(page) == COLUMNS
     button.click()
     expect(page.locator("#table")).to_be_visible()
@@ -191,7 +191,7 @@ def test_the_window_folds_the_right_column_into_a_strip(app_page: Page) -> None:
     place(page, "x", "x")
     place(page, "y", "y")
     button = page.locator("#titlebar .titlebar-side")
-    expect(button).to_have_attribute("title", "右の欄を畳む")
+    expect(button).to_have_attribute("title", "Fold the right pane")
     side = page.locator("#side")
     plot_width = page.locator("#plot").bounding_box()["width"]
     side_width = side.bounding_box()["width"]
@@ -199,7 +199,7 @@ def test_the_window_folds_the_right_column_into_a_strip(app_page: Page) -> None:
     with page.expect_request(lambda r: any(path in r.url for path in AGGREGATING)):
         button.click()
     wait_idle(page)
-    expect(button).to_have_attribute("title", "右の欄を開く")
+    expect(button).to_have_attribute("title", "Open the right pane")
     assert side.bounding_box()["width"] == pytest.approx(30, abs=0.5)
     assert page.locator("#plot").bounding_box()["width"] > plot_width + 100
     expect(page.locator("#legend")).to_be_hidden()
@@ -213,7 +213,7 @@ def test_the_window_folds_the_right_column_into_a_strip(app_page: Page) -> None:
 
     button.click()
     wait_idle(page)
-    expect(button).to_have_attribute("title", "右の欄を畳む")
+    expect(button).to_have_attribute("title", "Fold the right pane")
     assert side.bounding_box()["width"] == pytest.approx(side_width, abs=0.5)
     assert page.locator("#plot").bounding_box()["width"] == pytest.approx(plot_width, abs=1)
     expect(page.locator("#legend")).to_be_visible()
