@@ -18,6 +18,7 @@ from ddviz.compute.progress import Emit
 from ddviz.shared.tasks import (
     ConvertTask,
     DuplicateFlagTask,
+    FilterFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -127,6 +128,13 @@ def _duplicate_flags() -> dict[type, Runner]:
     return {DuplicateFlagTask: run_duplicate_flag}
 
 
+def _filter_flags() -> dict[type, Runner]:
+    """Import the flags of the cards of the local filter."""
+    from ddviz.compute.filterflags import run_filter_flag
+
+    return {FilterFlagTask: run_filter_flag}
+
+
 def _join() -> dict[type, Runner]:
     """Import the join, its conversion and its comparison of columns."""
     from ddviz.compute.join import run_join, run_join_convert, run_join_equal
@@ -166,6 +174,7 @@ RUNNERS: dict[type, Loader] = {
     FlagExpressionTask: _flag_expressions,
     SelectionFlagTask: _selection_flags,
     DuplicateFlagTask: _duplicate_flags,
+    FilterFlagTask: _filter_flags,
     JoinTask: _join,
     JoinConvertTask: _join,
     JoinEqualTask: _join,

@@ -15,7 +15,10 @@
 // levels listed, and the "Select levels" mode of a card of candidates, have
 // "Sort by" there: Name keeps the order of the summary (natural), Count puts
 // the most rows first. The order belongs to the card and only moves the rows
-// of the list. Last, under a separator on such a card, comes "Stash": a
+// of the list. Under a separator on such a card comes "Create flag…", which
+// opens the dialog of a flag column of the card's condition as it shows
+// now (filterflagdialog.js; Issue #680), off with its reason as its title
+// when the card cannot make one. Last comes "Stash": a
 // stashed card stays with its state as it is, but its condition is left out
 // of the plot (`conditions`) until "Stash" is picked again. Any change of the
 // card's condition (a tick, a range, a text, a mode, an expression) takes
@@ -128,8 +131,10 @@ function closeCardMenu() {
 
 // Opens the "…" menu of a card under `button`, or above it when the window
 // has no room below: "Sort by" when `sort` is `{ order, pick }` (`pick`
-// gets the key), then "Stash", checked while `stashed`, which calls `stash`.
-function openCardMenu(button, sort, stashed, stash) {
+// gets the key), then "Create flag…" when `flag` is `{ reason, open }`
+// (off with `reason` as its title unless it is ""), then "Stash", checked
+// while `stashed`, which calls `stash`.
+function openCardMenu(button, sort, flag, stashed, stash) {
   const menu = document.createElement("div");
   menu.className = "scale-menu filter-card-actions";
   menu.setAttribute("role", "menu");
@@ -153,6 +158,19 @@ function openCardMenu(button, sort, stashed, stash) {
       menu.append(row);
     }
     menu.append(menuSeparator());
+  }
+  if (flag) {
+    const item = menuItem(
+      "Create flag…",
+      () => {
+        closeCardMenu();
+        flag.open();
+      },
+      { disabled: flag.reason !== "" },
+    );
+    item.dataset.item = "create-flag";
+    item.title = flag.reason;
+    menu.append(item);
   }
   menu.append(checkedItem("stash", STASH_TEXT, stashed, stash, closeCardMenu));
   cardMenu.openUnder(menu, button, { align: "left", gap: 2 });
@@ -507,8 +525,14 @@ export class FilterPane {
   // `edit(entries)` returns the cards of the drawing settings `entries`
   // (`filterSettings`) with that change alone. `openExpression(card)` opens
   // the dialog of a card of an expression (null for a new one), which gives
-  // what it made to `takeExpression`.
-  constructor(root, onChange, onCards = () => {}, openExpression = () => {}) {
+  // what it made to `takeExpression`. `cardFlag`, when given, puts "Create
+  // flag…" in each card's menu (Issue #680): `cardFlag.blocked({expression,
+  // columns, active})` returns why the card cannot make a flag column now
+  // ("" when it can), `columns` those it reads and `active` whether it has
+  // a condition; `cardFlag.open(condition, temporal)` opens the dialog of
+  // the card's condition (`cardCondition`) on a column of the temporal kind
+  // `temporal` (null for another).
+  constructor(root, onChange, onCards = () => {}, openExpression = () => {}, cardFlag = null) {
     this.root = root;
     this.list = root.querySelector(".filter-list");
     // What scrolls the cards (the list itself in a page without it).
@@ -522,6 +546,7 @@ export class FilterPane {
     this.onChange = onChange;
     this.onCards = onCards;
     this.openExpression = openExpression;
+    this.cardFlag = cardFlag;
     // One card per column, in the order shown (added last at the end, moved
     // by its head): `{name, numeric, summary,
     // range, levels, contains, stashed, element}`; `range` is [lo, hi], `levels` the
@@ -870,23 +895,40 @@ export class FilterPane {
   conditions() {
     const out = [];
     for (const card of this.cards) {
-      if (card.stashed || !this.isActive(card)) continue;
-      const kind = cardKind(card);
-      const also = keepsNulls(card) ? { nulls: true } : {};
-      if (kind === "expression") {
-        out.push({ expr: card.expr });
-      } else if (kind === "range") {
-        if (narrowed(card)) out.push({ column: card.name, range: [...card.range], ...also });
-        else out.push({ column: card.name, nulls: false });
-      } else if (kind === "contains" ? card.contains === "" : card.levels.size === 0) {
-        out.push({ column: card.name, nulls: true });
-      } else if (kind === "contains") {
-        out.push({ column: card.name, contains: card.contains, ...also });
-      } else {
-        out.push({ column: card.name, levels: [...card.levels].sort(), ...also });
-      }
+      const condition = card.stashed ? null : this.cardCondition(card);
+      if (condition) out.push(condition);
     }
     return byColumn(out);
+  }
+
+  // Returns the condition of one card as it shows now, for the server
+  // (`conditions`), stashed or not; null for a card that leaves no row out.
+  cardCondition(card) {
+    if (!this.isActive(card)) return null;
+    const kind = cardKind(card);
+    const also = keepsNulls(card) ? { nulls: true } : {};
+    if (kind === "expression") return { expr: card.expr };
+    if (kind === "range") {
+      return narrowed(card) ? { column: card.name, range: [...card.range], ...also } : { column: card.name, nulls: false };
+    }
+    if (kind === "contains" ? card.contains === "" : card.levels.size === 0) return { column: card.name, nulls: true };
+    if (kind === "contains") return { column: card.name, contains: card.contains, ...also };
+    return { column: card.name, levels: [...card.levels].sort(), ...also };
+  }
+
+  // Returns "Create flag…" of a card's menu (`openCardMenu`), `{ reason,
+  // open }`, asked as the menu opens; null without `cardFlag`.
+  flagItem(card) {
+    if (!this.cardFlag) return null;
+    const expression = isExpression(card);
+    const condition = this.cardCondition(card);
+    const reason = this.cardFlag.blocked({
+      expression,
+      columns: expression ? [...card.columns] : [card.name],
+      active: condition !== null,
+    });
+    const temporal = expression ? null : (card.summary?.temporal ?? null);
+    return { reason, open: () => this.cardFlag.open(condition, temporal) };
   }
 
   isActive(card) {
@@ -1136,7 +1178,7 @@ export class FilterPane {
 
   // Returns the "…" button of a card, which opens its menu (`openCardMenu`):
   // "Sort by" on a card that lists its levels or ticks its candidates, and
-  // "Stash" on every card.
+  // "Create flag…" (with `cardFlag`) and "Stash" on every card.
   menuButton(card) {
     const button = document.createElement("button");
     button.type = "button";
@@ -1149,7 +1191,7 @@ export class FilterPane {
       if (closeCardMenu() === button) return;
       const sorts = !isExpression(card) && !card.numeric && card.summary && (card.summary.levels !== null || this.picks(card));
       const sort = sorts ? { order: card.order, pick: (picked) => this.sortBy(card, picked) } : null;
-      openCardMenu(button, sort, card.stashed, () => this.toggleStash(card));
+      openCardMenu(button, sort, this.flagItem(card), card.stashed, () => this.toggleStash(card));
     });
     return button;
   }

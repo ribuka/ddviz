@@ -28,6 +28,7 @@ import {
   withoutColumns,
 } from "./flagdialog.js";
 import { DuplicateFlagDialog } from "./duplicateflagdialog.js";
+import { FilterFlagDialog, filterFlagBlocked } from "./filterflagdialog.js";
 import { attachFlagExpressionKey, FILTER, FlagExpressionDialog, TRANSFORM } from "./flagexpressiondialog.js";
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { countAxisName, countRange } from "./countaxis.js";
@@ -1777,7 +1778,18 @@ const filterPane = new FilterPane(
   (card) => {
     if (document.querySelector("dialog[open]") === null) filterExpressionDialog.open(card);
   },
+  // "Create flag…" of a card's menu (Issue #680): the flag columns the
+  // column list's last answer knows, and the overlay of a conversion.
+  {
+    blocked: ({ expression, columns, active }) =>
+      filterFlagBlocked({ expression, columns, active, flags: columnList.flags(), converting: !converting.hidden }),
+    open: (condition, temporal) => {
+      if (document.querySelector("dialog[open]") === null) filterFlagDialog.open(condition, temporal);
+    },
+  },
 );
+// The dialog of a flag column of a card's condition (Issue #680).
+const filterFlagDialog = new FilterFlagDialog(document.getElementById("filter-flag"), { created: flagCreated, toasts });
 // The dialog that writes the expression of a card of the filter pane: it
 // only checks the expression, and the pane takes what it made.
 const filterExpressionDialog = new FlagExpressionDialog(document.getElementById("filter-expression"), {

@@ -282,6 +282,22 @@ class DuplicateFlagRequest(BaseModel):
     name: str | None = None
 
 
+class FilterFlagRequest(BaseModel):
+    """Body of ``POST /api/flags/filter``: the condition of a card of the local filter, the flag's values and its name (`ddviz.server.source.Source.create_filter_flag`, Issue #680).
+
+    ``filter`` and ``labels`` are taken as sent and checked by the source,
+    which refuses them with its own message
+    (`ddviz.server.flags.read_filter`, `check_labels`). ``labels`` and
+    ``name`` left out or null take the defaults.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    filter: object
+    labels: object = None
+    name: str | None = None
+
+
 class FlagDeleteRequest(BaseModel):
     """Body of ``POST /api/flags/delete``: the flag column to remove (`ddviz.server.source.Source.delete_flag`)."""
 

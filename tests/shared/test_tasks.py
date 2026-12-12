@@ -6,11 +6,12 @@ import json
 
 import pytest
 
-from ddviz.shared.scatter import ScatterSpec
+from ddviz.shared.scatter import ExpressionFilter, Filter, ScatterSpec, as_read
 from ddviz.shared.tasks import (
     TASKS,
     ConvertTask,
     DuplicateFlagTask,
+    FilterFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -77,6 +78,13 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
             ["duplicated", "unique"],
             ["a/d.parquet", "b/d.parquet"],
             [10, 20],
+        ),
+        FilterFlagTask(
+            Filter("g", levels=["a", "b"], nulls=True),
+            {"g": ["a/g.parquet", "b/g.parquet"]},
+            "g_in_a_b_or_null",
+            ["True", "False"],
+            ["a/f.parquet", "b/f.parquet"],
         ),
         JoinEqualTask(
             [{"left": "v", "right": "v"}],
@@ -160,6 +168,12 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
 def test_every_kind_has_a_task(scatter_spec: ScatterSpec) -> None:
     """Each kind names one task type, and every type is listed."""
     assert sorted(TASKS) == sorted(t.KIND for t in _every_task(scatter_spec))
+
+
+def test_a_flag_of_an_expression_card_survives_json() -> None:
+    """A flag of a card of an expression, reading its column as it is, comes back the same: its condition read back as an expression (Issue #680)."""
+    task = FilterFlagTask(ExpressionFilter('pl.col("t") > 1', ["t"]), {as_read("t"): ["a/t.parquet"]}, "expr_filter", ["in", "out"], ["a/e.parquet"])
+    assert task_from_dict({**json.loads(json.dumps(task_to_dict(task))), "out": "tasks/1"}) == task
 
 
 def test_tasks_survive_json(scatter_spec: ScatterSpec) -> None:

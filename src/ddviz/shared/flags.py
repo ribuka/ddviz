@@ -1,4 +1,4 @@
-"""The flag columns: a column cut by one condition, named and valued by it, and the keys of the parts of every flag (Issue #387, #403, #404, #464, #538).
+"""The flag columns: a column cut by one condition, named and valued by it, and the keys of the parts of every flag (Issue #387, #403, #404, #464, #538, #680).
 
 A flag column holds, per row, a text for the rows the condition holds of
 (``>= 10``) and another for the others (``< 10``), and null where the value
@@ -11,8 +11,9 @@ milliseconds, seconds for a duration). The default name is
 condition and its opposite; the page writes them alike (``flagtexts.js``).
 The parts of each kind of flag are named by its definition and the parts it
 reads (`flag_part_key`, `expression_part_key`, `selection_part_key`,
-`duplicate_part_key`), and so are the parts of a column transformed
-(`transform_part_key`, Issue #632).
+`duplicate_part_key`, `filter_part_key`), and so are the parts of a column
+transformed (`transform_part_key`, Issue #632). A flag of a card of the
+local filter is named by its condition (`filter_flag_name`, Issue #680).
 """
 
 from __future__ import annotations
@@ -288,3 +289,84 @@ def duplicate_part_key(labels: tuple[str, str], sources: list[tuple[str, str]]) 
         takes the same parts.
     """
     return f"String\0duplicate:{json.dumps(list(labels))}\0{json.dumps([list(s) for s in sources])}"
+
+
+# A flag of a card of the local filter names its levels while they are at
+# most this many (``city_in_Osaka_Tokyo``), else counts them
+# (``city_in_12_levels``; Issue #680).
+NAMED_LEVELS = 3
+# The default name of a flag of a filter by an expression.
+EXPRESSION_FILTER_NAME = "expr_filter"
+
+
+def filter_flag_name(condition: dict, temporal: str | None) -> str:
+    """Return the default name of a flag of a card of the local filter, before a clash moves it (Issue #680).
+
+    Parameters
+    ----------
+    condition : dict
+        The card's condition as the page sends it
+        (`ddviz.server.plan.parse_filters`): ``{"column", "levels" |
+        "range" | "contains", "nulls"}``, or ``{"expr"}``.
+    temporal : str or None
+        The kind of the column of a range (`ddviz.shared.temporal.KINDS`),
+        None for a number: how its ends are written (`bound_text`).
+
+    Returns
+    -------
+    str
+        ``city_in_Osaka_Tokyo`` (the levels in the order sent, at most
+        `NAMED_LEVELS`), ``city_in_12_levels``, ``x_between_0_10``,
+        ``id_contains_abc``, each with ``_or_null`` when the missing rows
+        pass too; ``city_is_null`` for the missing rows alone,
+        ``x_not_null`` for the rows that are not missing;
+        `EXPRESSION_FILTER_NAME` for an expression.
+    """
+    if "expr" in condition:
+        return EXPRESSION_FILTER_NAME
+    column, nulls = condition["column"], condition.get("nulls", False)
+    levels = condition.get("levels") or None
+    if condition.get("range") is not None:
+        lo, hi = condition["range"]
+        shown = f"{column}_{RANGE_OP}_{bound_text(lo, temporal)}_{bound_text(hi, temporal)}"
+    elif condition.get("contains") is not None:
+        shown = f"{column}_contains_{condition['contains']}"
+    elif levels is not None:
+        named = "_".join(levels) if len(levels) <= NAMED_LEVELS else f"{len(levels)}_levels"
+        shown = f"{column}_in_{named}"
+    else:
+        return f"{column}_is_null" if nulls else f"{column}_not_null"
+    return f"{shown}_or_null" if nulls else shown
+
+
+def filter_text(condition: dict) -> str:
+    """Return a condition of the local filter as the page sends it, as text that tells two conditions apart (Issue #680).
+
+    JSON with its keys sorted, and the levels as a set, sorted: their order
+    does not tell two conditions apart.
+    """
+    if condition.get("levels") is not None:
+        condition = {**condition, "levels": sorted(set(condition["levels"]))}
+    return json.dumps(condition, sort_keys=True)
+
+
+def filter_part_key(condition: dict, labels: tuple[str, str], source_keys: list[str]) -> str:
+    """Return what names the parts of a flag of a card of the local filter besides its name (Issue #680).
+
+    Parameters
+    ----------
+    condition : dict
+        The condition as the page sends it (`filter_text`).
+    labels : tuple of str
+        The value of the rows the condition keeps, then that of the others.
+    source_keys : list of str
+        What names the parts of each column it reads besides their names,
+        in the order first read.
+
+    Returns
+    -------
+    str
+        The key: a flag of the same condition and values over the same parts
+        takes the same parts.
+    """
+    return f"String\0filter:{filter_text(condition)}\0{json.dumps(list(labels))}\0{json.dumps(source_keys)}"

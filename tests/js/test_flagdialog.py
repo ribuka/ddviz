@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.js.test_drawfile import SETTINGS
-from tests.shared.test_flag_names import BOUND_TEXTS, NAMES, VALUE_TEXTS
+from tests.shared.test_flag_names import BOUND_TEXTS, FILTER_NAMES, NAMES, VALUE_TEXTS
 
 pytestmark = pytest.mark.js
 
@@ -39,6 +39,18 @@ def test_bounds_names_and_values_are_written_as_the_server_writes_them(js_page: 
     )
     assert found["bounds"] == [text for _, _, text in BOUND_TEXTS]
     assert found["names"] == [[name, list(texts)] for _, _, _, _, name, texts in NAMES]
+
+
+def test_the_names_of_flags_of_cards_are_written_as_the_server_writes_them(js_page: Page) -> None:
+    """`filterFlagName` gives the server's `filter_flag_name` for every row of its table (Issue #680)."""
+    found = js_page.evaluate(
+        """async (rows) => {
+          const { filterFlagName } = await import("/static/js/flagtexts.js");
+          return rows.map(([condition, temporal]) => filterFlagName(condition, temporal));
+        }""",
+        [[condition, temporal] for condition, temporal, _ in FILTER_NAMES],
+    )
+    assert found == [name for _, _, name in FILTER_NAMES]
 
 
 def test_the_values_read_and_the_body_sent(js_page: Page) -> None:

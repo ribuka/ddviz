@@ -34,8 +34,10 @@ from ddviz.server.errors import ensure_done
 from ddviz.server.flags import (
     SAME_FLAG,
     SELECTION_LABELS,
+    AnyFlag,
     DuplicateFlag,
     ExpressionFlag,
+    FilterFlag,
     Flag,
     SelectionFlag,
     SelectionStep,
@@ -44,9 +46,11 @@ from ddviz.server.flags import (
     check_label,
     check_labels,
     new_duplicate_flag,
+    new_filter_flag,
     new_flag,
     read_definition,
     read_expression_flag,
+    read_filter,
     read_step_spec,
     selection_flag_name,
     step_spec,
@@ -69,6 +73,7 @@ from ddviz.shared.flagexpr import ExpressionError
 from ddviz.shared.flags import (
     duplicate_part_key,
     expression_part_key,
+    filter_part_key,
     flag_part_key,
     selection_part_key,
     transform_part_key,
@@ -82,12 +87,19 @@ from ddviz.shared.joined import (
     map_part_key,
 )
 from ddviz.shared.names import joined_names
-from ddviz.shared.scatter import RANGE_EXCLUDED, LocalFilter, ScatterSpec
+from ddviz.shared.scatter import (
+    RANGE_EXCLUDED,
+    LocalFilter,
+    ScatterSpec,
+    filter_reads,
+    read_column,
+)
 from ddviz.shared.tasks import (
     CHECK_TYPES,
     CHECKED,
     ConvertTask,
     DuplicateFlagTask,
+    FilterFlagTask,
     FlagCheckTask,
     FlagExpressionTask,
     FlagTask,
@@ -238,7 +250,7 @@ class Source:
         self.columns_version = 0
 
     @property
-    def flags(self) -> list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag]:
+    def flags(self) -> list[AnyFlag]:
         """Return the flag columns, in the order made."""
         return [f for f in self.made if not isinstance(f, Transform)]
 
@@ -388,7 +400,7 @@ class Source:
             return joined_part_key(self._dtypes[column], self.joined.id, held)
         return part_key(self._dtypes[column], self._generated.get(column), self.paths)
 
-    def _flag_key(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> str:
+    def _flag_key(self, flag: AnyFlag) -> str:
         """Return what names a flag's parts besides its name, from the keys of the columns it reads."""
         if isinstance(flag, ExpressionFlag):
             return expression_part_key(flag.expr, flag.dtype, [self._key(c) for c in flag.columns])
@@ -396,13 +408,15 @@ class Source:
             return selection_part_key(flag.base, [(s.label, s.spec, s.keys) for s in flag.steps])
         if isinstance(flag, DuplicateFlag):
             return duplicate_part_key(flag.labels, [(c, self._key(c)) for c in flag.columns])
+        if isinstance(flag, FilterFlag):
+            return filter_part_key(flag.body(), flag.labels, [self._key(c) for c in flag.columns])
         return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
 
-    def _flag_parts(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> list[str]:
+    def _flag_parts(self, flag: AnyFlag) -> list[str]:
         """Return a flag's parts in the cache, one per source file, whether it is made yet or not."""
         return [str(p) for p in self.cache.parts(flag.name, self._flag_key(flag))]
 
-    def _flag(self, column: str) -> Flag | ExpressionFlag | SelectionFlag | DuplicateFlag | None:
+    def _flag(self, column: str) -> AnyFlag | None:
         """Return the flag named `column`, or None for another column."""
         return next((f for f in self.flags if f.name == column), None)
 
@@ -641,13 +655,18 @@ class Source:
             else:
                 await self._write_cut(flag, missing[flag.name], pool)
 
-    async def _write_cut(self, flag: Flag | ExpressionFlag | DuplicateFlag, positions: list[int], pool: Pool) -> None:
-        """Write the parts of the files `positions` of a flag by condition, by expression or of duplicates (every part of it) from the parts of the columns it reads, converted; keep their non-null values."""
+    async def _write_cut(
+        self, flag: Flag | ExpressionFlag | DuplicateFlag | FilterFlag, positions: list[int], pool: Pool
+    ) -> None:
+        """Write the parts of the files `positions` of a flag by condition, by expression, of duplicates (every part of it) or of a card of the local filter from the parts of the columns it reads, converted; keep their non-null values."""
         if isinstance(flag, ExpressionFlag):
             await self._write_expression(flag, positions, pool)
             return
         if isinstance(flag, DuplicateFlag):
             await self._write_duplicate(flag, pool)
+            return
+        if isinstance(flag, FilterFlag):
+            await self._write_filter(flag, positions, pool)
             return
         sources, parts = self.parts(flag.column), self._flag_parts(flag)
         task = FlagTask(
@@ -679,6 +698,33 @@ class Source:
             flag.expr,
             flag.name,
             {c: [self.parts(c)[i] for i in positions] for c in flag.columns},
+            [parts[i] for i in positions],
+        )
+        end = await self._broker.run(task, pool)
+        if end.type == "error":
+            end.discard()
+            raise HTTPException(400, end.error.split("\n\n")[0].strip())
+        ensure_done(end)
+        found = end.take()["nonnull"]
+        await asyncio.to_thread(self._keep_flag_nonnull, found)
+
+    async def _write_filter(self, flag: FilterFlag, positions: list[int], pool: Pool) -> None:
+        """Write the parts of the files `positions` of a flag of a card of the local filter from the parts of the columns its condition reads, converted; keep their non-null values (Issue #680).
+
+        Raises
+        ------
+        fastapi.HTTPException
+            400 with polars' message when the condition fails on a value
+            (an expression whose result is not Boolean); 409 when a newer
+            task killed it.
+        """
+        parts = self._flag_parts(flag)
+        sources = {c: self.parts(read_column(c)) for c in filter_reads([flag.condition])}
+        task = FilterFlagTask(
+            flag.condition,
+            {c: [held[i] for i in positions] for c, held in sources.items()},
+            flag.name,
+            list(flag.labels),
             [parts[i] for i in positions],
         )
         end = await self._broker.run(task, pool)
@@ -729,7 +775,7 @@ class Source:
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_flag_nonnull, found)
 
-    def _flag_missing(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> list[int]:
+    def _flag_missing(self, flag: AnyFlag) -> list[int]:
         """Return the source files whose part of `flag` is not written."""
         return [i for i, p in enumerate(self._flag_parts(flag)) if not Path(p).exists()]
 
@@ -749,7 +795,7 @@ class Source:
         if gaps:
             await self._convert(gaps, pool)
 
-    async def _write_read(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag, painted: str, pool: Pool) -> None:
+    async def _write_read(self, flag: AnyFlag, painted: str, pool: Pool) -> None:
         """Write the missing parts of a flag a step of the flag of the selected rows `painted` read, as it was then (`SelectionStep.refs`), from the columns it reads."""
         if isinstance(flag, SelectionFlag):
             await self._write_selection(flag, painted, pool)
@@ -933,7 +979,7 @@ class Source:
                 counts[position[column]] = count
         for flag in self.flags:
             count = exact(self.parts(flag.name))
-            if isinstance(flag, SelectionFlag | DuplicateFlag):
+            if isinstance(flag, SelectionFlag | DuplicateFlag | FilterFlag):
                 # No row of it is null.
                 counts.append(found["rows"])
             elif count is not None:
@@ -1500,6 +1546,36 @@ class Source:
         self._add_flag(flag)
         return flag.name
 
+    async def create_filter_flag(self, condition: object, labels: object, name: str | None) -> str:
+        """Add a flag of a card of the local filter after the others (Issue #680); its parts are written when first used.
+
+        Parameters
+        ----------
+        condition : object
+            The card's condition as sent (`ddviz.server.plan.parse_filters`).
+        labels : object
+            The values as sent; None for the default.
+        name : str or None
+            The name; None or blank for the default.
+
+        Returns
+        -------
+        str
+            Its name.
+
+        Raises
+        ------
+        fastapi.HTTPException
+            409 ``converting`` while the plot pool converts; 400 as
+            `ddviz.server.flags.read_filter` and `new_filter_flag` refuse.
+        """
+        schema = {c["name"]: c for c in await self.schema()}
+        if self.converting:
+            raise HTTPException(409, "converting")
+        flag = new_filter_flag(read_filter(condition, schema), labels, name, schema, self.flags)
+        self._add_flag(flag)
+        return flag.name
+
     def _type_sources(self, columns: tuple[str, ...]) -> tuple[dict[str, list[str]], list[str]]:
         """Return where the type of each column is (a schema file and its name there; a column transformed's, the file of its last transformation's type; a flag by expression's, the file of its type), and the string columns, for `FlagCheckTask`."""
         schemas, texts = {}, []
@@ -1730,7 +1806,7 @@ class Source:
         return {t.column: self._last_transform(t.column).expr for t in self.transforms}
 
     def _step(
-        self, label: str, spec: dict, name: str, refs: dict[str, Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], first: bool
+        self, label: str, spec: dict, name: str, refs: dict[str, AnyFlag], first: bool
     ) -> SelectionStep:
         """Return a step painting the rows the selection of `spec` picks with `label`, with the keys of the columns it reads.
 
@@ -1890,7 +1966,7 @@ class Source:
 
     async def _restored_read(
         self, name: str, definition: dict, schema: dict[str, dict], reader: str
-    ) -> Flag | ExpressionFlag | SelectionFlag | DuplicateFlag:
+    ) -> AnyFlag:
         """Return the flag `name` a step of the flag of the selected rows `reader` read, made from its definition; one by expression with the type of its values (`_typed`).
 
         Raises
@@ -1916,7 +1992,7 @@ class Source:
         for column in flag.columns:
             if column not in self._dtypes or self._flag(column) is not None:
                 raise HTTPException(400, f"Selection flag {reader} lacks its source column: {column}")
-        if isinstance(flag, DuplicateFlag):
+        if isinstance(flag, DuplicateFlag | FilterFlag):
             return flag
         typed, message = await self._typed(flag)
         if message is not None:
@@ -1946,7 +2022,7 @@ class Source:
         self._summaries.pop(flag.name, None)
         self._indexes.pop(flag.name, None)
 
-    def _add_flag(self, flag: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> None:
+    def _add_flag(self, flag: AnyFlag) -> None:
         """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
         self.made.append(flag)
         self.columns_version += 1

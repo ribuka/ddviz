@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
-from ddviz.server.flags import DuplicateFlag, ExpressionFlag, Flag, SelectionFlag
+from ddviz.server.flags import AnyFlag, SelectionFlag, flag_read_text
 from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.scatter import PSEUDO_COLUMNS
 
@@ -60,7 +60,7 @@ class Transform:
         return replace(self, dtype=found["dtype"], numeric=found["numeric"], temporal=found["temporal"])
 
 
-Made = Flag | ExpressionFlag | SelectionFlag | DuplicateFlag | Transform
+Made = AnyFlag | Transform
 
 
 def reads(item: Made) -> set[str]:
@@ -155,7 +155,7 @@ def read_transform(column: str, expr: str, schema: dict[str, dict], made: list[M
             hint = f' (did you mean "{meant}"?)' if meant else ""
             raise ExpressionError(f"Column {read} does not exist{hint}", *checked.places[read])
         if held["flag"]:
-            raise ExpressionError(f"Flag column {read} cannot be read in an expression. Write it with the original columns", *checked.places[read])
+            raise ExpressionError(flag_read_text(read), *checked.places[read])
     return Transform(column, expr, tuple(checked.columns))
 
 

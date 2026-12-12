@@ -1,4 +1,4 @@
-"""Routes of the flag columns (Issue #387, #404, #414, #464, #538): make one from a column and a condition, from an expression, from the selected rows or of the duplicates of columns (and cancel that), check an expression, list what an expression may be written with, and remove one (`ddviz.server.source.Source`)."""
+"""Routes of the flag columns (Issue #387, #404, #414, #464, #538, #680): make one from a column and a condition, from an expression, from the selected rows, of the duplicates of columns (and cancel that) or from a card of the local filter, check an expression, list what an expression may be written with, and remove one (`ddviz.server.source.Source`)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from ddviz.server.models import (
     DuplicateFlagRequest,
+    FilterFlagRequest,
     FlagDeleteRequest,
     FlagExpressionRequest,
     FlagRequest,
@@ -71,6 +72,11 @@ def flags_router(source: Source, results: Results) -> APIRouter:
         """Make again a flag of the selected rows of a file of the drawing settings and return its name."""
         steps = [step.model_dump() for step in request.steps]
         return {"name": await source.restore_selection_flag(request.name, request.base, steps)}
+
+    @router.post("/api/flags/filter")
+    async def create_filter(request: FilterFlagRequest) -> dict:
+        """Add a flag of a card of the local filter after the others and return its name."""
+        return {"name": await source.create_filter_flag(request.filter, request.labels, request.name)}
 
     @router.get("/api/flags/allowed")
     async def allowed() -> dict:
