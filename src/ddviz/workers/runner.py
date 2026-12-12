@@ -58,8 +58,8 @@ def exit_message(code: int, memory_limit: int | None) -> str:
     Returns
     -------
     str
-        The message: in English for a fail-fast abort (the memory cap), in
-        Japanese otherwise.
+        The message; for a fail-fast abort it also names the memory cap as
+        the likely cause.
     """
     if code == _FAIL_FAST:
         return (
@@ -68,7 +68,7 @@ def exit_message(code: int, memory_limit: int | None) -> str:
             "Aggregating data with many rows can exceed the memory limit."
         )
     shown = f"0x{code:08X}" if code >= 0x80000000 else str(code)
-    return f"処理のプロセスが異常終了した（終了コード {shown}）"
+    return f"The worker process exited abnormally (exit code {shown})"
 
 
 def _memory_cause(memory_limit: int | None) -> str:

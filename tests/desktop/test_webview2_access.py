@@ -82,7 +82,7 @@ def test_the_command_for_the_administrator_is_microsofts_with_the_real_path() ->
         '"*S-1-15-2-2:(OI)(CI)(RX)" "*S-1-15-2-1:(OI)(CI)(RX)"'
     )
     assert line in denied_message(folder, "app")
-    assert "app からは付けられませんでした" in denied_message(folder, "app")
+    assert "app could not grant it" in denied_message(folder, "app")
     assert grant_command(folder) == [
         "icacls",
         str(folder),
@@ -326,11 +326,11 @@ def test_the_exe_tells_how_to_get_a_runtime_when_there_is_none(
     _installed(monkeypatch, None)
     assert choose_runtime(app, warnings.append, settings) is None
     expected = (
-        "WebView2 のランタイムが見つかりません。\n\n"
-        "次のどちらかを行ってから、もう一度起動してください。\n"
-        "- Microsoft Edge WebView2 Runtime（Evergreen 版）をインストールする。\n"
-        "- WebView2 の固定版ランタイムを Microsoft のページから取り、展開したフォルダを"
-        f"「webview2」という名前で {app}.exe と同じフォルダに置く。\n\n"
+        "The WebView2 runtime was not found.\n\n"
+        "Do one of the following, then start the app again.\n"
+        "- Install the Microsoft Edge WebView2 Runtime (Evergreen).\n"
+        "- Download the WebView2 Fixed Version runtime from Microsoft, extract it, "
+        f"and put the folder, named \"webview2\", in the same folder as {app}.exe.\n\n"
         "https://developer.microsoft.com/microsoft-edge/webview2/"
     )
     assert warnings == [expected]

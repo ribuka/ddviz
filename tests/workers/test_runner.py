@@ -283,9 +283,9 @@ def test_exit_messages_name_the_cause_they_can() -> None:
         "Aggregating data with many rows can exceed the memory limit."
     )
     assert message.isascii()
-    assert exit_message(1, None) == "処理のプロセスが異常終了した（終了コード 1）"
+    assert exit_message(1, None) == "The worker process exited abnormally (exit code 1)"
     assert exit_message(0xC0000005, None) == (
-        "処理のプロセスが異常終了した（終了コード 0xC0000005）"
+        "The worker process exited abnormally (exit code 0xC0000005)"
     )
 
 

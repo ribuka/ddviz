@@ -301,11 +301,12 @@ def denied_message(folder: Path, app: str) -> str:
         The text of the message box.
     """
     return (
-        "WebView2 のランタイムのフォルダに、画面の表示に要る読み取りの権限がありません。\n"
-        f"このフォルダのアクセス許可を変える権限が無いため、{app} からは付けられませんでした。\n\n"
-        "管理者が、管理者として開いたコマンド プロンプトか PowerShell で、次を 1 回実行してください。\n\n"
+        "The WebView2 runtime folder lacks the read permission needed to show the screen.\n"
+        f"{app} could not grant it because it has no right to change this folder's permissions.\n\n"
+        "An administrator should run this once in a Command Prompt or PowerShell "
+        "opened as administrator:\n\n"
         f"{command_line(folder)}\n\n"
-        "（Ctrl+C でこのメッセージをコピーできます）"
+        "(Press Ctrl+C to copy this message.)"
     )
 
 
@@ -410,11 +411,11 @@ def no_runtime_message(app: str) -> str:
         The text of the message box, with both ways to get a runtime.
     """
     return (
-        "WebView2 のランタイムが見つかりません。\n\n"
-        "次のどちらかを行ってから、もう一度起動してください。\n"
-        "- Microsoft Edge WebView2 Runtime（Evergreen 版）をインストールする。\n"
-        "- WebView2 の固定版ランタイムを Microsoft のページから取り、展開したフォルダを"
-        f"「webview2」という名前で {app}.exe と同じフォルダに置く。\n\n"
+        "The WebView2 runtime was not found.\n\n"
+        "Do one of the following, then start the app again.\n"
+        "- Install the Microsoft Edge WebView2 Runtime (Evergreen).\n"
+        "- Download the WebView2 Fixed Version runtime from Microsoft, extract it, "
+        f"and put the folder, named \"webview2\", in the same folder as {app}.exe.\n\n"
         "https://developer.microsoft.com/microsoft-edge/webview2/"
     )
 

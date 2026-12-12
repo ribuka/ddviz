@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 #: Shown before the window when a settings file cannot be read or has a
 #: wrong value; the error, which names the file or the key, follows.
-SETTINGS_UNREADABLE = "設定ファイルを読み込めないため、ddviz を起動できません。"
+SETTINGS_UNREADABLE = "ddviz cannot start because the settings file cannot be read."
 
 if TYPE_CHECKING:  # a worker does not import fastapi
     from fastapi import FastAPI

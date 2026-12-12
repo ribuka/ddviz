@@ -1,89 +1,99 @@
-# ddviz の設定。exe では ddviz.exe と同じフォルダの config/settings.toml を読む。
-# 同じフォルダに settings.local.toml があれば、その項目がこのファイルより優先する
-# （アプリの Edit → Preferences… はそこへ保存する）。どちらにもない項目は既定値を使う。
+# ddviz settings. The exe reads config/settings.toml in the same folder as ddviz.exe.
+# If settings.local.toml is in the same folder, its settings take precedence over this
+# file (the app's Edit → Preferences… saves there). Settings in neither file use the
+# default values.
 
 [cache]
-# 列キャッシュ（%LOCALAPPDATA%\ddviz\cache）の合計の上限（GB）。
-# 超えたら、最後に使った日時が古い列から消す。
+# Upper limit (GB) on the total size of the column cache (%LOCALAPPDATA%\ddviz\cache).
+# Beyond it, the columns used least recently are deleted first.
 max_gb = 10
-# この日数のあいだ使わなかった列のキャッシュを消す。
+# Delete the cache of columns not used for this many days.
 max_unused_days = 30
-# 表の写し（表のスクロールを速くするために、データの全列を小さな行グループで
-# 書き直したもの）を作る、データの元のファイルの合計の大きさの上限（GB）。
-# 0 以上の数。写しは元のファイルとほぼ同じ大きさで、列キャッシュの上限とは
-# 別に数える。データがこれより大きいか、0 なら写しを作らない。写しは別の
-# データを開いたときと終了で消す。
+# Upper limit (GB) on the total size of the data's original files for which a table copy
+# is made (all columns of the data rewritten in small row groups, to scroll the table
+# faster). A number of 0 or more. The copy is about as large as the original files and
+# is counted apart from the column cache's limit. No copy is made when the data is
+# larger than this, or when this is 0. The copy is deleted when other data is opened
+# and when the app exits.
 copy_max_gb = 30
 
 [plot]
-# Color・Overlay・Facet column・Facet row・Wrap に置くカテゴリの列の水準の上限。
-# 超える列は、集約の前に断る。水準ごとに系列の画像やパネルを作るため、
-# 水準の数に比例して重くなる。
+# Upper limit on the levels of a categorical column placed in Color, Overlay,
+# Facet column, Facet row, or Wrap. A column over it is refused before aggregating.
+# Each level gets its own series image or panel, so the cost grows with the number
+# of levels.
 max_levels = 100
-# X / Y に置くカテゴリの列の水準の上限。超える列は、集約の前に断る。
-# 100 万水準（100 万行がすべて別の値）は約 8 秒、ワーカーのピークは約 1GB
-# で描けた（箱ひげ図は約 24 秒、約 1.8GB）。100 万を超える範囲は測っていない。
-# 同じ列を X と Color などの両方に置くときは、両方の上限を満たす必要がある。
-# 水準はフィルタの前の行から数えるため、フィルタでは減らない。
+# Upper limit on the levels of a categorical column placed in X / Y. A column over it
+# is refused before aggregating. 1 million levels (1 million rows, all different
+# values) drew in about 8 seconds with a worker peak of about 1 GB (a box plot in
+# about 24 seconds, about 1.8 GB). Over 1 million has not been measured. A column
+# placed both in X and in Color or the like must meet both limits. Levels are counted
+# from the rows before the filter, so the filter does not lower them.
 max_axis_levels = 1000000
 
 [plot.legend]
-# 凡例のクリックで非アクティブにした系列の不透明度（0〜1）。
-# 0 なら非アクティブの系列は見えなくなり、ホバーでも拾わない。
-# 範囲選択の間、選ばれなかった行は 0.25 で描くので、0.25 以上にすると
-# 選ばれなかった系列と非アクティブの系列の見分けがつきにくくなる。
+# Opacity (0–1) of a series made inactive by clicking the legend.
+# At 0, inactive series are invisible and hovering does not pick them up.
+# During a selection, unselected rows are drawn at 0.25, so at 0.25 or more,
+# unselected series are hard to tell from inactive series.
 inactive_opacity = 0.15
 
 [plot.image_copy]
-# グラフの右クリックメニューの Copy graph image でコピーする PNG の解像度（DPI）。
-# 96 か 300。96 CSS px を 1 インチとして、300 なら画面の約 3.1 倍の画素で描く。
-# 点群は表示中の集約の画像を拡大して使うため、300 でも点群の細かさは増えない。
-# 変更は再起動で反映する。
+# Resolution (DPI) of the PNG copied by Copy graph image in the graph's context menu.
+# 96 or 300. Taking 96 CSS px as 1 inch, 300 draws with about 3.1 times the screen's
+# pixels. Points are drawn by enlarging the aggregated image on screen, so 300 does
+# not make the points finer. A change takes effect after a restart.
 dpi = 300
 
 [columns]
-# 左の列リストに出す列の上限。検索に一致した列のうち、上から何列を出すか。
-# 1000 なら 200 と同じくらいの速さで出る。数千を超えると、検索の入力の
-# たびに画面が重くなる（5000 で 1 回約 0.2 秒、2 万で約 0.5 秒）。
+# Upper limit on the columns shown in the column list on the left: how many of the
+# columns matching the search are shown, from the top. 1000 shows about as fast as
+# 200. Beyond several thousand, the screen slows down on each keystroke in the search
+# (about 0.2 seconds each at 5000, about 0.5 seconds at 20,000).
 max_listed = 1000
-# 列名の検索の履歴に残すキーワードの数（入力のファイルごと）。列リストの列を
-# ゾーンやフィルタに置いたときの検索ボックスのキーワードを、新しい順に残す。
+# Number of keywords kept in the column name search history (per input file). The
+# keywords in the search box when a column from the column list was placed in a zone
+# or the filter are kept, newest first.
 max_history = 20
 
 [hover]
-# 開いている結果（全体図と表示範囲）のホバー用のファイルの合計の上限（GB）。
-# 一時フォルダに置く。超えそうなときは、軸でない列をホバーから外し、
-# 軸の列だけでも超えるときは、その結果ではホバーを出さない。
+# Upper limit (GB) on the total size of the hover files of the open results (the
+# overview and the visible range). They are kept in the temporary folder. When the
+# limit would be exceeded, columns other than the axes are dropped from the hover,
+# and when the axis columns alone exceed it, that result shows no hover.
 max_temp_gb = 2
 
 [table]
-# 表（範囲選択の表・全行の表）の処理のプロセスを止めるまでの、表の読み出しが
-# 無い時間（分）。0 以上の整数。表の処理のプロセスは、表を読む間は常駐して
-# 読み出しを速くし、表を隠すか、表を出したままこの時間読み出しが無いと止まって
-# メモリを返す。0 なら時間では止めず、表を隠したときだけ止める。
-# 止めた後の最初の読み出しは、プロセスを起動し直す分だけ遅い。
+# Minutes without a table read before the table's worker process (the selection table
+# and the all-rows table) is stopped. An integer of 0 or more. The table's worker
+# process stays running while the table is read, to read faster, and stops to give
+# back its memory when the table is hidden, or when the table is shown but not read for
+# this long. At 0 it is not stopped by time, only when the table is hidden.
+# The first read after a stop is slower by the time to restart the process.
 idle_minutes = 5
 
 [workers]
-# 処理のプロセス（worker）が使えるメモリの合計の上限。物理メモリに対する割合で、
-# 0 より大きく 1 以下。超えると処理のプロセスが異常終了し、エラーを出す。
-# 次の起動か New から反映する。
+# Upper limit on the total memory the worker processes may use, as a share of the
+# physical memory: more than 0 and at most 1. Beyond it, the worker process exits
+# abnormally and an error is shown. Takes effect at the next start or New.
 max_memory_ratio = 0.5
 
 [server]
-# ddviz を同時に使える Windows のユーザーの数。同じアカウントの別のセッションでは
-# 起動しない。次の起動から反映する。
+# Number of Windows users who can use ddviz at the same time. ddviz does not start in
+# another session of the same account. Takes effect at the next start.
 max_users = 1
-# 重い処理（描画・ズーム・結合・選択の表・データの書き出し）を同時に走らせられる
-# ユーザーの数。ほかの人の重い処理が走っている間は、終わるまで待つ。
-# max_users が 2 以上のときは、max_heavy_jobs × workers.max_memory_ratio を 0.9 以下にする。
-# max_users が 1 のときは使わない。次の起動か New から反映する。
+# Number of users who can run heavy jobs (drawing, zoom, join, the selection table,
+# data export) at the same time. While another user's heavy job runs, a job waits
+# until it ends. When max_users is 2 or more, keep
+# max_heavy_jobs × workers.max_memory_ratio at 0.9 or less.
+# Not used when max_users is 1. Takes effect at the next start or New.
 max_heavy_jobs = 1
-# 重い処理を始める直前に求める、空き物理メモリの割合（0〜1）。0 なら確かめない。
+# Share (0–1) of free physical memory required just before a heavy job starts.
+# At 0 it is not checked.
 min_free_ratio = 0.05
-# 空きが min_free_ratio 未満のときの扱い。
-# "refuse"：始めずにエラーにする。"wait"：空くまで待つ。
-# "wait_then_run"：low_memory_wait_seconds まで待ち、空かなければそのまま始める。
+# What to do when the free share is below min_free_ratio.
+# "refuse": do not start and show an error. "wait": wait until memory is free.
+# "wait_then_run": wait up to low_memory_wait_seconds, then start anyway.
 low_memory_action = "refuse"
-# "wait_then_run" で待つ秒数（正の数）。
+# Seconds to wait with "wait_then_run" (a positive number).
 low_memory_wait_seconds = 30
