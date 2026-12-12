@@ -21,6 +21,10 @@
 // apart, under "Selected". Its words only show, as the order does: they set
 // no condition and send nothing.
 //
+// A card that ticks levels has one button for them all: "Clear all" while any
+// level or the (null) row is ticked, else "Select all", which ticks the levels
+// it lists and the (null) row and sends the conditions at once (Issue #678).
+//
 // A column with too many levels to list but few enough to search (the server
 // says, `GET /api/filter-levels`) gets a card of candidates: a search of its
 // levels, the first 100 of which it lists by Name or Count to tick, and the
@@ -299,20 +303,36 @@ function pickedText(picked, total, nulls, idle) {
   return nulls ? "null selected" : idle;
 }
 
-// Returns the row of a card's count of ticked levels and its button that
-// unticks them all.
-function clearBar(title) {
+// Returns the row of a card's count of ticked levels and its one button that
+// unticks them all ("Clear all", titled `clearTitle`) while any level or the
+// (null) row is ticked, and ticks all the card lists ("Select all") while none
+// is (Issue #678). `show(ticked, select)` sets the button for whether any is
+// ticked and, for "Select all", `select`: `{ title }`, or `{ reason }` that
+// disables it.
+function toggleBar(clearTitle) {
   const bar = document.createElement("div");
   bar.className = "filter-note";
   const counter = document.createElement("span");
-  const clear = document.createElement("button");
-  clear.type = "button";
-  clear.className = "filter-reset";
-  clear.textContent = "Clear all";
-  clear.title = title;
-  bar.append(counter, clear);
-  return { bar, counter, clear };
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "filter-reset";
+  bar.append(counter, toggle);
+  const show = (ticked, select) => {
+    toggle.textContent = ticked ? "Clear all" : "Select all";
+    toggle.title = ticked ? clearTitle : (select.reason ?? select.title);
+    toggle.disabled = !ticked && select.reason !== undefined;
+  };
+  return { bar, counter, toggle, show };
 }
+
+// Returns the title of a card's "Select all": the levels it lists (`listed`,
+// such as "levels"), and null when the column has missing values.
+function selectTitle(listed, nulls) {
+  return { title: `Select all ${listed}${nulls ? " and null" : ""}` };
+}
+
+// "Select all" of a card with nothing to select.
+const NOTHING_TO_SELECT = { reason: "No levels to select" };
 
 // Returns the search box of a card's levels: `{ search, input }`, the input
 // holding `value`.
@@ -1422,7 +1442,7 @@ export class FilterPane {
       else this.candidateBody(card, body);
       return;
     }
-    const { bar, counter, clear } = clearBar("Clear the selected levels (no filtering)");
+    const { bar, counter, toggle, show } = toggleBar("Clear the selected levels (no filtering)");
     const { search, input } = searchBox(
       card.levelQuery,
       "Search levels",
@@ -1434,7 +1454,7 @@ export class FilterPane {
     list.className = "filter-levels";
     const { picked, pickedList } = pickedPart();
     const labels = new Map();
-    const boxes = levels.map(([level, n]) => {
+    for (const [level, n] of levels) {
       const label = levelRow(
         level,
         n,
@@ -1448,16 +1468,17 @@ export class FilterPane {
         hasNulls(card),
       );
       labels.set(level, label);
-      return label.querySelector("input");
-    });
+    }
     // The missing rows' row, the last in either order and whatever the search.
     const nullRow = hasNulls(card) ? this.nullRow(card, () => update()) : null;
-    if (nullRow) boxes.push(nullRow.querySelector("input"));
+    // The levels the search matches, which "Select all" ticks.
+    let matched = levels;
     // Puts the rows of the levels the search matches in the card's order,
     // and the ticked ones it does not match under "Selected"; the ticks stay
     // as they are.
     card.arrange = () => {
       const words = keywords(card.levelQuery);
+      matched = levels.filter(([level]) => matches(level, words));
       const shown = [];
       const apart = [];
       for (const [level] of sortLevels(levels, card.order)) {
@@ -1474,18 +1495,29 @@ export class FilterPane {
     input.addEventListener("input", () => {
       card.levelQuery = input.value;
       card.arrange();
+      update();
     });
     card.arrange();
+    // "Select all" ticks the levels the search lists (all with no words)
+    // and the (null) row.
+    const selectable = () => {
+      if (matched.length === 0 && !nullRow) return NOTHING_TO_SELECT;
+      const words = keywords(card.levelQuery).length > 0;
+      return selectTitle(words ? "the listed levels" : "levels", nullRow !== null);
+    };
     const update = () => {
       const size = card.levels.size;
       const nulls = keepsNulls(card);
       counter.textContent = pickedText(size, levels.length, nulls, `${counted(levels.length, "level")} (select to filter)`);
-      clear.disabled = size === 0 && !nulls;
+      show(size > 0 || nulls, selectable());
     };
-    clear.addEventListener("click", () => {
-      card.levels.clear();
-      card.nulls.listed = false;
-      for (const box of boxes) box.checked = false;
+    toggle.addEventListener("click", () => {
+      const ticked = card.levels.size > 0 || keepsNulls(card);
+      if (ticked) card.levels.clear();
+      else for (const [level] of matched) card.levels.add(level);
+      card.nulls.listed = !ticked && nullRow !== null;
+      for (const [level, label] of labels) label.querySelector("input").checked = card.levels.has(level);
+      if (nullRow) nullRow.querySelector("input").checked = card.nulls.listed;
       card.arrange();
       update();
       this.commit();
@@ -1510,7 +1542,9 @@ export class FilterPane {
       this.containsBody(card, body);
       return;
     }
-    const { bar, counter, clear } = clearBar("Clear the selected levels, also those not in the candidates (no filtering)");
+    const { bar, counter, toggle, show } = toggleBar(
+      "Clear the selected levels, also those not in the candidates (no filtering)",
+    );
     const { search, input } = searchBox(
       card.draft,
       "Search candidates",
@@ -1543,12 +1577,22 @@ export class FilterPane {
     });
     go.addEventListener("click", send);
 
+    // "Select all" ticks the candidates the list shows and the (null) row,
+    // never those past the first 100.
+    const selectable = () => {
+      const { levels, truncated } = card.candidates;
+      if (card.loading) return { reason: "Loading candidates" };
+      if (card.failure) return { reason: "The candidates could not be loaded" };
+      if (truncated) return { reason: `More than ${LISTED} candidates match, so none can be selected. Narrow the search` };
+      if (levels.length === 0 && !hasNulls(card)) return NOTHING_TO_SELECT;
+      return selectTitle("the listed candidates", hasNulls(card));
+    };
     const count = () => {
       const size = card.levels.size;
       const nulls = keepsNulls(card);
       const total = card.candidates.n_levels;
       counter.textContent = pickedText(size, total, nulls, `${counted(total, "level")} (search to filter)`);
-      clear.disabled = size === 0 && !nulls;
+      show(size > 0 || nulls, selectable());
     };
     // A ticked level the candidates do not list, to untick.
     const showPicked = () => {
@@ -1594,9 +1638,11 @@ export class FilterPane {
       showPicked();
       count();
     };
-    clear.addEventListener("click", () => {
-      card.levels.clear();
-      card.nulls.pick = false;
+    toggle.addEventListener("click", () => {
+      const ticked = card.levels.size > 0 || keepsNulls(card);
+      if (ticked) card.levels.clear();
+      else for (const [level] of card.candidates.levels) card.levels.add(level);
+      card.nulls.pick = !ticked && hasNulls(card);
       card.refresh();
       this.commit();
     });

@@ -301,11 +301,12 @@ def test_a_card_without_a_condition_goes_to_the_state_sent(clock_page: Page) -> 
 
 
 # A filter pane of one card of candidates (id: 300 levels v1 to v300, v<i>
-# with i rows), whose summary comes from a stub of `fetch` at once, and whose
+# with i rows, and `nulls` missing values, 4 by default), whose summary comes
+# from a stub of `fetch` at once, and whose
 # searches wait in `window.requests` until a test answers them
 # (`window.answer(i)` with the levels the server would find, or a body and a
 # status). `onChange` keeps the conditions sent in `window.sent`.
-CANDIDATES = """async () => {
+CANDIDATES = """async (nulls = 4) => {
   const universe = Array.from({ length: 300 }, (_, i) => [`v${i + 1}`, i + 1]);
   window.find = (q, order) => {
     const words = q.toLowerCase().split(/\\s+/).filter(Boolean);
@@ -318,7 +319,7 @@ CANDIDATES = """async () => {
     const u = new URL(url, location.href);
     if (u.pathname === "/api/summary") {
       return Promise.resolve(new Response(JSON.stringify(
-        { numeric: false, levels: null, n_levels: 310, nulls: 4, rows: 45154 })));
+        { numeric: false, levels: null, n_levels: 310, nulls, rows: 45154 })));
     }
     return new Promise((resolve) =>
       window.requests.push({ params: Object.fromEntries(u.searchParams), resolve }));
@@ -386,9 +387,9 @@ CANDIDATES = """async () => {
 }"""
 
 
-def _candidates(page: Page) -> None:
-    """Open the pane of one card of candidates, its first search waiting."""
-    page.evaluate(CANDIDATES)
+def _candidates(page: Page, nulls: int = 4) -> None:
+    """Open the pane of one card of candidates, its first search waiting; its column has `nulls` missing values."""
+    page.evaluate(CANDIDATES, nulls)
 
 
 def test_the_first_search_shows_the_candidates(js_page: Page) -> None:
@@ -1505,3 +1506,180 @@ def test_the_words_stay_with_the_card_and_out_of_its_state(js_page: Page) -> Non
         }"""
     )
     assert again == {"words": "", "input": "", "listed": 6}
+
+
+# Returns the button of a card's ticked levels, `card` being the expression of
+# the card: its text, title and whether it is disabled.
+TOGGLE = """(card) => {
+  const button = card.element.querySelector(".filter-note .filter-reset");
+  return { text: button.textContent, title: button.title, disabled: button.disabled };
+}"""
+
+
+def _toggle(page: Page, card: str) -> dict:
+    """Return the text, title and disabled state of the button of the card the JS expression `card` gives."""
+    return page.evaluate(f"() => ({TOGGLE})({card})")
+
+
+def test_the_button_selects_all_with_nothing_ticked_and_clears_otherwise(js_page: Page) -> None:
+    """The button of a card of levels with missing values reads Select all with nothing ticked, Clear all with a level or (null) ticked, and Select all again once cleared."""
+    page = js_page
+    page.evaluate(NULLS)
+    page.evaluate("() => { window.g = window.pane.cards.find((c) => c.name === 'g'); }")
+    texts = [_toggle(page, "window.g")]
+    page.evaluate("() => window.g.element.querySelectorAll('.filter-level input')[1].click()")
+    texts.append(_toggle(page, "window.g"))
+    page.evaluate(
+        """() => {
+          window.g.element.querySelectorAll('.filter-level input')[1].click();
+          window.untick('g');
+        }"""
+    )
+    texts.append(_toggle(page, "window.g"))
+    page.evaluate("() => window.g.element.querySelector('.filter-note .filter-reset').click()")
+    texts.append(_toggle(page, "window.g"))
+    clear = {"text": "Clear all", "title": "Clear the selected levels (no filtering)", "disabled": False}
+    select = {"text": "Select all", "title": "Select all levels and null", "disabled": False}
+    assert texts == [select, clear, clear, select]
+
+
+def test_select_all_ticks_every_level_and_sends_at_once(js_page: Page) -> None:
+    """Select all ticks every level, and (null) when the column has missing values, and sends the conditions at once."""
+    page = js_page
+    _level_search(page)
+    result = page.evaluate(
+        f"""() => Object.fromEntries(["h", "g"].map((name) => {{
+          const card = window.card(name);
+          const before = ({TOGGLE})(card);
+          const sent = window.changes;
+          card.element.querySelector(".filter-note .filter-reset").click();
+          const condition = window.pane.conditions().find((c) => c.column === name);
+          return [name, {{
+            before,
+            changes: window.changes - sent,
+            condition,
+            boxes: [...card.element.querySelectorAll(".filter-level input")].map((b) => b.checked),
+            after: ({TOGGLE})(card).text,
+          }}];
+        }}))"""
+    )
+    assert result["h"] == {
+        "before": {"text": "Select all", "title": "Select all levels and null", "disabled": False},
+        "changes": 1,
+        "condition": {"column": "h", "levels": ["(null)", "x"], "nulls": True},
+        "boxes": [True, True, True],
+        "after": "Clear all",
+    }
+    assert result["g"] == {
+        "before": {"text": "Select all", "title": "Select all levels", "disabled": False},
+        "changes": 1,
+        "condition": {"column": "g", "levels": sorted(["ID2", "ID10", "abc", "a.c", "Alpha beta", ""])},
+        "boxes": [True] * 6,
+        "after": "Clear all",
+    }
+
+
+def test_select_all_with_words_ticks_only_the_listed_levels(js_page: Page) -> None:
+    """With words in the search, Select all ticks only the levels listed (and (null)); with none listed it is disabled unless (null) is there."""
+    page = js_page
+    _level_search(page)
+    _type(page, "g", "a")
+    listed = _toggle(page, "window.card('g')")
+    result = page.evaluate(
+        """() => {
+          const g = window.card("g");
+          g.element.querySelector(".filter-note .filter-reset").click();
+          return { conditions: window.pane.conditions(), picked: window.picked("g") };
+        }"""
+    )
+    page.evaluate("() => window.card('g').element.querySelector('.filter-note .filter-reset').click()")
+    _type(page, "g", "zzz")
+    none = _toggle(page, "window.card('g')")
+    _type(page, "h", "zzz")
+    nulls = _toggle(page, "window.card('h')")
+    page.evaluate("() => window.card('h').element.querySelector('.filter-note .filter-reset').click()")
+    only_null = page.evaluate("() => window.pane.conditions()")
+    assert listed == {"text": "Select all", "title": "Select all the listed levels", "disabled": False}
+    assert result == {
+        "conditions": [{"column": "g", "levels": ["Alpha beta", "a.c", "abc"]}],
+        "picked": None,
+    }
+    assert none == {"text": "Select all", "title": "No levels to select", "disabled": True}
+    assert nulls == {"text": "Select all", "title": "Select all the listed levels and null", "disabled": False}
+    assert only_null == [{"column": "h", "nulls": True}]
+
+
+def test_select_all_ticks_the_listed_candidates(js_page: Page) -> None:
+    """Select all of candidates ticks the ones listed and (null) and sends at once; Clear all then unticks them."""
+    page = js_page
+    _candidates(page)
+    result = page.evaluate(
+        f"""async () => {{
+          await window.answer(0, {{ levels: [["v1", 1], ["v2", 2], ["v3", 3]], truncated: false, n_levels: 300 }});
+          const before = ({TOGGLE})(window.card);
+          const sent = window.sent.length;
+          window.card.element.querySelector(".filter-note .filter-reset").click();
+          return {{
+            before,
+            sent: window.sent.length - sent,
+            levels: [...window.card.levels],
+            view: window.view(),
+            after: ({TOGGLE})(window.card).text,
+          }};
+        }}"""
+    )
+    assert result["before"] == {
+        "text": "Select all",
+        "title": "Select all the listed candidates and null",
+        "disabled": False,
+    }
+    assert result["sent"] == 1
+    assert result["levels"] == ["v1", "v2", "v3"]
+    assert result["view"]["listed"] == [{"name": f"v{i}", "checked": True} for i in (1, 2, 3)]
+    assert result["view"]["nulls"] == [{"name": "(null)", "checked": True}]
+    assert result["after"] == "Clear all"
+
+
+def test_select_all_of_candidates_is_disabled_with_its_reason(js_page: Page) -> None:
+    """Select all of candidates is disabled, with the reason as its title, while the list is cut at 100, loading or failed; with none found it is disabled only without missing values."""
+    page = js_page
+    _candidates(page)
+    result = page.evaluate(
+        f"""async () => {{
+          const toggle = () => ({TOGGLE})(window.card);
+          await window.answer(0);
+          const truncated = toggle();
+          window.search("v2");
+          const loading = toggle();
+          await window.answer(1, {{ detail: "boom" }}, 500);
+          const failed = toggle();
+          window.search("zzz");
+          await window.answer(2);
+          return {{ truncated, loading, failed, none: toggle() }};
+        }}"""
+    )
+    assert result == {
+        "truncated": {
+            "text": "Select all",
+            "title": "More than 100 candidates match, so none can be selected. Narrow the search",
+            "disabled": True,
+        },
+        "loading": {"text": "Select all", "title": "Loading candidates", "disabled": True},
+        "failed": {"text": "Select all", "title": "The candidates could not be loaded", "disabled": True},
+        "none": {"text": "Select all", "title": "Select all the listed candidates and null", "disabled": False},
+    }
+
+
+def test_select_all_of_no_candidates_without_nulls_is_disabled(js_page: Page) -> None:
+    """With no candidate found and no missing values, Select all is disabled: there is nothing to select."""
+    page = js_page
+    _candidates(page, nulls=0)
+    result = page.evaluate(
+        f"""async () => {{
+          await window.answer(0);
+          window.search("zzz");
+          await window.answer(1);
+          return ({TOGGLE})(window.card);
+        }}"""
+    )
+    assert result == {"text": "Select all", "title": "No levels to select", "disabled": True}

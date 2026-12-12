@@ -1,4 +1,4 @@
-"""E2E: the (null) row of a filter card keeps or leaves out the missing rows (Issue #255)."""
+"""E2E: the (null) row of a filter card keeps or leaves out the missing rows (Issue #255), and Select all ticks every level and (null) (Issue #678)."""
 
 from __future__ import annotations
 
@@ -95,3 +95,26 @@ def test_the_null_rows_of_a_categorical_and_a_numeric_card(
     null_v.locator("input").uncheck()
     _rows_after(page, task, int((within & ~missing).sum()))
     expect(page.locator("#status")).to_contain_text("(filtered)")
+
+
+def test_select_all_keeps_every_row_and_unticking_a_level_drops_its_rows(
+    app_page: Page, scatter_frame: pl.DataFrame
+) -> None:
+    """Select all on g keeps every row under its condition; unticking one level then drops just that level's rows."""
+    page = app_page
+    expect(page.locator("#columns .column").filter(has_text="g")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    add_cards(page, "g")
+    g = card(page, "g")
+    toggle = g.locator(".filter-note .filter-reset")
+    expect(toggle).to_have_text("Select all")
+
+    task = drawn_task(page)
+    toggle.click()
+    _rows_after(page, task, ROWS)
+    expect(toggle).to_have_text("Clear all")
+
+    task = drawn_task(page)
+    g.locator(".filter-level").filter(has_text="g1").locator("input").uncheck()
+    _rows_after(page, task, ROWS - int((scatter_frame["g"] == "g1").sum()))
