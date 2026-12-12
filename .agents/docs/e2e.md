@@ -29,6 +29,12 @@ uv run scripts/e2e_durations.py tmp/<task-name>/e2e-durations.txt
 - Local and CI speeds differ, but the deal uses only the ratios: local values are fine.
 - Compare the E2E jobs' pytest times of 3 CI runs of the PR (a push and 2 reruns) with 3 of `main`, as Issue #598 did.
 
+## How long an `expect` waits
+
+- An `expect` without its own `timeout=` waits 20 seconds in the E2E tests, not Playwright's 5 (`EXPECT_TIMEOUT_MS` and the autouse fixture `expect_timeout` in `tests/e2e/conftest.py`).
+  - Why: what a page shows often waits on several worker tasks in a row, each in a new process; in a local `-n` run they took over 5 seconds (`docs/spec.md`, the E2E section, Issue #645).
+- NEVER lower it, or pass a shorter `timeout=`, for a wait on a worker task (a plot, a summary, a dry run, the column list).
+
 ## Wait for the layout to settle before the next drag
 
 - After a drop, wait until what it starts has finished (drawing, a filter card's summary) before the next drag: `place` waits with `wait_idle`, and `drop_on_filters` waits for the card and its summary.
