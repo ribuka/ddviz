@@ -176,7 +176,7 @@
   right: 10px;
 }
 
-/* The shortcut of an item, on its right (`Data → 結合…`). */
+/* The shortcut of an item, on its right (`Data → Join…`). */
 .titlebar-shortcut {
   float: right;
   margin-left: 24px;

@@ -267,7 +267,7 @@ def test_a_file_that_cannot_be_moved_to_its_name_is_told_once(
     core = _Core(tmp_path)
     _transfer(_start(_saver(tmp_path), core), b"x")
     assert core.told == [
-        ({"file": "abc", "error": f"Permission denied（{tmp_path / NAME}）"}, [])
+        ({"file": "abc", "error": f"Permission denied ({tmp_path / NAME})"}, [])
     ]
     assert list(tmp_path.iterdir()) == []
 

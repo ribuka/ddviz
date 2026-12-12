@@ -474,6 +474,6 @@ class Downloads:
 def _reason(error: BaseException) -> str:
     """Return why a save failed, for the page."""
     if isinstance(error, OSError) and error.strerror:
-        where = f"（{error.filename}）" if error.filename else ""
+        where = f" ({error.filename})" if error.filename else ""
         return f"{error.strerror}{where}"
     return str(error) or type(error).__name__
