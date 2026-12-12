@@ -1696,7 +1696,8 @@ def test_select_all_of_no_candidates_without_nulls_is_disabled(js_page: Page) ->
 # and 1 missing; a ticked), h (levels x, y; none ticked), n (numeric 0 to
 # 10 and 2 missing; 2 to 7), id (candidates v1, v2 listed; v1 and v9, which
 # the list lacks, ticked; "q" in its Contains), t (the text box alone; "ab")
-# and an expression card. `window.sent` holds each call of `onChange`;
+# and an expression card. `window.sent` holds each call of `onChange`,
+# `window.edits` each edit of the drawing settings given to `onCards`;
 # `window.card(name)` is a card (the expression's is "expr"), `window.stash(name)`
 # picks "Stash" in its "…" menu, `window.stashItem(name)` whether that item is
 # checked (the menu opened and closed again).
@@ -1726,7 +1727,12 @@ STASH = """async () => {
   const { FilterPane, filterSettings } = await import("/static/js/filters.js");
   window.filterSettings = filterSettings;
   window.sent = [];
-  const pane = new FilterPane(document.getElementById("filters"), (conditions) => window.sent.push(conditions));
+  window.edits = [];
+  const pane = new FilterPane(
+    document.getElementById("filters"),
+    (conditions) => window.sent.push(conditions),
+    (edit) => window.edits.push(edit),
+  );
   for (const [name, numeric] of [["g", false], ["h", false], ["n", true], ["id", false], ["t", false]]) pane.add({ name, numeric });
   const ready = () => pane.cards.every((c) => c.summary && (c.summary.levels !== null || c.candidates !== null));
   while (!ready()) await new Promise((r) => setTimeout(r, 10));
@@ -1742,6 +1748,7 @@ STASH = """async () => {
   pane.render();
   pane.commit();
   window.sent = [];
+  window.edits = [];
   window.menu = (name) => window.card(name).element.querySelector(".filter-card-menu");
   window.stash = (name) => {
     window.menu(name).click();
@@ -1920,3 +1927,44 @@ def test_snapshot_restore_and_settings_keep_the_stash(js_page: Page) -> None:
     assert result["applied"] == {"g": shown, "expr": shown, "conditions": left_out}
     assert result["sends"] == [4, 6, 6]
     assert result["hasCondition"] == [False, False, True, True, True, False]
+
+
+def test_a_stash_that_sends_nothing_is_committed_into_the_settings(js_page: Page) -> None:
+    """The stash of a card without a condition, and Clear all on a stashed card, send nothing: the state sent takes them and the drawing settings get them at once (`onCards`), so settings saved and applied again give the card as it is."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """() => {
+          const drawn = window.filterSettings(window.pane.sent);
+          const entry = (entries, name) => entries.find((e) => e.name === name);
+          window.stash("h");
+          const stashed = window.edits.map((edit) => edit(structuredClone(drawn)));
+          const sentH = window.filterSettings(window.pane.sent).find((e) => e.name === "h").stashed;
+          window.stash("g");
+          window.edits = [];
+          const before = window.filterSettings(window.pane.sent);
+          window.card("g").element.querySelector(".filter-note .filter-reset").click();
+          const cleared = window.edits.map((edit) => edit(structuredClone(before)));
+          const saved = JSON.parse(JSON.stringify(cleared[0]));
+          window.stash("h");
+          window.pane.applySettings(saved);
+          return {
+            sends: window.sent.length,
+            stashed: stashed.map((e) => [entry(e, "h").stashed, entry(e, "g").stashed]),
+            sentH,
+            cleared: cleared.map((e) => [entry(e, "g").stashed, entry(e, "g").levels, entry(e, "h").stashed]),
+            applied: { g: window.shown("g"), h: window.shown("h"), ticks: [...window.card("g").levels] },
+          };
+        }"""
+    )
+    assert result == {
+        "sends": 1,
+        "stashed": [[True, False]],
+        "sentH": True,
+        "cleared": [[False, [], True]],
+        "applied": {
+            "g": {"stashed": False, "marked": False, "item": False},
+            "h": {"stashed": True, "marked": True, "item": True},
+            "ticks": [],
+        },
+    }

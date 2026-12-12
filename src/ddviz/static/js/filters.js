@@ -901,15 +901,35 @@ export class FilterPane {
   // Sends the conditions now, unless they are the ones sent last, and
   // returns whether it sent them. The state they come from is kept as
   // `sent` (`snapshot`), for a failed request to go back to (`RestorePoint`).
+  // A stash changed without them is committed apart (`keepStashes`).
   commit() {
     clearTimeout(this.timer);
     const conditions = this.conditions();
     const key = JSON.stringify(conditions);
-    if (key === this.committed) return false;
+    if (key === this.committed) {
+      this.keepStashes();
+      return false;
+    }
     this.committed = key;
     this.sent = this.snapshot();
     this.onChange(conditions);
     return true;
+  }
+
+  // Takes into the state sent and the drawing settings each card whose stash
+  // changed while the conditions stayed the same (a card without a
+  // condition stashed, or a stashed card whose condition a change cleared):
+  // nothing is sent or drawn, so the change is committed at once (`onCards`),
+  // as a card added is, with the card as it is now.
+  keepStashes() {
+    const changed = this.cards.filter((card) => {
+      const state = this.sent.find((s) => s.card === card);
+      return state !== undefined && state.stashed !== card.stashed;
+    });
+    if (changed.length === 0) return;
+    this.sent = this.sent.map((s) => (changed.includes(s.card) ? cardState(s.card) : s));
+    const now = new Map(filterSettings(changed.map(cardState)).map((entry) => [keyOf(entry), entry]));
+    this.onCards((entries) => entries.map((entry) => now.get(keyOf(entry)) ?? entry));
   }
 
   // Returns the state of the pane that sets the conditions: its cards in
@@ -1145,7 +1165,7 @@ export class FilterPane {
 
   // Stashes a card, or takes its stash off ("Stash" of its menu), and sends
   // the conditions at once: none when they stay the same (a card without a
-  // condition).
+  // condition), the stash then committed alone (`keepStashes`).
   toggleStash(card) {
     card.stashed = !card.stashed;
     this.showStash(card);
