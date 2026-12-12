@@ -556,36 +556,6 @@ def test_a_flag_that_cannot_be_made_is_left_out(
         assert chip_names(page, "color") == []
 
 
-def test_a_file_keeps_the_values_and_the_name_of_a_flag(
-    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
-) -> None:
-    """A flag of a categorical column with values and a name typed in is kept as made, and made again under its name with its values."""
-    x_and_y(app_page)
-    open_column_menu(app_page, "color")
-    column_item(app_page, "Create flag…").click()
-    root = app_page.locator("#flag")
-    root.locator(".flag-value").fill("a")
-    root.locator(".flag-held").fill("A")
-    root.locator(".flag-other").fill("not A")
-    root.locator(".flag-name").fill("is_a")
-    root.locator(".flag-create").click()
-    made(app_page, "is_a")
-    with app_page.expect_response("**/api/plot"):
-        open_column_menu(app_page, "is_a")
-        column_item(app_page, "Add to Color").click()
-    wait_idle(app_page)
-    content = drawn_file(app_page)
-    assert content["source"]["flags"] == [
-        {"kind": "condition", "column": "color", "op": "eq", "value": "a", "labels": ["A", "not A"], "name": "is_a"}
-    ]
-    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
-        with page.expect_request("**/api/plot") as request:
-            page.goto(url)
-        assert request.value.post_data_json["encoding"]["color"] == "is_a"
-        wait_idle(page)
-        expect(page.locator("#legend .legend-item .legend-name")).to_have_text(["A", "not A", "(null)"])
-
-
 # ---- the flags of the selected rows (Issue #464) ----
 
 

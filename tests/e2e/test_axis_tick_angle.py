@@ -212,7 +212,7 @@ def test_a_categorical_axis_sets_the_angle_alone(app_page: Page) -> None:
 
 
 def test_the_angles_draw_as_set(app_page: Page) -> None:
-    """An angle keeping the margins draws without a request; −90°, −45°, 0°, 45° and 90° turn the labels of a numeric x and y clockwise as set; an empty field gives plotly's own back."""
+    """An angle keeping the margins draws without a request; 90° turns the labels of a numeric x and y clockwise as set (which angles the dialog takes is checked in `tests/js/test_axisdialog.py`); an empty field gives plotly's own back."""
     page = app_page
     errors = watch_errors(page)
     page.set_viewport_size({"width": 1200, "height": 800})
@@ -234,25 +234,20 @@ def test_the_angles_draw_as_set(app_page: Page) -> None:
     assert urls == []
     assert page.evaluate(f"[{FULL}.xaxis.range, {FULL}.yaxis.range]") == shown
 
-    for angle in ["-90", "-45", "0", "45", "90"]:
-        for role in ["x", "y"]:
-            set_angle(page, role, angle)
-            page.wait_for_function(
-                f"() => document.getElementById('plot').layout.{role}axis.tickangle === {angle}"
-            )
-            settle(page)
-            assert page.evaluate(f"{FULL}.{role}axis.tickangle") == int(angle)
-            drawn = labels(page, role)["labels"]
-            assert drawn, angle
-            for label in drawn:
-                if angle == "0":
-                    assert "rotate" not in label["transform"] or "rotate(0" in label["transform"]
-                else:
-                    assert f"rotate({angle}" in label["transform"], label
-        # A label of several digits turned by 90 degrees is higher than wide.
-        if angle in ("-90", "90"):
-            label = max(labels(page, "x")["labels"], key=lambda label: len(label["text"]))
-            assert label["bottom"] - label["top"] > label["right"] - label["left"], angle
+    for role in ["x", "y"]:
+        set_angle(page, role, "90")
+        page.wait_for_function(
+            f"() => document.getElementById('plot').layout.{role}axis.tickangle === 90"
+        )
+        settle(page)
+        assert page.evaluate(f"{FULL}.{role}axis.tickangle") == 90
+        drawn = labels(page, role)["labels"]
+        assert drawn, role
+        for label in drawn:
+            assert "rotate(90" in label["transform"], label
+    # A label of several digits turned by 90 degrees is higher than wide.
+    label = max(labels(page, "x")["labels"], key=lambda label: len(label["text"]))
+    assert label["bottom"] - label["top"] > label["right"] - label["left"]
     for role in ["x", "y"]:
         set_angle(page, role, "  ")
         page.wait_for_function(

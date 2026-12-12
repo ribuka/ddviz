@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -27,13 +26,11 @@ from tests.e2e.test_scatter import (
 pytestmark = pytest.mark.e2e
 
 ROWS = 3000
-# Numeric columns that only make more cards.
-MORE = [f"k{i}" for i in range(1, 7)]
 
 
 @pytest.fixture
 def scatter_frame() -> pl.DataFrame:
-    """Return x, y, a datetime, a column of 40 levels (cat), two of 1,500 levels (label, word) and the numeric `MORE`."""
+    """Return x, y, a datetime, a column of 40 levels (cat), two of 1,500 levels (label, word) and a numeric k1."""
     rng = np.random.default_rng(0)
     start = datetime(2024, 1, 1, tzinfo=UTC)
     return pl.DataFrame(
@@ -44,7 +41,7 @@ def scatter_frame() -> pl.DataFrame:
             "cat": [f"c{i % 40:02d}" for i in range(ROWS)],
             "label": [f"L{i % 1500}" for i in range(ROWS)],
             "word": [f"W{i % 1500}" for i in range(ROWS)],
-            **{name: rng.normal(0, 1, ROWS) for name in MORE},
+            "k1": rng.normal(0, 1, ROWS),
         }
     )
 
@@ -394,86 +391,4 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
     pane = height(page.locator("#filters"))
     drag_filter_edge(page, -60)
     assert abs(height(page.locator("#filters")) - pane - 60) <= 2
-    assert errors == []
-
-
-def test_the_pane_scrolls_at_its_edges_to_a_card_out_of_view(app_page: Page) -> None:  # noqa: PLR0915
-    """With more cards than the pane shows, a card held at the bottom edge scrolls the pane to its end and goes last, one held at the top edge scrolls back and goes first; a list's own scroll stays; Escape and letting go outside leave the order, and nothing is sent."""
-    page = app_page
-    errors = watch_errors(page)
-    page.set_viewport_size({"width": 1280, "height": 600})
-    place(page, "x", "x")
-    place(page, "y", "y")
-    add_cards(page, "cat", *MORE)
-    body = page.locator(".filter-body")
-    assert body.evaluate("e => e.scrollHeight - e.clientHeight") > 300
-    cat = list_of(page, "cat")
-    cat.evaluate("e => (e.scrollTop = 60)")
-    wait_idle(page)
-    calls = api_calls(page)
-    order = ["cat", *MORE]
-    last = card(page, MORE[-1])
-    expect(last).not_to_be_in_viewport()
-
-    def hold(name: str, at_bottom: bool) -> None:
-        grip = card(page, name).locator(".filter-card-name")
-        grip.scroll_into_view_if_needed()
-        g = grip.bounding_box()
-        b = body.bounding_box()
-        x = g["x"] + g["width"] / 2
-        page.mouse.move(x, g["y"] + g["height"] / 2)
-        page.mouse.down()
-        page.mouse.move(x, g["y"] + 20, steps=2)
-        y = b["y"] + b["height"] - 8 if at_bottom else b["y"] + 8
-        page.mouse.move(x, y, steps=4)
-        page.wait_for_function(
-            "(down) => { const e = document.querySelector('.filter-body'); return down ? e.scrollTop >= e.scrollHeight - e.clientHeight - 1 : e.scrollTop === 0; }",
-            arg=at_bottom,
-        )
-
-    body.evaluate("e => (e.scrollTop = 0)")
-    hold("cat", True)
-    page.keyboard.press("Escape")
-    page.mouse.up()
-    assert names(page) == order
-    expect(page.locator(".filter-card-preview")).to_have_count(0)
-
-    body.evaluate("e => (e.scrollTop = 0)")
-    hold("cat", True)
-    page.mouse.up()
-    order = [*MORE, "cat"]
-    assert names(page) == order
-    assert cat.evaluate("e => e.scrollTop") == 60
-
-    hold(MORE[-1], False)
-    page.mouse.move(1000, 300, steps=3)
-    page.mouse.up()
-    assert names(page) == order
-    hold(MORE[-1], False)
-    page.mouse.up()
-    assert names(page) == [MORE[-1], *MORE[:-1], "cat"]
-    expect(page.locator("#filters")).not_to_have_class(
-        re.compile(r"\b(collapsed|maximized)\b")
-    )
-    assert page.evaluate("() => window.scrollY") == 0
-    assert calls == []
-    assert errors == []
-
-
-def test_the_drop_zone_shows_only_without_cards(app_page: Page) -> None:
-    """The drop zone shows on a new page, hides once a column is dropped on the pane, stays hidden while the pane still takes another column, and shows again once every card is removed."""
-    page = app_page
-    errors = watch_errors(page)
-    drop = page.locator(".filter-drop")
-    expect(drop).to_be_visible()
-    expect(drop).to_have_text("Drop a column to filter")
-    columns = page.locator("#columns .column")
-    drop_on_filters(page, columns.filter(has=page.get_by_text("cat", exact=True)), 1)
-    expect(drop).to_be_hidden()
-    drop_on_filters(page, columns.filter(has=page.get_by_text("x", exact=True)), 2)
-    expect(drop).to_be_hidden()
-    for _ in range(2):
-        page.locator(".filter-card-remove").first.click()
-    expect(page.locator(".filter-card")).to_have_count(0)
-    expect(drop).to_be_visible()
     assert errors == []

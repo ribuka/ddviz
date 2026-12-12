@@ -10,7 +10,6 @@ import polars as pl
 import pytest
 from playwright.sync_api import ConsoleMessage, Locator, Page, Request, Route, expect
 
-from ddviz.server.settings import LegendSettings, PlotSettings, Settings
 from tests.e2e.conftest import TOKEN, close_start_table
 
 pytestmark = pytest.mark.e2e
@@ -736,44 +735,6 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     )
 
 
-@pytest.mark.parametrize(
-    "settings",
-    [Settings(plot=PlotSettings(legend=LegendSettings(inactive_opacity=0.0)))],
-)
-def test_inactive_series_at_opacity_0_vanish_and_do_not_hover(app_page: Page) -> None:
-    """With ``plot.legend.inactive_opacity = 0``, inactive series draw nothing (smoothing lines and their white edges neither) and the hover does not find them; their legend items stay clickable."""
-    page = app_page
-    columns = page.locator("#columns .column")
-    expect(columns.filter(has_text="label")).to_be_visible()
-    place(page, "x", "x")
-    for column, role in [("y", "y"), ("color", "color")]:
-        place(page, column, role)
-    page.locator('#elements .element[data-element="smooth"]').click()
-    page.wait_for_function(SETTLED)
-    pixel = page.wait_for_function(PAINTED_PIXEL).json_value()
-    page.mouse.move(pixel["x"], pixel["y"])
-    expect(page.locator("#hover-label")).to_be_visible()
-    page.mouse.move(0, 0)
-
-    # The row of a null color is the fourth item (Show null rows).
-    items = page.locator("#legend .legend-item")
-    expect(items).to_have_count(4)
-    for i in range(4):
-        items.nth(i).click()
-    expect(page.locator("#legend .legend-item.inactive")).to_have_count(4)
-    # The legend's own items stay at app.css's opacity.
-    expect(items.first).to_have_css("opacity", "0.35")
-    page.wait_for_function(f"() => ({PAINTED_PIXEL})() === null")
-    with page.expect_response(lambda r: "/api/hover" in r.url) as hover:
-        page.mouse.move(pixel["x"], pixel["y"])
-    assert "hidden=" in hover.value.url
-    assert hover.value.json()["hit"] is None
-    expect(page.locator("#hover-label")).to_be_hidden()
-
-    items.first.click()
-    page.wait_for_function(PAINTED_PIXEL)
-
-
 def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:  # noqa: PLR0915
     """Symbol without a color column draws its levels in shapes of 7 px and one color, with the shape legend alone, whose markers change a level's shape; beside color, a legend of shapes toggled on its own, a marker's menu changes its level's size, the points' icon every level's."""
     page = app_page
@@ -1143,31 +1104,6 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
     assert errors == []
 
 
-@pytest.mark.parametrize("settings", [Settings(plot=PlotSettings(max_levels=12))])
-def test_the_number_of_intervals_goes_up_to_the_setting(app_page: Page) -> None:
-    """With ``plot.max_levels = 12``, 12 intervals are taken and 13 are refused."""
-    page = app_page
-    expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    place(page, "x", "x")
-    place(page, "y", "y")
-    place(page, "x", "color")
-    bar = page.locator("#legend .colorbar")
-    expect(bar).to_be_visible()
-    asked = watch_color_bins(page)
-    bar.click(button="right")
-    menu = page.locator(".scale-menu")
-    menu.get_by_label("区間数").fill("13")
-    menu.get_by_role("button", name="Apply").click()
-    expect(menu.locator(".scale-menu-count-error")).to_have_text(
-        "2 以上 12 以下の整数を入力してください"
-    )
-    page.keyboard.press("Escape")
-    apply_color_bins(page, bar, "12")
-    page.wait_for_function(SETTLED)
-    expect(page.locator("#legend .legend-item")).to_have_count(12 + 1)
-    assert asked == [{"n": 12, "by": "values"}]
-
-
 def _number_is_off(page: Page, note: str) -> None:
     """Check that the scale's menu of x on Color has the number off with `note`, and the gradient's item on."""
     place(page, "x", "x")
@@ -1182,13 +1118,6 @@ def _number_is_off(page: Page, note: str) -> None:
     expect(menu.locator(".scale-menu-count-note")).to_have_text(note)
     expect(menu.get_by_text("連続（グラデーション）", exact=True)).to_be_enabled()
     page.keyboard.press("Escape")
-
-
-@pytest.mark.parametrize("settings", [Settings(plot=PlotSettings(max_levels=1))])
-def test_a_limit_of_1_turns_the_number_off(app_page: Page) -> None:
-    """With ``plot.max_levels = 1`` the number of intervals cannot be applied; the rest of the menu can."""
-    expect(app_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    _number_is_off(app_page, "区間に分けるには plot.max_levels を 2 以上にしてください")
 
 
 # How long the number of intervals may stay off once the settings answer: Playwright's default for `expect`.

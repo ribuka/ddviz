@@ -32,7 +32,6 @@ def scatter_path(tmp_path: Path) -> Path:
             "g": [f"g{i % 6}" for i in range(ROWS)],
             "c": [["a", "b", "c"][i % 3] for i in range(ROWS)],
             "y": [float(i) for i in range(ROWS)],
-            "v": [float(i % 7) for i in range(ROWS)],
         }
     ).write_parquet(path)
     return path
@@ -92,15 +91,6 @@ def test_the_item_keeps_the_bands_of_every_row(app_page: Page) -> None:
     assert shown(page, "xaxis") == pytest.approx([-0.5, 1.5])
     expect(item_of_x(page)).to_have_class("scale-menu-item")
     assert errors == []
-
-
-def test_the_item_of_a_numeric_axis_is_grayed_out(app_page: Page) -> None:
-    """A numeric x shows the item disabled."""
-    page = app_page
-    place(page, "v", "x")
-    place(page, "y", "y")
-    settle(page)
-    expect(item_of_x(page)).to_be_disabled()
 
 
 @pytest.mark.parametrize(

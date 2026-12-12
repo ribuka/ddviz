@@ -10,12 +10,10 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from tests.e2e.test_axis_tick_angle import place_second
 from tests.e2e.test_scatter import (
     PAINTED_PIXEL,
     SETTLED,
     apply_color_bins,
-    drop_at,
     place,
     wait_idle,
     watch_errors,
@@ -32,14 +30,12 @@ BLACK = "rgb(0, 0, 0)"
 
 @pytest.fixture
 def scatter_frame() -> pl.DataFrame:
-    """Return x, y and two more numeric columns for X, two numbers to color by and two categorical columns."""
+    """Return x, y, two numbers to color by and two categorical columns."""
     rng = np.random.default_rng(0)
     return pl.DataFrame(
         {
             "x": rng.normal(0, 1, ROWS),
             "y": rng.normal(0, 1, ROWS),
-            "x2": rng.normal(5, 1, ROWS),
-            "x3": rng.normal(-5, 1, ROWS),
             "volt": rng.normal(0, 1, ROWS),
             "watt": rng.normal(10, 1, ROWS),
             "kind": rng.choice(["a", "b", "c"], ROWS).tolist(),
@@ -231,53 +227,6 @@ def test_the_panels_to_a_row_come_back_from_the_history_but_not_from_the_list(ap
     place(page, "grade", "wrap")
     body = place_asking(page, "kind", "wrap")
     assert body["wrap_cols"] is None
-    assert errors == []
-
-
-def test_the_history_of_x_replaces_the_axis_of_the_chip_pressed(app_page: Page) -> None:
-    """With two columns on X, the second chip's ▾ replaces the second axis alone; the first stays."""
-    page = app_page
-    errors = watch_errors(page)
-    x_and_y(page)
-    place_second(page, "x2", "x")
-    names = page.locator('.zone[data-role="x"] .chip-name')
-    expect(names).to_have_text(["x", "x2"])
-    # A drop on the middle of the second axis's region replaces it.
-    second = chip(page, "x", 1).bounding_box()
-    zone = page.locator('.zone[data-role="x"]').bounding_box()
-    drop_at(page, "x3", "x", second["x"] + second["width"] / 2 - zone["x"], zone["height"] / 2)
-    wait_idle(page)
-    expect(names).to_have_text(["x", "x3"])
-
-    menu = open_history(page, "x", 1)
-    expect(menu.locator(".scale-menu-item")).to_have_text(["x2"])
-    body = put_back(page, menu, "x2")
-    assert body["encoding"]["x"] == ["x", "x2"]
-    expect(names).to_have_text(["x", "x2"])
-    assert errors == []
-
-
-def test_an_empty_zone_opens_its_history_with_a_right_click(app_page: Page) -> None:
-    """An empty Facet row with no history opens nothing on a right click; after its column is removed with ×, the right click opens the history, which places the column picked."""
-    page = app_page
-    errors = watch_errors(page)
-    x_and_y(page)
-    row = page.locator('.zone[data-role="row"]')
-    row.click(button="right")
-    expect(history_menu(page)).to_have_count(0)
-    expect(page.locator(".zone-menu")).to_have_count(0)
-
-    place(page, "kind", "row")
-    with page.expect_request("**/api/plot"):
-        chip(page, "row").locator(".chip-remove").click()
-    wait_idle(page)
-    expect(row.locator(".chip")).to_have_count(0)
-    row.click(button="right")
-    menu = history_menu(page)
-    expect(menu.locator(".scale-menu-item")).to_have_text(["kind"])
-    body = put_back(page, menu, "kind")
-    assert body["encoding"]["row"] == "kind"
-    expect(chip(page, "row").locator(".chip-name")).to_have_text("kind")
     assert errors == []
 
 

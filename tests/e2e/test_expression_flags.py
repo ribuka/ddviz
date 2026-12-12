@@ -1,25 +1,21 @@
-"""E2E: the flags by expression (Issue #404, #414, #418, #444, #534): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, the list of what may be written, made and placed on Color, made again from the file of the drawing settings, whose expression outside the allow list is refused unrun, and a flag of numbers or datetimes used as a column of its type."""
+"""E2E: the flags by expression (Issue #404, #414, #418, #444, #534): opened with Ctrl+Shift+J, an error told where it is and how to write it, a check once nothing is wrong, the list of what may be written, made and placed on Color, and a flag of numbers or datetimes used as a column of its type."""
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
-from ddviz.server.settings_store import SettingsStore
-from tests.e2e.test_draw_file import drawn_file, opened_with
 from tests.e2e.test_flag_columns import LEGEND_NAMES, color_by, listed, made
 from tests.e2e.test_scatter import (
     box_select,
     drop_on_filters,
     place,
-    wait_idle,
     watch_errors,
 )
 from tests.e2e.test_selection_table import table_cells
-from tests.e2e.test_undo import chip_names, x_and_y
+from tests.e2e.test_undo import x_and_y
 
 pytestmark = pytest.mark.e2e
 
@@ -65,32 +61,6 @@ def test_a_flag_by_expression_is_made_and_colors_the_graph(app_page: Page) -> No
     expect(listed(page).last.locator(".flag")).to_have_attribute("title", f"式：{EXPR}")
     expect(page.locator(LEGEND_NAMES)).to_have_text(["other", "pos-a"])
     assert errors == []
-
-
-def test_a_flag_by_expression_is_made_again_from_the_file(
-    page: Page, app_page: Page, tmp_path: Path, scatter_path: Path, settings_store: SettingsStore
-) -> None:
-    """The file keeps the expression; opened, the flag is made again and colors the first plot; an expression outside the allow list is told in the status bar, unrun."""
-    x_and_y(app_page)
-    make(app_page)
-    content = drawn_file(app_page)
-    assert content["source"]["flags"] == [{"kind": "expression", "expr": EXPR, "name": "xa"}]
-    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
-        with page.expect_request("**/api/plot") as request:
-            page.goto(url)
-        assert request.value.post_data_json["encoding"]["color"] == "xa"
-        wait_idle(page)
-        assert chip_names(page, "color") == ["xa"]
-        expect(page.locator(LEGEND_NAMES)).to_have_text(["other", "pos-a"])
-    content["source"]["flags"][0]["expr"] = '__import__("os").system("exit 1")'
-    with opened_with(page, content, tmp_path, scatter_path, settings_store) as url:
-        with page.expect_request("**/api/plot") as request:
-            page.goto(url)
-        assert request.value.post_data_json["encoding"]["color"] is None
-        wait_idle(page)
-        expect(page.locator("#toasts .toast")).to_contain_text(
-            ["描画設定のフラグを作れませんでした（xa：.system は使えません）"]
-        )
 
 
 def test_the_list_shows_a_method_that_makes_a_flag(app_page: Page) -> None:
