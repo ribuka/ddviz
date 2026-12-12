@@ -21,9 +21,25 @@ SUFFIXES = (".py", ".js", ".css", ".html")
 
 # Kana, kanji, and the full-width forms (`！` to `｠`).
 JAPANESE = re.compile("[぀-ヿ一-鿿！-｠]")
-# The characters after which a `/` in JS starts a regular expression, not a
-# division.
+# The characters, and the keywords, after which a `/` in JS starts a regular
+# expression, not a division.
 BEFORE_REGEX = set("(,=:[!&|?{};+-*%<>~^")
+KEYWORDS_BEFORE_REGEX = {
+    "return",
+    "typeof",
+    "case",
+    "do",
+    "else",
+    "in",
+    "instanceof",
+    "new",
+    "delete",
+    "void",
+    "throw",
+    "yield",
+    "await",
+    "of",
+}
 
 
 def _docstrings(tree: ast.Module) -> set[int]:
@@ -103,6 +119,19 @@ def _template_end(text: str, start: int) -> tuple[int, bool]:
     return i, False
 
 
+def _regex_starts(chars: list[str], start: int) -> bool:
+    """Return whether the `/` at `start` starts a JS regular expression: what comes before it is no value."""
+    i = start - 1
+    while i >= 0 and chars[i].isspace():
+        i -= 1
+    if i < 0 or chars[i] in BEFORE_REGEX:
+        return True
+    end = i + 1
+    while i >= 0 and (chars[i].isalnum() or chars[i] in "_$"):
+        i -= 1
+    return "".join(chars[i + 1 : end]) in KEYWORDS_BEFORE_REGEX
+
+
 def _blank(chars: list[str], start: int, end: int) -> None:
     """Replace a comment with spaces, keeping its line breaks."""
     for i in range(start, end):
@@ -130,7 +159,6 @@ def _without_comments(text: str, *, js: bool) -> str:
     chars = list(text)
     # The open `${` of the templates, each with the `{` open inside it.
     braces: list[int] = []
-    previous = ""
     i = 0
     while i < len(text):
         c = text[i]
@@ -148,14 +176,12 @@ def _without_comments(text: str, *, js: bool) -> str:
             i, opened = _template_end(text, i + 1)
             if opened:
                 braces.append(0)
-        elif js and c == "/" and (previous in BEFORE_REGEX or not previous):
+        elif js and c == "/" and _regex_starts(chars, i):
             i = _regex_end(text, i)
         else:
             if braces and c in "{}":
                 braces[-1] += 1 if c == "{" else -1
             i += 1
-        if not c.isspace():
-            previous = c
     return "".join(chars)
 
 
@@ -227,7 +253,7 @@ def test_python_strings_are_checked_but_not_docstrings() -> None:
 
 
 def test_js_strings_are_checked_but_not_comments() -> None:
-    """JS strings and templates are found; comments are not, nor is a `//` in a string a comment."""
+    """JS strings and templates are found; comments are not, nor is a `//` in a string or a regular expression."""
     source = (
         "// 日本語\n"
         "/* 日本語\n   日本語 */\n"
@@ -236,12 +262,15 @@ def test_js_strings_are_checked_but_not_comments() -> None:
         "const c = `${f(`x`)}行`;\n"
         'const d = s.replace(/\'/g, ""); // 日本語\n'
         "const e = x / 2; // 日本語\n"
+        'function f() { return /[//]/.test("保存"); }\n'
+        "const g = a[0] / b / 2; // 日本語\n"
     )
 
     assert _japanese_lines(_without_comments(source, js=True)) == [
         (4, 'const url = "http://x"; const a = "保存";'),
         (5, "const b = `${n}件`;"),
         (6, "const c = `${f(`x`)}行`;"),
+        (9, 'function f() { return /[//]/.test("保存"); }'),
     ]
 
 
