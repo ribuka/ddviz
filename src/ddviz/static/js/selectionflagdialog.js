@@ -8,9 +8,6 @@ import { labelsError } from "./flagdialog.js";
 import { sendFlag } from "./flagsend.js";
 import { plainEnter } from "./keys.js";
 
-// What the button of the table's bar is read as, and its title when it can
-// be pressed.
-export const SELECTION_FLAG_TITLE = "選んだ行からフラグ列を作る";
 // The default values of the selected rows and of the others, and the
 // placeholder of the name, the server's defaults
 // (`ddviz.server.flags.SELECTION_LABELS`, `SELECTION_NAME`).

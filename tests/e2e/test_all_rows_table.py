@@ -10,15 +10,22 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e.test_color_levels import box
 from tests.e2e.test_scatter import drop_on_filters, place
-from tests.e2e.test_selection_table import table_headers
+from tests.e2e.test_selection_table import expect_bar, table_headers
 from tests.e2e.test_zone_look import column
 
 pytestmark = pytest.mark.e2e
 
 COLLAPSED = re.compile(r"\bcollapsed\b")
 # The title of the table's bar for the selected rows.
-SELECTED_TITLE = re.compile(r"^選んだ行：[\d,]+ 行$")
+SELECTED_TITLE = re.compile(r"^[\d,]+ rows? selected$")
 NO_SELECTION = "範囲選択がありません"
+# The label of the opener of the folded table of every row, unfiltered.
+EVERY_ROW = "全行の表を開く"
+
+
+def filtered_rows(rows: int) -> str:
+    """Return the label of the opener of the folded table of `rows` filtered rows."""
+    return f"フィルタ後の {rows:,} 行の表を開く"
 
 
 def press_table(page: Page) -> None:
@@ -31,17 +38,29 @@ def expect_pressed(page: Page, pressed: bool) -> None:
     expect(page.locator(".activity-table")).to_have_attribute("aria-pressed", str(pressed).lower())
 
 
-def expect_every_row(page: Page, title: str, rows: int) -> None:
-    """Wait until the drawer shows the table of every row titled `title`, its corner counting `rows`, without the note, its save, F and Ex off."""
+def expect_every_row(page: Page, opener: str, rows: int) -> None:
+    """Wait until the drawer shows the table of every row, its corner counting `rows`, the opener of the folded table labelled `opener` (`EVERY_ROW`, `filtered_rows`); its bar has no title, ⋮ at its left (Issue #662)."""
     table = page.locator("#table")
     # The count comes from a worker, the first of its pool started then: a
     # busy machine takes longer than the default 5 seconds.
-    expect(table.locator(".table-title")).to_have_text(title, timeout=20_000)
+    expect(page.locator("#table-open")).to_have_attribute("aria-label", opener, timeout=20_000)
     expect(table.locator(".dt-large-corner")).to_have_attribute("title", f"{rows} rows", timeout=20_000)
-    expect(table.locator(".table-note")).to_be_hidden()
-    for name in (".table-save", ".table-flag", ".table-exclude"):
-        expect(table.locator(name)).to_be_disabled()
-        expect(table.locator(name)).to_have_attribute("title", NO_SELECTION)
+    expect(table.locator(".table-title")).to_have_text("")
+    expect_bar(page)
+
+
+def expect_menu_off(page: Page) -> None:
+    """Open the ⋮ menu of the table's bar and check that its three items are off for want of a selection, then close it."""
+    page.locator("#table .table-menu").click()
+    items = page.locator(".selection-menu .scale-menu-item")
+    expect(items).to_have_text(
+        ["Create flag from selection…", "Exclude selection from auto range", "Include selection in auto range"]
+    )
+    for i in range(3):
+        expect(items.nth(i)).to_be_disabled()
+        expect(items.nth(i)).to_have_attribute("title", NO_SELECTION)
+    page.keyboard.press("Escape")
+    expect(page.locator(".selection-menu")).to_have_count(0)
 
 
 def select_box(page: Page) -> None:
@@ -58,14 +77,15 @@ def select_box(page: Page) -> None:
 
 
 def test_the_button_opens_every_row_and_follows_the_filter(app_page: Page, scatter_frame: pl.DataFrame) -> None:
-    """Before any graph, the button opens every row, the corner counting them; a condition of a filter card shows the filtered rows from the top; the button hides the table again, and is pressed only while it shows."""
+    """Before any graph, the button opens every row, the corner counting them, the ⋮ menu's items off; a condition of a filter card shows the filtered rows from the top; the button hides the table again, and is pressed only while it shows."""
     page = app_page
     expect(page.locator(".activity-table")).to_be_enabled()
     expect(page.locator(".activity-table")).to_have_attribute("title", "表を開く（フィルタ後の全行）")
     expect_pressed(page, False)
     press_table(page)
-    expect_every_row(page, f"全行：{scatter_frame.height:,} 行", scatter_frame.height)
+    expect_every_row(page, EVERY_ROW, scatter_frame.height)
     expect_pressed(page, True)
+    expect_menu_off(page)
     # The columns are in the data's order (those drawn in the table's width).
     headers = table_headers(page)
     assert headers == list(scatter_frame.columns)[: len(headers)]
@@ -76,7 +96,8 @@ def test_the_button_opens_every_row_and_follows_the_filter(app_page: Page, scatt
         box(page, "color", "a").check()
     assert registered.value.post_data_json["filters"][0]["column"] == "color"
     rows = scatter_frame.filter(pl.col("color") == "a").height
-    expect_every_row(page, f"フィルタ後の行：{rows:,} 行", rows)
+    expect_every_row(page, filtered_rows(rows), rows)
+    expect_menu_off(page)
 
     press_table(page)
     expect(page.locator("#table")).to_be_hidden()
@@ -84,18 +105,17 @@ def test_the_button_opens_every_row_and_follows_the_filter(app_page: Page, scatt
     expect_pressed(page, False)
 
 
-def test_a_box_takes_the_place_of_every_row_and_the_button_folds_it(app_page: Page) -> None:
+def test_a_box_takes_the_place_of_every_row_and_the_button_folds_it(app_page: Page, scatter_frame: pl.DataFrame) -> None:
     """With every row shown, a graph keeps it; a box shows the selected rows instead; the button folds and opens them; ending the selection hides the table."""
     page = app_page
     press_table(page)
-    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"^全行："))
+    expect_every_row(page, EVERY_ROW, scatter_frame.height)
     place(page, "x", "x")
     place(page, "y", "y")
-    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"^全行："))
+    expect_every_row(page, EVERY_ROW, scatter_frame.height)
     expect(page.locator(".activity-table")).to_have_attribute("title", "表を開く（フィルタ後の全行）")
 
     select_box(page)
-    expect(page.locator("#table .table-note")).to_be_visible()
     expect(page.locator(".activity-table")).to_have_attribute("title", "選んだ行の表を開く")
     expect_pressed(page, True)
     press_table(page)

@@ -3,8 +3,8 @@
 // (`ddviz.shared.scatter.RANGE_EXCLUDED`), what Exclude and Include send to
 // `POST /api/flags/selection`, why they cannot be pressed, the toast of each,
 // and the key of the rows the automatic ranges of a result were found among.
-// The page (app.js) sends them from the plot's menu (plotmenu.js) and from
-// the `Ex` button of the selection table's bar (table.js).
+// The page (app.js) sends them from the ⋮ menu of the table's bar
+// (selectionmenu.js).
 import { filtersKey } from "./filters.js";
 import { errorText } from "./notice.js";
 import { selectionFlagBlocked } from "./selectionflagdialog.js";
@@ -15,10 +15,9 @@ import { selectionFlagBlocked } from "./selectionflagdialog.js";
 export const RANGE_EXCLUDED = "range_excluded";
 export const RANGE_EXCLUDED_LABEL = "excluded";
 export const RANGE_INCLUDED_LABEL = "included";
-// The items of the plot's menu, and what the table's button is read as.
+// The items of the ⋮ menu.
 export const EXCLUDE_ITEM = "Exclude selection from auto range";
 export const INCLUDE_ITEM = "Include selection in auto range";
-export const EXCLUDE_TITLE = "選んだ行を自動範囲から除外する";
 const NOTHING_EXCLUDED = "自動範囲から除外した行がありません";
 
 // Returns the body of `POST /api/flags/selection` that paints the selected
@@ -44,13 +43,6 @@ export function exclusionBlocked(include, state, flags) {
   const reasons = [selectionFlagBlocked(state)];
   if (include && !hasExclusion(flags())) reasons.push(NOTHING_EXCLUDED);
   return reasons.filter((reason) => reason !== "").join("、");
-}
-
-// Turns the `Ex` button of the table's bar off with `reason` (why Exclude
-// cannot be pressed, `exclusionBlocked`) as its title, or on with its own.
-export function showExcludeButton(button, reason) {
-  button.disabled = reason !== "";
-  button.title = reason || EXCLUDE_TITLE;
 }
 
 // Returns the toast told once Exclude (`include` false) or Include is done.

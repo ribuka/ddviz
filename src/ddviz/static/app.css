@@ -1616,22 +1616,14 @@ body.filter-reordering * {
   white-space: nowrap;
 }
 
+/* The ⋮ button stands left, ▲ and ▼ right: the title, empty in the table of
+   every row, takes the room between. */
 .table-title {
-  font-weight: 600;
-}
-
-.table-note {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-table-muted);
-}
-
-/* Hidden in the table of every row, it still keeps the buttons right. */
-.table-note[hidden] {
-  display: block;
-  visibility: hidden;
+  font-weight: 600;
 }
 
 .table-bar button {
@@ -1647,21 +1639,9 @@ body.filter-reordering * {
   cursor: default;
 }
 
-/* The button making a flag column of the selected rows: the mark of the
-   flag columns in the column list; and the one leaving the selected rows
-   out of the automatic ranges, alike. */
-.table-flag,
-.table-exclude {
+/* The ⋮ in bold, so that it reads as plainly as ▲ and ▼ beside it. */
+.table-menu {
   font-weight: 600;
-}
-
-/* The save button's disk (Plotly.Icons.disk, as the plot bar's) inline in
-   the line of its text, so that the button is as high as ▲ and ▼ beside it. */
-.table-save svg {
-  width: 0.9em;
-  height: 0.9em;
-  vertical-align: -0.1em;
-  fill: currentColor;
 }
 
 /* The large table of awesome-datatable (`table.js`) fills the drawer below
@@ -1860,6 +1840,17 @@ html.desktop #toasts {
    without it. Its numbers have a fixed width, so that a new value never
    moves or wraps anything (a taller footer shrinks the plot, which
    aggregates again). */
+/* The rows of the whole data stand left of the memory, at the right too. */
+#total-rows {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+#total-rows:not([hidden]) + #memory {
+  margin-left: 0;
+}
+
 #memory {
   flex: none;
   margin-left: auto;
@@ -3162,7 +3153,8 @@ html.desktop #toasts {
   margin: 0;
 }
 
-/* The save button's disk, as the selection table's (.table-save). */
+/* The save button's disk (Plotly.Icons.disk, as the plot bar's) inline in
+   the line of its text, so that the button is as high as its text. */
 .join-rows-save {
   padding: 0 6px;
 }

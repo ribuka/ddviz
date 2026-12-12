@@ -384,11 +384,14 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     assert again.value.ok
     assert again.value.request.post_data_json == {"task": view.value.json()["meta"]["task"]}
 
-    # The plot's data is the drawn overview's.
-    page.locator('#plot-bar [title^="データを保存"]').click()
+    # The save of the plot bar saves the selected rows while there is a
+    # selection (Issue #662): those of the box over the drawn plot.
+    page.locator('#plot-bar [title="選んだ行を保存（CSV / Parquet）"]').click()
     with page.expect_download() as download:
         page.locator(".data-menu").get_by_role("button", name="CSV").click()
-    assert pl.read_csv(download.value.path()).columns[0] == "index"
+    saved = pl.read_csv(download.value.path())
+    assert saved.columns[0] == "index"
+    assert saved.height == rows
 
     # A filter narrows the drawn view.
     page.locator("#columns .column").filter(has=page.get_by_text("color", exact=True)).drag_to(

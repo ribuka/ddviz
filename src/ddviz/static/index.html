@@ -96,11 +96,8 @@
       <section id="table" hidden>
         <div class="table-resize" title="ドラッグで高さを変える"></div>
         <header class="table-bar">
+          <button type="button" class="table-menu" aria-label="選んだ行の操作" title="選んだ行の操作" aria-haspopup="menu">⋮</button>
           <span class="table-title"></span>
-          <span class="table-note">グラフの列が左。矩形の外をダブルクリックで解除</span>
-          <button type="button" class="table-exclude" aria-label="選んだ行を自動範囲から除外する" title="選んだ行を自動範囲から除外する">Ex</button>
-          <button type="button" class="table-flag" aria-label="選んだ行からフラグ列を作る" title="選んだ行からフラグ列を作る">F</button>
-          <button type="button" class="table-save" aria-label="選んだ行を保存" title="選んだ行を保存（CSV / Parquet）"><svg viewBox="0 0 857.1 857.1" aria-hidden="true"><path transform="matrix(1 0 0 -1 0 850)" d="m214-7h429v214h-429v-214z m500 0h72v500q0 8-6 21t-11 20l-157 156q-5 6-19 12t-22 5v-232q0-22-15-38t-38-16h-322q-22 0-37 16t-16 38v232h-72v-714h72v232q0 22 16 38t37 16h465q22 0 38-16t15-38v-232z m-214 518v178q0 8-5 13t-13 5h-107q-7 0-13-5t-5-13v-178q0-8 5-13t13-5h107q7 0 13 5t5 13z m357-18v-518q0-22-15-38t-38-16h-750q-23 0-38 16t-16 38v750q0 22 16 38t38 16h517q23 0 50-12t42-26l156-157q16-15 27-42t11-49z"/></svg></button>
           <button type="button" class="table-up" title="描画領域いっぱいに広げる">▲</button>
           <button type="button" class="table-down" title="表を畳む">▼</button>
         </header>
@@ -114,6 +111,7 @@
     <span id="drop-reason" hidden></span>
     <span id="hover-warning" class="notice-warning" hidden></span>
     <span id="log-warning" class="notice-warning" hidden></span>
+    <span id="total-rows" hidden></span>
     <span id="memory" title="どちらも各プロセスのワーキングセット（今、物理メモリに載っている量）の合計で、プロセス間で共有するページを重ねて数えた概算です。&#10;バックエンド：ddviz 本体（データの読込と集約を指示するサーバー）と、データを処理するワーカーのプロセス。&#10;フロントエンド：画面を表示する WebView2 のプロセス。">
       <span>メモリ</span>
       <span>バックエンド <span id="memory-backend" class="memory-value">—</span></span>

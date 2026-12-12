@@ -16,6 +16,7 @@ from tests.e2e.test_scatter import (
     place,
     wait_idle,
 )
+from tests.e2e.test_selection_table import selected_title
 
 pytestmark = pytest.mark.e2e
 
@@ -139,7 +140,7 @@ def select_box(
         page.mouse.down()
         page.mouse.move(b["x"], b["y"], steps=5)
         page.mouse.up()
-    expect(page.locator("#table .table-title")).to_have_text(f"選んだ行：{rows} 行")
+    expect(page.locator("#table .table-title")).to_have_text(selected_title(rows))
     # The open table lies over the bottom of the stage: folded, it hides
     # (Issue #474). A table folded before stays folded for the next selection.
     down = page.locator("#table .table-down")

@@ -1,4 +1,4 @@
-"""E2E: the flags of the selected rows (Issue #464): made from the plot's menu after a box, placed on Color, then painted over from the table's bar, which plots the graph again with no step of undo."""
+"""E2E: the flags of the selected rows (Issue #464): made from the table's ⋮ menu after a box (Issue #662), placed on Color, then painted over from it, which plots the graph again with no step of undo."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ from playwright.sync_api import Locator, Page, expect
 from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_line_element import at
-from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
 from tests.e2e.test_scatter import wait_idle, watch_errors
+from tests.e2e.test_selection_table import selected_rows, selection_item
 from tests.e2e.test_undo import REDO, UNDO, plots, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -41,11 +41,10 @@ def select(page: Page, corner: tuple[float, float], other: tuple[float, float]) 
         page.mouse.down()
         page.mouse.move(b["x"], b["y"], steps=5)
         page.mouse.up()
-    # Enabled once the layer came and the table shows its rows.
-    expect(page.locator("#table .table-flag")).to_be_enabled()
-    title = page.locator("#table .table-title")
-    expect(title).to_have_text(re.compile(r"選んだ行：[\d,]+ 行"))
-    return int(title.text_content().removeprefix("選んだ行：").removesuffix(" 行").replace(",", ""))
+    # The table shows its rows once the layer came.
+    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"[\d,]+ rows? selected"))
+    wait_idle(page)
+    return selected_rows(page)
 
 
 def summary(page: Page, column: str) -> dict[str, int]:
@@ -61,22 +60,18 @@ def dialog_done(page: Page, toast: str) -> None:
 
 
 def menu_entry(page: Page) -> Locator:
-    """Return the item of the open plot's menu that makes a flag of the selected rows."""
-    return page.locator(".plot-menu .scale-menu-item", has_text="Create flag from selection…")
+    """Open the table's ⋮ menu and return its item that makes a flag of the selected rows."""
+    return selection_item(page, "Create flag from selection…")
 
 
 def make_from_menu(page: Page) -> int:
-    """Check the plot's menu off without a selection, select a box of 16 rows and make its flag from the menu with the defaults; return its rows."""
-    open_plot_menu(page)
-    expect(menu_entry(page)).to_be_disabled()
-    expect(menu_entry(page)).to_have_attribute("title", "範囲選択がありません")
-    page.keyboard.press("Escape")
+    """Select a box of 16 rows and make its flag from the table's ⋮ menu with the defaults; return its rows."""
     rows = select(page, (1.5, 1.5), (5.5, 5.5))
     assert rows == 16
-    expect(page.locator("#table .table-flag")).to_have_attribute("title", "選んだ行からフラグ列を作る")
-    open_plot_menu(page)
-    expect(menu_entry(page)).to_be_enabled()
-    menu_entry(page).click()
+    entry = menu_entry(page)
+    expect(entry).to_be_enabled()
+    expect(entry).to_have_attribute("title", "")
+    entry.click()
     root = page.locator("#selection-flag")
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="選んだ行").press("Enter")
@@ -89,14 +84,13 @@ def make_from_menu(page: Page) -> int:
 
 @pytest.mark.parametrize("desktop", [True])
 def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) -> None:
-    """The plot's menu makes the flag of a box, which colors the graph with the box's rows; another box painted over from the table's bar plots the graph once, with a third level and the buttons of undo as they were."""
+    """The table's ⋮ menu makes the flag of a box, which colors the graph with the box's rows; another box painted over from it plots the graph once, with a third level and the buttons of undo as they were."""
     page = app_page
     # The buttons of undo, redo and the favorites are the window's (Issue #521).
     in_window(page)
     errors = watch_errors(page)
     x_and_y(page)
     first = make_from_menu(page)
-    flag = page.locator("#table .table-flag")
     root = page.locator("#selection-flag")
     row = page.locator("#columns .column").last
 
@@ -111,7 +105,7 @@ def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) ->
     assert second == 12
     undo, redo = (page.get_by_role("button", name=name) for name in (UNDO, REDO))
     before = [undo.is_disabled(), redo.is_disabled()]
-    flag.click()
+    menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("selection")
     expect(root.locator(".selection-flag-merge")).to_have_text("selection に塗り重ねます")
@@ -128,8 +122,6 @@ def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) ->
     assert [undo.is_disabled(), redo.is_disabled()] == before
     assert summary(page, "selection") == {"B": second, "selected": first, "unselected": SIDE**2 - first - second}
     expect(row.locator(".flag")).to_have_attribute("title", "範囲選択（2 回）")
-    # The plot dropped the selection: the item is off again.
-    open_plot_menu(page)
-    expect(menu_entry(page)).to_be_disabled()
-    page.keyboard.press("Escape")
+    # The plot dropped the selection, and the table with it.
+    expect(page.locator("#table")).to_be_hidden()
     assert errors == []

@@ -33,9 +33,8 @@ from tests.e2e.test_join_dialog import (
     read_source,
     run_join,
 )
-from tests.e2e.test_plot_image_copy import open_menu as open_plot_menu
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
-from tests.e2e.test_selection_flag_columns import select, summary
+from tests.e2e.test_selection_flag_columns import menu_entry, select, summary
 from tests.e2e.test_selection_table import table_cells
 from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
 
@@ -616,8 +615,7 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
     """A flag of two boxes painted over, on Color, is kept with its steps; opened, it is made again with the same levels and values."""
     x_and_y(app_page)
     select(app_page, (-1.0, -1.0), (0.0, 0.0))
-    open_plot_menu(app_page)
-    app_page.locator(".plot-menu .scale-menu-item", has_text="Create flag from selection…").click()
+    menu_entry(app_page).click()
     root = app_page.locator("#selection-flag")
     root.get_by_role("button", name="Create").click()
     made(app_page, "selection")
@@ -626,7 +624,7 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
         column_item(app_page, "Add to Color").click()
     wait_idle(app_page)
     select(app_page, (-0.5, -0.5), (1.0, 1.0))
-    app_page.locator("#table .table-flag").click()
+    menu_entry(app_page).click()
     root.get_by_role("textbox", name="Name").fill("selection")
     root.get_by_role("textbox", name="選んだ行").fill("B")
     with app_page.expect_response("**/api/plot"):

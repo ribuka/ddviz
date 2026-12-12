@@ -1,15 +1,12 @@
-"""JS: rangeexclude.js and its entries (Issue #493): what Exclude and Include send, why they cannot be pressed, the table's `Ex` button, the two items of the plot's menu, and the key of the rows of the automatic ranges."""
+"""JS: rangeexclude.js and its entries (Issue #493): what Exclude and Include send, why they cannot be pressed, the items of the table's ⋮ menu (Issue #662), and the key of the rows of the automatic ranges."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page
 
 pytestmark = pytest.mark.js
 
-INDEX = Path(__file__).parents[2] / "src" / "ddviz" / "static" / "index.html"
 # A selection with rows, held for the result drawn, nothing in flight.
 READY = {"selected": True, "gathering": False, "rows": 3, "plotting": False, "converting": False}
 FLAGGED = {"range_excluded": {"kind": "selection", "base": "included", "labels": ["excluded"]}}
@@ -67,81 +64,54 @@ def test_why_exclude_and_include_cannot_be_pressed(js_page: Page) -> None:
     assert _blocked(js_page, True, {**READY, "gathering": True, "converting": True}, FLAGGED) == "選んだ行を集約中、変換中"
 
 
-def test_the_tables_button_is_off_with_its_reason(js_page: Page) -> None:
-    """The `Ex` button of the app's markup sits left of `F`; off, its title is the reason; on, what it does."""
-    states = js_page.evaluate(
-        """async (html) => {
-          const m = await import("/static/js/rangeexclude.js");
-          const markup = new DOMParser().parseFromString(html, "text/html");
-          const bar = markup.querySelector(".table-bar");
-          const button = bar.querySelector(".table-exclude");
-          const order = [...bar.querySelectorAll("button")].map((b) => b.className);
-          const states = [];
-          for (const reason of ["範囲選択がありません", ""]) {
-            m.showExcludeButton(button, reason);
-            states.push({ disabled: button.disabled, title: button.title });
-          }
-          return { order, text: button.textContent, label: button.getAttribute("aria-label"), states };
-        }""",
-        INDEX.read_text(encoding="utf-8"),
-    )
-    order = states["order"]
-    assert order.index("table-exclude") + 1 == order.index("table-flag")
-    assert states["text"] == "Ex"
-    assert states["label"] == "選んだ行を自動範囲から除外する"
-    assert states["states"] == [
-        {"disabled": True, "title": "範囲選択がありません"},
-        {"disabled": False, "title": "選んだ行を自動範囲から除外する"},
-    ]
-
-
-# Opens the plot's menu on a stub figure, Include off for `reason`, and
-# returns its rows (text, disabled, title), then clicks Exclude and Include
-# and returns what they painted.
-MENU = """async (reason) => {
-  const { openPlotMenu } = await import("/static/js/plotmenu.js");
-  const gd = document.createElement("div");
-  gd._fullLayout = { dragmode: "select" };
-  document.body.append(gd);
-  const painted = [];
-  const open = () => openPlotMenu(
-    new MouseEvent("contextmenu", { clientX: 10, clientY: 10 }),
-    gd,
-    { setDragMode: () => {}, resetAxes: () => {} },
-    { available: () => true, copy: () => {} },
-    { blocked: () => "", open: () => {} },
-    { blocked: (include) => (include ? reason : ""), paint: (include) => painted.push(include) },
+# Opens the table's ⋮ menu under a button, the flag off for `flagReason`
+# and Include off for `reason`, and returns its rows (text, disabled,
+# title), then clicks each item that can be pressed and returns what they
+# did, and whether the menu is still open.
+MENU = """async ([flagReason, reason]) => {
+  const { openSelectionMenu } = await import("/static/js/selectionmenu.js");
+  const anchor = document.createElement("button");
+  document.body.append(anchor);
+  const done = [];
+  const open = () => openSelectionMenu(
+    anchor,
+    { blocked: () => flagReason, open: () => done.push("flag") },
+    { blocked: (include) => (include ? reason : ""), paint: (include) => done.push(include) },
   );
+  const menu = () => document.querySelector(".selection-menu");
   try {
     open();
-    const rows = [...document.querySelectorAll(".plot-menu > *")].map((row) => ({
-      text: row.textContent, disabled: row.disabled ?? null, title: row.title ?? "",
-    }));
-    const pick = (text) => [...document.querySelectorAll(".plot-menu .scale-menu-item")].find((b) => b.textContent === text).click();
-    pick("Exclude selection from auto range");
-    open();
-    pick("Include selection in auto range");
-    return { rows, painted, open: document.querySelector(".plot-menu") !== null };
+    const rows = [...menu().children].map((row) => ({ text: row.textContent, disabled: row.disabled, title: row.title }));
+    const pick = (text) => [...menu().children].find((b) => b.textContent === text).click();
+    for (const row of rows) {
+      open();
+      pick(row.text);
+    }
+    return { rows, done, open: menu() !== null };
   } finally {
-    document.querySelector(".plot-menu")?.remove();
-    gd.remove();
+    menu()?.remove();
+    anchor.remove();
   }
 }"""
 
 
-def test_the_plot_menu_has_exclude_and_include_under_the_flag(js_page: Page) -> None:
-    """Exclude and Include follow `Create flag from selection…`; Include off says why; each paints its own."""
-    result = js_page.evaluate(MENU, "")
-    texts = [r["text"] for r in result["rows"]]
-    at = texts.index("Create flag from selection…")
-    assert texts[at + 1 :] == ["Exclude selection from auto range", "Include selection in auto range"]
-    assert result["painted"] == [False, True]
-    off = js_page.evaluate(MENU, "自動範囲から除外した行がありません")
-    exclude, include = off["rows"][-2:]
+def test_the_selection_menu_holds_the_flag_exclude_and_include(js_page: Page) -> None:
+    """The ⋮ menu lists `Create flag from selection…`, Exclude and Include; an item off says why and does nothing; each closes the menu and does its own."""
+    result = js_page.evaluate(MENU, ["", ""])
+    assert result["rows"] == [
+        {"text": "Create flag from selection…", "disabled": False, "title": ""},
+        {"text": "Exclude selection from auto range", "disabled": False, "title": ""},
+        {"text": "Include selection in auto range", "disabled": False, "title": ""},
+    ]
+    assert result["done"] == ["flag", False, True]
+    assert result["open"] is False
+    off = js_page.evaluate(MENU, ["範囲選択がありません", "自動範囲から除外した行がありません"])
+    flag, exclude, include = off["rows"]
+    assert (flag["disabled"], flag["title"]) == (True, "範囲選択がありません")
     assert (exclude["disabled"], exclude["title"]) == (False, "")
     assert (include["disabled"], include["title"]) == (True, "自動範囲から除外した行がありません")
     # A disabled item does nothing.
-    assert off["painted"] == [False]
+    assert off["done"] == [False]
 
 
 def test_the_key_of_the_rows_of_the_automatic_ranges(js_page: Page) -> None:
