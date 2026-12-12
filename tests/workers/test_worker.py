@@ -6,8 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from ddcommon.workers.runner import worker_command
 from ddviz.shared.manifest import read_manifest
+from ddviz.workers.runner import worker_command
 from ddviz.workers.worker import REUSE
 
 TIMEOUT = 60

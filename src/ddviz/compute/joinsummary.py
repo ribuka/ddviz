@@ -8,7 +8,7 @@ none are counted by their set of key values, each side in its own types: a
 set with a null matches no row, as in the join. The counts are made in
 memory (`polars.LazyFrame.group_by`) when both tables are small enough for
 one piece, and otherwise in pieces split on disk by the hash of the keys
-(`ddcommon.compute.joinkeys.bucket_count`, `hash_pieces`), as the check of
+(`ddviz.compute.joinkeys.bucket_count`, `hash_pieces`), as the check of
 duplicate keys does: a set lies in one piece only, so the first sets of all
 are among the first of each piece.
 """
@@ -19,8 +19,8 @@ from pathlib import Path
 
 import polars as pl
 
-from ddcommon.compute.joinkeys import bucket_count, hash_pieces
 from ddviz.compute.join import MATCHED, write_matched
+from ddviz.compute.joinkeys import bucket_count, hash_pieces
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import MAP_COLUMN
@@ -63,7 +63,7 @@ def unmatched_keys(frame: pl.LazyFrame, keys: list[str], buckets: int, work: Pat
     keys : list of str
         The keys, in the order of the pairs.
     buckets : int
-        The pieces the sets are counted in (`ddcommon.compute.joinkeys.hash_pieces`).
+        The pieces the sets are counted in (`ddviz.compute.joinkeys.hash_pieces`).
     work : pathlib.Path
         Directory for the pieces, removed before returning; unused with one
         bucket.

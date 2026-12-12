@@ -1,4 +1,4 @@
-"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app, `/static/large/` the large table's files (`awesome_datatable_large.STATIC_DIR`) and `/common/` the shared files (`src/ddcommon/static`), as the app does.
+"""JS fixtures: a blank page whose `/static/` serves `src/ddviz/static` without the app, `/static/large/` the large table's files (`awesome_datatable_large.STATIC_DIR`) and `/common/` the title bar's row (`src/ddviz/static/common`), as the app does.
 
 A test calls a module's functions with
 `page.evaluate("async (args) => { const m = await import('/static/js/<file>.js'); ... }", args)`.
@@ -17,7 +17,7 @@ from playwright.sync_api import Browser, JSHandle, Page, Route
 
 ORIGIN = "http://ddviz.test"
 STATIC = Path(__file__).parents[2] / "src" / "ddviz" / "static"
-COMMON_STATIC = Path(__file__).parents[2] / "src" / "ddcommon" / "static"
+COMMON_STATIC = STATIC / "common"
 BLANK = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'
 # Set explicitly: on Windows the registry may map .js to text/plain, which a
 # module script refuses.

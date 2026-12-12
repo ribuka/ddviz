@@ -155,7 +155,7 @@ def test_check_layout_fails_without_internal(smoke: ModuleType, layout: tuple, t
 
 @pytest.mark.parametrize("change", ["none", "missing", "changed"])
 def test_check_static_assets(smoke: ModuleType, tmp_path: Path, change: str) -> None:
-    """The exe must have each of the shared static files, with the source's bytes."""
+    """The exe must have each of the title bar's row's static files, with the source's bytes."""
     static, target = smoke.COMMON_STATIC, smoke.COMMON_TARGET
     copies = tmp_path / "ddviz" / target
     copies.mkdir(parents=True)

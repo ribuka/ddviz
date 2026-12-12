@@ -14,8 +14,8 @@ import threading
 from collections.abc import Callable
 from typing import Protocol
 
-from ddcommon.workers.system_memory import free_memory_ratio
 from ddviz.server.settings import ServerSettings
+from ddviz.workers.system_memory import free_memory_ratio
 
 # The pools whose tasks are heavy.
 HEAVY_POOLS = frozenset({"plot", "table", "tableread", "tablestats"})

@@ -529,7 +529,7 @@ class ExpressionFilter:
     Parameters
     ----------
     expr : str
-        The expression, as written (`ddcommon.shared.flagexpr`), whose
+        The expression, as written (`ddviz.shared.flagexpr`), whose
         result is Boolean.
     columns : list of str
         The columns its ``pl.col`` read, in the order first written.

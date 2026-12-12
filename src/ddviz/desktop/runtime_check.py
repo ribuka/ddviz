@@ -1,7 +1,7 @@
 """Check, without a window, that the exe loads the .NET DLLs that the window needs.
 
 ``ddviz.exe --check-desktop-runtime`` (packaging/smoke.py runs it in CI)
-unblocks the bundled DLLs as a normal start does (`ddcommon.desktop.dll_access`),
+unblocks the bundled DLLs as a normal start does (`ddviz.desktop.dll_access`),
 then imports pywebview's WinForms and Edge Chromium platforms: pythonnet and
 the WebView2 SDK's ``Microsoft.Web.WebView2.Core.dll`` and
 ``Microsoft.Web.WebView2.WinForms.dll``. It opens no window, server or
@@ -17,7 +17,7 @@ import sys
 import traceback
 from typing import TextIO
 
-from ddcommon.desktop.dll_access import UnblockError, bundle_dir, unblock_bundle
+from ddviz.desktop.dll_access import UnblockError, bundle_dir, unblock_bundle
 
 #: The pywebview platforms the window imports, in order.
 PLATFORMS = ("webview.platforms.winforms", "webview.platforms.edgechromium")

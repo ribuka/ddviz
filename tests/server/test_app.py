@@ -17,7 +17,6 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
-from ddcommon.workers.runner import WorkerPool
 from ddviz.compute import batchwrite
 from ddviz.compute.tasks.plotdata import run_plot_data
 from ddviz.server.app import COOKIE
@@ -37,6 +36,7 @@ from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.scatter import POINT_SIZE, SHAPE_SIZE
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.tasks import NonnullTask, PlotDataTask, PlotTask
+from ddviz.workers.runner import WorkerPool
 from tests.server.test_source_columns import read_table, shown, table_values
 
 if TYPE_CHECKING:
@@ -75,11 +75,11 @@ def test_requests_without_the_token_are_refused(server: TestClient, path: str) -
 
 @pytest.mark.parametrize("path", ["/common/caption.js", "/common/titlebar.css"])
 def test_the_shared_files_of_the_title_bar_are_served(client: TestClient, path: str) -> None:
-    """The title bar's row, which both apps share (`src/ddcommon/static`), is at `/common/`."""
+    """The title bar's row (`src/ddviz/static/common`) is at `/common/`."""
     name = path.removeprefix("/common/")
     response = client.get(path)
     assert response.status_code == 200
-    assert response.text == (Path(__file__).parents[2] / "src" / "ddcommon" / "static" / name).read_text(encoding="utf-8")
+    assert response.text == (Path(__file__).parents[2] / "src" / "ddviz" / "static" / "common" / name).read_text(encoding="utf-8")
 
 
 def test_the_token_only_opens_the_first_page(server: TestClient, token: str) -> None:

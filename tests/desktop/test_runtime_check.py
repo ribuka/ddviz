@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ddcommon.desktop import messages
-from ddcommon.desktop.dll_access import UnblockError
-from ddviz.desktop import runtime_check
+from ddviz.desktop import messages, runtime_check
+from ddviz.desktop.dll_access import UnblockError
 from ddviz.desktop.runtime_check import ASSEMBLIES, PLATFORMS, check_desktop_runtime
 
 

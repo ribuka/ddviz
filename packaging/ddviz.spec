@@ -23,7 +23,7 @@ EXCLUDES = runpy.run_path(str(root / "packaging" / "excluded_packages.py"))["EXC
 # script and stylesheet, and awesome_datatable's static files and templates
 # (the reader imports it), go in their packages' folders, where their
 # STATIC_DIR (next to __init__.py) points. The title bar's row and its menus
-# go in ddcommon's.
+# are in ddviz's (static/common).
 a = Analysis(
     [str(src / "ddviz" / "__main__.py")],
     pathex=[str(src)],
@@ -32,7 +32,6 @@ a = Analysis(
         (str(src / "ddviz" / "static"), "ddviz/static"),
         *copy_metadata("ddviz"),
         (str(root / "packaging" / "netfx" / "*.dll"), "pythonnet/runtime"),
-        (str(src / "ddcommon" / "static"), "ddcommon/static"),
         *collect_data_files("awesome_datatable_large"),
         *collect_data_files("awesome_datatable"),
     ],
@@ -66,7 +65,7 @@ bundled.write_text(json.dumps(sorted(sources)), encoding="utf-8")
 ICON = str(src / "ddviz" / "static" / "ddviz.ico")
 
 # Shown by the bootloader before Python loads, until the window shows
-# (ddcommon.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100
+# (ddviz.desktop.splash). The image is a plain #f3f3f3 rectangle, 360 x 100
 # px, that build.py writes at this fixed path before running PyInstaller. The
 # text is in Tk's default font (Segoe UI on Windows): a family with a space
 # would need Tcl braces, as PyInstaller does not quote it. Its origin is its

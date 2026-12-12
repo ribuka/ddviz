@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ddcommon.desktop import messages
-from ddcommon.desktop.runlog import app_data_dir
+from ddviz.desktop import messages
+from ddviz.desktop.runlog import app_data_dir
 
 APP_NAME = "ddviz"
 

@@ -346,7 +346,7 @@ def test_the_first_run_opens_the_window(
     assert no_window["warnings"] == []
     assert no_window["claims"] == [4]
     assert no_window["logs"] == [
-        ((app_dir(), "ddviz.log"), {"keep": None, "marker": True})
+        ((app_dir(), "ddviz.log"), {})
     ]
 
 

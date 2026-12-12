@@ -1,4 +1,4 @@
-"""Tests of temporal columns read as numbers: their values, schema, summary and plots (their kinds: `tests/ddcommon/compute/test_temporal_kind.py`)."""
+"""Tests of temporal columns read as numbers: their values, schema, summary and plots (their kinds: `tests/compute/test_temporal_kind.py`)."""
 
 from __future__ import annotations
 

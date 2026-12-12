@@ -19,7 +19,7 @@ the input, those of the joined table, then the other columns of each:
 their added columns (``source``, ``filename``) for the keys only, all of
 them otherwise. The input's columns keep their names; the three first take
 ``_2``, ``_3``, ... when a column of the input has theirs; the joined
-table's are named as a join adds them (`ddcommon.shared.names.joined_names`),
+table's are named as a join adds them (`ddviz.shared.names.joined_names`),
 after the input's columns and those three.
 """
 
@@ -30,7 +30,6 @@ from pathlib import Path
 
 import polars as pl
 
-from ddcommon.shared.names import INDICATOR, SUFFIX, joined_names
 from ddviz.compute.join import MATCHED, write_matched
 from ddviz.compute.progress import Emit, ExportProgress
 from ddviz.compute.rowsread import ColumnReader
@@ -38,6 +37,7 @@ from ddviz.compute.savefile import INDEX_NAME, VALUE_BYTES, numbered, write_rows
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import MAP_COLUMN, RIGHT_ONLY
 from ddviz.shared.manifest import write_manifest
+from ddviz.shared.names import INDICATOR, SUFFIX, joined_names
 from ddviz.shared.tasks import JoinedFiles, JoinRowsTask
 
 # The rows of the input and of the joined table of each row of the file,

@@ -9,9 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from ddcommon.desktop import dll_access, messages, runlog
 from ddviz import __main__ as entry
-from ddviz.desktop import appdir, runtime_check
+from ddviz.desktop import appdir, dll_access, messages, runlog, runtime_check
 
 _WINDOW = "ddviz.desktop.window"
 
@@ -215,7 +214,7 @@ def test_settings_that_cannot_be_read_warn_and_stop_before_the_window(
 @pytest.fixture
 def splash_closes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Record the closes of the exe's splash screen."""
-    from ddcommon.desktop import splash
+    from ddviz.desktop import splash
 
     closes: list[str] = []
     monkeypatch.setattr(splash, "close_splash", lambda: closes.append("close"))

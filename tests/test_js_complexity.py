@@ -18,10 +18,10 @@ import tree_sitter_javascript
 from tree_sitter import Language, Node, Parser
 
 ROOT = Path(__file__).resolve().parents[1]
-# The JS of the app: ddviz's modules and the shared ones of `ddcommon`.
+# The JS of the app: its modules and the title bar's row (`static/common`).
 JS_DIRS = (
     ROOT / "src" / "ddviz" / "static" / "js",
-    ROOT / "src" / "ddcommon" / "static",
+    ROOT / "src" / "ddviz" / "static" / "common",
 )
 
 FUNCTIONS = {

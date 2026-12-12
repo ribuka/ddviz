@@ -181,7 +181,7 @@ class JoinTask:
         Per file of the input, the part of the map to write
         (`ddviz.shared.joined.MAP_COLUMN`).
     indicator : str
-        The name of ``_joined`` in the input (`ddcommon.shared.names.joined_names`).
+        The name of ``_joined`` in the input (`ddviz.shared.names.joined_names`).
     indicators : list of str
         Per file of the input, the part of ``_joined`` to write.
     """
@@ -306,7 +306,7 @@ class FlagCheckTask:
     Parameters
     ----------
     expr : str
-        The expression as written (`ddcommon.shared.flagexpr`).
+        The expression as written (`ddviz.shared.flagexpr`).
     schemas : dict of str to list of str
         Per column it reads, the Parquet file whose schema has its type and
         its name there.
@@ -316,7 +316,7 @@ class FlagCheckTask:
     replace : bool
         For a column transformed (Issue #632) and an expression filter
         (Issue #633): the result keeps the type the expression gives, not
-        `ddcommon.compute.flagexpr.kept_type`. Either way the task writes
+        `ddviz.compute.polarsexpr.kept_type`. Either way the task writes
         an empty Parquet file of the result's type, `CHECK_TYPES` in its
         output, which a later check reads the column's type from.
     """
@@ -335,7 +335,7 @@ class FlagExpressionTask:
     Parameters
     ----------
     expr : str
-        The expression as written (`ddcommon.shared.flagexpr`).
+        The expression as written (`ddviz.shared.flagexpr`).
     name : str
         The flag column, as named in its parts.
     sources : dict of str to list of str

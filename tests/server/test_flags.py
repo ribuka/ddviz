@@ -16,16 +16,16 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from ddcommon.shared.flagexpr import (
+from ddviz.server.flags import SAME_EXPRESSION
+from ddviz.server.settings import CacheSettings
+from ddviz.server.source import Source
+from ddviz.shared.flagexpr import (
     KEYWORDS,
     METHODS,
     NAMESPACES,
     PL_FUNCTIONS,
     PL_TYPES,
 )
-from ddviz.server.flags import SAME_EXPRESSION
-from ddviz.server.settings import CacheSettings
-from ddviz.server.source import Source
 from ddviz.shared.missing import MISSING
 from tests.server.test_source_columns import (
     plot_body,

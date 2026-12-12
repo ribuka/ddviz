@@ -8,9 +8,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from ddcommon.compute import joinkeys
-from ddcommon.compute.joinkeys import duplicate_keys
+from ddviz.compute import joinkeys
 from ddviz.compute.join import run_join
+from ddviz.compute.joinkeys import duplicate_keys
 from ddviz.shared.joined import MAP_COLUMN
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import JoinTask

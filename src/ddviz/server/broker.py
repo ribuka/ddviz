@@ -36,11 +36,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Literal
 
-from ddcommon.workers.jobs import WorkerJob
-from ddcommon.workers.runner import WorkerPool, worker_command
 from ddviz.server.admission import HEAVY_POOLS, Admission
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
+from ddviz.workers.jobs import WorkerJob
+from ddviz.workers.runner import WorkerPool, worker_command
 from ddviz.workers.worker import REUSE
 
 Pool = Literal["plot", "table", "tableread", "tablecopy", "tablestats", "summary", "levels", "check"]

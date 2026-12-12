@@ -18,11 +18,11 @@ from pathlib import Path
 import polars as pl
 import polars_helpers as plh
 
-from ddcommon.shared.names import free_name
 from ddviz.compute.parts import sink_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.manifest import write_manifest
+from ddviz.shared.names import free_name
 from ddviz.shared.tasks import DuplicateFlagTask
 
 # The directory under the task's where the flagging keeps its files.

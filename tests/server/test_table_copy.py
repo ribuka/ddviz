@@ -13,12 +13,12 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
-from ddcommon.workers import runner
 from ddviz.compute.readmarks import ReadMark
 from ddviz.compute.tablecopy import READS_DIR
 from ddviz.server.settings import CacheSettings, Settings
 from ddviz.server.tablecache import COPY_DIR, TABLE_DIR, UNFINISHED_SUFFIX, copy_dir
 from ddviz.shared.cache import default_cache_root
+from ddviz.workers import runner
 
 if TYPE_CHECKING:
     from httpx2 import Response

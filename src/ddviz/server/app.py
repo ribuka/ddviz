@@ -10,7 +10,7 @@ plot's data), `ddviz.server.api_events` (the progress events),
 `ddviz.server.api_drawfile` (the file of the drawing settings) and, in the
 window, `ddviz.server.api_saves` (the saved files). Every request needs the
 token of the run
-(`ddcommon.server.auth`).
+(`ddviz.server.auth`).
 """
 
 from __future__ import annotations
@@ -25,11 +25,6 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from ddcommon.server.auth import TokenAuth
-from ddcommon.server.static import mount_common
-from ddcommon.shared.inputs import input_label
-from ddcommon.workers.jobs import WorkerJob
-from ddcommon.workers.system_memory import physical_memory
 from ddviz.server.admission import Admission
 from ddviz.server.api_drawfile import drawfile_router
 from ddviz.server.api_events import events_router
@@ -44,6 +39,7 @@ from ddviz.server.api_selection import selection_router
 from ddviz.server.api_source import source_router
 from ddviz.server.api_table import table_router
 from ddviz.server.api_transforms import transforms_router
+from ddviz.server.auth import TokenAuth
 from ddviz.server.broker import TaskBroker
 from ddviz.server.exporting import Exporting
 from ddviz.server.history import SearchHistory, history_file
@@ -52,20 +48,25 @@ from ddviz.server.page import index_page
 from ddviz.server.results import Results
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
+from ddviz.shared.inputs import input_label
+from ddviz.workers.jobs import WorkerJob
 from ddviz.workers.slots import HeavySlots
+from ddviz.workers.system_memory import physical_memory
 
 STATIC = Path(__file__).parents[1] / "static"
-#: The cookie that carries the token (`ddcommon.server.auth.TokenAuth`).
+#: The cookie that carries the token (`ddviz.server.auth.TokenAuth`).
 COOKIE = "ddviz-token"
 
 
 def _mount_static(app: FastAPI) -> None:
-    """Serve the files of the page: the large table's, the app's and the shared ones of ddcommon."""
+    """Serve the files of the page: the large table's, the app's and the title bar's row."""
     # The large table's script and stylesheet (`ddviz.server.api_table`);
     # mounted first, since the first mount whose path matches answers.
     app.mount("/static/large", StaticFiles(directory=LARGE_TABLE_STATIC), name="large")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    mount_common(app)
+    # The title bar's row (`ddviz.desktop.titlebar.STATIC`), which the
+    # windows' own pages embed.
+    app.mount("/common", StaticFiles(directory=STATIC / "common"), name="common")
 
 
 def create_app(

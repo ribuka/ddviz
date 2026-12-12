@@ -16,7 +16,6 @@ on:
       - packaging/**
       - src/ddviz/__main__.py
       - src/ddviz/desktop/**
-      - src/ddcommon/desktop/**
       - .github/workflows/exe.yml
       - .github/workflows/release.yml
   workflow_call:

@@ -14,11 +14,11 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
-from ddcommon.workers import runner
 from ddviz.server import tableidle
 from ddviz.server.broker import TaskBroker, TaskEnd
 from ddviz.server.settings import Settings, TableSettings
 from ddviz.shared.tasks import LargeTableTask
+from ddviz.workers import runner
 from ddviz.workers.worker import REUSE
 
 if TYPE_CHECKING:

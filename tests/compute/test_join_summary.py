@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from ddcommon.compute import joinkeys
+from ddviz.compute import joinkeys
 from ddviz.compute.join import run_join
 from ddviz.compute.joinsummary import UNMATCHED_EXAMPLES, run_join_summary
 from ddviz.shared.manifest import read_manifest

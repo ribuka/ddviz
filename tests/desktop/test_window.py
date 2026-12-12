@@ -19,8 +19,7 @@ import pytest
 import webview
 from fastapi import FastAPI
 
-from ddcommon.desktop import ports
-from ddcommon.shared.inputs import has_parquet_files, input_label
+from ddviz.desktop import ports
 from ddviz.desktop.window import (
     _CHOOSER,
     _CLOSING,
@@ -40,6 +39,7 @@ from ddviz.server.preferences import Preferences
 from ddviz.server.settings import load_settings
 from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.drawfile import DrawFileIO, build
+from ddviz.shared.inputs import has_parquet_files, input_label
 from tests.shared.test_drawfile import SETTINGS
 
 

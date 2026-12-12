@@ -8,7 +8,7 @@ const CLOSING = { ")": "(", "]": "[", "}": "{" };
 
 // Returns the offset just past the string literal of `text` starting at `at`
 // (its quote), escapes skipped; when it is not closed, the end of its line
-// (of the text, for a triple-quoted one), as ddcommon.shared.flagexpr reads it.
+// (of the text, for a triple-quoted one), as ddviz.shared.flagexpr reads it.
 function skipString(text, at) {
   const quote = text[at];
   const triple = quote.repeat(3);

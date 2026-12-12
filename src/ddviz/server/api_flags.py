@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ddcommon.shared.flagallowed import allow_list
 from ddviz.server.models import (
     DuplicateFlagRequest,
     FlagDeleteRequest,
@@ -15,6 +14,7 @@ from ddviz.server.models import (
 )
 from ddviz.server.results import Results
 from ddviz.server.source import Source
+from ddviz.shared.flagallowed import allow_list
 
 
 def flags_router(source: Source, results: Results) -> APIRouter:
