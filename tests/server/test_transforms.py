@@ -76,30 +76,22 @@ def _listed(client: TestClient) -> dict[str, dict]:
     return {c["name"]: c for c in client.get("/api/schema").json()}
 
 
-@pytest.mark.parametrize(
-    "steps",
-    [
-        [("t", 'pl.col("t") * 2')],
-        [("t", 'pl.col("t") * 2'), ("t", 'pl.col("t") + pl.col("x")')],
-        [("n", 'pl.col("n").cast(pl.String) + "x"')],
-        [("n", 'pl.col("n") > 2')],
-        [("t", 'pl.col("t").is_nan()')],
-        [("x", 'pl.col("t") / pl.col("n")')],
-    ],
-    ids=["number", "twice", "to-string", "to-bool", "nan", "of-other-columns"],
-)
-def test_the_values_are_those_of_polars(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, steps: list[tuple[str, str]]
-) -> None:
-    """A column transformed (once or twice, to another type, over NaN) holds what ``with_columns`` of polars gives, in values and types."""
+def test_the_values_are_those_of_polars(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
+    """A column transformed twice, and one transformed to another type, hold what ``with_columns`` of polars gives, in values and types.
+
+    The values of each kind of expression (to another type, over NaN, of
+    other columns) are those of the child's task:
+    `tests/compute/test_flag_expression.py::test_a_column_transformed_holds_what_with_columns_of_polars_gives`.
+    """
+    steps = [("t", 'pl.col("t") * 2'), ("t", 'pl.col("t") + pl.col("x")'), ("n", 'pl.col("n").cast(pl.String) + "x"')]
     expected = _scan(data)
     with serve([data]) as client:
         for column, expr in steps:
             _transform(client, column, expr)
             expected = expected.with_columns(eval(expr, {"pl": pl}).alias(column))
         assert_frame_equal(_saved(client, COLUMNS), expected.collect())
-        for column, _ in steps:
-            assert _listed(client)[column]["dtype"] == str(expected.collect_schema()[column])
+        listed = _listed(client)
+        assert (listed["t"]["dtype"], listed["n"]["dtype"]) == ("Float64", "String")
 
 
 def test_a_joined_column_is_transformed(
@@ -197,27 +189,27 @@ def test_what_reads_a_column_keeps_it_as_it_is(
         assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
 
 
-@pytest.mark.parametrize(
-    ("column", "expr", "message"),
-    [
-        ("none", 'pl.col("none")', "列 none はありません"),
-        ("t", 'pl.col("lable")', '列 lable はありません（"label" のことですか？）'),
-        ("t", 'pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
-        ("t", 'pl.col("label") > pl.col("t")', "型が合いません（polars）："),
-    ],
-    ids=["column", "read", "allow-list", "types"],
-)
+#: A transformation refused: the column, the expression and what the check tells.
+REFUSED = [
+    ("none", 'pl.col("none")', "列 none はありません"),
+    ("t", 'pl.col("lable")', '列 lable はありません（"label" のことですか？）'),
+    ("t", 'pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
+    ("t", 'pl.col("label") > pl.col("t")', "型が合いません（polars）："),
+]
+
+
 def test_a_transformation_that_cannot_be_made_is_refused(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, column: str, expr: str, message: str
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
     """A column the input lacks, or an expression refused by its text or types, transforms nothing (400, and the check tells why)."""
     with serve([data]) as client:
-        found = client.post("/api/transforms/check", json={"column": column, "expr": expr}).json()
-        assert found["ok"] is False
-        assert message in found["message"]
-        response = client.post("/api/transforms", json={"column": column, "expr": expr})
-        assert response.status_code == 400
-        assert client.get("/api/columns").json()["transforms"] == {}
+        for column, expr, message in REFUSED:
+            found = client.post("/api/transforms/check", json={"column": column, "expr": expr}).json()
+            assert found["ok"] is False, expr
+            assert message in found["message"]
+            response = client.post("/api/transforms", json={"column": column, "expr": expr})
+            assert response.status_code == 400, expr
+            assert client.get("/api/columns").json()["transforms"] == {}
 
 
 def test_a_flag_column_is_not_transformed(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:

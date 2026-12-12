@@ -389,29 +389,20 @@ MADE_LATER = {
 }
 
 
-@pytest.mark.parametrize("column", list(MADE_LATER))
-def test_a_flag_painted_through_a_flag_made_later_has_its_rows(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, column: str
-) -> None:
-    """A flag painted over through a flag made after it, and that flag, have the rows painted."""
-    with serve([data]) as client:
-        _paint_through_a_flag_made_later(client)
-        assert _values(client, column) == MADE_LATER[column]
-
-
-def test_a_flag_reading_a_flag_made_later_is_saved_before_it(
+def test_a_flag_painted_through_a_flag_made_later_has_its_rows_and_is_saved_before_it(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """A flag painted over through a flag made after it is saved before that flag, which its step reads (Codex review of PR #467)."""
+    """A flag painted over through a flag made after it, and that flag, have the rows painted; the first is saved before that flag, which its step reads (Codex review of PR #467)."""
     with serve([data]) as client:
         flags = _paint_through_a_flag_made_later(client)
+        for column, expected in MADE_LATER.items():
+            assert _values(client, column) == expected, column
         assert [f["name"] for f in flags] == ["selection", "b"]
         assert list(flags[0]["steps"][1]["refs"]) == ["b"]
 
 
-@pytest.mark.parametrize("column", list(MADE_LATER))
 def test_a_step_reading_a_flag_made_later_is_made_again_first(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, column: str
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
     """A flag painted over through a flag made after it is made again from a file before that flag, which is then made alike; both have the rows they had (Codex review of PR #467)."""
     with serve([data]) as client:
@@ -421,7 +412,8 @@ def test_a_step_reading_a_flag_made_later_is_made_again_first(
         for flag in flags:
             made = client.post("/api/flags/selection/restore", json=_restore(flag))
             assert made.json() == {"name": flag["name"]}, made.text
-        assert _values(client, column) == MADE_LATER[column]
+        for column, expected in MADE_LATER.items():
+            assert _values(client, column) == expected, column
 
 
 def _paint_on_a_flag_by_expression(client: TestClient) -> dict:

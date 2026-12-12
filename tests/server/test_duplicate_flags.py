@@ -149,41 +149,38 @@ def test_names_and_values_by_default_and_given(
         assert _names(client)[-4:] == ["duplicated", "duplicated_2", " 重複 ", "duplicated_3"]
 
 
-@pytest.mark.parametrize(
-    ("body", "detail"),
-    [
-        ({"columns": []}, "列を 1 つ以上選んでください"),
-        ({"columns": ["id", "day", "id"]}, "同じ列が 2 回あります：id"),
-        ({"columns": ["id", "none"]}, "列がありません：none"),
-        ({"columns": ["id", FLAG]}, f"フラグ列は対象外です：{FLAG}"),
-        ({"columns": ["x"], "labels": ["a", " "]}, "値の文字を入れてください"),
-        ({"columns": ["x"], "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
-        ({"columns": ["x"], "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
-        ({"columns": ["x"], "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
-        ({"columns": ["x"], "name": "id"}, "既にある列名です：id"),
-        ({"columns": ["x"], "name": FLAG}, f"既にある列名です：{FLAG}"),
-        ({"columns": ["x"], "name": "\0a"}, "使えない列名です：\0a"),
-        ({"columns": ["id", "day"]}, f"同じフラグがあります：{FLAG}"),
-        ({"columns": ["day", "id"], "name": "other"}, f"同じフラグがあります：{FLAG}"),
-        ({"columns": ["day", "id"], "labels": ["duplicated", "unique"]}, f"同じフラグがあります：{FLAG}"),
-    ],
-    ids=[
-        "empty", "twice", "no-column", "flag", "labels-blank", "labels-alike", "labels-one", "labels-text",
-        "name-taken", "name-of-a-flag", "name-nul", "same", "same-reordered", "same-labels-given",
-    ],
-)
+#: A flag of duplicates refused: the body and the reason, after the flag `FLAG` of ``id`` and ``day`` is made.
+REFUSED = [
+    ({"columns": []}, "列を 1 つ以上選んでください"),
+    ({"columns": ["id", "day", "id"]}, "同じ列が 2 回あります：id"),
+    ({"columns": ["id", "none"]}, "列がありません：none"),
+    ({"columns": ["id", FLAG]}, f"フラグ列は対象外です：{FLAG}"),
+    ({"columns": ["x"], "labels": ["a", " "]}, "値の文字を入れてください"),
+    ({"columns": ["x"], "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
+    ({"columns": ["x"], "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
+    ({"columns": ["x"], "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
+    ({"columns": ["x"], "name": "id"}, "既にある列名です：id"),
+    ({"columns": ["x"], "name": FLAG}, f"既にある列名です：{FLAG}"),
+    ({"columns": ["x"], "name": "\0a"}, "使えない列名です：\0a"),
+    ({"columns": ["id", "day"]}, f"同じフラグがあります：{FLAG}"),
+    ({"columns": ["day", "id"], "name": "other"}, f"同じフラグがあります：{FLAG}"),
+    ({"columns": ["day", "id"], "labels": ["duplicated", "unique"]}, f"同じフラグがあります：{FLAG}"),
+]
+
+
 def test_a_flag_that_cannot_be_made_is_refused(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, body: dict, detail: str
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
     """No column, a column twice, a column the input lacks, a flag column, values blank, alike or of the wrong shape, a name taken or starting with NUL, and a flag of the same columns (in any order) and values are refused, and nothing changes."""
     with serve([data]) as client:
         assert _create(client, columns=["id", "day"], name=FLAG) == FLAG
-        # Counted after Load in the background, the counts must not change between the two reads.
+        # Counted after Load in the background, the counts must not change between the reads.
         wait_shares(client)
         before = client.get("/api/columns").json()
-        assert _refused(client, "/api/flags/duplicate", body) == (400, detail)
-        assert client.get("/api/columns").json() == before
-        assert _names(client) == [*COLUMNS, FLAG]
+        for body, detail in REFUSED:
+            assert _refused(client, "/api/flags/duplicate", body) == (400, detail), body
+            assert client.get("/api/columns").json() == before, body
+            assert _names(client) == [*COLUMNS, FLAG], body
 
 
 def test_a_body_of_another_shape_is_refused(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
@@ -262,17 +259,21 @@ def _check_rows(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize("parts", PARTS)
-@pytest.mark.parametrize("encoding", ROLES, ids=["color", "symbol", "x", "box", "col", "row", "wrap"])
 def test_the_flag_draws_filters_and_hovers_as_the_column_of_its_values(
-    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path, encoding: dict, parts: str
+    tmp_path: Path, serve: Callable[..., AbstractContextManager[TestClient]], data: Path, parts: str
 ) -> None:
-    """The flag draws on Color, Symbol, a categorical X, box plots and the facets, filters and hovers as the column of the values polars finds apart, with its parts written or written again after they were removed."""
+    """The flag draws on Color, Symbol, a categorical X, box plots and the facets, filters and hovers as the column of the values polars finds apart, with its parts written or written again after they were removed.
+
+    Parts written again are drawn on Color only: how the parts come back
+    does not depend on where the flag is drawn.
+    """
     with serve([data]) as client:
         _make_flag(client, tmp_path, parts)
-        given = {"encoding": encoding, "filters": [{"column": FLAG, "levels": ["duplicated"]}]}
-        copied = json.loads(json.dumps(given).replace(FLAG, COPY))
-        drawn = [drawn_and_hovered(client, body) for body in (given, copied)]
-        assert renamed(drawn[0], {FLAG: COPY}) == renamed(drawn[1], {FLAG: COPY})
+        for encoding in ROLES if parts == "written" else ROLES[:1]:
+            given = {"encoding": encoding, "filters": [{"column": FLAG, "levels": ["duplicated"]}]}
+            copied = json.loads(json.dumps(given).replace(FLAG, COPY))
+            drawn = [drawn_and_hovered(client, body) for body in (given, copied)]
+            assert renamed(drawn[0], {FLAG: COPY}) == renamed(drawn[1], {FLAG: COPY}), encoding
 
 
 @pytest.mark.parametrize("parts", PARTS)

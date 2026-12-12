@@ -340,3 +340,46 @@ def test_the_values_of_numbers_with_nan_null_and_inf(tmp_path: Path) -> None:
     assert first == [0.0, None, None]
     assert math.isnan(nan)
     assert minus == 0.0
+
+
+# ---- a column transformed (Issue #632) ----
+
+# Two files: a Float64 ``t`` with null and NaN, an Int64 ``n`` with a null, a Float64 ``x``.
+TRANSFORMED_FILES = [
+    {"x": [0.0, 1.0, 2.0, 3.0], "t": [5.0, None, math.nan, 1.5], "n": [1, 2, None, 4]},
+    {"x": [4.0, 5.0, 6.0], "t": [2.0, -1.0, math.nan], "n": [5, 6, 7]},
+]
+TRANSFORMED_DTYPES = {"x": pl.Float64, "t": pl.Float64, "n": pl.Int64}
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        'pl.col("t") * 2',
+        'pl.col("n").cast(pl.String) + "x"',
+        'pl.col("n") > 2',
+        'pl.col("t").is_nan()',
+        'pl.col("t") / pl.col("n")',
+    ],
+    ids=["number", "to-string", "to-bool", "nan", "of-other-columns"],
+)
+def test_a_column_transformed_holds_what_with_columns_of_polars_gives(tmp_path: Path, expr: str) -> None:
+    """The parts of a column transformed (to another type, over NaN, of other columns) hold what ``with_columns`` of polars gives each file, NaN kept, in values and type; the check answers that type."""
+    columns = flag_expression(expr)[1]
+    sources = _parts(tmp_path, {c: [f[c] for f in TRANSFORMED_FILES] for c in columns}, TRANSFORMED_DTYPES)
+    out = tmp_path / "out"
+    out.mkdir()
+    parts = [str(tmp_path / f"f{i}.parquet") for i in range(len(TRANSFORMED_FILES))]
+    run_flag_expression(FlagExpressionTask(expr, "f", sources, parts, replace=True), out, lambda _: None)
+    expected = [
+        pl.DataFrame(f, schema=TRANSFORMED_DTYPES).with_columns(eval(expr, {"pl": pl}).alias("f"))["f"]
+        for f in TRANSFORMED_FILES
+    ]
+    for part, direct in zip(parts, expected, strict=True):
+        assert_series_equal(pl.read_parquet(part)["f"], direct)
+    check = tmp_path / "check"
+    check.mkdir()
+    schemas = {c: [paths[0], c] for c, paths in sources.items()}
+    run_flag_check(FlagCheckTask(expr, schemas, [], replace=True), check, lambda _: None)
+    found = read_manifest(check)
+    assert (found["ok"], found["dtype"]) == (True, str(expected[0].dtype))
