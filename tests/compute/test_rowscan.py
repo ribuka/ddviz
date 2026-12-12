@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from ddviz.compute import rowscan
-from ddviz.compute.rowscan import scan_source
+from ddviz.compute.rowscan import SourceScans, scan_source
 from ddviz.compute.tasks.columns import run_schema
 from ddviz.shared.cache import SCHEMA
 from ddviz.shared.manifest import read_manifest
@@ -66,3 +66,38 @@ def test_files_of_the_same_types_are_read_with_one_scan(
     assert found["a"].to_list() == [1, 2, 3, 4, 5, 9, 6, None, None]
     assert found["b"].to_list() == ["p", "q", "r", "s", "t", "s2", "u", None, None]
     assert found["file"].to_list() == ["f1"] * 2 + ["f2"] * 3 + ["f2b", "f3"] + ["f4"] * 2
+
+
+def test_frames_of_other_columns_from_kept_scans_read_their_values_without_a_new_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Frames of other columns made from the same kept scans read the values of their own columns, files grouped by the types of those columns; a run of files scanned before is not scanned again, nor is a file's schema read again (Issue #670)."""
+    files = {
+        "f1.parquet": pl.DataFrame({"a": [1, 2], "b": ["p", "q"], "c": [0.5, 1.5]}),
+        "f2.parquet": pl.DataFrame({"a": pl.Series([3], dtype=pl.Int32), "b": ["r"], "c": [2.5]}),
+    }
+    source = _source(tmp_path, files, ["a", "b", "c"])
+    scans = SourceScans()
+    made: list[object] = []
+    scan = pl.scan_parquet
+
+    def counted(paths: object, **kwargs: object) -> pl.LazyFrame:
+        """Record every scan, of a schema or of rows."""
+        made.append(paths)
+        return scan(paths, **kwargs)
+
+    monkeypatch.setattr(rowscan.pl, "scan_parquet", counted)
+    reads = [
+        (["b", "c"], {"b": ["p", "q", "r"], "c": [0.5, 1.5, 2.5]}),
+        (["a", "file"], {"a": [1, 2, 3], "file": ["f1", "f1", "f2"]}),
+        (["c", "b"], {"c": [0.5, 1.5, 2.5], "b": ["p", "q", "r"]}),
+        (["a"], {"a": [1, 2, 3]}),
+    ]
+    counts = []
+    for columns, expected in reads:
+        assert scan_source(source, columns, scans).collect().to_dict(as_series=False) == expected
+        counts.append(len(made))
+    # The first read reads the schemas of both files and scans them
+    # together; the read of a (Int64, then Int32) scans them as two runs,
+    # once each; the later reads scan nothing.
+    assert counts == [3, 5, 5, 5]

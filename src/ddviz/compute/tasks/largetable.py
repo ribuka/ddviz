@@ -12,13 +12,16 @@ table to those of the frame, and the response's back.
 
 The worker of the ``tableread`` pool answers read after read
 (`ddviz.server.broker`), so the process keeps the reader of the last read
-with its key (`ReaderKey`): what the table shows, the data of its frames
+with its table (`TableKey`: what the table shows, the data of its frames
 (the files, the version of the columns, the rows' condition), the hidden
-column and the frame's columns. A read of the same key reads with it, and
-needs neither the frame built again nor its schema and rows read again;
-another key makes a new reader, which replaces it. Scrolling down reads the same
-columns, so it reuses the reader; scrolling across a table wider than the
-columns read at once makes a new one, as before the reader was kept.
+column) and the frame's columns. A read of the same table and columns
+reads with it, and needs neither the frame built again nor its schema and
+rows read again; scrolling down reads the same columns. Other columns of
+the same table (scrolling across a table wider than the columns read at
+once) make a new reader, which replaces it, from the schemas and scans of
+the source files kept with the table (`ddviz.compute.rowscan.SourceScans`):
+the new frame reads no footer of the files again. Another table drops
+them both.
 
 The readers make no copy of the table (``copy_mode="never"``): the reads
 read the source files and the column cache.
@@ -26,7 +29,7 @@ read the source files and the column cache.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import polars as pl
@@ -40,6 +43,7 @@ from awesome_datatable_large import (
 from awesome_datatable_large.reader import LargeTableReader
 
 from ddviz.compute.progress import Emit
+from ddviz.compute.rowscan import SourceScans
 from ddviz.compute.tableframe import (
     cache_key,
     parse_dtype,
@@ -51,14 +55,23 @@ from ddviz.compute.tableframe import (
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.tasks import LargeTableTask
 
-#: What tells the readers of reads apart: what the table shows
+#: What tells the tables of reads apart: what the table shows
 #: (`LargeTableTask.table`), the cache folder, the key of the data of its
-#: frames (`ddviz.compute.tableframe.cache_key`), the hidden column and the
-#: frame's columns.
-ReaderKey = tuple[str, str, str, str, tuple[str, ...]]
+#: frames (`ddviz.compute.tableframe.cache_key`) and the hidden column.
+TableKey = tuple[str, str, str, str]
 
-# The reader of the last read made in this process, with its key.
-_kept: tuple[ReaderKey, LargeTableReader] | None = None
+
+@dataclass
+class _Kept:
+    """The reader of the last read made in this process: its table, its frame's columns, and the scans of the source files of the table's frames."""
+
+    table: TableKey
+    columns: tuple[str, ...]
+    reader: LargeTableReader
+    scans: SourceScans
+
+
+_kept: _Kept | None = None
 
 
 def _view_columns(view: View) -> list[str]:
@@ -102,8 +115,8 @@ def _shown(task: LargeTableTask, data: pl.LazyFrame | None) -> pl.LazyFrame:
     return data.with_columns(stand_in(task.selected))
 
 
-def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTableReader:
-    """Return the reader of a read of `columns`: the kept one when its key is the read's, else a new one, kept from then on.
+def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> tuple[LargeTableReader, SourceScans]:
+    """Return the reader of a read of `columns`: the kept one when it is of the read's table and columns, else a new one, kept from then on.
 
     Parameters
     ----------
@@ -120,19 +133,24 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str]) -> LargeTabl
     awesome_datatable_large.reader.LargeTableReader
         The reader of the frame of `columns` with the hidden column's
         stand-in (`stand_in`).
+    ddviz.compute.rowscan.SourceScans
+        The scans of the source files kept with the reader, from which a
+        reader of other columns of the same table is made.
     """
     global _kept
-    found: ReaderKey = (task.table, task.cache_dir, key, task.selected, tuple(columns))
-    if _kept is not None and _kept[0] == found:
-        return _kept[1]
+    table: TableKey = (task.table, task.cache_dir, key, task.selected)
+    if _kept is not None and _kept.table == table and _kept.columns == tuple(columns):
+        return _kept.reader, _kept.scans
+    scans = _kept.scans if _kept is not None and _kept.table == table else SourceScans()
     reader = LargeTableReader(
-        _shown(task, table_frame(task, columns)), cache_dir=task.cache_dir, cache_key=key, copy_mode="never"
+        _shown(task, table_frame(task, columns, scans)), cache_dir=task.cache_dir, cache_key=key, copy_mode="never"
     )
-    # One table at a time is read: the reader before is closed and dropped.
+    # One table at a time is read: the reader before is closed and dropped,
+    # and the scans with it when it is of another table.
     if _kept is not None:
-        _kept[1].close()
-    _kept = (found, reader)
-    return reader
+        _kept.reader.close()
+    _kept = _Kept(table, tuple(columns), reader, scans)
+    return reader, scans
 
 
 def _read(task: LargeTableTask, key: str) -> dict:
@@ -140,13 +158,13 @@ def _read(task: LargeTableTask, key: str) -> dict:
     request = ReadRequest.from_json(task.request)
     view = request.view
     used = [c for c in _view_columns(view) if c != task.selected]
-    reader = read_reader(task, key, list(dict.fromkeys([*task.columns, *used])))
+    reader, scans = read_reader(task, key, list(dict.fromkeys([*task.columns, *used])))
     try:
         reader.table_state(view)
     except ValueError as error:
         return {"error": str(error)}
     if view and not reader.cache_path(view).exists():
-        columns = table_frame(task, used)
+        columns = table_frame(task, used, scans)
         making = LargeTableReader(
             with_selected(columns, selected_frame(task.spec, task.selected)) if task.selected else columns,
             cache_dir=task.cache_dir,
