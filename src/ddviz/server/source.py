@@ -62,8 +62,7 @@ from ddviz.server.join import (
 )
 from ddviz.server.plan import expression_filter, parse_filters
 from ddviz.server.settings import CacheSettings
-from ddviz.server.tablecache import clear_table_dir, copy_dir, table_dir
-from ddviz.server.tablecopier import TableCopier
+from ddviz.server.tablecache import clear_table_dir, table_dir
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flagexpr import ExpressionError
@@ -105,7 +104,6 @@ from ddviz.shared.tasks import (
     SelectionFlagTask,
     SourceFiles,
     SummaryTask,
-    TableCopy,
 )
 
 # Files in the column cache's directory of an input: its columns, the rows
@@ -171,22 +169,13 @@ class Source:
         # The reads of a table to join started (`load_join_source`): only
         # the latest keeps its table.
         self._join_reads = 0
-        # Whether Load empties the directory of the table's copy of the
-        # input (`clear_table_copy`): the page's input does; a table read to
-        # join (`load_join_source`) does not, since it may be the page's
-        # input itself, whose copy the table reads.
-        self._owns_table_copy = True
         self.files: list[Path] = []
-        # Bytes of the source files together, against ``cache.copy_max_gb``
-        # (`table_copy`).
-        self.files_bytes = 0
         # Rows of each source file.
         self.rows: list[int] = []
         # Columns whose type differs between the files, with the common type
         # they are read as (`ddviz.compute.tasks.columns.run_schema`).
         self.casts: list[dict] = []
         self._dtypes: dict[str, str] = {}
-        self._input_columns: list[str] = []
         # The columns added to an input of several files, with their kinds
         # (`ddviz.shared.generated`).
         self._generated: dict[str, str] = {}
@@ -199,8 +188,6 @@ class Source:
         # The tasks run in the background (the non-null counts), shared with
         # every table to join read, so that `close` stops them all.
         self._background: set[asyncio.Task] = set()
-        # Makes the large table's copy of the input (`table_copy`).
-        self._copier = TableCopier(broker)
         # True while the plot pool converts missing parts; plots are refused meanwhile.
         self.converting = False
         # One conversion at a time: the filter pane's and a plot's could
@@ -305,7 +292,6 @@ class Source:
             ColumnCache, self._cache_root, paths, files
         )
         self.files = files
-        self.files_bytes = await asyncio.to_thread(lambda: sum(f.stat().st_size for f in files))
         stored = self.cache.dir / SCHEMA_JSON
         found = None
         if stored.exists():
@@ -324,13 +310,8 @@ class Source:
         self.casts = found["casts"]
         self._generated = found["generated"]
         self._dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
-        # The columns of the input itself, without those a join or a flag
-        # adds later: the columns of the table's copy (`table_copy`).
-        self._input_columns = list(self._dtypes)
         await asyncio.to_thread(self.evict, [])
         await self.clear_table_caches()
-        if self._owns_table_copy:
-            await self.clear_table_copy()
         self._schema = [{**c, "joined": False, "flag": False} for c in found["columns"]]
         stored = self.cache.dir / NONNULL
         if stored.exists():
@@ -342,8 +323,7 @@ class Source:
             task.add_done_callback(self._background.discard)
 
     async def close(self) -> None:
-        """Cancel the tasks run in the background, of the input and of every table to join read, and the wait for the table's copy, and wait for their ends; call before the pools close."""
-        await self._copier.close()
+        """Cancel the tasks run in the background, of the input and of every table to join read, and wait for their ends; call before the pools close."""
         tasks = list(self._background)
         for task in tasks:
             task.cancel()
@@ -371,31 +351,6 @@ class Source:
         """Empty the directory of the selection table's caches (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
         if self.cache is not None:
             await asyncio.to_thread(clear_table_dir, table_dir(self.cache.dir))
-
-    async def table_copy(self) -> TableCopy | None:
-        """Return where the large table makes its copy of the input and its columns (`ddviz.compute.tablecopy`), its directory made if missing, and make it when it is not made or being made (`TableCopier`); call after Load.
-
-        Every column of the input is in the copy, those a join added or a
-        flag column are not. None when ``cache.copy_max_gb`` is 0 or the
-        source files together are larger: the copy being made then stops.
-        """
-        copy = self._wanted_copy()
-        await self._copier.want(copy)
-        return copy
-
-    def _wanted_copy(self) -> TableCopy | None:
-        """Return the copy `table_copy` returns, its directory made if missing."""
-        limit = self._cache_limits().copy_max_bytes
-        if limit == 0 or self.files_bytes > limit:
-            return None
-        directory = copy_dir(self.cache.dir)
-        directory.mkdir(parents=True, exist_ok=True)
-        return TableCopy(str(directory), self.source_files(self._input_columns))
-
-    async def clear_table_copy(self) -> None:
-        """Empty the directory of the large table's copy of the input (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
-        if self.cache is not None:
-            await asyncio.to_thread(clear_table_dir, copy_dir(self.cache.dir))
 
     async def numeric(self) -> dict[str, bool]:
         """Return whether each column is numeric."""
@@ -1062,7 +1017,6 @@ class Source:
         )
         # Its non-null count runs in the summary pool, where a new task
         # kills the running one.
-        right._owns_table_copy = False
         right._summary_lock = self._summary_lock
         right._background = self._background
         right.cancelling = self.cancelling

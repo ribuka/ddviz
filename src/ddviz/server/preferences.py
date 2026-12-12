@@ -145,15 +145,6 @@ ITEMS = (
         unit="days",
     ),
     PreferenceItem(
-        "cache.copy_max_gb",
-        "Cache",
-        "Most size of data to copy for the table",
-        "number",
-        "Takes effect from the next read of the table",
-        unit="GB",
-        note="No copy when the source files of the data total more than this. 0 makes none",
-    ),
-    PreferenceItem(
         "hover.max_temp_gb",
         "Hover",
         "Most size of the hover's temporary files",

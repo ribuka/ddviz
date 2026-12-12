@@ -77,28 +77,6 @@ class JoinedFiles:
 
 
 @dataclass(frozen=True)
-class TableCopy:
-    """Where the large table's copy of the input is made, and what it holds (`ddviz.compute.tablecopy`).
-
-    Parameters
-    ----------
-    dir : str
-        Existing directory of the copy (`ddviz.server.tablecache.copy_dir`).
-    source : SourceFiles
-        The source files with every column of the input (an added column
-        too) and no column a join added: the columns of the copy.
-    """
-
-    dir: str
-    source: SourceFiles
-
-    @classmethod
-    def from_dict(cls, data: dict) -> TableCopy:
-        """Return the copy from its JSON (`dataclasses.asdict`)."""
-        return cls(data["dir"], SourceFiles.from_dict(data["source"]))
-
-
-@dataclass(frozen=True)
 class SchemaTask:
     """Read the columns of Parquet files read one after another as one table.
 
@@ -544,12 +522,6 @@ class LargeTableTask:
         table of every row of registration ``n``. A reader kept for a read
         answers only the reads of the same table
         (`ddviz.compute.tasks.largetable.read_reader`).
-    copy : TableCopy or None
-        Where the copy of the input is made (`TableCopyTask`), for the
-        reads: a read reads the columns of the source files from it once
-        it is made, and the copy waits while the read runs. None reads no
-        copy (the columns, a summary, or an input larger than
-        ``cache.copy_max_gb``).
     """
 
     KIND: ClassVar[str] = "large_table"
@@ -565,21 +537,6 @@ class LargeTableTask:
     cache_dir: str
     version: int
     table: str
-    copy: TableCopy | None = None
-
-
-@dataclass(frozen=True)
-class TableCopyTask:
-    """Make the large table's copy of the input (`ddviz.compute.tablecopy`).
-
-    Parameters
-    ----------
-    copy : TableCopy
-        Where the copy is made, and its source files.
-    """
-
-    KIND: ClassVar[str] = "table_copy"
-    copy: TableCopy
 
 
 @dataclass(frozen=True)
@@ -753,7 +710,6 @@ Task = (
     | PlotTask
     | SelectionTask
     | LargeTableTask
-    | TableCopyTask
     | SummaryTask
     | LevelIndexTask
     | LevelSearchTask
@@ -778,7 +734,6 @@ TASKS: dict[str, type[Task]] = {
         PlotTask,
         SelectionTask,
         LargeTableTask,
-        TableCopyTask,
         SummaryTask,
         LevelIndexTask,
         LevelSearchTask,
@@ -831,6 +786,4 @@ def task_from_dict(data: dict) -> Task:
     for key in ("source", "left_files", "right_files"):
         if key in values:
             values[key] = SourceFiles.from_dict(values[key])
-    if values.get("copy") is not None:
-        values["copy"] = TableCopy.from_dict(values["copy"])
     return cls(**values)

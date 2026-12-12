@@ -9,13 +9,6 @@
 max_gb = 10
 # Delete the cache of columns not used for this many days.
 max_unused_days = 30
-# Upper limit (GB) on the total size of the data's original files for which a table copy
-# is made (all columns of the data rewritten in small row groups, to scroll the table
-# faster). A number of 0 or more. The copy is about as large as the original files and
-# is counted apart from the column cache's limit. No copy is made when the data is
-# larger than this, or when this is 0. The copy is deleted when other data is opened
-# and when the app exits.
-copy_max_gb = 30
 
 [plot]
 # Upper limit on the levels of a categorical column placed in Color, Overlay,
