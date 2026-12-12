@@ -154,8 +154,7 @@
   - 足す時期：Viewer が使うのは 5-2 だったが、Viewer の仕様が 5-1 で足すと決めていたので、この移動で足した。ddviz は `keep=None`・`marker=True` を渡すので振る舞いは変わらない。
   - 消す対象は `logs` の中の `*.log` 全部。理由：Viewer のフォルダには Viewer のログしか無かった。利用者が同じフォルダに置いた `.log` も消えるが、アプリのフォルダなので受け入れる。
 - `.github/workflows/exe.yml` の `pull_request.paths`（2026-12-07 決定）：`src/ddcommon/desktop/**` を足し、`src/ddviz/desktop/**` も残す（「リリースの exe」。2026-12-12 に `src/ddcommon/desktop/**` を外した：Issue #649）。理由：起動の処理を変えたときに exe で確かめる、という今の理由が、移した `desktop` のモジュールにもそのまま当てはまる。
-- 移動で exe の中身が変わらないことの確かめ方（2026-12-07 決定）：移動の前（`origin/main`）と後で `packaging/build.py` と `packaging/smoke.py` を動かし、`dist\ddviz` の下の全ファイルの相対パスの一覧と、`build\bundled-files.json`（同梱したファイルの元のパスの一覧）を比べる。理由：Python のモジュールは exe の中の PYZ に入るのでファイルの一覧には出ず、`bundled-files.json` が PYZ の中のモジュールの元のパスを持つ。
-  - 確かめたこと（2026-12-07。Windows 11 の手元で、同じ worktree の `origin/main`（a9db86d）と移動の後のそれぞれで `uv run --frozen --group build packaging/build.py` と `uv run --frozen packaging/smoke.py`）：両方でビルドと smoke test が終了コード 0。`dist\ddviz` のファイルは両方 1062 個で、一覧が同じ。`bundled-files.json` は 2940 件と 2946 件で、14 モジュールを `src/ddcommon/<sub>/<name>.py` に読み替えると、差は後だけにある `src/ddcommon/__init__.py`・`src/ddcommon/{desktop,server,workers,shared}/__init__.py`・`src/ddviz/desktop/appdir.py` の 6 件だけ。
+
 
 
 名前（2026-12-06 決定。名前は推奨案で決めてよく、PyPI と npm で使われていない名前にするのは 2026-12-06 ユーザー判断）：
@@ -234,7 +233,7 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 
 ### 最悪のデータでの表示（2026-11-01 決定・実装。Issue #48）
 
-- それまでは英語の「too many levels」だった。
+- 水準の上限を超えたときのエラー（`ddviz.compute.aggregate`）を日本語にした：「水準が上限の 100 個を超えるため描けない（lv101 は 101 個）。フィルタで水準を絞るか、別の列を使う」。2026-11-08 からは、列ごとに掛かった上限を出し、フィルタの案内をやめた：「水準が上限を超えるため描けない（lv101 は 101 個で、Color・Symbol・Group・Wrap の上限は 100 個）。水準はフィルタの前の行から数えるため、別の列を使う」（「カテゴリの軸の水準の上限と目盛りの間引き」）。それまでは英語の「too many levels」だった。2026-11-13 からは、フィルタ後の水準で判定するカテゴリの Color の超過に「Color の水準がフィルタの後も上限の 100 個を超えるため描けない（<列名>）。フィルタで水準を絞るか、別の列を使う」を足した（Issue #124。「ローカルフィルタ」の「Color の水準とフィルタ」）。
 
 ## ui-state.md
 
@@ -256,7 +255,7 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 
 - 2026-12-11 から 12-13 は作っていた：Issue #631・#646）
 
-- 消したもの：`ddviz.compute.tablecopy`（写しを作るタスクと、読み出しの間に写しを待たせる仕組み）、`ddviz.compute.readmarks`（プロセスをまたぐ読み出しの印）、`ddviz.server.tablecopier`、タスク `TableCopyTask` と `TableCopy`、`LargeTableTask.copy`、`ddviz.compute.tableframe.table_frame` の `copy`、`Source.table_copy`・`Source.clear_table_copy`、`tablecopy` のプールとその待機プロセス（約 50MB）、写しのフォルダ（`ddviz.server.tablecache.copy_dir`）とその消去（Load とサーバーの終了）、設定 `cache.copy_max_gb`（Preferences の項目と配布用の `config/settings.toml` も）、関連するテスト。設定のファイルに残った `copy_max_gb` は、ほかの知らないキーと同じく読み飛ばす（`ddviz.server.settings.settings_from`）。
+- 消したもの：`ddviz.compute.tablecopy`（写しを作るタスクと、読み出しの間に写しを待たせる仕組み）、`ddviz.compute.readmarks`（プロセスをまたぐ読み出しの印）、`ddviz.server.tablecopier`、タスク `TableCopyTask` と `TableCopy`、`LargeTableTask.copy`、`ddviz.compute.tableframe.table_frame` の `copy`、`Source.table_copy`・`Source.clear_table_copy`、`tablecopy` のプールとその待機プロセス（約 50MB）、写しのフォルダ（`ddviz.server.tablecache.copy_dir`）とその消去（Load とサーバーの終了）、設定 `cache.copy_max_gb`（Preferences の項目と配布用の `config/settings.toml` も）、関連するテスト。
 
 - それまでの作り（2026-12-11 から 12-13）：Load したデータ 1 つにつき 1 つ、写しのためのプール `tablecopy` の子が写しを作り（Issue #646 で表の読み出しの常駐の子から移した）、表の読み出しは写しができたら元のファイルの列を写しから読んだ。表の読み出しが走っている間は、ファイルのロックの印で写しの子を待たせた。上限は `cache.copy_max_gb`（既定 30）。詳しくは Issue #631・#646・#647・#648 と、この節の 2026-12-12 の版。
 
@@ -301,7 +300,7 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 ### 式のフラグ（2026-11-30 決定・実装。Issue #404。2026-12-01 に列名を式と別の欄へ。2026-12-03 に `str.split`・`str.splitn` の要素の取り出しを足した（Issue #444）。2026-12-06 に数値・日時の結果を型のまま持つようにした（Issue #534）。計測は「フラグ列の部品」）
 
 - 評価 の行：
-  2026-12-07 から 12-12 まで Viewer の式の列と共有するため `ddcommon` にあった：Issue #558・#649）。
+  2026-12-07 から 12-12 まで Viewer の式の列と共有するため `ddcommon` にあった：Issue #558・#649）。2026-11-30 は結果をいつもカテゴリの列にした（ユーザー判断）。
 
 ### 範囲選択のフラグ（2026-12-04 決定・実装。Issue #464。計測は下の表）
 

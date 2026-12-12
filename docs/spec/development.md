@@ -279,6 +279,8 @@ awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の写�
   - テスト：`tests/ddcommon/<サブパッケージ>/` を `tests/<サブパッケージ>/` に移した。`tests/test_layers.py` はパッケージの間の向き（`PACKAGES`）を消し、`ddviz` のサブパッケージの向き（`ALLOWED`）だけを確かめる。`ddcommon` をまたぐ例は、同じ種類の違反（下の層が上の層を import する、`import` 文の形、子の入口の例外がほかのモジュールに効かない）を ddviz の中で起こす例に書き直した。
   - ビルド：`pyproject.toml` の `packages` は `src/ddviz` だけにした。`packaging/ddviz.spec` の `ddcommon/static` の `datas` を消した（`ddviz/static` と一緒に入る）。`packaging/smoke.py` の `check_static_assets` は `src/ddviz/static/common` と `_internal\ddviz\static\common` を比べる。`.github/workflows/exe.yml` の paths から `src/ddcommon/desktop/**` を外した。
 
+- 移動で exe の中身が変わらないことの確かめ方（2026-12-07 決定）：移動の前（`origin/main`）と後で `packaging/build.py` と `packaging/smoke.py` を動かし、`dist\ddviz` の下の全ファイルの相対パスの一覧と、`build\bundled-files.json`（同梱したファイルの元のパスの一覧）を比べる。理由：Python のモジュールは exe の中の PYZ に入るのでファイルの一覧には出ず、`bundled-files.json` が PYZ の中のモジュールの元のパスを持つ。
+  - 確かめたこと（2026-12-07。Windows 11 の手元で、同じ worktree の `origin/main`（a9db86d）と移動の後のそれぞれで `uv run --frozen --group build packaging/build.py` と `uv run --frozen packaging/smoke.py`）：両方でビルドと smoke test が終了コード 0。`dist\ddviz` のファイルは両方 1062 個で、一覧が同じ。`bundled-files.json` は 2940 件と 2946 件で、14 モジュールを `src/ddcommon/<sub>/<name>.py` に読み替えると、差は後だけにある `src/ddcommon/__init__.py`・`src/ddcommon/{desktop,server,workers,shared}/__init__.py`・`src/ddviz/desktop/appdir.py` の 6 件だけ。
 配布物（Python のパッケージ）は 1 つのまま（2026-12-06 決定。2026-12-07 に変えた：Issue #549）：
 
 - `pyproject.toml` は 1 つで、`[project] name = "ddviz"` のまま。`[tool.hatch.build.targets.wheel] packages` は `src/ddviz` だけ（2026-12-07 から 12-12 までは `src/ddcommon` も並べた：Issue #549・#649。Viewer のパッケージは 2026-12-12 に外した：Issue #636）。
