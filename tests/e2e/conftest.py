@@ -31,6 +31,11 @@ TOKEN = "secret-of-the-e2e-run"
 LAST_PRESS = """addEventListener("mousedown", (event) => {
   if (event.target.closest?.("#plot")) window.lastPress = performance.now();
 }, true);"""
+# How long an `expect` of an E2E test waits by default (Playwright's is 5 s).
+# What a page shows often waits on several worker tasks in a row, each in a
+# new process: under the load of a local parallel run (`-n`) they took over
+# 5 s (Issue #645).
+EXPECT_TIMEOUT_MS = 20_000
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -62,6 +67,18 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         urls.clear()
         fail_on_external(found)
     return result
+
+
+@pytest.fixture(autouse=True)
+def expect_timeout() -> Iterator[None]:
+    """Let every `expect` of an E2E test wait `EXPECT_TIMEOUT_MS`, and give Playwright's default back after it.
+
+    The default is global to the process: given back, it stays 5 s for the
+    JS tests of the same run. A test's own ``timeout=`` still wins.
+    """
+    expect.set_options(timeout=EXPECT_TIMEOUT_MS)
+    yield
+    expect.set_options(timeout=None)
 
 
 @pytest.fixture
