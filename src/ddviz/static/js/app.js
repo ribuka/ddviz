@@ -2278,7 +2278,7 @@ async function drawFileResponse() {
   return response;
 }
 
-// The window's `File → 描画設定を保存…` (`titlebar.js`): whether it is
+// The window's `File → Save drawing settings…` (`titlebar.js`): whether it is
 // enabled, the file's content to save (null when it cannot be saved now),
 // and the result of the save, `{saved}`, `{error}` or null when the dialog
 // was closed.
@@ -2389,7 +2389,7 @@ function attachJoinKey() {
   });
 }
 
-// The window's `Data → 結合…` (`titlebar.js`): whether it is enabled, and
+// The window's `Data → Join…` (`titlebar.js`): whether it is enabled, and
 // opening the dialog.
 window.ddvizCanJoin = canJoin;
 window.ddvizOpenJoin = openJoin;

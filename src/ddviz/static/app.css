@@ -1776,7 +1776,7 @@ html.desktop #toasts {
   white-space: nowrap;
 }
 
-/* The memory and "計測" stand at the right. The memory keeps its one line:
+/* The memory and "Timing" stand at the right. The memory keeps its one line:
    when the footer is narrow, the status ends in "…" and a warning wraps, as
    without it. Its numbers have a fixed width, so that a new value never
    moves or wraps anything (a taller footer shrinks the plot, which

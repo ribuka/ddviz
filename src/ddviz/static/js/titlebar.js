@@ -85,7 +85,7 @@
     return (await api)[name](...args);
   }
 
-  // The join dialog's `ファイル…` and `フォルダ…` (joindialog.js): the paths
+  // The join dialog's `Files…` and `Folder…` (joindialog.js): the paths
   // chosen with the OS dialog, `kind` `"files"` or `"folder"`, or null.
   window.ddvizChooseJoin = (kind) => call("choose_join", kind);
 
