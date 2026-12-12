@@ -1213,3 +1213,295 @@ def test_prepare_fails_when_a_summary_or_candidates_fail(js_page: Page, column: 
         column,
     )
     assert result == message
+
+
+# A filter pane of five cards, whose summaries come from a stub of `fetch`
+# that counts its calls in `window.fetches`: three cards of levels listed (g
+# of six levels, h of two with missing values and a real "(null)" text, f of
+# two), a numeric one (n) and one of candidates (id). `onChange` counts its
+# calls in `window.changes`.
+LEVEL_SEARCH = """async () => {
+  const summaries = {
+    g: { numeric: false, levels: [["ID2", 4], ["ID10", 6], ["abc", 1], ["a.c", 9], ["Alpha beta", 2], ["", 3]], n_levels: 6, nulls: 0 },
+    h: { numeric: false, levels: [["(null)", 1], ["x", 2]], n_levels: 2, nulls: 5 },
+    f: { numeric: false, levels: [["false", 3], ["true", 4]], n_levels: 2, nulls: 0 },
+    n: { numeric: true, min: 0, max: 10, nulls: 0, integer: true, temporal: null },
+    id: { numeric: false, levels: null, n_levels: 5000, nulls: 0 },
+  };
+  window.fetches = 0;
+  window.fetch = async (url) => {
+    window.fetches++;
+    const u = new URL(url, location.href);
+    const body = u.pathname === "/api/summary"
+      ? summaries[u.searchParams.get("column")]
+      : { levels: [["v1", 1]], truncated: false, n_levels: 5000 };
+    return new Response(JSON.stringify(body));
+  };
+  document.body.innerHTML = `
+    <div id="filters"><div class="filter-head">
+    <button class="filter-up"></button><button class="filter-down"></button></div>
+    <div class="filter-resize"></div><div class="filter-list"></div></div>
+    <span id="drop-reason" hidden></span>`;
+  const { FilterPane, RestorePoint, filterSettings, filtersKey } = await import("/static/js/filters.js");
+  window.changes = 0;
+  const pane = new FilterPane(document.getElementById("filters"), () => window.changes++);
+  for (const [name, numeric] of [["g", false], ["h", false], ["f", false], ["n", true], ["id", false]]) pane.add({ name, numeric });
+  const ready = () => pane.cards.every((c) => c.summary && (c.summary.levels !== null || c.candidates !== null));
+  while (!ready()) await new Promise((r) => setTimeout(r, 10));
+  Object.assign(window, { pane, RestorePoint, filterSettings, filtersKey });
+  window.card = (name) => pane.cards.find((c) => c.name === name);
+  const body = (name) => window.card(name).element.querySelector(".filter-card-body");
+  // The names of the levels listed, the (null) row apart.
+  window.listed = (name) =>
+    [...body(name).querySelectorAll(":scope > .filter-levels .filter-level:not(.filter-null) .filter-level-name")].map((e) => e.textContent);
+  // The rows under "Selected", null when it is hidden.
+  window.picked = (name) => {
+    const part = body(name).querySelector(".filter-picked");
+    if (part.hidden) return null;
+    return [...part.querySelectorAll(".filter-level")].map((l) => ({
+      name: l.querySelector(".filter-level-name").textContent,
+      count: l.querySelector(".filter-level-count").textContent,
+      checked: l.querySelector("input").checked,
+    }));
+  };
+  window.searchState = (name) => {
+    const e = body(name).querySelector(".filter-candidates-status");
+    return e.hidden ? null : e.textContent;
+  };
+  window.list = (name) => body(name).querySelector(":scope > .filter-levels");
+  window.tick = (name, level) =>
+    [...body(name).querySelectorAll(".filter-level")]
+      .find((l) => l.querySelector(".filter-level-name").textContent === level)
+      .querySelector("input")
+      .click();
+}"""
+
+# The index of each card of `LEVEL_SEARCH` in the pane.
+SEARCH_CARDS = {"g": 0, "h": 1, "f": 2, "n": 3, "id": 4}
+
+
+def _level_search(page: Page) -> None:
+    """Open the pane of `LEVEL_SEARCH`, every summary and candidates loaded."""
+    page.evaluate(LEVEL_SEARCH)
+
+
+def _type(page: Page, name: str, text: str) -> None:
+    """Fill the search box of the card `name` with `text`, as typing does (no Enter)."""
+    card = page.locator("#filters .filter-card").nth(SEARCH_CARDS[name])
+    card.locator(".filter-search input").fill(text)
+
+
+def test_every_card_with_its_levels_listed_has_a_search_box(js_page: Page) -> None:
+    """A card of 2 levels and one of 6 have one search box without Search; a numeric card has none; a card of candidates keeps its box with Search."""
+    page = js_page
+    _level_search(page)
+    result = page.evaluate(
+        """() => Object.fromEntries(["g", "h", "f", "n", "id"].map((name) => {
+          const element = window.card(name).element;
+          return [name, {
+            boxes: element.querySelectorAll(".filter-search input").length,
+            go: element.querySelectorAll(".filter-search .filter-search-go").length,
+          }];
+        }))"""
+    )
+    assert result == {
+        "g": {"boxes": 1, "go": 0},
+        "h": {"boxes": 1, "go": 0},
+        "f": {"boxes": 1, "go": 0},
+        "n": {"boxes": 0, "go": 0},
+        "id": {"boxes": 1, "go": 1},
+    }
+
+
+def test_each_keystroke_narrows_the_list_by_the_keywords(js_page: Page) -> None:
+    """Each input lists the levels holding every word, ignoring case and order and taking `.` literally, in the order of the summary; a blank input lists them all."""
+    page = js_page
+    _level_search(page)
+    every = page.evaluate("() => window.listed('g')")
+    seen = {}
+    for text in ["a", "A B", "beta alpha", "a.c", "id", "   "]:
+        _type(page, text=text, name="g")
+        seen[text] = page.evaluate("() => window.listed('g')")
+    assert seen == {
+        "a": ["abc", "a.c", "Alpha beta"],
+        "A B": ["abc", "Alpha beta"],
+        "beta alpha": ["Alpha beta"],
+        "a.c": ["a.c"],
+        "id": ["ID2", "ID10"],
+        "   ": every,
+    }
+    assert len(every) == 6
+
+
+def test_typing_in_the_search_sends_nothing(js_page: Page) -> None:
+    """Typing words fetches nothing, calls no `onChange` and leaves the conditions as they were."""
+    page = js_page
+    _level_search(page)
+    page.evaluate("() => { window.tick('g', 'abc'); window.pane.commit(); }")
+    before = page.evaluate("() => [window.fetches, window.changes, window.pane.conditions()]")
+    for text in ["a", "zz", "ID", ""]:
+        _type(page, "g", text)
+    after = page.evaluate("() => [window.fetches, window.changes, window.pane.conditions()]")
+    assert after == before
+    assert before[2] == [{"column": "g", "levels": ["abc"]}]
+
+
+def test_ticked_levels_the_search_hides_show_under_selected(js_page: Page) -> None:
+    """A ticked level the words do not match shows under Selected with its count and unticks there; with no such level, or no words, Selected hides."""
+    page = js_page
+    _level_search(page)
+    page.evaluate("() => { window.tick('g', 'abc'); window.tick('g', 'ID2'); }")
+    _type(page, "g", "id")
+    narrowed = page.evaluate(
+        """() => ({
+          picked: window.picked("g"),
+          listed: [...window.list("g").querySelectorAll(".filter-level")].map((l) => [
+            l.querySelector(".filter-level-name").textContent, l.querySelector("input").checked]),
+          levels: window.pane.conditions()[0].levels,
+        })"""
+    )
+    assert narrowed == {
+        "picked": [{"name": "abc", "count": "1", "checked": True}],
+        "listed": [["ID2", True], ["ID10", False]],
+        "levels": ["ID2", "abc"],
+    }
+    page.evaluate("() => window.tick('g', 'abc')")
+    unticked = page.evaluate("() => [window.picked('g'), window.pane.conditions()[0].levels]")
+    assert unticked == [None, ["ID2"]]
+    _type(page, "g", "")
+    cleared = page.evaluate("() => [window.listed('g').length, window.picked('g')]")
+    assert cleared == [6, None]
+
+
+def test_an_unticked_level_the_search_matches_stays_listed(js_page: Page) -> None:
+    """Unticking a level listed by the words leaves its row in the list."""
+    page = js_page
+    _level_search(page)
+    page.evaluate("() => window.tick('g', 'ID2')")
+    _type(page, "g", "id")
+    page.evaluate("() => window.tick('g', 'ID2')")
+    assert page.evaluate("() => [window.listed('g'), window.picked('g')]") == [
+        ["ID2", "ID10"],
+        None,
+    ]
+
+
+def test_the_null_row_stays_last_and_no_match_says_so(js_page: Page) -> None:
+    """The (null) row comes last whatever the words and stays alone when none matches; a card without it hides its list then, unless dragged to a height; `null` matches the real "(null)" text."""
+    page = js_page
+    _level_search(page)
+    seen = {}
+    for text in ["x", "null", "zzz"]:
+        _type(page, "h", text)
+        seen[text] = page.evaluate(
+            """() => ({
+              listed: window.listed("h"),
+              last: window.list("h").lastElementChild.classList.contains("filter-null"),
+              hidden: window.list("h").hidden,
+              status: window.searchState("h"),
+            })"""
+        )
+    assert seen == {
+        "x": {"listed": ["x"], "last": True, "hidden": False, "status": None},
+        "null": {"listed": ["(null)(text)"], "last": True, "hidden": False, "status": None},
+        "zzz": {"listed": [], "last": True, "hidden": False, "status": "No matching levels"},
+    }
+    _type(page, "g", "zzz")
+    assert page.evaluate("() => [window.list('g').hidden, window.searchState('g')]") == [
+        True,
+        "No matching levels",
+    ]
+    sized = page.evaluate(
+        """() => {
+          const g = window.card("g");
+          g.listHeight = 120;
+          window.pane.renderCard(g);
+          return [window.list("g").hidden, window.searchState("g")];
+        }"""
+    )
+    assert sized == [False, "No matching levels"]
+
+
+def test_an_order_and_clear_all_keep_the_words(js_page: Page) -> None:
+    """Count sorts the list and Selected and keeps the words; Clear all unticks the hidden levels too and hides Selected."""
+    page = js_page
+    _level_search(page)
+    page.evaluate("() => { window.tick('g', 'ID2'); window.tick('g', 'ID10'); }")
+    _type(page, "g", "a")
+    by_name = page.evaluate("() => window.picked('g').map((r) => r.name)")
+    result = page.evaluate(
+        """() => {
+          const g = window.card("g");
+          g.order = "count";
+          g.arrange();
+          const sorted = {
+            listed: window.listed("g"),
+            picked: window.picked("g").map((r) => r.name),
+            input: g.element.querySelector(".filter-search input").value,
+          };
+          g.element.querySelector(".filter-note .filter-reset").click();
+          return { sorted, levels: [...g.levels], picked: window.picked("g") };
+        }"""
+    )
+    assert by_name == ["ID2", "ID10"]
+    assert result == {
+        "sorted": {
+            "listed": ["a.c", "Alpha beta", "abc"],
+            "picked": ["ID10", "ID2"],
+            "input": "a",
+        },
+        "levels": [],
+        "picked": None,
+    }
+
+
+def test_the_words_stay_with_the_card_and_out_of_its_state(js_page: Page) -> None:
+    """The words stay over drawing the card again and `restore`, are in no snapshot, setting or key, and a card added again has none."""
+    page = js_page
+    _level_search(page)
+    page.evaluate("() => { window.tick('g', 'abc'); window.pane.commit(); }")
+    key = page.evaluate("() => window.filtersKey(window.pane.conditions())")
+    _type(page, "g", "Alpha")
+    result = page.evaluate(
+        """() => {
+          const pane = window.pane;
+          const view = () => ({
+            input: window.card("g").element.querySelector(".filter-search input").value,
+            listed: window.listed("g"),
+          });
+          pane.renderCard(window.card("g"));
+          const drawn = view();
+          const point = new window.RestorePoint(pane.snapshot());
+          pane.restore(point.point());
+          const restored = view();
+          const snapshot = pane.snapshot();
+          const own = JSON.stringify(snapshot.map(({ card, ...rest }) => rest));
+          const settings = JSON.stringify(window.filterSettings(snapshot));
+          return {
+            drawn,
+            restored,
+            stateHasWords: /levelQuery|alpha/i.test(own),
+            settingsHaveWords: /levelQuery|alpha/i.test(settings),
+            key: window.filtersKey(pane.conditions()),
+          };
+        }"""
+    )
+    assert result["drawn"] == {"input": "Alpha", "listed": ["Alpha beta"]}
+    assert result["restored"] == result["drawn"]
+    assert not result["stateHasWords"]
+    assert not result["settingsHaveWords"]
+    assert result["key"] == key
+    again = page.evaluate(
+        """async () => {
+          const pane = window.pane;
+          pane.remove(window.card("g"));
+          pane.add({ name: "g", numeric: false });
+          while (!window.card("g").summary) await new Promise((r) => setTimeout(r, 10));
+          return {
+            words: window.card("g").levelQuery,
+            input: window.card("g").element.querySelector(".filter-search input").value,
+            listed: window.listed("g").length,
+          };
+        }"""
+    )
+    assert again == {"words": "", "input": "", "listed": 6}

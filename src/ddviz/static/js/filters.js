@@ -15,6 +15,12 @@
 // the order of the summary (natural), Count puts the most rows first. The
 // order belongs to the card and only moves the rows of the list.
 //
+// A card with its levels listed has a search box too, which narrows the list
+// in the page at each keystroke (keywords.js, the rule of
+// `ddviz.shared.keywords`; Issue #677): the ticked levels it hides show
+// apart, under "Selected". Its words only show, as the order does: they set
+// no condition and send nothing.
+//
 // A column with too many levels to list but few enough to search (the server
 // says, `GET /api/filter-levels`) gets a card of candidates: a search of its
 // levels, the first 100 of which it lists by Name or Count to tick, and the
@@ -28,6 +34,7 @@
 // or a right click on it edits the expression. It always sets its
 // condition, and has no summary.
 import { draggedColumn, showDropReason } from "./builder.js";
+import { keywords, matches } from "./keywords.js";
 import { attachDrag } from "./dragresize.js";
 import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
@@ -307,6 +314,50 @@ function clearBar(title) {
   return { bar, counter, clear };
 }
 
+// Returns the search box of a card's levels: `{ search, input }`, the input
+// holding `value`.
+function searchBox(value, placeholder, title) {
+  const search = document.createElement("div");
+  search.className = "filter-search";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = value;
+  input.placeholder = placeholder;
+  input.title = title;
+  search.append(input);
+  return { search, input };
+}
+
+// Returns the line under a card's search box that tells how the search went,
+// hidden while it tells nothing.
+function searchStatus() {
+  const status = document.createElement("div");
+  status.className = "filter-candidates-status";
+  status.hidden = true;
+  return status;
+}
+
+// Returns the part of a card that lists, under "Selected", the ticked levels
+// its search does not show: `{ picked, pickedList }`, the rows going into
+// `pickedList`.
+function pickedPart() {
+  const picked = document.createElement("div");
+  picked.className = "filter-picked";
+  const head = document.createElement("div");
+  head.className = "filter-note";
+  head.textContent = "Selected";
+  const pickedList = document.createElement("div");
+  pickedList.className = "filter-levels";
+  picked.append(head, pickedList);
+  return { picked, pickedList };
+}
+
+// Hides a card's list of levels without a row, unless it was dragged to a
+// height (`listHeight`), which it keeps.
+function hideEmptyList(card, list) {
+  list.hidden = !list.hasChildNodes() && card.listHeight === null;
+}
+
 // Returns a new card of the column `name`, before its summary comes.
 function newCard(name, numeric) {
   return {
@@ -320,6 +371,7 @@ function newCard(name, numeric) {
     // condition (`cardKind`): a card of candidates keeps one per mode.
     nulls: { range: true, pick: false, contains: false, listed: false },
     order: "name",
+    levelQuery: "",
     element: null,
     listHeight: null,
     candidates: null,
@@ -434,8 +486,10 @@ export class FilterPane {
     // by its head): `{name, numeric, summary,
     // range, levels, contains, element}`; `range` is [lo, hi], `levels` the
     // ticked set, `contains` the text of a column with too many levels. A
-    // card of candidates also has `candidates` (`null` until the first
-    // answer, `false` for a column with too many levels to search, else the
+    // card with its levels listed shows them in its `order` and narrows them
+    // by the words of its search box, `levelQuery`; both only show and stay
+    // until the card is removed. A card of candidates also has `candidates`
+    // (`null` until the first answer, `false` for a column with too many levels to search, else the
     // answer), its `mode` ("pick" or "contains"), the `query` sent last, the
     // `draft` in its search box, `shown` (the query and order of the
     // candidates listed), `seq` (the number of its request sent last, for
@@ -1369,45 +1423,75 @@ export class FilterPane {
       return;
     }
     const { bar, counter, clear } = clearBar("Clear the selected levels (no filtering)");
+    const { search, input } = searchBox(
+      card.levelQuery,
+      "Search levels",
+      "Show only the levels that contain every word separated by spaces (in any order, ignoring case; all when empty)",
+    );
+    const status = searchStatus();
+    status.textContent = "No matching levels";
     const list = document.createElement("div");
     list.className = "filter-levels";
+    const { picked, pickedList } = pickedPart();
     const labels = new Map();
     const boxes = levels.map(([level, n]) => {
       const label = levelRow(
         level,
         n,
         card.levels.has(level),
-        (checked) => this.tickLevel(card, level, checked, update),
+        (checked) =>
+          this.tickLevel(card, level, checked, () => {
+            // Unticked under "Selected", it leaves.
+            if (label.parentElement === pickedList) card.arrange();
+            update();
+          }),
         hasNulls(card),
       );
       labels.set(level, label);
       return label.querySelector("input");
     });
-    // The missing rows' row, the last in either order.
+    // The missing rows' row, the last in either order and whatever the search.
     const nullRow = hasNulls(card) ? this.nullRow(card, () => update()) : null;
     if (nullRow) boxes.push(nullRow.querySelector("input"));
-    // Puts the rows in the card's order; the ticks stay as they are.
-    card.arrange = () =>
-      list.replaceChildren(
-        ...sortLevels(levels, card.order).map(([level]) => labels.get(level)),
-        ...(nullRow ? [nullRow] : []),
-      );
+    // Puts the rows of the levels the search matches in the card's order,
+    // and the ticked ones it does not match under "Selected"; the ticks stay
+    // as they are.
+    card.arrange = () => {
+      const words = keywords(card.levelQuery);
+      const shown = [];
+      const apart = [];
+      for (const [level] of sortLevels(levels, card.order)) {
+        if (matches(level, words)) shown.push(labels.get(level));
+        else if (card.levels.has(level)) apart.push(labels.get(level));
+      }
+      list.replaceChildren(...shown, ...(nullRow ? [nullRow] : []));
+      status.hidden = shown.length > 0;
+      hideEmptyList(card, list);
+      pickedList.replaceChildren(...apart);
+      picked.hidden = apart.length === 0;
+    };
+    // Each keystroke narrows the list, also within an IME conversion.
+    input.addEventListener("input", () => {
+      card.levelQuery = input.value;
+      card.arrange();
+    });
     card.arrange();
     const update = () => {
-      const picked = card.levels.size;
+      const size = card.levels.size;
       const nulls = keepsNulls(card);
-      counter.textContent = pickedText(picked, levels.length, nulls, `${counted(levels.length, "level")} (select to filter)`);
-      clear.disabled = picked === 0 && !nulls;
+      counter.textContent = pickedText(size, levels.length, nulls, `${counted(levels.length, "level")} (select to filter)`);
+      clear.disabled = size === 0 && !nulls;
     };
     clear.addEventListener("click", () => {
       card.levels.clear();
       card.nulls.listed = false;
       for (const box of boxes) box.checked = false;
+      card.arrange();
       update();
       this.commit();
     });
     update();
-    body.append(bar, list);
+    body.append(bar, search, status, list, picked);
     card.levelList = list;
     this.fitList(card);
   }
@@ -1427,33 +1511,23 @@ export class FilterPane {
       return;
     }
     const { bar, counter, clear } = clearBar("Clear the selected levels, also those not in the candidates (no filtering)");
-    const search = document.createElement("div");
-    search.className = "filter-search";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = card.draft;
-    input.placeholder = "Search candidates";
-    input.title = "Find the levels that contain every word separated by spaces (in any order, ignoring case; all when empty). Press Enter or Search";
+    const { search, input } = searchBox(
+      card.draft,
+      "Search candidates",
+      "Find the levels that contain every word separated by spaces (in any order, ignoring case; all when empty). Press Enter or Search",
+    );
     const go = document.createElement("button");
     go.type = "button";
     go.className = "filter-reset filter-search-go";
     go.textContent = "Search";
-    search.append(input, go);
-    const status = document.createElement("div");
-    status.className = "filter-candidates-status";
+    search.append(go);
+    const status = searchStatus();
     const list = document.createElement("div");
     list.className = "filter-levels";
     const more = document.createElement("div");
     more.className = "filter-note filter-truncated";
     more.textContent = `Showing the first ${LISTED}. Narrow the search`;
-    const picked = document.createElement("div");
-    picked.className = "filter-picked";
-    const pickedHead = document.createElement("div");
-    pickedHead.className = "filter-note";
-    pickedHead.textContent = "Selected";
-    const pickedList = document.createElement("div");
-    pickedList.className = "filter-levels";
-    picked.append(pickedHead, pickedList);
+    const { picked, pickedList } = pickedPart();
 
     const send = () => {
       card.query = input.value;
@@ -1515,8 +1589,7 @@ export class FilterPane {
         ),
         ...(missing ? [this.nullRow(card, count)] : []),
       );
-      // A list dragged to a height keeps it with no candidate.
-      list.hidden = levels.length === 0 && !missing && card.listHeight === null;
+      hideEmptyList(card, list);
       more.hidden = !truncated;
       showPicked();
       count();
