@@ -11,9 +11,16 @@
 // box) is left or Enter is pressed in it, or 0.4s after the last tick, so that a few ticks in
 // a row aggregate once.
 //
-// The "…" button of a card with its levels listed opens "Sort by": Name keeps
-// the order of the summary (natural), Count puts the most rows first. The
-// order belongs to the card and only moves the rows of the list.
+// The "…" button of every card opens its menu (Issue #679). A card with its
+// levels listed, and the "Select levels" mode of a card of candidates, have
+// "Sort by" there: Name keeps the order of the summary (natural), Count puts
+// the most rows first. The order belongs to the card and only moves the rows
+// of the list. Last, under a separator on such a card, comes "Stash": a
+// stashed card stays with its state as it is, but its condition is left out
+// of the plot (`conditions`) until "Stash" is picked again. Any change of the
+// card's condition (a tick, a range, a text, a mode, an expression) takes
+// the stash off, so the change shows in the plot (`unstash`); a search, an
+// order, the list's height and the cards' order only show and keep it.
 //
 // A card with its levels listed has a search box too, which narrows the list
 // in the page at each keystroke (keywords.js, the rule of
@@ -44,9 +51,10 @@ import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
 import { errorText } from "./notice.js";
 import { counted } from "./plural.js";
-import { menuItem, Popup } from "./popup.js";
+import { menuItem, menuSeparator, Popup } from "./popup.js";
 import { RangeSlider } from "./rangeslider.js";
 import { formatTemporal, isDateKind, parseTemporal } from "./temporal.js";
+import { checkedItem, STASH_TEXT } from "./zonemenu.js";
 
 const TICK_SETTLE_MS = 400;
 const SUMMARY_RETRY_MS = 300;
@@ -106,42 +114,48 @@ export function sortLevels(levels, order) {
   return sorted;
 }
 
-// The "Sort by" menu of a card. A press outside it closes it, except on the
+// The "…" menu of a card. A press outside it closes it, except on the
 // button that opened it, whose click closes it; another card's button
 // switches to its own menu.
-const levelMenu = new Popup();
+const cardMenu = new Popup();
 
-// Closes the "Sort by" menu of a card; returns the button that opened it, or null.
-function closeLevelMenu() {
-  const button = levelMenu.anchor;
-  levelMenu.close();
+// Closes the "…" menu of a card; returns the button that opened it, or null.
+function closeCardMenu() {
+  const button = cardMenu.anchor;
+  cardMenu.close();
   return button;
 }
 
-// Opens the "Sort by" menu of a card under `button`, or above it when the
-// window has no room below; `pick` gets the key.
-function openLevelMenu(button, order, pick) {
+// Opens the "…" menu of a card under `button`, or above it when the window
+// has no room below: "Sort by" when `sort` is `{ order, pick }` (`pick`
+// gets the key), then "Stash", checked while `stashed`, which calls `stash`.
+function openCardMenu(button, sort, stashed, stash) {
   const menu = document.createElement("div");
-  menu.className = "scale-menu sort-menu filter-sort-menu";
-  const heading = document.createElement("div");
-  heading.className = "scale-menu-heading";
-  heading.textContent = "Sort by";
-  menu.append(heading);
-  for (const [key, text, title] of LEVEL_ORDERS) {
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "scale-menu-item";
-    row.dataset.order = key;
-    row.classList.toggle("checked", order === key);
-    row.textContent = text;
-    row.title = title;
-    row.addEventListener("click", () => {
-      closeLevelMenu();
-      pick(key);
-    });
-    menu.append(row);
+  menu.className = "scale-menu filter-card-actions";
+  menu.setAttribute("role", "menu");
+  if (sort) {
+    const heading = document.createElement("div");
+    heading.className = "scale-menu-heading";
+    heading.textContent = "Sort by";
+    menu.append(heading);
+    for (const [key, text, title] of LEVEL_ORDERS) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "scale-menu-item";
+      row.dataset.order = key;
+      row.classList.toggle("checked", sort.order === key);
+      row.textContent = text;
+      row.title = title;
+      row.addEventListener("click", () => {
+        closeCardMenu();
+        sort.pick(key);
+      });
+      menu.append(row);
+    }
+    menu.append(menuSeparator());
   }
-  levelMenu.openUnder(menu, button, { align: "left", gap: 2 });
+  menu.append(checkedItem("stash", STASH_TEXT, stashed, stash, closeCardMenu));
+  cardMenu.openUnder(menu, button, { align: "left", gap: 2 });
 }
 
 // The ⋮ menu of the pane's head: a second click on ⋮ closes it.
@@ -283,9 +297,10 @@ function narrowed(card) {
 // Returns a card's state that sets its condition, as `FilterPane.snapshot`
 // keeps it.
 function cardState(card) {
-  if (isExpression(card)) return { card, expr: card.expr, columns: [...card.columns] };
+  if (isExpression(card)) return { card, expr: card.expr, columns: [...card.columns], stashed: card.stashed };
   return {
     card,
+    stashed: card.stashed,
     range: card.range && [...card.range],
     levels: new Set(card.levels),
     contains: card.contains,
@@ -402,6 +417,9 @@ function newCard(name, numeric) {
     seq: 0,
     loading: false,
     failure: null,
+    // Whether its condition is left out of the plot (the "Stash" of its
+    // menu), the card staying as it is.
+    stashed: false,
   };
 }
 
@@ -440,14 +458,15 @@ function newId() {
 // Returns a new card of a filter by an expression: `id` tells it in the
 // drawing settings, `expr` is its text and `columns` those it reads.
 function newExpressionCard(id, expr, columns) {
-  return { id, expr, columns: [...columns], element: null };
+  return { id, expr, columns: [...columns], stashed: false, element: null };
 }
 
 // Returns the card of an expression of `FilterPane.snapshot()` put back
-// with its expression (`FilterPane.restore`).
-function restoredExpression({ card, expr, columns }) {
+// with its expression and its stash (`FilterPane.restore`).
+function restoredExpression({ card, expr, columns, stashed }) {
   card.expr = expr;
   card.columns = [...columns];
+  card.stashed = stashed;
   return card;
 }
 
@@ -455,10 +474,10 @@ function restoredExpression({ card, expr, columns }) {
 // values, for the drawing settings of undo and redo (`history.js`): each
 // card by its column, its ticked levels sorted, and its range null when it
 // is the column's whole range (or not known yet), as it sets no condition.
-// A card of an expression is `{id, expr, columns}`.
+// A card of an expression is `{id, expr, columns, stashed}`.
 export function filterSettings(snapshot) {
-  return snapshot.map(({ card, range, levels, contains, nulls, mode, query, order, expr, columns }) => {
-    if (isExpression(card)) return { id: card.id, expr, columns: [...columns] };
+  return snapshot.map(({ card, range, levels, contains, nulls, mode, query, order, expr, columns, stashed }) => {
+    if (isExpression(card)) return { id: card.id, expr, columns: [...columns], stashed };
     const whole = card.summary?.numeric && range && range[0] <= card.summary.min && range[1] >= card.summary.max;
     return {
       name: card.name,
@@ -474,6 +493,7 @@ export function filterSettings(snapshot) {
       mode,
       query,
       order,
+      stashed,
     };
   });
 }
@@ -504,7 +524,7 @@ export class FilterPane {
     this.openExpression = openExpression;
     // One card per column, in the order shown (added last at the end, moved
     // by its head): `{name, numeric, summary,
-    // range, levels, contains, element}`; `range` is [lo, hi], `levels` the
+    // range, levels, contains, stashed, element}`; `range` is [lo, hi], `levels` the
     // ticked set, `contains` the text of a column with too many levels. A
     // card with its levels listed shows them in its `order` and narrows them
     // by the words of its search box, `levelQuery`; both only show and stay
@@ -516,7 +536,8 @@ export class FilterPane {
     // dropping older answers), `loading` and `failure`. `listHeight` is the
     // height its list of levels (or of candidates) was dragged to, null
     // before: it only shows, and stays until the card is removed. A card of
-    // an expression is `{id, expr, columns, element}` (`newExpressionCard`).
+    // an expression is `{id, expr, columns, stashed, element}`
+    // (`newExpressionCard`). A stashed card's condition is not sent.
     this.cards = [];
     // The card being moved by its head (`attachReorder`), as `{ cancel }`.
     this.reorder = null;
@@ -684,10 +705,10 @@ export class FilterPane {
   }
 
   // Takes what the dialog of an expression made (`openExpression`): the card
-  // `card` gets the expression `expr`, which reads `columns`, or without
-  // one a new card of it is added last. Its condition is sent at once
-  // (`commit`), as a tick's; a card removed while the dialog was open stays
-  // removed.
+  // `card` gets the expression `expr`, which reads `columns`, and its stash
+  // comes off, or without one a new card of it is added last. Its condition
+  // is sent at once (`commit`), as a tick's; a card removed while the dialog
+  // was open stays removed.
   takeExpression({ card, expr, columns }) {
     if (card === null) {
       const added = newExpressionCard(newId(), expr, columns);
@@ -699,6 +720,7 @@ export class FilterPane {
       if (!this.cards.includes(card)) return;
       card.expr = expr;
       card.columns = [...columns];
+      card.stashed = false;
       this.renderCard(card);
     }
     this.commit();
@@ -844,11 +866,11 @@ export class FilterPane {
   }
 
   // Returns the conditions of the cards that leave rows out, for the server
-  // (`ddviz.server.plan.parse_filters`).
+  // (`ddviz.server.plan.parse_filters`); a stashed card's is left out.
   conditions() {
     const out = [];
     for (const card of this.cards) {
-      if (!this.isActive(card)) continue;
+      if (card.stashed || !this.isActive(card)) continue;
       const kind = cardKind(card);
       const also = keepsNulls(card) ? { nulls: true } : {};
       if (kind === "expression") {
@@ -879,19 +901,44 @@ export class FilterPane {
   // Sends the conditions now, unless they are the ones sent last, and
   // returns whether it sent them. The state they come from is kept as
   // `sent` (`snapshot`), for a failed request to go back to (`RestorePoint`).
+  // A stash changed without them is committed apart (`keepStashes`).
   commit() {
     clearTimeout(this.timer);
     const conditions = this.conditions();
     const key = JSON.stringify(conditions);
-    if (key === this.committed) return false;
+    if (key === this.committed) {
+      this.keepStashes();
+      return false;
+    }
     this.committed = key;
     this.sent = this.snapshot();
     this.onChange(conditions);
     return true;
   }
 
+  // Takes into the state sent and the drawing settings each card whose stash
+  // changed while the conditions stayed the same (a card without a
+  // condition stashed, or a stashed card whose condition a change cleared):
+  // nothing is sent or drawn, so the change is committed at once (`onCards`),
+  // as a card added is, with the card as it is now. The states of `sent` are
+  // changed in place: a request waiting for its result keeps them
+  // (`RestorePoint.propose`), and commits them and goes back to them as they
+  // are now.
+  keepStashes() {
+    const changed = this.cards.filter((card) => {
+      const state = this.sent.find((s) => s.card === card);
+      return state !== undefined && state.stashed !== card.stashed;
+    });
+    if (changed.length === 0) return;
+    for (const state of this.sent) {
+      if (changed.includes(state.card)) Object.assign(state, cardState(state.card));
+    }
+    const now = new Map(filterSettings(changed.map(cardState)).map((entry) => [keyOf(entry), entry]));
+    this.onCards((entries) => entries.map((entry) => now.get(keyOf(entry)) ?? entry));
+  }
+
   // Returns the state of the pane that sets the conditions: its cards in
-  // their order, and each one's range, ticked levels and text; a card of
+  // their order, and each one's range, ticked levels, text and stash; a card of
   // candidates' mode, and the query and order of its candidates. What only
   // shows (the order of a listed card's levels) is not part of it.
   snapshot() {
@@ -906,7 +953,7 @@ export class FilterPane {
   // A card of candidates gets back its mode and the query and order of its
   // candidates, fetched again when they differ from those listed or when the
   // card was removed while they loaded. A card of an expression gets back its
-  // expression.
+  // expression. Every card gets back its stash.
   restore(snapshot) {
     clearTimeout(this.timer);
     this.timer = null;
@@ -924,13 +971,14 @@ export class FilterPane {
 
   // Returns the card of a column of `snapshot()` put back (`restore`); one
   // whose candidates are fetched again goes into `refetch`.
-  restoredColumn({ card, range, levels, contains, nulls, mode, query, order }, refetch) {
+  restoredColumn({ card, range, levels, contains, nulls, mode, query, order, stashed }, refetch) {
     // A card whose summary came after the snapshot has its whole range.
     const whole = card.summary?.numeric && card.summary.min !== null ? [card.summary.min, card.summary.max] : null;
     card.range = range ? [...range] : whole;
     card.levels = new Set(levels);
     card.contains = contains;
     card.nulls = { ...nulls };
+    card.stashed = stashed;
     if (this.searches(card)) {
       card.mode = mode;
       card.query = query;
@@ -950,11 +998,11 @@ export class FilterPane {
     const snapshot = settings.map((entry) => {
       if (isExpression(entry)) {
         const card = this.known.get(keyOf(entry)) ?? this.knownCard(entry);
-        return { card, expr: entry.expr, columns: [...entry.columns] };
+        return { card, expr: entry.expr, columns: [...entry.columns], stashed: entry.stashed };
       }
-      const { range, levels, contains, nulls, mode, query, order } = entry;
+      const { range, levels, contains, nulls, mode, query, order, stashed } = entry;
       const card = this.known.get(keyOf(entry)) ?? this.knownCard(entry);
-      return { card, range, levels: new Set(levels), contains, nulls, mode, query, order };
+      return { card, range, levels: new Set(levels), contains, nulls, mode, query, order, stashed };
     });
     this.restore(snapshot);
   }
@@ -999,8 +1047,9 @@ export class FilterPane {
 
   // Returns whether the card of the drawing settings `entry` (`filterSettings`)
   // sets a condition, with the summary of its column's card; a card of an
-  // expression always does.
+  // expression always does, unless stashed, which none does.
   hasCondition(entry) {
+    if (entry.stashed) return false;
     if (isExpression(entry)) return true;
     const card = this.known.get(keyOf(entry));
     if (!card?.summary) return false;
@@ -1063,36 +1112,11 @@ export class FilterPane {
     const name = document.createElement("span");
     name.className = "filter-card-name";
     name.textContent = card.name;
-    name.title = card.name;
-    const close = this.removeButton(card);
-    head.append(type, name);
-    if (!card.numeric && card.summary && (card.summary.levels !== null || this.picks(card))) {
-      const sort = document.createElement("button");
-      sort.type = "button";
-      sort.className = "filter-card-sort";
-      sort.textContent = "…";
-      sort.title = "Sort levels";
-      sort.setAttribute("aria-label", "Sort by");
-      sort.addEventListener("click", () => {
-        if (closeLevelMenu() === sort) return;
-        openLevelMenu(sort, card.order, (picked) => {
-          if (this.picks(card)) {
-            // The candidates of the query sent last, in the new order.
-            if (picked === card.order && !card.failure) return;
-            card.order = picked;
-            this.loadCandidates(card);
-            return;
-          }
-          card.order = picked;
-          card.arrange?.();
-        });
-      });
-      head.append(sort);
-    }
-    head.append(close);
+    head.append(type, name, this.menuButton(card), this.removeButton(card));
     head.title = "Drag to reorder the cards";
     this.attachReorder(card, head);
     element.append(head);
+    this.showStash(card);
     const body = document.createElement("div");
     body.className = "filter-card-body";
     element.append(body);
@@ -1110,6 +1134,68 @@ export class FilterPane {
     return element;
   }
 
+  // Returns the "…" button of a card, which opens its menu (`openCardMenu`):
+  // "Sort by" on a card that lists its levels or ticks its candidates, and
+  // "Stash" on every card.
+  menuButton(card) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "filter-card-menu";
+    button.textContent = "…";
+    button.title = "Card actions";
+    button.setAttribute("aria-label", "Card actions");
+    button.setAttribute("aria-haspopup", "menu");
+    button.addEventListener("click", () => {
+      if (closeCardMenu() === button) return;
+      const sorts = !isExpression(card) && !card.numeric && card.summary && (card.summary.levels !== null || this.picks(card));
+      const sort = sorts ? { order: card.order, pick: (picked) => this.sortBy(card, picked) } : null;
+      openCardMenu(button, sort, card.stashed, () => this.toggleStash(card));
+    });
+    return button;
+  }
+
+  // Puts the levels a card lists, or the candidates it fetches, in the order
+  // `picked` ("name" or "count"): it only shows, so nothing is sent.
+  sortBy(card, picked) {
+    if (this.picks(card)) {
+      // The candidates of the query sent last, in the new order.
+      if (picked === card.order && !card.failure) return;
+      card.order = picked;
+      this.loadCandidates(card);
+      return;
+    }
+    card.order = picked;
+    card.arrange?.();
+  }
+
+  // Stashes a card, or takes its stash off ("Stash" of its menu), and sends
+  // the conditions at once: none when they stay the same (a card without a
+  // condition), the stash then committed alone (`keepStashes`).
+  toggleStash(card) {
+    card.stashed = !card.stashed;
+    this.showStash(card);
+    this.commit();
+  }
+
+  // Takes a card's stash off before a change of its condition, so that the
+  // change shows in the plot; the caller sends the conditions as it does.
+  unstash(card) {
+    if (!card.stashed) return;
+    card.stashed = false;
+    this.showStash(card);
+  }
+
+  // Shows whether a card is stashed: the class `stashed` (its name struck
+  // through, its body faint) and the title of its name.
+  showStash(card) {
+    const element = card.element;
+    if (!element) return;
+    element.classList.toggle("stashed", card.stashed);
+    const name = element.querySelector(".filter-card-name");
+    const text = isExpression(card) ? card.expr : card.name;
+    name.title = card.stashed ? `${text} (stashed: its condition is left out. … > Stash to bring it back)` : text;
+  }
+
   // Returns the × button of a card, which removes it.
   removeButton(card) {
     const close = document.createElement("button");
@@ -1122,7 +1208,7 @@ export class FilterPane {
   }
 
   // Returns the element of a card of an expression: its head (`ƒ`, the
-  // expression on one line, ✎ that edits it and ×), which moves the card as
+  // expression on one line, "…" of its menu, ✎ that edits it and ×), which moves the card as
   // a column's does, and the expression as written. A right click on the
   // card edits it too (`openExpression`).
   expressionElement(card) {
@@ -1131,13 +1217,12 @@ export class FilterPane {
     card.element = element;
     const head = make("div", "filter-card-head");
     const name = make("span", "filter-card-name", oneLine(card.expr));
-    name.title = card.expr;
     const edit = make("button", "filter-card-edit", "✎");
     edit.type = "button";
     edit.title = "Edit the expression";
     edit.setAttribute("aria-label", "Edit expression");
     edit.addEventListener("click", () => this.openExpression(card));
-    head.append(make("span", "column-type expression", "ƒ"), name, edit, this.removeButton(card));
+    head.append(make("span", "column-type expression", "ƒ"), name, this.menuButton(card), edit, this.removeButton(card));
     head.title = "Drag to reorder the cards";
     this.attachReorder(card, head);
     const body = make("div", "filter-card-body");
@@ -1147,6 +1232,7 @@ export class FilterPane {
       event.preventDefault();
       this.openExpression(card);
     });
+    this.showStash(card);
     return element;
   }
 
@@ -1257,7 +1343,7 @@ export class FilterPane {
       };
       const begin = () => {
         moving = true;
-        closeLevelMenu();
+        closeCardMenu();
         preview = card.element.cloneNode(true);
         preview.classList.add("filter-card-preview");
         preview.style.left = `${rect.left}px`;
@@ -1361,6 +1447,7 @@ export class FilterPane {
     // Dragging moves the bounds; letting go sends them.
     const slider = new RangeSlider(card.summary, card.range, {
       input: (values) => {
+        this.unstash(card);
         card.range = values;
         show();
       },
@@ -1395,6 +1482,7 @@ export class FilterPane {
         let value = fromText(input.value);
         if (value === null || !Number.isFinite(value)) value = i === 0 ? min : max;
         value = Math.min(Math.max(value, min), max);
+        this.unstash(card);
         card.range[i] = i === 0 ? Math.min(value, card.range[1]) : Math.max(value, card.range[0]);
         input.value = toText(card.range[i]);
         show();
@@ -1410,6 +1498,7 @@ export class FilterPane {
     reset.textContent = "Full range";
     reset.title = "Reset the range to min – max (no filtering)";
     reset.addEventListener("click", () => {
+      this.unstash(card);
       card.range = [min, max];
       show();
       this.commit();
@@ -1421,11 +1510,13 @@ export class FilterPane {
   }
 
   // Returns the `(null)` row of a card, ticked as the card keeps the missing
-  // rows in the way it now sets its condition; a tick calls `after` (which
-  // shows the count again) and sends the conditions soon, as a level's.
+  // rows in the way it now sets its condition; a tick takes the card's stash
+  // off, calls `after` (which shows the count again) and sends the
+  // conditions soon, as a level's.
   nullRow(card, after) {
     const kind = cardKind(card);
     const row = levelRow(MISSING, card.summary.nulls, card.nulls[kind], (checked) => {
+      this.unstash(card);
       card.nulls[kind] = checked;
       after();
       this.commitSoon();
@@ -1512,6 +1603,7 @@ export class FilterPane {
       show(size > 0 || nulls, selectable());
     };
     toggle.addEventListener("click", () => {
+      this.unstash(card);
       const ticked = card.levels.size > 0 || keepsNulls(card);
       if (ticked) card.levels.clear();
       else for (const [level] of matched) card.levels.add(level);
@@ -1605,6 +1697,7 @@ export class FilterPane {
             null,
             true,
             () => {
+              this.unstash(card);
               card.levels.delete(level);
               showPicked();
               count();
@@ -1639,6 +1732,7 @@ export class FilterPane {
       count();
     };
     toggle.addEventListener("click", () => {
+      this.unstash(card);
       const ticked = card.levels.size > 0 || keepsNulls(card);
       if (ticked) card.levels.clear();
       else for (const [level] of card.candidates.levels) card.levels.add(level);
@@ -1652,9 +1746,11 @@ export class FilterPane {
     card.refresh();
   }
 
-  // Ticks (`checked`) or unticks a level of a card, then calls `after` (which
-  // shows the count again) and sends the conditions soon.
+  // Ticks (`checked`) or unticks a level of a card, taking its stash off,
+  // then calls `after` (which shows the count again) and sends the conditions
+  // soon.
   tickLevel(card, level, checked, after) {
+    this.unstash(card);
     if (checked) card.levels.add(level);
     else card.levels.delete(level);
     after();
@@ -1678,7 +1774,7 @@ export class FilterPane {
   }
 
   // The switch between ticking candidates and typing the text the values
-  // contain; each mode keeps its own state.
+  // contain; each mode keeps its own state. A switch takes the stash off.
   modeSwitch(card) {
     const bar = document.createElement("div");
     bar.className = "filter-mode";
@@ -1696,6 +1792,7 @@ export class FilterPane {
       button.addEventListener("click", () => {
         if (card.mode === mode) return;
         card.mode = mode;
+        card.stashed = false;
         this.renderCard(card);
         this.commit();
       });
@@ -1724,6 +1821,7 @@ export class FilterPane {
     input.placeholder = "Text to contain";
     input.title = "Keep only the rows that contain every word separated by spaces (in any order, ignoring case; no filtering when empty)";
     input.addEventListener("change", () => {
+      this.unstash(card);
       card.contains = input.value.trim();
       this.commit();
     });

@@ -792,7 +792,9 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   restorePoint.confirm(filterCandidate);
   serverAhead = false;
   drawing = 0;
-  record(settings, mine);
+  // The filter pane's state of the request as it is now: a stash changed
+  // meanwhile without sending anything (`FilterPane.keepStashes`) is in it.
+  record({ ...settings, filters: filterSettings(filterCandidate.state) }, mine);
   showRows(meta);
   timings.plotAndImages = Math.round(performance.now() - drawStarted);
   setInfo();

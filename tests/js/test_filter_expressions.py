@@ -184,7 +184,7 @@ def test_the_settings_keep_the_card_and_put_it_back(pane: Page) -> None:
         OTHER,
     )
     [entry] = result["settings"]
-    assert set(entry) == {"id", "expr", "columns"}
+    assert set(entry) == {"id", "expr", "columns", "stashed"}
     assert (entry["expr"], entry["columns"]) == (EXPR, ["n", "g"])
     assert result["same"] is True
     assert result["expr"] == EXPR

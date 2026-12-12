@@ -93,8 +93,8 @@ def test_the_candidates_are_searched_ticked_and_kept(app_page: Page) -> None:
 
     # Count orders the candidates of the same search again.
     with page.expect_response("**/api/filter-levels?*") as answered:
-        label.locator(".filter-card-sort").click()
-        page.locator('.filter-sort-menu [data-order="count"]').click()
+        label.locator(".filter-card-menu").click()
+        page.locator('.filter-card-actions [data-order="count"]').click()
     assert "order=count" in answered.value.url
     expect(label.locator(".filter-card-body > .filter-levels .filter-level-name").first).to_have_text("ABC-123")
     assert _listed(page) == ["ABC-123", "abc", "ABC"]

@@ -108,7 +108,7 @@ def test_a_saved_file_draws_the_same_graph_again(
     set_line(page, "0.5")
     content = drawn_file(page)
     assert content["format"] == "ddviz-draw-settings"
-    assert content["version"] == 13
+    assert content["version"] == 14
     assert content["source"] == {
         "paths": [str(scatter_path)],
         "relative": None,
@@ -156,7 +156,7 @@ def test_the_first_plot_of_a_file_holds_its_filter_conditions(
 
     def card(name: str, numeric: bool, **more: object) -> dict:
         entry = {"name": name, "numeric": numeric, "range": None, "levels": [], "contains": ""}
-        return {**entry, "nulls": nulls, "mode": "pick", "query": "", "order": "name", **more}
+        return {**entry, "nulls": nulls, "mode": "pick", "query": "", "order": "name", "stashed": False, **more}
 
     content["settings"]["filters"] = [
         card("x", True, range=[-1, 1]),
@@ -452,7 +452,7 @@ def test_a_join_that_fails_opens_the_file_without_it(
     nulls = {"range": True, "pick": False, "contains": False, "listed": False}
     content["settings"]["filters"] = [
         {"name": "score", "numeric": True, "range": [0, 50], "levels": [], "contains": "", "nulls": nulls,
-         "mode": "pick", "query": "", "order": "name"},
+         "mode": "pick", "query": "", "order": "name", "stashed": False},
     ]
     content["columns"]["score"] = "numeric"
     # r0 to r499 again: the labels repeat in the table joined.

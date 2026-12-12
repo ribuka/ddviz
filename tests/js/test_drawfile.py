@@ -50,8 +50,8 @@ SETTINGS = {
         "keepLevels": ["b", "w"],
     },
     "filters": [
-        {"name": "a", "numeric": True, "range": [1, 2], "levels": [], "contains": "", "nulls": {}, "mode": "", "query": "", "order": "name"},
-        {"name": "f", "numeric": False, "range": None, "levels": ["gone"], "contains": "", "nulls": {}, "mode": "", "query": "", "order": "name"},
+        {"name": "a", "numeric": True, "range": [1, 2], "levels": [], "contains": "", "nulls": {}, "mode": "", "query": "", "order": "name", "stashed": False},
+        {"name": "f", "numeric": False, "range": None, "levels": ["gone"], "contains": "", "nulls": {}, "mode": "", "query": "", "order": "name", "stashed": False},
     ],
 }
 COLUMNS = {
@@ -227,7 +227,7 @@ def test_the_warning_lists_the_columns(js_page: Page) -> None:
 
 
 # A card of a filter by an expression reading x and y (Issue #633).
-EXPRESSION_CARD = {"id": "e1", "expr": 'pl.col("x") > pl.col("y")', "columns": ["x", "y"]}
+EXPRESSION_CARD = {"id": "e1", "expr": 'pl.col("x") > pl.col("y")', "columns": ["x", "y"], "stashed": False}
 
 
 def test_a_card_of_an_expression_refers_to_its_columns_and_leaves_with_one(js_page: Page) -> None:
