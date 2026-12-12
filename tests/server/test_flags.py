@@ -96,49 +96,43 @@ def _listed(client: TestClient) -> dict[str, dict]:
     return {c["name"]: c for c in client.get("/api/columns").json()["columns"]}
 
 
-@pytest.mark.parametrize(
-    ("body", "detail"),
-    [
-        ({"column": "none", "op": "ge", "value": 10}, "列がありません：none"),
-        ({"column": "label", "op": "ge", "value": 10}, "この列では使えない演算子です：ge"),
-        ({"column": "day", "op": "eq", "value": "x"}, "この列では使えない演算子です：eq"),
-        ({"column": "t_ge_10", "op": "between", "value": [1, 2]}, "この列では使えない演算子です：between"),
-        ({"column": FLAG, "op": "eq", "value": "x"}, f"フラグ列は対象外です：{FLAG}"),
-        ({"column": "t", "op": "contains", "value": "1"}, "この列では使えない演算子です：contains"),
-        ({"column": "t", "op": "in", "value": 10}, "知らない演算子です：in"),
-        ({"column": "t", "op": "ge", "value": True}, "値は有限な数にしてください"),
-        ({"column": "t", "op": "ge", "value": "10"}, "値は有限な数にしてください"),
-        ({"column": "t", "op": "ge", "value": None}, "値は有限な数にしてください"),
-        ('{"column": "t", "op": "ge", "value": NaN}', "値は有限な数にしてください"),
-        ('{"column": "t", "op": "ge", "value": Infinity}', "値は有限な数にしてください"),
-        ({"column": "t", "op": "ge", "value": 10**400}, "値は有限な数にしてください"),
-        ({"column": "t", "op": "ge", "value": 10.0}, f"同じフラグがあります：{FLAG}"),
-        ({"column": "t", "op": "between", "value": 1}, "範囲は [下限, 上限] にしてください"),
-        ({"column": "t", "op": "between", "value": [1]}, "範囲は [下限, 上限] にしてください"),
-        ({"column": "t", "op": "between", "value": [3, 1]}, "範囲は [下限, 上限] にしてください"),
-        ({"column": "t", "op": "between", "value": [1, "2"]}, "範囲は [下限, 上限] にしてください"),
-        ('{"column": "t", "op": "between", "value": [1, Infinity]}', "範囲は [下限, 上限] にしてください"),
-        ({"column": "label", "op": "eq", "value": 1}, "値は文字列にしてください"),
-        ({"column": "label", "op": "contains", "value": "  "}, "含む文字を入れてください"),
-        ({"column": "label", "op": "contains", "value": None}, "含む文字を入れてください"),
-        ({"column": "t", "op": "ge", "value": 1, "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
-        ({"column": "t", "op": "ge", "value": 1, "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
-        ({"column": "t", "op": "ge", "value": 1, "labels": ["a", 1]}, "値の文字は 2 つの文字列にしてください"),
-        ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "値の文字を入れてください"),
-        ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
-        ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "既にある列名です：x"),
-        ({"column": "t", "op": "ge", "value": 1, "name": FLAG}, f"既にある列名です：{FLAG}"),
-        ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "使えない列名です：\0a"),
-    ],
-    ids=[
-        "no-column", "categorical", "temporal", "text", "flag", "number-contains", "op", "bool", "text-value",
-        "null", "nan", "inf", "huge", "same", "range-number", "range-one", "range-reversed", "range-text",
-        "range-inf", "eq-number", "contains-blank", "contains-null", "labels-one", "labels-text", "labels-number",
-        "labels-blank", "labels-alike", "name-taken", "name-of-a-flag", "name-nul",
-    ],
-)
+#: A flag refused: the body (a text as Python's JSON writes NaN and the infinities) and the reason, after the flag `FLAG` is made.
+REFUSED = [
+    ({"column": "none", "op": "ge", "value": 10}, "列がありません：none"),
+    ({"column": "label", "op": "ge", "value": 10}, "この列では使えない演算子です：ge"),
+    ({"column": "day", "op": "eq", "value": "x"}, "この列では使えない演算子です：eq"),
+    ({"column": "t_ge_10", "op": "between", "value": [1, 2]}, "この列では使えない演算子です：between"),
+    ({"column": FLAG, "op": "eq", "value": "x"}, f"フラグ列は対象外です：{FLAG}"),
+    ({"column": "t", "op": "contains", "value": "1"}, "この列では使えない演算子です：contains"),
+    ({"column": "t", "op": "in", "value": 10}, "知らない演算子です：in"),
+    ({"column": "t", "op": "ge", "value": True}, "値は有限な数にしてください"),
+    ({"column": "t", "op": "ge", "value": "10"}, "値は有限な数にしてください"),
+    ({"column": "t", "op": "ge", "value": None}, "値は有限な数にしてください"),
+    ('{"column": "t", "op": "ge", "value": NaN}', "値は有限な数にしてください"),
+    ('{"column": "t", "op": "ge", "value": Infinity}', "値は有限な数にしてください"),
+    ({"column": "t", "op": "ge", "value": 10**400}, "値は有限な数にしてください"),
+    ({"column": "t", "op": "ge", "value": 10.0}, f"同じフラグがあります：{FLAG}"),
+    ({"column": "t", "op": "between", "value": 1}, "範囲は [下限, 上限] にしてください"),
+    ({"column": "t", "op": "between", "value": [1]}, "範囲は [下限, 上限] にしてください"),
+    ({"column": "t", "op": "between", "value": [3, 1]}, "範囲は [下限, 上限] にしてください"),
+    ({"column": "t", "op": "between", "value": [1, "2"]}, "範囲は [下限, 上限] にしてください"),
+    ('{"column": "t", "op": "between", "value": [1, Infinity]}', "範囲は [下限, 上限] にしてください"),
+    ({"column": "label", "op": "eq", "value": 1}, "値は文字列にしてください"),
+    ({"column": "label", "op": "contains", "value": "  "}, "含む文字を入れてください"),
+    ({"column": "label", "op": "contains", "value": None}, "含む文字を入れてください"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", 1]}, "値の文字は 2 つの文字列にしてください"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "値の文字を入れてください"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
+    ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "既にある列名です：x"),
+    ({"column": "t", "op": "ge", "value": 1, "name": FLAG}, f"既にある列名です：{FLAG}"),
+    ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "使えない列名です：\0a"),
+]
+
+
 def test_a_flag_that_cannot_be_made_is_refused(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, body: dict | str, detail: str
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
     """A column the input lacks, a flag column, an operator unknown or of another kind of column, a value of the wrong shape, values blank or alike, a name taken or starting with NUL and a flag of the same definition are refused, and nothing changes.
 
@@ -146,16 +140,14 @@ def test_a_flag_that_cannot_be_made_is_refused(
     """
     with serve([data]) as client:
         assert _create(client, "t", "ge", 10) == FLAG
-        before = _names(client)
-        if isinstance(body, str):
-            headers = {"Content-Type": "application/json"}
-            response = client.post("/api/flags", content=body, headers=headers)
-        else:
-            response = client.post("/api/flags", json=body)
-
-        assert response.status_code == 400
-        assert response.json()["detail"] == detail
-        assert _names(client) == before == [*COLUMNS, FLAG]
+        for body, detail in REFUSED:
+            if isinstance(body, str):
+                headers = {"Content-Type": "application/json"}
+                response = client.post("/api/flags", content=body, headers=headers)
+            else:
+                response = client.post("/api/flags", json=body)
+            assert (response.status_code, response.json()["detail"]) == (400, detail), body
+            assert _names(client) == [*COLUMNS, FLAG], body
 
 
 def test_only_a_flag_column_is_removed(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
@@ -406,65 +398,65 @@ def _check(client: TestClient, expr: str, name: str = "f") -> dict:
     return response.json()
 
 
-@pytest.mark.parametrize(
-    ("expr", "name", "answer"),
-    [
-        (HEAT, "heat", {"ok": True, "name": "heat"}),
-        (HEAT, " heat ", {"ok": True, "name": " heat "}),
-        (
-            'pl.col("t").mean()',
-            "m",
-            {
-                "ok": False,
-                "message": ".mean は使えません（ほかの行を読むため）",
-                "start": {"line": 1, "column": 12},
-                "end": {"line": 1, "column": 16},
-            },
-        ),
-        (
-            '(pl.col("t") > 1).alias("x")',
-            "x",
-            {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
-        ),
-        ('(pl.col("t") > 1)', "x", {"ok": False, "message": "列名 x はもうあります。Name に別の名前を書いてください", "start": None, "end": None}),
-        ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Name に列名を書いてください", "start": None, "end": None}),
-        ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "この名前は列名にできません：\0x", "start": None, "end": None}),
-        (
-            '(pl.col("none") > 1)',
-            "f",
-            {"ok": False, "message": "列 none はありません", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
-        ),
-        (
-            '(pl.col("lable") == "p")',
-            "f",
-            {
-                "ok": False,
-                "message": '列 lable はありません（"label" のことですか？）',
-                "start": {"line": 1, "column": 1},
-                "end": {"line": 1, "column": 16},
-            },
-        ),
-        (
-            '(pl.col("t_ge_10_2") == "a")',
-            "f",
-            {
-                "ok": False,
-                "message": "フラグ列 t_ge_10_2 は式で読めません。元の列で書いてください",
-                "start": {"line": 1, "column": 1},
-                "end": {"line": 1, "column": 20},
-            },
-        ),
-    ],
-    ids=["ok", "name-spaced", "method", "alias", "name-taken", "name-blank", "name-nul", "no-column", "close-column", "flag-column"],
-)
+#: An expression checked: the expression, the name and the answer, after the flag `FLAG` is made.
+CHECKED = [
+    (HEAT, "heat", {"ok": True, "name": "heat"}),
+    (HEAT, " heat ", {"ok": True, "name": " heat "}),
+    (
+        'pl.col("t").mean()',
+        "m",
+        {
+            "ok": False,
+            "message": ".mean は使えません（ほかの行を読むため）",
+            "start": {"line": 1, "column": 12},
+            "end": {"line": 1, "column": 16},
+        },
+    ),
+    (
+        '(pl.col("t") > 1).alias("x")',
+        "x",
+        {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
+    ),
+    ('(pl.col("t") > 1)', "x", {"ok": False, "message": "列名 x はもうあります。Name に別の名前を書いてください", "start": None, "end": None}),
+    ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Name に列名を書いてください", "start": None, "end": None}),
+    ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "この名前は列名にできません：\0x", "start": None, "end": None}),
+    (
+        '(pl.col("none") > 1)',
+        "f",
+        {"ok": False, "message": "列 none はありません", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+    ),
+    (
+        '(pl.col("lable") == "p")',
+        "f",
+        {
+            "ok": False,
+            "message": '列 lable はありません（"label" のことですか？）',
+            "start": {"line": 1, "column": 1},
+            "end": {"line": 1, "column": 16},
+        },
+    ),
+    (
+        '(pl.col("t_ge_10_2") == "a")',
+        "f",
+        {
+            "ok": False,
+            "message": "フラグ列 t_ge_10_2 は式で読めません。元の列で書いてください",
+            "start": {"line": 1, "column": 1},
+            "end": {"line": 1, "column": 20},
+        },
+    ),
+]
+
+
 def test_an_expression_is_checked_with_its_place(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, expr: str, name: str, answer: dict
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
     """The check tells the name it would take, kept as written, or what is wrong and where (a name's without a place); nothing is made."""
     with serve([data]) as client:
         assert _create(client, "t", "ge", 10) == FLAG
-        assert _check(client, expr, name) == answer
-        assert _names(client) == [*COLUMNS, FLAG]
+        for expr, name, answer in CHECKED:
+            assert _check(client, expr, name) == answer, expr
+            assert _names(client) == [*COLUMNS, FLAG], expr
 
 
 def test_the_types_of_an_expression_are_checked_in_the_child(
@@ -575,89 +567,45 @@ def test_the_allow_list_is_listed_as_it_is_checked(
 
 @pytest.fixture
 def typed(tmp_path: Path) -> Path:
-    """Return a folder of 2 files, 5 rows, with a column of each type a flag by expression can keep."""
+    """Return a folder of 2 files, 5 rows: an Int64 ``a`` and a Datetime ``t``, with nulls."""
     root = tmp_path / "typed"
-    schema = {
-        "a": pl.Int64,
-        "x": pl.Float64,
-        "t": pl.Datetime("us"),
-        "t0": pl.Datetime("us"),
-        "z": pl.Datetime("ms", "Asia/Tokyo"),
-        "q": pl.Int8,
-        "d": pl.Date,
-        "h": pl.Time,
-        "du": pl.Duration("us"),
-    }
+    schema = {"a": pl.Int64, "t": pl.Datetime("us")}
     files = [
-        {
-            "a": [1, None, 3],
-            "x": [1.5, math.nan, None],
-            "t": [datetime(2026, 3, 31, 12), None, datetime(2026, 11, 2)],  # noqa: DTZ001 - a column without a zone
-            "t0": [datetime(2026, 3, 30), datetime(2026, 1, 1), None],  # noqa: DTZ001
-            "z": [datetime(2026, 1, 1, 23), None, datetime(2026, 7, 1)],  # noqa: DTZ001 - given its zone by the schema
-        },
-        {
-            "a": [-4, 5],
-            "x": [math.inf, -2.0],
-            "t": [datetime(2026, 12, 31, 23, 59), datetime(2026, 5, 5)],  # noqa: DTZ001
-            "t0": [datetime(2026, 12, 31), datetime(2026, 5, 6)],  # noqa: DTZ001
-            "z": [datetime(2026, 2, 28, 15), datetime(2026, 12, 31, 20)],  # noqa: DTZ001
-        },
+        {"a": [1, None, 3], "t": [datetime(2026, 3, 31, 12), None, datetime(2026, 11, 2)]},  # noqa: DTZ001 - a column without a zone
+        {"a": [-4, 5], "t": [datetime(2026, 12, 31, 23, 59), datetime(2026, 5, 5)]},  # noqa: DTZ001
     ]
     for name, values in zip(("a.parquet", "b.parquet"), files, strict=True):
-        frame = pl.DataFrame(values, schema={c: schema[c] for c in values})
-        frame = frame.with_columns(
-            q=pl.col("t").dt.quarter(), d=pl.col("t").dt.date(), h=pl.col("t").dt.time(), du=pl.col("t") - pl.col("t0")
-        )
-        write_parquet_file(root / name, frame.select(list(schema)))
+        write_parquet_file(root / name, pl.DataFrame(values, schema=schema))
     return root
 
 
-# The expression and the input's column of the type it keeps; None for a string.
-TYPED = [
-    ('pl.col("a") * 2', "a"),
-    ('pl.col("x") / 2', "x"),
-    ('pl.col("x") * 0', "x"),
-    ('pl.col("t").dt.quarter()', "q"),
-    ('pl.col("t").dt.offset_by("1d")', "t"),
-    ('pl.col("z").dt.offset_by("1d")', "z"),
-    ('pl.col("t").dt.date()', "d"),
-    ('pl.col("t").dt.time()', "h"),
-    ('(pl.col("t") - pl.col("t0"))', "du"),
-    ('(pl.col("a") > 2)', None),
-    ('pl.when(pl.col("x") > 1).then(pl.lit("hot")).otherwise(pl.lit("cold"))', None),
-    ('pl.col("a").cast(pl.String).str.split("0").list.get(1)', None),
-    ('pl.when(pl.col("a") > 0).then(pl.lit(None))', None),
-]
+# A number, a temporal and a string flag by expression, and the input's column
+# of the type it keeps; None for a string. Every type is checked in the child:
+# `tests/compute/test_flag_expression.py::TYPED`.
+TYPED = {"f_number": ('pl.col("a") * 2', "a"), "f_time": ('pl.col("t").dt.offset_by("1d")', "t"), "f_text": ('(pl.col("a") > 2)', None)}
 TYPE_KEYS = ("dtype", "numeric", "temporal", "joined", "flag")
 
 
-@pytest.mark.parametrize(("expr", "column"), TYPED, ids=[str(i) for i in range(len(TYPED))])
 def test_a_flag_by_expression_is_listed_of_the_type_it_keeps(
-    serve: Callable[..., AbstractContextManager[TestClient]], typed: Path, expr: str, column: str | None
-) -> None:
-    """A flag of a number or temporal result is listed as a column of the input of its type, a flag still; any other as a string (Issue #534)."""
-    with serve([typed]) as client:
-        response = client.post("/api/flags/expression", json={"expr": expr, "name": "f"})
-        assert response.status_code == 200, response.text
-        listed = _listed(client)
-        string = {"dtype": "String", "numeric": False, "temporal": None, "joined": False, "flag": True}
-        found = {k: listed["f"][k] for k in TYPE_KEYS}
-        expected = string if column is None else {**{k: listed[column][k] for k in TYPE_KEYS}, "flag": True}
-        assert found == expected
-
-
-def test_a_flag_by_expression_of_integers_or_datetimes_is_listed_so(
     serve: Callable[..., AbstractContextManager[TestClient]], typed: Path
 ) -> None:
-    """A flag of integers is listed as Int64 numbers, one of datetimes as datetimes (Issue #534)."""
+    """A flag of a number or temporal result is listed as a column of the input of its type (Int64 numbers, datetimes), a flag still; any other as a string (Issue #534).
+
+    The type of each kind of expression is that of the child's task:
+    `tests/compute/test_flag_expression.py::test_a_number_or_a_time_keeps_its_type_and_the_check_tells_it`.
+    """
     with serve([typed]) as client:
-        for i in (0, 4):
-            response = client.post("/api/flags/expression", json={"expr": TYPED[i][0], "name": f"f{i}"})
+        for name, (expr, _) in TYPED.items():
+            response = client.post("/api/flags/expression", json={"expr": expr, "name": name})
             assert response.status_code == 200, response.text
         listed = _listed(client)
-        assert {k: listed["f0"][k] for k in TYPE_KEYS[:3]} == {"dtype": "Int64", "numeric": True, "temporal": None}
-        assert listed["f4"]["temporal"] == "datetime"
+        string = {"dtype": "String", "numeric": False, "temporal": None, "joined": False, "flag": True}
+        for name, (_, column) in TYPED.items():
+            found = {k: listed[name][k] for k in TYPE_KEYS}
+            expected = string if column is None else {**{k: listed[column][k] for k in TYPE_KEYS}, "flag": True}
+            assert found == expected, name
+        assert {k: listed["f_number"][k] for k in TYPE_KEYS[:3]} == {"dtype": "Int64", "numeric": True, "temporal": None}
+        assert listed["f_time"]["temporal"] == "datetime"
 
 
 def test_the_numbers_of_a_flag_by_expression_show_in_the_table(
@@ -712,35 +660,25 @@ ROLES = [
 ]
 
 
-@pytest.mark.parametrize(("encoding", "options"), ROLES, ids=[str(i) for i in range(len(ROLES))])
-def test_a_flag_by_expression_copying_a_column_draws_as_it(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, encoding: dict, options: dict
+def test_a_flag_by_expression_copying_a_column_draws_and_is_summarized_as_it(
+    serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """A flag by expression of numbers or dates draws (Color with its bins, Symbol, Facet, Wrap, axes, a log axis, reference lines, box plots, smoothing, lines, histograms), filters by a range and hovers as the column of the input of its values and type (Issue #534)."""
+    """A flag by expression of numbers or dates draws (Color with its bins, Symbol, Facet, Wrap, axes, a log axis, reference lines, box plots, smoothing, lines, histograms), filters by a range, hovers, and is summarized in the filter card as the column of the input of its values and type (Issue #534)."""
     names = {flag: column for flag, (_, column) in COPIES.items()}
     with serve([data]) as client:
         for flag, (expr, _) in COPIES.items():
             response = client.post("/api/flags/expression", json={"expr": expr, "name": flag})
             assert response.status_code == 200, response.text
-        given = {"encoding": encoding, "filters": [{"column": "n", "range": [2, 12]}], **options}
-        # ``n`` of the color bins is their number.
-        copied = {
-            k: v if k == "color_bins" else json.loads(json.dumps(v).replace('"n"', '"n_copy"').replace('"day"', '"day_copy"'))
-            for k, v in given.items()
-        }
-        drawn = [drawn_and_hovered(client, body) for body in (copied, given)]
-        assert renamed(drawn[0], names) == renamed(drawn[1], names)
-
-
-@pytest.mark.parametrize("flag", list(COPIES))
-def test_a_flag_by_expression_copying_a_column_is_summarized_as_it(
-    serve: Callable[..., AbstractContextManager[TestClient]], data: Path, flag: str
-) -> None:
-    """The filter card's summary of a flag by expression of numbers or dates is that of the column of its values and type (Issue #534)."""
-    expr, column = COPIES[flag]
-    with serve([data]) as client:
-        response = client.post("/api/flags/expression", json={"expr": expr, "name": flag})
-        assert response.status_code == 200, response.text
-        summaries = [client.get("/api/summary", params={"column": c}).json() for c in (flag, column)]
-        assert json.loads(json.dumps(summaries[0]).replace(flag, column)) == summaries[1]
-        assert summaries[1]["numeric"] is True
+        for encoding, options in ROLES:
+            given = {"encoding": encoding, "filters": [{"column": "n", "range": [2, 12]}], **options}
+            # ``n`` of the color bins is their number.
+            copied = {
+                k: v if k == "color_bins" else json.loads(json.dumps(v).replace('"n"', '"n_copy"').replace('"day"', '"day_copy"'))
+                for k, v in given.items()
+            }
+            drawn = [drawn_and_hovered(client, body) for body in (copied, given)]
+            assert renamed(drawn[0], names) == renamed(drawn[1], names), given
+        for flag, column in names.items():
+            summaries = [client.get("/api/summary", params={"column": c}).json() for c in (flag, column)]
+            assert json.loads(json.dumps(summaries[0]).replace(flag, column)) == summaries[1], flag
+            assert summaries[1]["numeric"] is True

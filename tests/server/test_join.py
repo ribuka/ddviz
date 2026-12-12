@@ -254,44 +254,24 @@ def _summarize(client: TestClient, added: list[str]) -> None:
         assert summary.status_code == 200, summary.text
 
 
-def test_the_table_of_a_join_by_keys_holds_the_same_values_after_the_filter_pane(
+def test_the_columns_of_a_join_by_keys_keep_their_values_after_the_filter_pane_and_plot_as_any_column(
     serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
 ) -> None:
-    """After the filter pane summarizes the columns added, the table holds the same values, and the levels are those of the joined table."""
+    """The Parquet and CSV files saved hold the joined rows; after the filter pane summarizes the columns added, the table and the files saved hold the same values, and the levels are those of the joined table; the joined columns on X, Color and a filter draw the rows matched."""
     expected = _expected(left, right, ["lot"])
     with serve([left]) as client:
-        _, values = _join_and_read(client, right)
+        task, values = _join_and_read(client, right)
+        before = {f: _save(client, task, f) for f in ("parquet", "csv")}
+        _check_saved(before, expected, ADDED_ONE)
         _summarize(client, ADDED_ONE)
         levels = client.get("/api/filter-levels", params={"column": "vendor"}).json()
         assert {v for v, _ in levels["levels"]} == set(expected["vendor"].drop_nulls())
-        assert table_values(selected_table(client, plot_body(client, XY)["meta"]["task"])) == values
-
-
-@pytest.mark.parametrize("file_format", ["parquet", "csv"])
-def test_the_files_saved_of_a_join_by_keys_are_the_same_after_the_filter_pane(
-    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path, file_format: str
-) -> None:
-    """The Parquet and CSV files saved hold the joined rows, and the same after the filter pane summarizes the columns added."""
-    expected = _expected(left, right, ["lot"])
-    with serve([left]) as client:
-        task, _ = _join_and_read(client, right)
-        before = _save(client, task, file_format)
-        _check_saved({file_format: before}, expected, ADDED_ONE)
-        _summarize(client, ADDED_ONE)
         task = plot_body(client, XY)["meta"]["task"]
-        after = _save(client, task, file_format)
-        _check_saved({file_format: after}, expected, ADDED_ONE)
-        assert after.equals(before)
-
-
-def test_the_columns_of_a_join_by_keys_plot_and_filter_as_any_column(
-    serve: Callable[..., AbstractContextManager[TestClient]], left: Path, right: Path
-) -> None:
-    """The joined columns on X, Color and a filter draw the rows matched."""
-    expected = _expected(left, right, ["lot"])
-    with serve([left]) as client:
-        _join_and_read(client, right)
-        _summarize(client, ADDED_ONE)
+        assert table_values(selected_table(client, task)) == values
+        after = {f: _save(client, task, f) for f in before}
+        _check_saved(after, expected, ADDED_ONE)
+        for file_format, saved in after.items():
+            assert saved.equals(before[file_format]), file_format
         both = [{"column": "_joined", "levels": ["both"]}]
         meta = plot_body(client, {"x": ["score"], "y": ["y"], "color": "vendor"}, filters=both)["meta"]
         assert meta["rows"] == (expected["_joined"] == "both").sum()
@@ -320,23 +300,21 @@ def test_keys_of_types_with_a_common_type_match(
             assert values["v"] == shown(expected)
 
 
-@pytest.mark.parametrize(
-    ("pair", "detail"),
-    [
-        ({"left": "day", "right": "flag"}, "キーの型が合いません：day（Date）と flag（Boolean）"),
-        ({"left": "lot", "right": "items"}, "キーにできない型です：items（List(Int64)）"),
-        ({"left": "lot", "right": "nope"}, "列がありません：nope"),
-        ({"left": "nope", "right": "flag"}, "列がありません：nope"),
-    ],
-)
+#: Keys that cannot be compared, and the reason: of no common type, nested, unknown on either side.
+UNCOMPARED = [
+    ({"left": "day", "right": "flag"}, "キーの型が合いません：day（Date）と flag（Boolean）"),
+    ({"left": "lot", "right": "items"}, "キーにできない型です：items（List(Int64)）"),
+    ({"left": "lot", "right": "nope"}, "列がありません：nope"),
+    ({"left": "nope", "right": "flag"}, "列がありません：nope"),
+]
+
+
 @pytest.mark.parametrize("url", JOIN_URLS)
 def test_keys_of_no_common_type_or_nested_or_unknown_are_refused(
     tmp_path: Path,
     serve: Callable[..., AbstractContextManager[TestClient]],
     left: Path,
-    pair: dict,
     url: str,
-    detail: str,
 ) -> None:
     """Keys that cannot be compared are refused, by a join or a dry run alike, adding nothing; another try works."""
     root = tmp_path / "typed"
@@ -348,44 +326,42 @@ def test_keys_of_no_common_type_or_nested_or_unknown_are_refused(
         schema = client.get("/api/schema").json()
         loaded = client.post("/api/join/source", json={"paths": [str(root)]})
         assert loaded.status_code == 200
-        refused = _by_keys(client, url, [pair])
-        assert refused.status_code == 400
-        assert refused.json()["detail"] == detail
-        assert client.get("/api/schema").json() == schema
-        assert client.get("/api/source").json()["join"] is None
+        for pair, detail in UNCOMPARED:
+            refused = _by_keys(client, url, [pair])
+            assert (refused.status_code, refused.json()["detail"]) == (400, detail), pair
+            assert client.get("/api/schema").json() == schema, pair
+            assert client.get("/api/source").json()["join"] is None, pair
         again = client.post("/api/join", json={"kind": "key", "keys": KEYS_ONE})
         assert again.status_code == 200, again.text
 
 
-@pytest.mark.parametrize(
-    ("body", "detail"),
-    [
-        ({"kind": "key", "keys": []}, "キーの指定が正しくありません：キーで結合するときはキーが要ります"),
-        ({"kind": "rows", "keys": KEYS_ONE}, "キーの指定が正しくありません：行の順で結合するときはキーを指定しません"),
-        ({"kind": "outer", "keys": KEYS_ONE}, "キーの指定が正しくありません：知らない種類です：outer"),
-        (
-            {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "lot", "right": "sub"}]},
-            "キーの指定が正しくありません：元の表の列が 2 回あります：lot",
-        ),
-        (
-            {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "sub", "right": "lot"}]},
-            "キーの指定が正しくありません：結合する表の列が 2 回あります：lot",
-        ),
-    ],
-)
+#: A kind or keys given wrong, and the reason.
+WRONG_KEYS = [
+    ({"kind": "key", "keys": []}, "キーの指定が正しくありません：キーで結合するときはキーが要ります"),
+    ({"kind": "rows", "keys": KEYS_ONE}, "キーの指定が正しくありません：行の順で結合するときはキーを指定しません"),
+    ({"kind": "outer", "keys": KEYS_ONE}, "キーの指定が正しくありません：知らない種類です：outer"),
+    (
+        {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "lot", "right": "sub"}]},
+        "キーの指定が正しくありません：元の表の列が 2 回あります：lot",
+    ),
+    (
+        {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "sub", "right": "lot"}]},
+        "キーの指定が正しくありません：結合する表の列が 2 回あります：lot",
+    ),
+]
+
+
 def test_keys_given_wrong_are_refused(
     serve: Callable[..., AbstractContextManager[TestClient]],
     left: Path,
     right: Path,
-    body: dict,
-    detail: str,
 ) -> None:
     """A kind or keys given wrong are refused with the reason."""
     with serve([left]) as client:
         client.post("/api/join/source", json={"paths": [str(right)]})
-        refused = client.post("/api/join", json=body)
-        assert refused.status_code == 400
-        assert refused.json()["detail"] == detail
+        for body, detail in WRONG_KEYS:
+            refused = client.post("/api/join", json=body)
+            assert (refused.status_code, refused.json()["detail"]) == (400, detail), body
 
 
 @pytest.mark.parametrize("url", JOIN_URLS)
@@ -877,13 +853,13 @@ def test_only_the_columns_picked_are_added_in_the_joined_table_s_order(
     columns: list[str],
     added: list[str],
 ) -> None:
-    """``columns`` adds those columns alone, after ``_joined`` by keys, in the joined table's order, with the values all the columns give them."""
+    """``columns`` adds those columns alone, after ``_joined`` by keys, in the joined table's order, with the values polars gives them apart (a left join by ``lot``, or the joined table's rows side by side)."""
     right = request.getfixturevalue("right" if kind == "key" else "rows_right")
     answer, listed, values = _joined_values(serve, left, right, {"kind": kind, "keys": keys, "columns": columns})
     assert (answer["added"], answer["skipped"], listed) == (added, [], added)
-    _, _, every = _joined_values(serve, left, right, {"kind": kind, "keys": keys, "columns": None})
+    expected = _expected(left, right, ["lot"]) if kind == "key" else _read_folder(right).rename({"x": "x_joined"})
     for column in added:
-        assert values[column] == every[column], column
+        assert values[column] == shown(expected[column].to_list()), column
 
 
 @pytest.fixture
@@ -939,39 +915,25 @@ def test_columns_named_like_the_input_s_are_left_out_on_skip(
         assert (again.json()["added"], again.json()["skipped"]) == (["_joined"], ["label", "x"])
 
 
-@pytest.mark.parametrize(
-    ("given", "detail"),
-    [
-        ({"same_names": "drop"}, f"{WRONG}知らない扱いです：drop"),
-        ({"columns": None, "same_names": "rename"}, f"{WRONG}知らない扱いです：rename"),
-        ({"columns": ["score"], "same_names": "skip_equal"}, f"{WRONG}{CHOSEN}"),
-        ({"columns": ["score"], "same_names": "skip"}, f"{WRONG}{CHOSEN}"),
-        ({"columns": ["score"], "same_names": "rename"}, f"{WRONG}{CHOSEN}"),
-        ({"columns": []}, f"{WRONG}列を 1 つ以上選んでください"),
-        ({"columns": ["score", "vendor", "score"]}, f"{WRONG}列が 2 回あります：score"),
-        ({"columns": ["score", "nope"]}, "列がありません：nope"),
-        ({"columns": ["lot", "score"]}, f"{WRONG}キーの列は足せません：lot"),
-        ({"columns": ["lot", "nope"]}, "列がありません：nope"),
-    ],
-    ids=[
-        "same-names",
-        "rename",
-        "columns-with-skip-equal",
-        "columns-with-skip",
-        "columns-with-rename",
-        "empty",
-        "twice",
-        "missing",
-        "key",
-        "missing-before-key",
-    ],
-)
+#: Columns to add given wrong, and the reason.
+WRONG_COLUMNS = [
+    ({"same_names": "drop"}, f"{WRONG}知らない扱いです：drop"),
+    ({"columns": None, "same_names": "rename"}, f"{WRONG}知らない扱いです：rename"),
+    ({"columns": ["score"], "same_names": "skip_equal"}, f"{WRONG}{CHOSEN}"),
+    ({"columns": ["score"], "same_names": "skip"}, f"{WRONG}{CHOSEN}"),
+    ({"columns": ["score"], "same_names": "rename"}, f"{WRONG}{CHOSEN}"),
+    ({"columns": []}, f"{WRONG}列を 1 つ以上選んでください"),
+    ({"columns": ["score", "vendor", "score"]}, f"{WRONG}列が 2 回あります：score"),
+    ({"columns": ["score", "nope"]}, "列がありません：nope"),
+    ({"columns": ["lot", "score"]}, f"{WRONG}キーの列は足せません：lot"),
+    ({"columns": ["lot", "nope"]}, "列がありません：nope"),
+]
+
+
 def test_columns_to_add_given_wrong_are_refused(
     serve: Callable[..., AbstractContextManager[TestClient]],
     left: Path,
     right: Path,
-    given: dict,
-    detail: str,
 ) -> None:
     """Columns to add given wrong are refused with the reason, adding nothing; the join given right then works.
 
@@ -981,11 +943,11 @@ def test_columns_to_add_given_wrong_are_refused(
     with serve([left]) as client:
         schema = client.get("/api/schema").json()
         client.post("/api/join/source", json={"paths": [str(right)]})
-        refused = client.post("/api/join", json={"kind": "key", "keys": KEYS_ONE, **given})
-        assert refused.status_code == 400
-        assert refused.json()["detail"] == detail
-        assert client.get("/api/schema").json() == schema
-        assert client.get("/api/source").json()["join"] is None
+        for given, detail in WRONG_COLUMNS:
+            refused = client.post("/api/join", json={"kind": "key", "keys": KEYS_ONE, **given})
+            assert (refused.status_code, refused.json()["detail"]) == (400, detail), given
+            assert client.get("/api/schema").json() == schema, given
+            assert client.get("/api/source").json()["join"] is None, given
         again = client.post("/api/join", json={"kind": "key", "keys": KEYS_ONE, "columns": ["temp", "score"]})
         assert again.status_code == 200, again.text
         assert again.json()["added"] == ["_joined", "temp_joined", "score"]
