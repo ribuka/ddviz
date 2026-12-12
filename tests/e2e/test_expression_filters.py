@@ -123,7 +123,7 @@ def test_a_card_of_an_expression_filters_the_graph_and_the_table(app_page: Page,
     dialog = page.locator("#filter-expression")
     dialog.locator(".flag-expression-text").fill('pl.col("n") + 1')
     expect(dialog.locator(".flag-expression-problem")).to_have_text(
-        "式の結果が Boolean ではありません（Int64）。true か false になる式を書いてください"
+        "The result of the expression is not Boolean (Int64). Write an expression that gives true or false"
     )
     expect(dialog.locator(".flag-create")).to_be_disabled()
     dialog.locator(".flag-cancel").click()

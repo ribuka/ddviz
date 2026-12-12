@@ -111,9 +111,9 @@ def test_preferences_open_from_the_menu_with_the_mouse(menu_page: Page) -> None:
     assert popups(page) == [["File", "Edit", "Data", "Help"], ["Preferences…"]]
     page.locator(".titlebar-popup .titlebar-item").filter(has_text="Preferences").click()
     dialog = page.locator(".prefs-dialog")
-    expect(dialog.locator(".prefs-title")).to_have_text("設定")
+    expect(dialog.locator(".prefs-title")).to_have_text("Preferences")
     expect(dialog.locator(".prefs-item")).to_have_count(11)
-    expect(dialog.locator(".prefs-timing").first).to_have_text("適用後すぐに反映")
+    expect(dialog.locator(".prefs-timing").first).to_have_text("Takes effect on Apply")
     assert page.evaluate("document.activeElement.classList.contains('prefs-slider')")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
@@ -130,7 +130,7 @@ def test_the_activity_bars_gear_opens_preferences(menu_page: Page) -> None:
     assert box["y"] + box["height"] > bar["y"] + bar["height"] - 20
     gear.click()
     dialog = page.locator(".prefs-dialog")
-    expect(dialog.locator(".prefs-title")).to_have_text("設定")
+    expect(dialog.locator(".prefs-title")).to_have_text("Preferences")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     assert page.evaluate("document.activeElement.classList.contains('activity-preferences')")
@@ -257,9 +257,9 @@ def test_the_settings_of_the_start_do_not_undo_the_applied_ones(menu_page: Page)
     expect(bar).to_be_visible()
     bar.click(button="right")
     menu = page.locator(".scale-menu")
-    menu.get_by_label("区間数").fill("5")
+    menu.get_by_label("Intervals").fill("5")
     menu.get_by_role("button", name="Apply").click()
-    expect(menu.locator(".scale-menu-count-error")).to_have_text("2 以上 4 以下の整数を入力してください")
+    expect(menu.locator(".scale-menu-count-error")).to_have_text("Enter an integer from 2 to 4")
     page.keyboard.press("Escape")
 
 
@@ -276,7 +276,7 @@ def test_the_limit_of_the_color_bins_follows_at_once(menu_page: Page) -> None:
     expect(page.locator("#legend .legend-item")).to_have_count(6 + 1)
     open_preferences(page)
     expect(page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-timing')).to_have_text(
-        "次のグラフ作成・フィルタの変更から反映。Colorの区間数の入力上限は適用後すぐ"
+        "Takes effect from the next plot or filter change; the most Color intervals, on Apply"
     )
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("4")
     plots = []
@@ -288,9 +288,9 @@ def test_the_limit_of_the_color_bins_follows_at_once(menu_page: Page) -> None:
     expect(page.locator("#legend .legend-item")).to_have_count(6 + 1)
     page.locator("#legend .legend-title").click(button="right")
     menu = page.locator(".scale-menu")
-    menu.get_by_label("区間数").fill("5")
+    menu.get_by_label("Intervals").fill("5")
     menu.get_by_role("button", name="Apply").click()
-    expect(menu.locator(".scale-menu-count-error")).to_have_text("2 以上 4 以下の整数を入力してください")
+    expect(menu.locator(".scale-menu-count-error")).to_have_text("Enter an integer from 2 to 4")
     page.keyboard.press("Escape")
 
 

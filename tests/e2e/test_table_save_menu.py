@@ -66,7 +66,7 @@ def test_the_table_is_saved_from_the_menu_while_it_covers_the_builder(
     assert frame["index"].to_list() == list(range(scatter_frame.height))
     assert_frame_equal(frame.drop("index"), scatter_frame)
     toast = page.locator("#toasts .toast-save").first
-    expect(toast.locator(".save-status")).to_have_text("保存しています…")
+    expect(toast.locator(".save-status")).to_have_text("Saving…")
 
     dialog = open_dialog(page)
     # The rows picked stay; Cancel closes without saving.

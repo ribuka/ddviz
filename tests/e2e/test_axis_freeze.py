@@ -364,7 +364,7 @@ def test_the_lock_keeps_the_ranges_through_edits(app_page: Page) -> None:
     errors = watch_errors(page)
     place(page, "x", "x")
     place(page, "y", "y")
-    _reverse(page, "y", "Y 軸: y")
+    _reverse(page, "y", "Y axis: y")
     add_filter(page, "x")
     lock(page)
     set_range(page, "x", "20", "40")
@@ -377,7 +377,7 @@ def test_the_lock_keeps_the_ranges_through_edits(app_page: Page) -> None:
     assert near(shown(page, "yaxis"), [204.0, -4.0], 0.01)
     # x on a log axis: its own axis takes the filter's exponents.
     _right_click_tick(page, "x")
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(
         "() => document.getElementById('plot')._fullLayout.xaxis.type === 'log'"
     )

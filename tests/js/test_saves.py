@@ -43,16 +43,16 @@ def test_a_saves_state_in_words_and_its_bar(js_page: Page) -> None:
     )
     toast, row, bar = zip(*states, strict=True)
     assert list(toast[:9]) == [
-        "書く行を選んでいます…",
-        "データを書き出しています（12,000,000 / 100,000,000 行）",
-        "データを書き出しています（0 / 0 行）",
-        "保存しています…",
-        "保存しています（0.5 / 1.4 MB）",
-        "保存しています（1.2 / 1.4 GB）",
-        "保存しています（1.2 GB）",
-        "中止しています…",
+        "Choosing the rows to write…",
+        "Writing data (12,000,000 / 100,000,000 rows)",
+        "Writing data (0 / 0 rows)",
+        "Saving…",
+        "Saving (0.5 / 1.4 MB)",
+        "Saving (1.2 / 1.4 GB)",
+        "Saving (1.2 GB)",
+        "Aborting…",
         # A negative size is not known.
-        "保存しています（500.0 KB）",
+        "Saving (500.0 KB)",
     ]
     assert bar[0] is None
     assert bar[1] == pytest.approx(10.8)
@@ -62,22 +62,22 @@ def test_a_saves_state_in_words_and_its_bar(js_page: Page) -> None:
     assert bar[6] == 90
     assert bar[8] == 90
     assert list(toast[9:]) == [
-        "ダウンロードに保存しました（a.csv）",
-        "ダウンロードに保存しました（a.csv）",
-        "ダウンロードを開始しました（a.csv）",
-        "保存できませんでした：x",
-        "保存を中止しました",
-        "保存を中止しました（a.csv）",
-        "ダウンロードに保存しました（a.csv）",
+        "Saved to Downloads (a.csv)",
+        "Saved to Downloads (a.csv)",
+        "Started the download (a.csv)",
+        "Could not save: x",
+        "Aborted the save",
+        "Aborted the save (a.csv)",
+        "Saved to Downloads (a.csv)",
     ]
     assert list(row[9:]) == [
         "1.2 MB · 09:05",
         "999 B · 09:05",
-        "ブラウザーのダウンロード · 09:05",
-        "失敗：x",
-        "中止しました",
-        "中止しました",
-        "移動または削除されました",
+        "Browser download · 09:05",
+        "Failed: x",
+        "Aborted",
+        "Aborted",
+        "Moved or deleted",
     ]
 
 
@@ -97,13 +97,13 @@ def test_each_step_of_the_export_in_words_and_its_bar(js_page: Page) -> None:
     )
     toast, row, bar = zip(*states, strict=True)
     assert list(toast) == [
-        "書く行を選んでいます…",
-        "書き出す区切りを決めています（120,000 / 500,000 行）",
-        "X の順の区間を決めています…",
-        "列を並べ替えています（12 / 79 束）",
-        "データを書き出しています（250,000 / 500,000 行）",
+        "Choosing the rows to write…",
+        "Finding where to split the output (120,000 / 500,000 rows)",
+        "Finding the intervals in X order…",
+        "Reordering columns (12 / 79 batches)",
+        "Writing data (250,000 / 500,000 rows)",
         "Waiting for free memory… (3 s)",
-        "中止しています…",
+        "Aborting…",
     ]
     # The history's rows say the same.
     assert row == toast
@@ -131,10 +131,10 @@ def test_a_progress_message_sets_the_step_of_the_export(js_page: Page) -> None:
         }"""
     )
     assert seen == [
-        ["preparing", "書く行を選んでいます…", None],
-        ["preparing", "書き出す区切りを決めています（3 / 9 行）", None],
-        ["writing", "データを書き出しています（0 / 9 行）", 0],
-        ["writing", "データを書き出しています（9 / 9 行）", 90],
+        ["preparing", "Choosing the rows to write…", None],
+        ["preparing", "Finding where to split the output (3 / 9 rows)", None],
+        ["writing", "Writing data (0 / 9 rows)", 0],
+        ["writing", "Writing data (9 / 9 rows)", 90],
     ]
 
 

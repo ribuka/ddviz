@@ -163,7 +163,7 @@ def test_undo_takes_back_each_setting(app_page: Page) -> None:
     box = ticks.nth(ticks.count() // 2).bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right")
     with page.expect_request("**/api/plot") as request:
-        page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+        page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     assert request.value.post_data_json["axis_scales"] == {"x": {}, "y": {"y": "log"}}
     wait_idle(page)
     assert press(page, "Control+z")["axis_scales"] == {"x": {}, "y": {}}
@@ -327,7 +327,7 @@ def reverse_x(page: Page) -> None:
     ticks = page.locator("#plot .xtick text")
     box = ticks.nth(ticks.count() // 2).bounding_box()
     page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right")
-    page.locator(".axis-menu").get_by_role("button", name="向きを反転").click()
+    page.locator(".axis-menu").get_by_role("button", name="Reverse").click()
 
 
 def x_reversed(page: Page) -> bool:

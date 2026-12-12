@@ -79,8 +79,8 @@ def test_edits_of_the_figure_keep_the_zoomed_ranges(app_page: Page) -> None:
     keeps = lambda edit: edit_keeps(page, edit, [X_ZOOM], [Y_ZOOM])
 
     keeps(lambda: apply_color_bins(page, page.locator("#legend .scale").first, "7"))
-    keeps(lambda: scale_menu(page, "行数で等分"))
-    keeps(lambda: scale_menu(page, "連続（グラデーション）"))
+    keeps(lambda: scale_menu(page, "Equal row counts"))
+    keeps(lambda: scale_menu(page, "Continuous (gradient)"))
     smooth = page.locator('#elements .element[data-element="smooth"]')
     points = page.locator('#elements .element[data-element="points"]')
     line = page.locator('#elements .element[data-element="line"]')
@@ -161,7 +161,7 @@ def test_axis_columns_added_moved_or_left_whole_take_the_new_whole_range(
     page.mouse.click(
         box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right"
     )
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(f"() => {FULL}.xaxis.type === 'log'")
     settle(page)
     assert shown(page, "yaxis") == pytest.approx([0.2, 0.8])
@@ -193,7 +193,7 @@ def test_a_reversed_axis_a_dialog_range_and_a_categorical_axis_are_kept(
     place(page, "x", "x")
     place(page, "color", "y")
     _right_click_tick(page, "x")
-    page.locator(".axis-menu").get_by_role("button", name="向きを反転").click()
+    page.locator(".axis-menu").get_by_role("button", name="Reverse").click()
     page.wait_for_function(f"() => {FULL}.xaxis.range[0] > {FULL}.xaxis.range[1]")
     dialog = open_dialog(page, "x")
     dialog.locator("input[name=min]").fill("-1")
@@ -371,7 +371,7 @@ def test_a_zoomed_log_axis_keeps_its_range(app_page: Page) -> None:
     place(page, "x", "x")
     place(page, "y", "y")
     _right_click_tick(page, "x")
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(f"() => {FULL}.xaxis.type === 'log'")
     settle(page)
     zoom(page, {"xaxis.range": [-1, 0]})

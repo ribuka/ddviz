@@ -87,7 +87,7 @@ def test_the_histograms_icon_stays_pressed_and_the_others_cannot_be_pressed(js_p
         "smooth": True,
         "hist": False,
     }
-    assert icons["hist"]["title"] == "Histogram (10 ビン、ratio) (cannot remove: nothing else to draw). Right-click to choose the type, stacking, and height"
+    assert icons["hist"]["title"] == "Histogram (10 bins, ratio) (cannot remove: nothing else to draw). Right-click to choose the type, stacking, and height"
     assert icons["points"]["title"] == "Points (Place a column on Y to draw)"
     assert icons["smooth"]["title"] == "Smoothing line (Place numeric columns on X and Y to draw)"
     js_page.locator('[data-element="hist"]').click()
@@ -118,4 +118,4 @@ def test_y_alone_cannot_have_the_histograms(js_page: Page) -> None:
     js_page.evaluate("() => window.bar.allow({ line: false, box: true, smooth: false, hist: false })")
     icon = _icons(js_page)["hist"]
     assert icon["disabled"] is True
-    assert icon["title"] == "Histogram (Y、10 ビン、ratio) (Place a column on X to draw)"
+    assert icon["title"] == "Histogram (Y, 10 bins, ratio) (Place a column on X to draw)"

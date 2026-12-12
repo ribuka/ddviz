@@ -72,7 +72,7 @@ def test_the_outlier_is_left_out_put_back_and_deleted(app_page: Page) -> None:
     assert shown(page, "yaxis") == pytest.approx(WHOLE)
 
     assert exclude_from_the_table(page) == 1
-    toast(page, "選んだ行を自動範囲から除外しました")
+    toast(page, "Excluded the selected rows from the automatic ranges")
     assert shown(page, "yaxis") == pytest.approx(NARROWED)
     row = page.locator("#columns .column").last
     expect(row).to_have_attribute("data-name", "range_excluded")
@@ -86,7 +86,7 @@ def test_the_outlier_is_left_out_put_back_and_deleted(app_page: Page) -> None:
     expect(include).to_be_enabled()
     with page.expect_response("**/api/plot"):
         include.click()
-    toast(page, "選んだ行を自動範囲に戻しました")
+    toast(page, "Returned the selected rows to the automatic ranges")
     settle(page)
     open_plot_menu(page)
     page.locator(".plot-menu").get_by_role("button", name="Reset axes").click()
@@ -117,11 +117,11 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("range_excluded")
-    root.get_by_role("textbox", name="選ばなかった行").fill("included")
-    root.get_by_role("textbox", name="選んだ行").fill("excluded")
+    root.get_by_role("textbox", name="Other rows").fill("included")
+    root.get_by_role("textbox", name="Selected rows").fill("excluded")
     sent = plots(page)
     with page.expect_response("**/api/plot"):
-        root.get_by_role("textbox", name="選んだ行").press("Enter")
+        root.get_by_role("textbox", name="Selected rows").press("Enter")
     dialog_done(page, "Created flag column: range_excluded")
     settle(page)
     assert len(sent) == 1
@@ -132,8 +132,8 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("range_excluded")
-    expect(root.locator(".selection-flag-merge")).to_have_text("range_excluded に塗り重ねます")
-    root.get_by_role("textbox", name="選んだ行").fill("B")
+    expect(root.locator(".selection-flag-merge")).to_have_text("Paints over range_excluded")
+    root.get_by_role("textbox", name="Selected rows").fill("B")
     with page.expect_response("**/api/plot"):
         root.get_by_role("button", name="Merge").click()
     dialog_done(page, "Painted over flag column: range_excluded")

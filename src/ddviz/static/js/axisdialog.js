@@ -25,9 +25,9 @@ import { axisText, dateText, isDateKind, readAxisValue } from "./temporal.js";
 export const LINE_COLOR = "#000000";
 export const LINE_DASH = "dash";
 const DASHES = [
-  ["solid", "実線"],
-  ["dash", "破線"],
-  ["dot", "点線"],
+  ["solid", "Solid"],
+  ["dash", "Dashed"],
+  ["dot", "Dotted"],
 ];
 const LINE_WIDTH = 1.5;
 // The kinds of reference line (`type` of a line of the settings): at a value
@@ -38,12 +38,12 @@ const LINE_WIDTH = 1.5;
 // quantiles (`value` is `[p1, p2]`). The unit written after the field of
 // each.
 export const LINE_TYPES = [
-  ["value", "値"],
-  ["sigma", "平均 ± nσ"],
-  ["quantile", "分位"],
-  ["range", "範囲"],
-  ["sigma_band", "平均 ± nσ の帯"],
-  ["quantile_band", "分位の帯"],
+  ["value", "Value"],
+  ["sigma", "Mean ± nσ"],
+  ["quantile", "Quantile"],
+  ["range", "Range"],
+  ["sigma_band", "Mean ± nσ band"],
+  ["quantile_band", "Quantile band"],
 ];
 const LINE_UNITS = { sigma: "σ", quantile: "%", sigma_band: "σ", quantile_band: "%" };
 // The kinds of the statistics of the panels' rows (a numeric axis's alone),
@@ -53,7 +53,7 @@ const BAND_TYPES = new Set(["range", "sigma_band", "quantile_band"]);
 const PAIR_TYPES = new Set(["range", "quantile_band"]);
 // The opacity of a band's fill.
 const BAND_OPACITY = 0.15;
-const UPPER_ERROR = "下限より大きくしてください";
+const UPPER_ERROR = "Make it greater than the lower end";
 // The size of the labels of the lines of the statistics, in pixels.
 const LABEL_SIZE = 11;
 // Most minor ticks a tick interval is split into, on a numeric axis and on
@@ -63,31 +63,31 @@ const MAX_TEMPORAL_MINOR = 10;
 // The units of the interval of a temporal axis, in milliseconds: a day is
 // always 24 hours, a week 7 days.
 export const UNITS = [
-  ["millisecond", "ミリ秒", 1],
-  ["second", "秒", 1000],
-  ["minute", "分", 60_000],
-  ["hour", "時間", 3_600_000],
-  ["day", "日", 86_400_000],
-  ["week", "週", 604_800_000],
+  ["millisecond", "milliseconds", 1],
+  ["second", "seconds", 1000],
+  ["minute", "minutes", 60_000],
+  ["hour", "hours", 3_600_000],
+  ["day", "days", 86_400_000],
+  ["week", "weeks", 604_800_000],
 ];
 const UNIT_MS = Object.fromEntries(UNITS.map(([key, , ms]) => [key, ms]));
 // The calendar units of the interval of a date or datetime axis, in
 // months: plotly's "M<n>" intervals, which follow the lengths of the months
 // and leap years. Their minor ticks are one unit each, checked or not.
 export const CALENDAR_UNITS = [
-  ["month", "月", 1],
-  ["year", "年", 12],
+  ["month", "months", 1],
+  ["year", "years", 12],
 ];
 const UNIT_MONTHS = Object.fromEntries(CALENDAR_UNITS.map(([key, , months]) => [key, months]));
-const COUNT_ERROR = "有効な正の整数を入力してください";
+const COUNT_ERROR = "Enter a positive integer";
 // The formats of the tick labels, and the fields each one uses: the digits
 // after the decimal point (of the mantissa, of the value times 100) and the
 // thousands separators.
 const FORMATS = [
-  ["auto", "自動"],
-  ["fixed", "小数"],
-  ["exponent", "指数"],
-  ["percent", "パーセント"],
+  ["auto", "Auto"],
+  ["fixed", "Fixed"],
+  ["exponent", "Exponent"],
+  ["percent", "Percent"],
 ];
 const USES_DIGITS = new Set(["fixed", "exponent", "percent"]);
 const USES_SEPARATORS = new Set(["auto", "fixed", "percent"]);
@@ -146,7 +146,7 @@ export function hasAngle(meta, axis, index) {
 // The angles a tick label may be set to, in degrees: 0 is level, a
 // positive angle turns it clockwise on the screen.
 export const MAX_ANGLE = 90;
-const ANGLE_ERROR = "−90〜90 の整数にしてください";
+const ANGLE_ERROR = "Enter an integer from −90 to 90";
 
 // Reads the angle of the tick labels typed in a field: `{value}` (an
 // integer from -90 to 90), `{value: null}` for an empty field (plotly's
@@ -234,9 +234,9 @@ function readLineNumber(kind, type, text) {
   const read = readNumber(text);
   if (read.error) return read;
   const value = read.value === 0 ? 0 : read.value;
-  if (type === "sigma") return value < 0 ? { error: "0 以上の数を入れてください" } : { value };
-  if (type === "sigma_band") return value <= 0 ? { error: "0 より大きい数を入れてください" } : { value };
-  return value < 0 || value > 100 ? { error: "0〜100 の数を入れてください" } : { value };
+  if (type === "sigma") return value < 0 ? { error: "Enter a number of 0 or more" } : { value };
+  if (type === "sigma_band") return value <= 0 ? { error: "Enter a number greater than 0" } : { value };
+  return value < 0 || value > 100 ? { error: "Enter a number from 0 to 100" } : { value };
 }
 
 // Reads the value of a reference line of `type` (`LINE_TYPES`) typed in the
@@ -258,15 +258,15 @@ export function readLine(kind, type, text, upper = "", known = []) {
 }
 
 // Returns the text a reference line of an axis of `kind` is listed with:
-// its value, "平均 ± 3σ" ("平均" for n = 0), "分位 95%", "範囲 1.5〜2.5",
-// "帯 平均 ± 3σ" or "帯 分位 5%〜95%".
+// its value, "Mean ± 3σ" ("Mean" for n = 0), "Quantile 95%", "Range 1.5 – 2.5",
+// "Mean ± 3σ band" or "Quantile 5%–95% band".
 export function lineText(kind, line) {
   const { type, value } = line;
-  if (type === "sigma") return value === 0 ? "平均" : `平均 ± ${String(value)}σ`;
-  if (type === "quantile") return `分位 ${String(value)}%`;
-  if (type === "range") return `範囲 ${valueText(kind, value[0])}〜${valueText(kind, value[1])}`;
-  if (type === "sigma_band") return `帯 平均 ± ${String(value)}σ`;
-  if (type === "quantile_band") return `帯 分位 ${String(value[0])}%〜${String(value[1])}%`;
+  if (type === "sigma") return value === 0 ? "Mean" : `Mean ± ${String(value)}σ`;
+  if (type === "quantile") return `Quantile ${String(value)}%`;
+  if (type === "range") return `Range ${valueText(kind, value[0])} – ${valueText(kind, value[1])}`;
+  if (type === "sigma_band") return `Mean ± ${String(value)}σ band`;
+  if (type === "quantile_band") return `Quantile ${String(value[0])}%–${String(value[1])}% band`;
   return valueText(kind, value);
 }
 
@@ -288,9 +288,9 @@ export function isEmpty(settings) {
 // field when `optional`, or `{error}`.
 export function readNumber(text, optional = false) {
   const trimmed = text.trim();
-  if (trimmed === "") return optional ? { value: null } : { error: "数値を入れてください" };
+  if (trimmed === "") return optional ? { value: null } : { error: "Enter a number" };
   const value = Number(trimmed);
-  return Number.isFinite(value) ? { value } : { error: "数値を入れてください" };
+  return Number.isFinite(value) ? { value } : { error: "Enter a number" };
 }
 
 // Returns the range and end-field errors. Reuses a known end when its text
@@ -302,7 +302,7 @@ function readRangeFields(kind, min, max, known) {
   const hi = end("max", max);
   if (lo.error) errors.min = lo.error;
   if (hi.error) errors.max = hi.error;
-  if (!lo.error && !hi.error && lo.value >= hi.value) errors.max = "最小値より大きくしてください";
+  if (!lo.error && !hi.error && lo.value >= hi.value) errors.max = "Make it greater than the minimum";
   return { range: [lo.value, hi.value], errors };
 }
 
@@ -310,10 +310,10 @@ function readRangeFields(kind, min, max, known) {
 function readFixedStep(kind, text, unit) {
   const step = readNumber(text, true);
   if (step.error || step.value === null) return step;
-  if (step.value <= 0) return { error: "0 より大きくしてください" };
+  if (step.value <= 0) return { error: "Make it greater than 0" };
   if (kind !== "number") {
     const size = plotlyStep(kind, step.value, unit);
-    if (!(Number.isFinite(size) && size > 0)) return { error: "この単位では使えない間隔です" };
+    if (!(Number.isFinite(size) && size > 0)) return { error: "This interval does not work with this unit" };
   }
   return step;
 }
@@ -324,9 +324,9 @@ function readMinorSplits(text, most, step) {
   const parts = readNumber(text, true);
   if (parts.error || parts.value === null) return parts;
   if (!Number.isInteger(parts.value) || parts.value < 2 || parts.value > most) {
-    return { error: `2〜${most} の整数にしてください` };
+    return { error: `Enter an integer from 2 to ${most}` };
   }
-  if (step.value === null) return { error: "間隔を入れたときだけ使えます" };
+  if (step.value === null) return { error: "Only with an interval set" };
   return parts;
 }
 
@@ -360,7 +360,7 @@ function readNumericFormatFields(kind, format, digits, separators) {
   if (USES_DIGITS.has(format)) {
     const trimmed = digits.trim();
     places = /^[0-9]+$/.test(trimmed) ? Number(trimmed) : NaN;
-    if (!(places <= MAX_DIGITS)) errors.digits = `0〜${MAX_DIGITS} の整数にしてください`;
+    if (!(places <= MAX_DIGITS)) errors.digits = `Enter an integer from 0 to ${MAX_DIGITS}`;
   }
   return {
     format,
@@ -460,7 +460,7 @@ export function tickAttributes(settings, kind = "number") {
 // values of the panel's rows (`stats`: its `ref_stats` of the line's axis,
 // null for none), on a numeric axis only. n > 0 standard deviations draw two
 // lines ("+3σ", "−3σ"), none without a deviation (a single row); n = 0 the
-// mean ("μ"); a quantile one line ("P95", "中央値" for 50).
+// mean ("μ"); a quantile one line ("P95", "Median" for 50).
 function linePlaces(kind, line, stats) { // noqa: C901
   if (line.type === "value") return [[isDateKind(kind) ? dateText(line.value) : line.value, null]];
   if (kind !== "number" || !stats) return [];
@@ -477,7 +477,7 @@ function linePlaces(kind, line, stats) { // noqa: C901
   }
   if (line.type === "quantile") {
     const found = stats.quantiles.find(([p]) => p === line.value);
-    return found ? [[found[1], line.value === 50 ? "中央値" : `P${String(line.value)}`]] : [];
+    return found ? [[found[1], line.value === 50 ? "Median" : `P${String(line.value)}`]] : [];
   }
   return [];
 }
@@ -661,7 +661,7 @@ let open = null;
 // a temporal kind; a categorical axis builds a numeric one), and the error
 // line of each field by name. `section(heading)` appends a section;
 // `field(section, label, value, name, placeholder)` appends a labeled text
-// field with its error line (and "秒" for a duration's values) and returns its input.
+// field with its error line (and "s" for a duration's values) and returns its input.
 class DialogForm {
   constructor(kind) {
     this.kind = kind;
@@ -698,7 +698,7 @@ class DialogForm {
     if (this.kind === "duration" && ["min", "max", "line"].includes(name)) {
       const unit = document.createElement("span");
       unit.className = "axis-dialog-unit";
-      unit.textContent = "秒";
+      unit.textContent = "s";
       row.append(unit);
     }
     row.append(error);
@@ -711,9 +711,9 @@ class DialogForm {
 // and the values they stand for (`readFields`), `remember(range)` sets it
 // after an apply.
 function rangeFields(form, range) {
-  const box = form.section("範囲");
-  const min = form.field(box, "最小値", valueText(form.kind, range[0]), "min");
-  const max = form.field(box, "最大値", valueText(form.kind, range[1]), "max");
+  const box = form.section("Range");
+  const min = form.field(box, "Minimum", valueText(form.kind, range[0]), "min");
+  const max = form.field(box, "Maximum", valueText(form.kind, range[1]), "max");
   // The ends as written, and the values they stand for (`readFields`).
   const written = (values) => ({
     min: { text: min.value, value: values[0] },
@@ -735,13 +735,13 @@ function rangeFields(form, range) {
 function tickFields(form, settings, drawn, angle) { // noqa: C901, PLR0915
   const { kind, errors } = form;
   const temporal = kind !== "number";
-  const box = form.section("目盛り");
-  const dtick = form.field(box, "間隔", numberText(settings.dtick), "dtick", "自動");
+  const box = form.section("Ticks");
+  const dtick = form.field(box, "Interval", numberText(settings.dtick), "dtick", "Auto");
   // The unit of a temporal interval: the one set, else that of plotly's ticks.
   const calendar = hasCalendar(kind);
   const unit = document.createElement("select");
   unit.name = "unit";
-  unit.title = `間隔の単位。1 日は 24 時間、1 週は 7 日${calendar ? "。月・年は暦に沿う" : ""}`;
+  unit.title = `Unit of the interval. A day is 24 hours, a week 7 days${calendar ? ". Months and years follow the calendar" : ""}`;
   const picked = settings.dtick !== null && settings.unit ? settings.unit : drawnUnit(kind, drawn);
   for (const [key, text] of [...UNITS, ...(calendar ? CALENDAR_UNITS : [])]) {
     unit.append(new Option(text, key, false, key === picked));
@@ -750,17 +750,17 @@ function tickFields(form, settings, drawn, angle) { // noqa: C901, PLR0915
   // The minor splits of a fixed interval, and in their place the check of
   // the minor ticks of a calendar one: two inputs, neither turned into the other.
   const setCalendar = isCalendar(settings.unit);
-  const minor = form.field(box, "補助目盛りの数", setCalendar ? "" : numberText(settings.minor), "minor", "なし");
+  const minor = form.field(box, "Minor ticks", setCalendar ? "" : numberText(settings.minor), "minor", "None");
   minor.inputMode = "numeric";
   const most = temporal ? MAX_TEMPORAL_MINOR : MAX_MINOR;
-  minor.title = `主目盛りの 1 間隔を何分割するか（2〜${most}）。間隔を入れたときだけ使える`;
+  minor.title = `How many parts each major interval is split into (2–${most}). Only with an interval set`;
   const monthly = document.createElement("input");
   Object.assign(monthly, { type: "checkbox", name: "calendar-minor" });
   monthly.checked = setCalendar && settings.minor !== null;
   const monthlyText = document.createElement("span");
   const monthlyRow = document.createElement("label");
   monthlyRow.className = "axis-dialog-field axis-dialog-check";
-  monthlyRow.title = "間隔が 2 以上のときだけ使える";
+  monthlyRow.title = "Only with an interval of 2 or more";
   monthlyRow.append(monthly, monthlyText);
   if (calendar) minor.parentElement.after(monthlyRow);
   // Shows the input of the unit picked. The check is usable from an
@@ -769,7 +769,7 @@ function tickFields(form, settings, drawn, angle) { // noqa: C901, PLR0915
     const on = calendar && isCalendar(unit.value);
     minor.parentElement.hidden = on;
     monthlyRow.hidden = !on;
-    monthlyText.textContent = unit.value === "year" ? "1年ごとに補助目盛りを表示" : "1か月ごとに補助目盛りを表示";
+    monthlyText.textContent = unit.value === "year" ? "Show a minor tick every year" : "Show a minor tick every month";
     monthly.disabled = !(on && readCount(dtick.value, unit.value).value >= 2);
     monthlyRow.classList.toggle("off", monthly.disabled);
   };
@@ -785,16 +785,16 @@ function tickFields(form, settings, drawn, angle) { // noqa: C901, PLR0915
   formatRow.className = "axis-dialog-field";
   const formatLabel = document.createElement("span");
   formatLabel.className = "axis-dialog-label";
-  formatLabel.textContent = "表示形式";
+  formatLabel.textContent = "Format";
   formatRow.append(formatLabel, format);
   box.append(formatRow);
-  const digits = form.field(box, "小数桁数", numberText(settings.digits ?? DEFAULT_DIGITS), "digits");
+  const digits = form.field(box, "Decimal places", numberText(settings.digits ?? DEFAULT_DIGITS), "digits");
   digits.inputMode = "numeric";
   const separators = document.createElement("input");
   Object.assign(separators, { type: "checkbox", name: "separators", checked: settings.separators });
   const separatorsRow = document.createElement("label");
   separatorsRow.className = "axis-dialog-field axis-dialog-check";
-  separatorsRow.append(separators, "3 桁区切り (,)");
+  separatorsRow.append(separators, "Thousands separators (,)");
   box.append(separatorsRow);
   const usable = () => {
     digits.disabled = !USES_DIGITS.has(format.value);
@@ -807,10 +807,10 @@ function tickFields(form, settings, drawn, angle) { // noqa: C901, PLR0915
   if (temporal) {
     for (const row of [formatRow, digits.parentElement, separatorsRow]) row.remove();
   }
-  const turn = temporal ? null : form.field(box, "ラベルの角度 (°)", angle === null ? "" : String(angle), "angle", "自動");
+  const turn = temporal ? null : form.field(box, "Label angle (°)", angle === null ? "" : String(angle), "angle", "Auto");
   if (turn) {
     turn.inputMode = "numeric";
-    turn.title = "−90〜90 の整数。0 は水平、正は時計回り。空欄は自動";
+    turn.title = "An integer from −90 to 90. 0 is horizontal, positive turns clockwise. Blank for auto";
     turn.parentElement.classList.add("axis-dialog-angle");
   }
   return { dtick, unit, minor, monthly, format, digits, separators, turn, calendarFields };
@@ -823,14 +823,14 @@ const PENCIL =
 
 // Appends the row that adds a reference line to the section `box`: the
 // kind (`LINE_TYPES`; the statistics on a numeric axis only), its field and
-// a second one after "〜" for a pair (`isPair`), the unit of the kind, "追加"
+// a second one after "–" for a pair (`isPair`), the unit of the kind, "Add"
 // and the error line. Returns {type, value, upper, add, lineError}.
 function addLineRow(form, box) {
   const { kind, errors } = form;
   const adding = document.createElement("div");
   adding.className = "axis-dialog-field axis-dialog-add-line";
   const type = document.createElement("select");
-  Object.assign(type, { name: "line-type", className: "axis-dialog-line-type", title: "参照線の種類" });
+  Object.assign(type, { name: "line-type", className: "axis-dialog-line-type", title: "Reference line type" });
   for (const [key, text] of LINE_TYPES) {
     const option = new Option(text, key, key === "value", key === "value");
     // The statistics of the panels' rows are of a numeric column alone.
@@ -844,23 +844,23 @@ function addLineRow(form, box) {
     input.setAttribute("aria-label", label);
     return input;
   };
-  const value = field("line", "参照線の値");
-  // The upper end of a pair, after a "〜".
+  const value = field("line", "Reference line value");
+  // The upper end of a pair, after a "–".
   const tilde = document.createElement("span");
   tilde.className = "axis-dialog-tilde";
-  tilde.textContent = "〜";
-  const upper = field("line-upper", "参照線の上限");
+  tilde.textContent = "–";
+  const upper = field("line-upper", "Upper end of the reference line");
   // The unit of the kind picked; a duration's values are seconds.
   const unit = document.createElement("span");
   unit.className = "axis-dialog-unit";
   const showUnit = () => {
-    unit.textContent = LINE_UNITS[type.value] ?? (kind === "duration" ? "秒" : "");
+    unit.textContent = LINE_UNITS[type.value] ?? (kind === "duration" ? "s" : "");
     tilde.hidden = !isPair(type.value);
     upper.hidden = tilde.hidden;
   };
   type.addEventListener("change", showUnit);
   showUnit();
-  const add = Object.assign(document.createElement("button"), { type: "button", textContent: "追加" });
+  const add = Object.assign(document.createElement("button"), { type: "button", textContent: "Add" });
   const lineError = document.createElement("span");
   lineError.className = "axis-dialog-error";
   errors.set("line", lineError);
@@ -872,7 +872,7 @@ function addLineRow(form, box) {
 // The reference lines: {value, lines(), settle()}; `lines()` returns copies
 // of the lines listed. A line is added with its kind picked (`LINE_TYPES`;
 // the statistics on a numeric axis only) and its number typed (the two ends
-// of a pair, `isPair`, in two fields with "〜" between them), the unit of
+// of a pair, `isPair`, in two fields with "–" between them), the unit of
 // the kind written after it; another kind keeps the text typed. A band's
 // row has its dash disabled. The pencil of a row edits its value (a
 // statistic's n or percentile, a pair's two) in place: Enter or leaving the
@@ -882,7 +882,7 @@ function addLineRow(form, box) {
 // (focusing the first) while its value is wrong.
 function lineFields(form, settings) {
   const { kind } = form;
-  const box = form.section("参照線");
+  const box = form.section("Reference lines");
   const { type, value, upper, add, lineError } = addLineRow(form, box);
   const list = document.createElement("div");
   list.className = "axis-dialog-lines";
@@ -891,7 +891,7 @@ function lineFields(form, settings) {
   // The edit under way: the row's index, the texts it started from (the
   // value as listed; two for a pair, `isPair`), the texts in its fields, why
   // it is wrong ("" for not shown yet), and the fields, the nodes put in the
-  // place of the value (the fields and the "〜" between them) and the error
+  // place of the value (the fields and the "–" between them) and the error
   // line drawn; null for none.
   let editing = null;
   // Whether the rows are being drawn again: the field taken out of the list
@@ -924,7 +924,7 @@ function lineFields(form, settings) {
   };
   // Shows the value of the row edited again in place of its fields, leaving
   // the rest of the list as it is: a click that ended the edit by taking
-  // the focus (another pencil, a "削除", the color) still lands on its
+  // the focus (another pencil, a "Delete", the color) still lands on its
   // control, and Tab still moves on.
   const endEdit = () => {
     const { index, nodes, errorLine } = editing;
@@ -933,7 +933,7 @@ function lineFields(form, settings) {
     for (const node of nodes.slice(1)) node.remove();
     errorLine.remove();
   };
-  // Returns the fields of the edit of row `i` (two with a "〜" between them
+  // Returns the fields of the edit of row `i` (two with a "–" between them
   // for a pair): Enter commits, Esc takes it back, leaving both commits.
   const editFields = (i) => {
     const line = lines[i];
@@ -974,7 +974,7 @@ function lineFields(form, settings) {
     if (edit.inputs.length === 2) {
       const tilde = document.createElement("span");
       tilde.className = "axis-dialog-tilde";
-      tilde.textContent = "〜";
+      tilde.textContent = "–";
       edit.nodes.splice(1, 0, tilde);
     }
     return edit.nodes;
@@ -986,18 +986,18 @@ function lineFields(form, settings) {
         const row = document.createElement("div");
         row.className = "axis-dialog-line";
         const edit = document.createElement("button");
-        Object.assign(edit, { type: "button", className: "axis-dialog-line-edit", title: "値を編集", innerHTML: PENCIL });
-        edit.setAttribute("aria-label", "値を編集");
+        Object.assign(edit, { type: "button", className: "axis-dialog-line-edit", title: "Edit value", innerHTML: PENCIL });
+        edit.setAttribute("aria-label", "Edit value");
         edit.addEventListener("click", () => startEdit(i));
         const at = editing?.index === i ? editFields(i) : [valueSpan(line)];
         const color = document.createElement("input");
-        Object.assign(color, { type: "color", value: line.color, title: "色" });
+        Object.assign(color, { type: "color", value: line.color, title: "Color" });
         color.addEventListener("input", () => {
           line.color = color.value;
         });
         // A band has no border: no dash to pick.
         const dash = document.createElement("select");
-        dash.title = "線の種類";
+        dash.title = "Line style";
         for (const [key, text] of DASHES) dash.append(new Option(text, key, false, key === line.dash));
         dash.disabled = BAND_TYPES.has(line.type);
         dash.addEventListener("change", () => {
@@ -1005,7 +1005,7 @@ function lineFields(form, settings) {
         });
         const remove = document.createElement("button");
         remove.type = "button";
-        remove.textContent = "削除";
+        remove.textContent = "Delete";
         remove.addEventListener("click", () => {
           if (editing?.index === i) editing = null;
           else if (editing && editing.index > i) editing.index -= 1;
@@ -1096,7 +1096,7 @@ function angleOnly(dialog, turn) {
 }
 
 // Opens the dialog of an axis column of `kind` (`dialogKind`). `title` heads
-// it ("X 軸: x"), `range` is the range shown (ascending), `settings` the
+// it ("X axis: x"), `range` is the range shown (ascending), `settings` the
 // column's (`emptySettings` for none), `drawn` plotly's interval of the
 // drawn axis (`drawnUnit`), `angle` that of its tick labels (null for
 // plotly's own). `onApply(settings, range, angle)` draws them, on OK

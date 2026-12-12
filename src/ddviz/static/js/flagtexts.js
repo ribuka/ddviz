@@ -3,6 +3,7 @@
 // of column, how a value is written, the default values and name of a
 // flag, and the body of `POST /api/flags`. A temporal value is the column's
 // number (milliseconds; seconds for a duration).
+import { counted } from "./plural.js";
 import { formatTemporal, isDateKind } from "./temporal.js";
 
 // The operators of a numeric or temporal column, with the signs of either
@@ -121,12 +122,12 @@ export function flagBody({ column, op, value, labels = null, name = null }) {
 }
 
 // Returns the title of the mark of a flag column defined by `flag` (of
-// `/api/columns`' `flags`): `フラグ：<column> <held>`, `式：<expr>` for one
-// by expression, `範囲選択（<steps> 回）` for one of the selected rows, or
-// `重複：<column>, <column>, …` for one of duplicates.
+// `/api/columns`' `flags`): `Flag: <column> <held>`, `Expression: <expr>` for
+// one by expression, `Selection (<n> steps)` for one of the selected rows, or
+// `Duplicates: <column>, <column>, …` for one of duplicates.
 export function flagTitle(flag) {
-  if (flag.kind === "expression") return `式：${flag.expr}`;
-  if (flag.kind === "selection") return `範囲選択（${flag.labels.length} 回）`;
-  if (flag.kind === "duplicate") return `重複：${flag.columns.join(", ")}`;
-  return `フラグ：${flag.column} ${flag.labels[0]}`;
+  if (flag.kind === "expression") return `Expression: ${flag.expr}`;
+  if (flag.kind === "selection") return `Selection (${counted(flag.labels.length, "step")})`;
+  if (flag.kind === "duplicate") return `Duplicates: ${flag.columns.join(", ")}`;
+  return `Flag: ${flag.column} ${flag.labels[0]}`;
 }

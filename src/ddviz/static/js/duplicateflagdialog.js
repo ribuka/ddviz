@@ -15,16 +15,16 @@ import { errorText } from "./notice.js";
 // default name (`DUPLICATE_LABELS`, `DUPLICATE_NAME` of ddviz.server.flags).
 export const DUPLICATE_LABELS = ["duplicated", "unique"];
 export const DUPLICATE_NAME = "duplicated";
-const CANCELLED = "中止しました。";
+const CANCELLED = "Aborted.";
 
 // Returns the error of the columns picked `names` (null for a row not
-// picked): `同じ列が 2 回あります：<column>` for the first picked twice,
+// picked): `Column picked twice: <column>` for the first picked twice,
 // null otherwise.
 export function columnsError(names) {
   const seen = new Set();
   for (const name of names) {
     if (name === null) continue;
-    if (seen.has(name)) return `同じ列が 2 回あります：${name}`;
+    if (seen.has(name)) return `Column picked twice: ${name}`;
     seen.add(name);
   }
   return null;
@@ -53,14 +53,14 @@ function button(className, text, onClick) {
 
 // The dialog of a flag of duplicates: rows of a column's field (`ColumnField`
 // over `/api/columns`, the flag columns left out of the candidates) with ×
-// (off on a single row), `+ 列を足す`, the values `重複する行` and `一意の
-// 行`, `Name`, the error of the fields, the server's refusal and the buttons.
+// (off on a single row), `+ Add column`, the values `Duplicate rows` and `Unique
+// rows`, `Name`, the error of the fields, the server's refusal and the buttons.
 // Create is on once every row has a column picked, none twice, and the
 // values can be sent; Enter (not on a button, nor while a field lists its
 // candidates) is Create. While Create waits, every field and Cancel are off
 // and Escape does not close it; `Abort` cancels it, after which
-// `中止しています…` shows until the answer: cancelled, the fields come back
-// with `中止しました。`, refused, with the reason; made, it closes and
+// `Aborting…` shows until the answer: cancelled, the fields come back
+// with `Aborted.`, refused, with the reason; made, it closes and
 // `created(name)` is called. `answered()` is called once Create is
 // answered, made or not (its parts are written under the overlay of a
 // conversion, which no plot result takes away).
@@ -96,18 +96,18 @@ export class DuplicateFlagDialog {
     this.dialog.classList.add("join-dialog", "duplicate-flag-dialog");
     const title = element("h2", "join-title", "Flag duplicates");
     this.list = element("div", "duplicate-flag-columns");
-    this.addButton = button("duplicate-flag-add", "+ 列を足す", () => {
+    this.addButton = button("duplicate-flag-add", "+ Add column", () => {
       this.addRow().field.input.focus();
       this.update();
     });
-    this.held = this.labelField("held", "重複する行");
-    this.other = this.labelField("other", "一意の行");
+    this.held = this.labelField("held", "Duplicate rows");
+    this.other = this.labelField("other", "Unique rows");
     this.name = element("input", "duplicate-flag-name");
     Object.assign(this.name, { type: "text", spellcheck: false, placeholder: DUPLICATE_NAME });
-    this.name.setAttribute("aria-label", "列名");
+    this.name.setAttribute("aria-label", "Column name");
     const rows = [
-      [this.held, "重複する行"],
-      [this.other, "一意の行"],
+      [this.held, "Duplicate rows"],
+      [this.other, "Unique rows"],
       [this.name, "Name"],
     ].map(([input, text]) => {
       const row = element("label", "flag-row", text);
@@ -119,8 +119,8 @@ export class DuplicateFlagDialog {
     this.error.setAttribute("role", "alert");
     this.spinner = element("span", "join-spinner");
     this.spinner.setAttribute("role", "status");
-    this.spinner.setAttribute("aria-label", "作成中");
-    this.busyText = element("span", "join-busy", "中止しています…");
+    this.spinner.setAttribute("aria-label", "Creating");
+    this.busyText = element("span", "join-busy", "Aborting…");
     this.abortButton = button("join-abort", "Abort", () => this.abort());
     const wait = element("div", "join-wait");
     wait.append(this.spinner, this.busyText, this.abortButton);
@@ -159,7 +159,7 @@ export class DuplicateFlagDialog {
   // Adds a row of a column, empty, at the end; returns it.
   addRow() {
     const row = {};
-    row.field = new ColumnField("/api/columns", "列", {
+    row.field = new ColumnField("/api/columns", "Column", {
       onPick: () => this.update(),
       onEdit: () => this.update(),
       shown: (column) => !column.flag,
@@ -170,8 +170,8 @@ export class DuplicateFlagDialog {
       row.element.remove();
       this.update();
     });
-    row.remove.title = "この列を外す";
-    row.remove.setAttribute("aria-label", "この列を外す");
+    row.remove.title = "Remove this column";
+    row.remove.setAttribute("aria-label", "Remove this column");
     row.element = element("div", "join-added-column duplicate-flag-column");
     row.element.append(row.field.input, row.remove);
     this.rows.push(row);
@@ -181,7 +181,7 @@ export class DuplicateFlagDialog {
 
   // Opens the dialog with one row, holding `column` (`{name}`) when given,
   // the default values and no name; the empty field is focused, or else
-  // `+ 列を足す`.
+  // `+ Add column`.
   open(column = null) {
     this.generation++;
     for (const row of this.rows) row.field.close();

@@ -82,7 +82,7 @@ def _pick(page: Page, row: int, name: str) -> None:
 
 
 def _state(page: Page) -> dict:
-    """Return the rows (value, disabled, confirmed), whether × of each, `+ 列を足す`, Create and Cancel are off, and the error of the fields."""
+    """Return the rows (value, disabled, confirmed), whether × of each, `+ Add column`, Create and Cancel are off, and the error of the fields."""
     return page.evaluate(
         """() => {
           const dialog = document.getElementById("duplicate-under-test");
@@ -115,14 +115,14 @@ def test_the_texts_of_the_columns_and_the_body(js_page: Page) -> None:
     assert found == {
         "none": None,
         "unpicked": None,
-        "twice": "同じ列が 2 回あります：b",
+        "twice": "Column picked twice: b",
         "body": {"columns": ["b", "a"], "labels": None, "name": None},
         "typed": {"columns": ["a"], "labels": ["d", "unique"], "name": " 名前 "},
     }
 
 
 def test_rows_are_added_and_removed_and_the_last_one_stays(dialog: Page) -> None:
-    """It opens with one empty row whose × is off; `+ 列を足す` adds one, × removes it, the last one stays."""
+    """It opens with one empty row whose × is off; `+ Add column` adds one, × removes it, the last one stays."""
     # The field focused lists its candidates over the rows below: it leaves.
     dialog.locator(f"{D} .join-title").click()
     assert _state(dialog) == {
@@ -160,7 +160,7 @@ def test_create_is_on_once_every_row_is_picked_once_and_the_values_can_be_sent(d
     dialog.locator(f"{D} .duplicate-flag-add").click()
     assert _state(dialog)["create"] is True
     _pick(dialog, 1, "id")
-    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "同じ列が 2 回あります：id")
+    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "Column picked twice: id")
     _pick(dialog, 1, "day")
     assert (_state(dialog)["create"], _state(dialog)["error"]) == (False, "")
     dialog.locator(f"{D} .join-key-input").nth(1).fill("da")
@@ -168,9 +168,9 @@ def test_create_is_on_once_every_row_is_picked_once_and_the_values_can_be_sent(d
     _pick(dialog, 1, "day")
     held = dialog.locator(f"{D} .duplicate-flag-held")
     held.fill(" ")
-    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "値の文字を入れてください")
+    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "Enter the value labels")
     held.fill(" unique ")
-    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "両側の値の文字を変えてください")
+    assert (_state(dialog)["create"], _state(dialog)["error"]) == (True, "Make the two value labels different")
     held.fill("重複")
     assert (_state(dialog)["create"], _state(dialog)["error"]) == (False, "")
 
@@ -239,10 +239,10 @@ def test_escape_and_cancel_close_without_making_one(dialog: Page) -> None:
 
 def test_a_refusal_is_told_and_the_dialog_stays_open(dialog: Page) -> None:
     """A refusal shows the server's reason in red; the fields come back and nothing is made."""
-    dialog.evaluate("window.answer = [400, { detail: '同じフラグがあります：duplicated' }]")
+    dialog.evaluate("window.answer = [400, { detail: 'The same flag already exists: duplicated' }]")
     _pick(dialog, 0, "id")
     dialog.locator(f"{D} .flag-create").click()
-    expect(dialog.locator(f"{D} .flag-error")).to_have_text("同じフラグがあります：duplicated")
+    expect(dialog.locator(f"{D} .flag-error")).to_have_text("The same flag already exists: duplicated")
     expect(dialog.locator(f"{D} .flag-error")).not_to_have_class("join-error flag-error join-notice")
     expect(dialog.locator(D)).to_be_visible()
     assert _state(dialog)["create"] is False
@@ -250,7 +250,7 @@ def test_a_refusal_is_told_and_the_dialog_stays_open(dialog: Page) -> None:
 
 
 def test_the_wait_is_cancelled_with_abort(dialog: Page) -> None:
-    """While Create waits, every field and Cancel are off, Escape does not close the dialog, and Abort shows; Abort sends the cancel and tells `中止しています…`; cancelled, the fields come back with `中止しました。`, told plainly."""
+    """While Create waits, every field and Cancel are off, Escape does not close the dialog, and Abort shows; Abort sends the cancel and tells `Aborting…`; cancelled, the fields come back with `Aborted.`, told plainly."""
     dialog.evaluate("window.hold = true; window.answer = [409, { detail: 'cancelled' }]")
     _pick(dialog, 0, "id")
     dialog.locator(f"{D} .flag-create").click()
@@ -266,11 +266,11 @@ def test_the_wait_is_cancelled_with_abort(dialog: Page) -> None:
     dialog.keyboard.press("Escape")
     expect(dialog.locator(D)).to_be_visible()
     abort.click()
-    expect(dialog.locator(f"{D} .join-busy")).to_have_text("中止しています…")
+    expect(dialog.locator(f"{D} .join-busy")).to_have_text("Aborting…")
     expect(abort).to_be_disabled()
     assert dialog.evaluate("window.cancels") == 1
     dialog.evaluate("window.release()")
-    expect(dialog.locator(f"{D} .flag-error")).to_have_text("中止しました。")
+    expect(dialog.locator(f"{D} .flag-error")).to_have_text("Aborted.")
     expect(dialog.locator(f"{D} .flag-error")).to_have_class("join-error flag-error join-notice")
     expect(abort).to_be_hidden()
     expect(dialog.locator(D)).to_be_visible()
@@ -288,7 +288,7 @@ def test_a_flag_of_a_file_of_the_drawing_settings_and_its_title(js_page: Page) -
           const asked = [];
           window.fetch = async (url, init) => {
             asked.push([url, JSON.parse(init.body)]);
-            return new Response(JSON.stringify({ detail: "同じフラグがあります：d" }), { status: 400 });
+            return new Response(JSON.stringify({ detail: "The same flag already exists: d" }), { status: 400 });
           };
           const refused = await createFlags([{ kind: "duplicate", columns: ["a", "b"], labels: ["x", "y"], name: "d" }]);
           return {
@@ -301,5 +301,5 @@ def test_a_flag_of_a_file_of_the_drawing_settings_and_its_title(js_page: Page) -
     assert found == {
         "asked": [["/api/flags/duplicate", {"columns": ["a", "b"], "labels": ["x", "y"], "name": "d"}]],
         "refused": [],
-        "title": "重複：lot, 測定日",
+        "title": "Duplicates: lot, 測定日",
     }

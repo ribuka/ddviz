@@ -54,5 +54,5 @@ def test_an_export_waiting_says_so_in_its_toast_until_it_runs(js_page: Page) -> 
         "Waiting for other users' tasks… (2 s)",
         "Waiting for free memory… (5 s)",
         "Waiting for free memory… (5 s)",
-        "書く行を選んでいます…",
+        "Choosing the rows to write…",
     ]

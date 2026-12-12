@@ -43,8 +43,8 @@ from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
 # The start of the refusal of a flag whose definition another has, by
 # condition and by expression: the page takes a flag of a file of the
 # drawing settings so refused as made (`createFlags` of flagdialog.js).
-SAME_FLAG = "同じフラグがあります："
-SAME_EXPRESSION = "同じ式のフラグ列がもうあります："
+SAME_FLAG = "The same flag already exists: "
+SAME_EXPRESSION = "A flag column of the same expression already exists: "
 # The default name of a flag of the selected rows, and its default values:
 # those of the rows a step picks, and of the others (Issue #464).
 SELECTION_NAME = "selection"
@@ -264,7 +264,7 @@ def read_step_spec(raw: dict) -> dict:
     Raises
     ------
     fastapi.HTTPException
-        400 ``範囲選択のフラグの定義を読めません：<reason>`` for one that is
+        400 ``Cannot read the definition of the selection flag: <reason>`` for one that is
         no spec.
     """
     try:
@@ -275,7 +275,7 @@ def read_step_spec(raw: dict) -> dict:
         if spec.selection is None or spec.view is None:
             raise ValueError("no selection")
     except (KeyError, TypeError, ValueError) as error:
-        raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{error}") from error
+        raise HTTPException(400, f"Cannot read the definition of the selection flag: {error}") from error
     return step_spec(spec)
 
 
@@ -342,7 +342,7 @@ def check_label(label: str) -> str:
     """
     held = label.strip()
     if not held:
-        raise HTTPException(400, "値の文字を入れてください")
+        raise HTTPException(400, "Enter the value labels")
     return held
 
 
@@ -376,12 +376,12 @@ def selection_flag_name(
     if name is None or not name.strip():
         return free_name(SELECTION_NAME, SELECTION_NAME, set(taken)), None
     if name.startswith("\0"):
-        raise HTTPException(400, f"使えない列名です：{name}")
+        raise HTTPException(400, f"Not a usable column name: {name}")
     painted = next((f for f in flags if f.name == name), None)
     if isinstance(painted, SelectionFlag):
         return name, painted
     if name in taken:
-        raise HTTPException(400, f"既にある列名です：{name}（範囲選択のフラグにだけ塗り重ねられます）")
+        raise HTTPException(400, f"Column name already exists: {name} (only a selection flag can be painted over)")
     return name, None
 
 
@@ -401,8 +401,8 @@ def _finite(value: object, refused: HTTPException) -> float:
 def _number_value(op: str, value: object) -> float | tuple[float, float]:
     """Return the threshold of a numeric or temporal column, or its range ``(lo, hi)`` with ``lo <= hi``."""
     if op != RANGE_OP:
-        return _finite(value, HTTPException(400, "値は有限な数にしてください"))
-    refused = HTTPException(400, "範囲は [下限, 上限] にしてください")
+        return _finite(value, HTTPException(400, "Make the value a finite number"))
+    refused = HTTPException(400, "Make the range [lower, upper]")
     if not isinstance(value, list | tuple) or len(value) != 2:
         raise refused
     lo, hi = (_finite(v, refused) for v in value)
@@ -415,9 +415,9 @@ def _text_value(op: str, value: object) -> str:
     """Return the text of a categorical column's condition: any string to compare with, or keywords to contain."""
     if op == "contains":
         if not isinstance(value, str) or not keywords(value):
-            raise HTTPException(400, "含む文字を入れてください")
+            raise HTTPException(400, "Enter the text to contain")
     elif not isinstance(value, str):
-        raise HTTPException(400, "値は文字列にしてください")
+        raise HTTPException(400, "Make the value a string")
     return value
 
 
@@ -452,13 +452,13 @@ def check_condition(
     """
     found = schema.get(column)
     if found is None:
-        raise HTTPException(400, f"列がありません：{column}")
+        raise HTTPException(400, f"Column not in the data: {column}")
     if found["flag"]:
-        raise HTTPException(400, f"フラグ列は対象外です：{column}")
+        raise HTTPException(400, f"Not for flag columns: {column}")
     if op not in OPS:
-        raise HTTPException(400, f"知らない演算子です：{op}")
+        raise HTTPException(400, f"Unknown operator: {op}")
     if op not in (NUMBER_OPS if found["numeric"] else TEXT_OPS):
-        raise HTTPException(400, f"この列では使えない演算子です：{op}")
+        raise HTTPException(400, f"Operator not for this column: {op}")
     if found["numeric"]:
         return _number_value(op, value), found["temporal"]
     return _text_value(op, value), None
@@ -475,10 +475,10 @@ def check_labels(labels: object, default: tuple[str, str]) -> tuple[str, str]:
     if labels is None:
         return default
     if not isinstance(labels, list | tuple) or len(labels) != 2 or not all(isinstance(t, str) for t in labels):
-        raise HTTPException(400, "値の文字は 2 つの文字列にしてください")
+        raise HTTPException(400, "Make the value labels two strings")
     held, other = (check_label(t) for t in labels)
     if held == other:
-        raise HTTPException(400, "両側の値の文字を変えてください")
+        raise HTTPException(400, "Make the two value labels different")
     return held, other
 
 
@@ -497,9 +497,9 @@ def _column_name(name: str | None, default: str, taken: set[str]) -> str:
     if name is None or not name.strip():
         return free_name(default, default, taken)
     if name.startswith("\0"):
-        raise HTTPException(400, f"使えない列名です：{name}")
+        raise HTTPException(400, f"Not a usable column name: {name}")
     if name in taken:
-        raise HTTPException(400, f"既にある列名です：{name}")
+        raise HTTPException(400, f"Column name already exists: {name}")
     return name
 
 
@@ -559,17 +559,17 @@ def check_duplicate_columns(columns: list[str], schema: dict[str, dict]) -> None
         and a flag column.
     """
     if not columns:
-        raise HTTPException(400, "列を 1 つ以上選んでください")
+        raise HTTPException(400, "Pick one or more columns")
     seen: set[str] = set()
     for column in columns:
         if column in seen:
-            raise HTTPException(400, f"同じ列が 2 回あります：{column}")
+            raise HTTPException(400, f"Column picked twice: {column}")
         seen.add(column)
         found = schema.get(column)
         if found is None:
-            raise HTTPException(400, f"列がありません：{column}")
+            raise HTTPException(400, f"Column not in the data: {column}")
         if found["flag"]:
-            raise HTTPException(400, f"フラグ列は対象外です：{column}")
+            raise HTTPException(400, f"Not for flag columns: {column}")
 
 
 def new_duplicate_flag(
@@ -622,10 +622,10 @@ def check_duplicate_rows(rows: int) -> None:
     Raises
     ------
     fastapi.HTTPException
-        400 ``重複のフラグは 4,294,967,295 行までです（<rows> 行）``.
+        400 ``A duplicate flag takes at most 4,294,967,295 rows (<rows> rows)``.
     """
     if rows > MAX_ROWS:
-        raise HTTPException(400, f"重複のフラグは {MAX_ROWS:,} 行までです（{rows:,} 行）")
+        raise HTTPException(400, f"A duplicate flag takes at most {MAX_ROWS:,} rows ({rows:,} rows)")
 
 
 def read_expression_flag(
@@ -665,21 +665,21 @@ def read_expression_flag(
         if found is None:
             raise ExpressionError(_missing(column, schema), *checked.places[column])
         if found["flag"]:
-            raise ExpressionError(f"フラグ列 {column} は式で読めません。元の列で書いてください", *checked.places[column])
+            raise ExpressionError(f"Flag column {column} cannot be read in an expression. Write it with the original columns", *checked.places[column])
     flag = ExpressionFlag(expr, tuple(checked.columns), name)
     for other in flags:
         if other.same(flag):
             raise ExpressionError(f"{SAME_EXPRESSION}{other.name}")
     if not flag.name.strip():
-        raise ExpressionError("Name に列名を書いてください")
+        raise ExpressionError("Write a column name in Name")
     if flag.name.startswith("\0"):
-        raise ExpressionError(f"この名前は列名にできません：{flag.name}")
+        raise ExpressionError(f"This name cannot be a column name: {flag.name}")
     if flag.name in taken:
-        raise ExpressionError(f"列名 {flag.name} はもうあります。Name に別の名前を書いてください")
+        raise ExpressionError(f"Column name {flag.name} already exists. Write another name in Name")
     return flag
 
 
 def _missing(column: str, schema: dict[str, dict]) -> str:
     """Return what is told of a column an expression reads that the input lacks, with the column of the input (no flag) it may mean."""
     meant = close_name(column, (c for c, found in schema.items() if not found["flag"]))
-    return f"列 {column} はありません" + (f"（\"{meant}\" のことですか？）" if meant else "")
+    return f"Column {column} not in the data" + (f" (did you mean \"{meant}\"?)" if meant else "")

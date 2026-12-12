@@ -124,7 +124,7 @@ def test_duplicate_keys_are_refused_alike(tmp_path: Path, monkeypatch: pytest.Mo
         assert not (out / "merge").exists()
         assert not (out / "duplicates").exists()
     assert refused == [
-        "結合する表でキーが重複しています：6 組（例：(a, 1)、(a, 2)、(b, 1)、(b, 3)、(c, 1)）"
+        "Keys repeat in the table to join: 6 sets (e.g. (a, 1), (a, 2), (b, 1), (b, 3), (c, 1))"
     ] * 2
 
 

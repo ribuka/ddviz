@@ -299,7 +299,7 @@ class Source:
             raise HTTPException(400, str(error)) from error
         if not files:
             raise HTTPException(
-                400, f"Parquet ファイルがありません：{self.paths[0]}"
+                400, f"No Parquet files: {self.paths[0]}"
             )
         self.cache = await asyncio.to_thread(
             ColumnCache, self._cache_root, paths, files
@@ -740,11 +740,11 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``重複のフラグ <name> の元の列がありません：<column>``.
+            400 ``Duplicate flag <name> lacks its source column: <column>``.
         """
         for column in flag.columns:
             if column not in self._dtypes or self._flag(column) is not None:
-                raise HTTPException(400, f"重複のフラグ {flag.name} の元の列がありません：{column}")
+                raise HTTPException(400, f"Duplicate flag {flag.name} lacks its source column: {column}")
 
     async def _write_duplicate(self, flag: DuplicateFlag, pool: Pool) -> None:
         """Write every part of a flag of duplicates from the parts of the columns it reads, converted, since it compares rows across the source files; keep their non-null values (Issue #538).
@@ -755,7 +755,7 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``重複のフラグを作れません：<reason>`` when the task fails
+            400 ``Could not make the duplicate flag: <reason>`` when the task fails
             (a type that cannot be hashed, a disk that is full), the first
             paragraph of its error; 409 ``cancelled`` when it was cancelled
             or a newer task killed it.
@@ -769,7 +769,7 @@ class Source:
             end.discard()
         if end.type == "error":
             reason = end.error.split("\n\n")[0].strip()
-            raise HTTPException(400, f"重複のフラグを作れません：{reason}")
+            raise HTTPException(400, f"Could not make the duplicate flag: {reason}")
         ensure_done(end)
         found = end.take()["nonnull"]
         await asyncio.to_thread(self._keep_flag_nonnull, found)
@@ -784,12 +784,12 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``範囲選択のフラグ <name> の元の列がありません：<column>``
+            400 ``Selection flag <name> lacks its source column: <column>``
             for a column the input lacks.
         """
         for column in columns:
             if column not in self._dtypes:
-                raise HTTPException(400, f"範囲選択のフラグ {painted} の元の列がありません：{column}")
+                raise HTTPException(400, f"Selection flag {painted} lacks its source column: {column}")
         gaps = await asyncio.to_thread(self.missing, columns)
         if gaps:
             await self._convert(gaps, pool)
@@ -824,7 +824,7 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``範囲選択のフラグ <name> の元の列がありません：<column>``
+            400 ``Selection flag <name> lacks its source column: <column>``
             for a column of the input a step to write reads that the input
             lacks; 409 when a newer task killed it.
         """
@@ -1174,11 +1174,11 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``置き換えた列は結合のキーにできません：<column>（Restore column で戻してから結合してください）``.
+            400 ``A transformed column cannot be a join key: <column> (restore it with Restore column, then join)``.
         """
         for key in keys:
             if self._last_transform(key["left"]) is not None:
-                raise HTTPException(400, f"置き換えた列は結合のキーにできません：{key['left']}（Restore column で戻してから結合してください）")
+                raise HTTPException(400, f"A transformed column cannot be a join key: {key['left']} (restore it with Restore column, then join)")
 
     def _unflagged_dtypes(self) -> dict[str, str]:
         """Return the types of the columns but the flag columns, in order."""
@@ -1798,7 +1798,7 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``範囲選択のフラグ <name> の元の列がありません：<column>`` for
+            400 ``Selection flag <name> lacks its source column: <column>`` for
             a column the input lacks, or a flag column `refs` lacks; the
             flag itself read by its first step included.
         """
@@ -1812,7 +1812,7 @@ class Source:
             elif column in self._dtypes and self._flag(column) is None and column != name:
                 keys[column] = self._key(column)
             else:
-                raise HTTPException(400, f"範囲選択のフラグ {name} の元の列がありません：{column}")
+                raise HTTPException(400, f"Selection flag {name} lacks its source column: {column}")
         return SelectionStep(label, spec, keys, {c: refs[c] for c in step.columns if c in refs and c != name})
 
     async def create_selection_flag(
@@ -1899,7 +1899,7 @@ class Source:
             409 ``converting``; 400 as `create_selection_flag` refuses a new
             flag (a name taken by a flag of the selected rows too, with
             `ddviz.server.flags.SAME_FLAG` when of the same definition), for
-            no step, and ``範囲選択のフラグの定義を読めません：<reason>`` for
+            no step, and ``Cannot read the definition of the selection flag: <reason>`` for
             a step that cannot be read.
         """
         schema = {c["name"]: c for c in await self.schema()}
@@ -1909,7 +1909,7 @@ class Source:
         flag = await self._restored(named, base, steps, schema)
         self._refuse_same(flag)
         if before is not None:
-            raise HTTPException(400, f"既にある列名です：{named}（範囲選択のフラグにだけ塗り重ねられます）")
+            raise HTTPException(400, f"Column name already exists: {named} (only a selection flag can be painted over)")
         await self._paint(flag, None)
         return flag.name
 
@@ -1922,7 +1922,7 @@ class Source:
             400 as `restore_selection_flag` refuses.
         """
         if not steps:
-            raise HTTPException(400, "範囲選択のフラグの定義を読めません：no step")
+            raise HTTPException(400, "Cannot read the definition of the selection flag: no step")
         try:
             first, other = check_labels([steps[0]["label"], base], SELECTION_LABELS)
             flag = SelectionFlag(name, other, ())
@@ -1931,7 +1931,7 @@ class Source:
                 refs = {c: await self._restored_read(c, d, schema, name) for c, d in step["refs"].items()}
                 flag = flag.painted(self._step(label, read_step_spec(step["spec"]), name, refs, i == 0))
         except (KeyError, TypeError, AttributeError) as error:
-            raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{error!r}") from error
+            raise HTTPException(400, f"Cannot read the definition of the selection flag: {error!r}") from error
         return flag
 
     async def _restored_read(
@@ -1942,9 +1942,9 @@ class Source:
         Raises
         ------
         fastapi.HTTPException
-            400 ``範囲選択のフラグの定義を読めません：<name>：<reason>`` for
+            400 ``Cannot read the definition of the selection flag: <name>: <reason>`` for
             one that cannot be made, polars' refusal of the types of an
-            expression included; ``範囲選択のフラグ <reader> の元の列がありません：<column>``
+            expression included; ``Selection flag <reader> lacks its source column: <column>``
             for a column an expression or a flag of duplicates reads that
             the input lacks, or a flag column; 409 ``cancelled`` when a newer check of types
             killed that of an expression.
@@ -1954,19 +1954,19 @@ class Source:
                 return await self._restored(name, definition["base"], definition["steps"], schema)
             flag = read_definition(name, definition, schema)
         except HTTPException as error:
-            if error.detail.startswith("範囲選択のフラグの定義を読めません："):
+            if error.detail.startswith("Cannot read the definition of the selection flag: "):
                 raise
-            raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{error.detail}") from error
+            raise HTTPException(400, f"Cannot read the definition of the selection flag: {name}: {error.detail}") from error
         if isinstance(flag, Flag):
             return flag
         for column in flag.columns:
             if column not in self._dtypes or self._flag(column) is not None:
-                raise HTTPException(400, f"範囲選択のフラグ {reader} の元の列がありません：{column}")
+                raise HTTPException(400, f"Selection flag {reader} lacks its source column: {column}")
         if isinstance(flag, DuplicateFlag):
             return flag
         typed, message = await self._typed(flag)
         if message is not None:
-            raise HTTPException(400, f"範囲選択のフラグの定義を読めません：{name}：{message}")
+            raise HTTPException(400, f"Cannot read the definition of the selection flag: {name}: {message}")
         return typed
 
     def _refuse_same(self, flag: SelectionFlag) -> None:
@@ -2018,7 +2018,7 @@ class Source:
             raise HTTPException(409, "converting")
         flag = self._flag(name)
         if flag is None:
-            raise HTTPException(400, f"フラグ列ではありません：{name}")
+            raise HTTPException(400, f"Not a flag column: {name}")
         self.made.remove(flag)
         self.columns_version += 1
         del self._dtypes[name]
@@ -2058,7 +2058,7 @@ class Source:
         typed = end.take()
         message = typed.get("message")
         if typed["ok"] and typed["dtype"] != "Boolean":
-            message = f"式の結果が Boolean ではありません（{typed['dtype']}）。true か false になる式を書いてください"
+            message = f"The result of the expression is not Boolean ({typed['dtype']}). Write an expression that gives true or false"
         if message is not None:
             return {"ok": False, "message": message, "start": None, "end": None}
         return {"ok": True, "columns": found.columns}

@@ -100,16 +100,16 @@ def test_a_flag_needs_a_selection_and_is_refused_as_specified(
         _select(client, XY, [1.5, 4.5])
         assert _paint(client) == {"name": "selection", "merged": False}
         refusals = [
-            ({"label": " "}, "値の文字を入れてください"),
-            ({"base": ""}, "値の文字を入れてください"),
-            ({"label": "a", "base": " a "}, "両側の値の文字を変えてください"),
-            ({"label": "unselected"}, "両側の値の文字を変えてください"),
-            ({"name": "x"}, "既にある列名です：x（範囲選択のフラグにだけ塗り重ねられます）"),
-            ({"name": "t_ge_1"}, "既にある列名です：t_ge_1（範囲選択のフラグにだけ塗り重ねられます）"),
-            ({"name": "\0a"}, "使えない列名です：\0a"),
-            ({"name": "other"}, "同じフラグがあります：selection"),
-            ({}, "同じフラグがあります：selection"),
-            ({"name": "selection", "label": "  "}, "値の文字を入れてください"),
+            ({"label": " "}, "Enter the value labels"),
+            ({"base": ""}, "Enter the value labels"),
+            ({"label": "a", "base": " a "}, "Make the two value labels different"),
+            ({"label": "unselected"}, "Make the two value labels different"),
+            ({"name": "x"}, "Column name already exists: x (only a selection flag can be painted over)"),
+            ({"name": "t_ge_1"}, "Column name already exists: t_ge_1 (only a selection flag can be painted over)"),
+            ({"name": "\0a"}, "Not a usable column name: \0a"),
+            ({"name": "other"}, "The same flag already exists: selection"),
+            ({}, "The same flag already exists: selection"),
+            ({"name": "selection", "label": "  "}, "Enter the value labels"),
         ]
         for body, detail in refusals:
             assert _refused(client, "/api/flags/selection", body) == (400, detail), body
@@ -320,7 +320,7 @@ def test_a_flag_is_saved_with_its_steps(serve: Callable[..., AbstractContextMana
         assert [s["label"] for s in flag["steps"]] == ["selected", "B"]
         assert [s["spec"]["files"] for s in flag["steps"]] == [["x", "y", "label"], ["x", "y", "selection"]]
         assert saved["columns"] == {"selection": "categorical"}
-        assert _refused(client, "/api/flags/selection/restore", _restore(flag)) == (400, "同じフラグがあります：selection")
+        assert _refused(client, "/api/flags/selection/restore", _restore(flag)) == (400, "The same flag already exists: selection")
 
 
 def test_steps_that_are_no_steps_are_refused(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
@@ -335,14 +335,14 @@ def test_steps_that_are_no_steps_are_refused(serve: Callable[..., AbstractContex
             [{**flag["steps"][0], "refs": {"r": {"kind": "other"}}}],
         ):
             status, detail = _refused(client, "/api/flags/selection/restore", {**restore, "steps": steps})
-            assert (status, detail.startswith("範囲選択のフラグの定義を読めません：")) == (400, True), detail
+            assert (status, detail.startswith("Cannot read the definition of the selection flag: ")) == (400, True), detail
         gone = {**flag["steps"][0], "spec": {**flag["steps"][0]["spec"], "files": ["x", "y", "label", "zz"]}}
         assert _refused(client, "/api/flags/selection/restore", {**restore, "steps": [gone]}) == (
             400,
-            "範囲選択のフラグ selection の元の列がありません：zz",
+            "Selection flag selection lacks its source column: zz",
         )
         alike = {**restore, "steps": [{**flag["steps"][0], "label": "unselected"}]}
-        assert _refused(client, "/api/flags/selection/restore", alike) == (400, "両側の値の文字を変えてください")
+        assert _refused(client, "/api/flags/selection/restore", alike) == (400, "Make the two value labels different")
 
 
 def test_a_flag_is_made_again_from_its_steps(serve: Callable[..., AbstractContextManager[TestClient]], data: Path) -> None:
@@ -450,7 +450,7 @@ def test_a_flag_by_expression_a_step_read_is_made_again_of_its_type(
         gone = {**flag["steps"][0], "refs": {"x2": {"kind": "expression", "expr": 'pl.col("zz") * 2'}}}
         assert _refused(client, "/api/flags/selection/restore", {**restore, "steps": [gone]}) == (
             400,
-            "範囲選択のフラグ selection の元の列がありません：zz",
+            "Selection flag selection lacks its source column: zz",
         )
         assert client.post("/api/flags/selection/restore", json=restore).json() == {"name": "selection"}
         assert set((tmp_path / "cache").rglob("c*.parquet")) == parts

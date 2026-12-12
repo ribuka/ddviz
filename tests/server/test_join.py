@@ -302,10 +302,10 @@ def test_keys_of_types_with_a_common_type_match(
 
 #: Keys that cannot be compared, and the reason: of no common type, nested, unknown on either side.
 UNCOMPARED = [
-    ({"left": "day", "right": "flag"}, "キーの型が合いません：day（Date）と flag（Boolean）"),
-    ({"left": "lot", "right": "items"}, "キーにできない型です：items（List(Int64)）"),
-    ({"left": "lot", "right": "nope"}, "列がありません：nope"),
-    ({"left": "nope", "right": "flag"}, "列がありません：nope"),
+    ({"left": "day", "right": "flag"}, "Key types do not match: day (Date) and flag (Boolean)"),
+    ({"left": "lot", "right": "items"}, "Type that cannot be a key: items (List(Int64))"),
+    ({"left": "lot", "right": "nope"}, "Column not in the data: nope"),
+    ({"left": "nope", "right": "flag"}, "Column not in the data: nope"),
 ]
 
 
@@ -337,16 +337,16 @@ def test_keys_of_no_common_type_or_nested_or_unknown_are_refused(
 
 #: A kind or keys given wrong, and the reason.
 WRONG_KEYS = [
-    ({"kind": "key", "keys": []}, "キーの指定が正しくありません：キーで結合するときはキーが要ります"),
-    ({"kind": "rows", "keys": KEYS_ONE}, "キーの指定が正しくありません：行の順で結合するときはキーを指定しません"),
-    ({"kind": "outer", "keys": KEYS_ONE}, "キーの指定が正しくありません：知らない種類です：outer"),
+    ({"kind": "key", "keys": []}, "Wrong keys: A join by keys needs keys"),
+    ({"kind": "rows", "keys": KEYS_ONE}, "Wrong keys: A join by row order takes no keys"),
+    ({"kind": "outer", "keys": KEYS_ONE}, "Wrong keys: Unknown kind: outer"),
     (
         {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "lot", "right": "sub"}]},
-        "キーの指定が正しくありません：元の表の列が 2 回あります：lot",
+        "Wrong keys: Column of the original table given twice: lot",
     ),
     (
         {"kind": "key", "keys": [{"left": "lot", "right": "lot"}, {"left": "sub", "right": "lot"}]},
-        "キーの指定が正しくありません：結合する表の列が 2 回あります：lot",
+        "Wrong keys: Column of the table to join given twice: lot",
     ),
 ]
 
@@ -379,7 +379,7 @@ def test_duplicate_keys_in_the_joined_table_are_refused(
         refused = _by_keys(client, url, KEYS_ONE)
         assert refused.status_code == 400
         assert refused.json()["detail"] == (
-            "結合する表でキーが重複しています：7 組（例：1、2、3、4、5）"
+            "Keys repeat in the table to join: 7 sets (e.g. 1, 2, 3, 4, 5)"
         )
         assert client.get("/api/schema").json() == schema
         two = [{"left": "lot", "right": "lot"}, {"left": "sub", "right": "s"}]
@@ -391,7 +391,7 @@ def test_duplicate_keys_in_the_joined_table_are_refused(
         client.post("/api/join/source", json={"paths": [str(root)]})
         refused = _by_keys(client, url, two)
         assert refused.json()["detail"] == (
-            "結合する表でキーが重複しています：1 組（例：(1, a)）"
+            "Keys repeat in the table to join: 1 set (e.g. (1, a))"
         )
 
 
@@ -408,7 +408,7 @@ def test_a_join_by_rows_puts_rows_side_by_side(
         client.post("/api/join/source", json={"paths": [str(short)]})
         refused = client.post("/api/join", json={"kind": "rows", "keys": []})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == "行数が違います：元の表 12 行、結合する表 11 行"
+        assert refused.json()["detail"] == "Row counts differ: original table 12 rows, table to join 11 rows"
         answer = _join(client, root, "rows", [])
         added = ["w", "x_joined", "source_joined", "filename_joined"]
         assert answer == {"added": added, "rows": 12, "matched": 12, "skipped": []}
@@ -460,7 +460,7 @@ def test_a_joined_table_without_parquet_is_refused_as_load_refuses(
     with serve([left]) as client:
         refused = client.post("/api/join/source", json={"paths": [str(empty)]})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == f"Parquet ファイルがありません：{empty}"
+        assert refused.json()["detail"] == f"No Parquet files: {empty}"
         mixed = client.post(
             "/api/join/source", json={"paths": [str(empty), str(left / "a.parquet")]}
         )
@@ -756,7 +756,7 @@ def test_columns_named_as_the_internal_ones_keep_their_values(
         pair = [{"left": "lot", "right": "__ddviz_count"}, {"left": "sub", "right": "__ddviz_row"}]
         refused = client.post("/api/join", json={"kind": "key", "keys": pair})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == "結合する表でキーが重複しています：1 組（例：(1, 5)）"
+        assert refused.json()["detail"] == "Keys repeat in the table to join: 1 set (e.g. (1, 5))"
 
         answer = _join(client, root, "key", keys)
         assert answer["matched"] == 4
@@ -807,8 +807,8 @@ def test_a_later_read_of_the_table_to_join_wins(tmp_path: Path, monkeypatch: pyt
 # ---- the columns to add (Issue #358) ----
 
 # Start of the message of the columns to keep given wrong, and the reason for a same_names with columns chosen.
-WRONG = "保持する列の指定が正しくありません："
-CHOSEN = "列を選んだときは同じ名前の扱いを指定しません"
+WRONG = "Wrong columns to keep: "
+CHOSEN = "picked columns take no handling of the same names"
 
 
 def _joined_values(
@@ -907,7 +907,7 @@ def test_columns_named_like_the_input_s_are_left_out_on_skip(
         client.post("/api/join/source", json={"paths": [str(alone)]})
         refused = client.post("/api/join", json={"kind": "rows", "same_names": "skip"})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == "保持する列がありません：結合する表の列はすべて元の表と同じ名前です"
+        assert refused.json()["detail"] == "No columns to keep: every column of the table to join has the name of a column of the original table"
         assert client.get("/api/schema").json() == schema
         # By keys, nothing left but `_joined` is not refused.
         again = client.post("/api/join", json={"kind": "key", "keys": keys, "same_names": "skip"})
@@ -917,16 +917,16 @@ def test_columns_named_like_the_input_s_are_left_out_on_skip(
 
 #: Columns to add given wrong, and the reason.
 WRONG_COLUMNS = [
-    ({"same_names": "drop"}, f"{WRONG}知らない扱いです：drop"),
-    ({"columns": None, "same_names": "rename"}, f"{WRONG}知らない扱いです：rename"),
+    ({"same_names": "drop"}, f"{WRONG}unknown handling of the same names: drop"),
+    ({"columns": None, "same_names": "rename"}, f"{WRONG}unknown handling of the same names: rename"),
     ({"columns": ["score"], "same_names": "skip_equal"}, f"{WRONG}{CHOSEN}"),
     ({"columns": ["score"], "same_names": "skip"}, f"{WRONG}{CHOSEN}"),
     ({"columns": ["score"], "same_names": "rename"}, f"{WRONG}{CHOSEN}"),
-    ({"columns": []}, f"{WRONG}列を 1 つ以上選んでください"),
-    ({"columns": ["score", "vendor", "score"]}, f"{WRONG}列が 2 回あります：score"),
-    ({"columns": ["score", "nope"]}, "列がありません：nope"),
-    ({"columns": ["lot", "score"]}, f"{WRONG}キーの列は足せません：lot"),
-    ({"columns": ["lot", "nope"]}, "列がありません：nope"),
+    ({"columns": []}, f"{WRONG}pick one or more columns"),
+    ({"columns": ["score", "vendor", "score"]}, f"{WRONG}column given twice: score"),
+    ({"columns": ["score", "nope"]}, "Column not in the data: nope"),
+    ({"columns": ["lot", "score"]}, f"{WRONG}a key column cannot be added: lot"),
+    ({"columns": ["lot", "nope"]}, "Column not in the data: nope"),
 ]
 
 
@@ -1068,7 +1068,7 @@ def test_columns_are_compared_in_every_row_by_rows(
         client.post("/api/join/source", json={"paths": [str(alone)]})
         refused = client.post("/api/join", json={"kind": "rows", "same_names": "skip_equal"})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == "保持する列がありません：結合する表の列はすべて元の表と同じ名前です"
+        assert refused.json()["detail"] == "No columns to keep: every column of the table to join has the name of a column of the original table"
         assert client.get("/api/schema").json() == schema
 
 

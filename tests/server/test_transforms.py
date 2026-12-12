@@ -258,7 +258,7 @@ def test_a_transformed_key_is_not_joined(
         _transform(client, "n", 'pl.col("n") + 1')
         body = {"kind": "key", "keys": [{"left": "n", "right": "n"}]}
         refused = client.post("/api/join", json=body)
-        assert refused.json()["detail"] == "置き換えた列は結合のキーにできません：n（Restore column で戻してから結合してください）"
+        assert refused.json()["detail"] == "A transformed column cannot be a join key: n (restore it with Restore column, then join)"
         assert client.post("/api/transforms/restore", json={"column": "n"}).status_code == 200
         assert client.post("/api/join", json=body).status_code == 200
         _transform(client, "n", 'pl.col("n") + 1')

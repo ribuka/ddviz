@@ -21,15 +21,16 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 
 from ddviz.shared.joined import KINDS, NESTED, SAME_NAMES, SAME_NAMES_DEFAULT
+from ddviz.shared.plural import counted
 from ddviz.shared.tasks import JoinTask
 
 if TYPE_CHECKING:
     from ddviz.server.source import Source
 
 # Start of the message of a key given wrong.
-WRONG_KEYS = "キーの指定が正しくありません："
+WRONG_KEYS = "Wrong keys: "
 # Start of the message of the columns to keep given wrong.
-WRONG_COLUMNS = "保持する列の指定が正しくありません："
+WRONG_COLUMNS = "Wrong columns to keep: "
 
 
 @dataclass
@@ -142,32 +143,32 @@ def check_keys(  # noqa: C901
         there, or a nested column.
     """
     if kind not in KINDS:
-        raise _wrong(f"知らない種類です：{kind}")
+        raise _wrong(f"Unknown kind: {kind}")
     if kind == "key" and not keys:
-        raise _wrong("キーで結合するときはキーが要ります")
+        raise _wrong("A join by keys needs keys")
     if kind == "rows" and keys:
-        raise _wrong("行の順で結合するときはキーを指定しません")
-    for side, label in (("left", "元の表"), ("right", "結合する表")):
+        raise _wrong("A join by row order takes no keys")
+    for side, label in (("left", "original table"), ("right", "table to join")):
         seen: set[str] = set()
         for pair in keys:
             name = pair[side]
             if name in seen:
-                raise _wrong(f"{label}の列が 2 回あります：{name}")
+                raise _wrong(f"Column of the {label} given twice: {name}")
             seen.add(name)
     for pair in keys:
         for side, types in (("left", left), ("right", right)):
             name = pair[side]
             if name not in types:
-                raise HTTPException(400, f"列がありません：{name}")
+                raise HTTPException(400, f"Column not in the data: {name}")
             if types[name].startswith(NESTED):
-                raise HTTPException(400, f"キーにできない型です：{name}（{types[name]}）")
+                raise HTTPException(400, f"Type that cannot be a key: {name} ({types[name]})")
 
 
 def check_rows(left: int, right: int) -> None:
     """Refuse a join by rows of tables of different rows (400)."""
     if left != right:
         raise HTTPException(
-            400, f"行数が違います：元の表 {left:,} 行、結合する表 {right:,} 行"
+            400, f"Row counts differ: original table {counted(left, 'row')}, table to join {counted(right, 'row')}"
         )
 
 
@@ -219,22 +220,22 @@ def check_columns(
         if same_names is None:
             return SAME_NAMES_DEFAULT
         if same_names not in SAME_NAMES:
-            raise HTTPException(400, f"{WRONG_COLUMNS}知らない扱いです：{same_names}")
+            raise HTTPException(400, f"{WRONG_COLUMNS}unknown handling of the same names: {same_names}")
         return same_names
     if same_names is not None:
-        raise HTTPException(400, WRONG_COLUMNS + "列を選んだときは同じ名前の扱いを指定しません")
+        raise HTTPException(400, WRONG_COLUMNS + "picked columns take no handling of the same names")
     if not columns:
-        raise HTTPException(400, WRONG_COLUMNS + "列を 1 つ以上選んでください")
+        raise HTTPException(400, WRONG_COLUMNS + "pick one or more columns")
     twice = _repeated(columns)
     if twice is not None:
-        raise HTTPException(400, f"{WRONG_COLUMNS}列が 2 回あります：{twice}")
+        raise HTTPException(400, f"{WRONG_COLUMNS}column given twice: {twice}")
     missing = next((name for name in columns if name not in right), None)
     if missing is not None:
-        raise HTTPException(400, f"列がありません：{missing}")
+        raise HTTPException(400, f"Column not in the data: {missing}")
     taken = {k["right"] for k in keys}
     key = next((name for name in columns if name in taken), None)
     if key is not None:
-        raise HTTPException(400, f"{WRONG_COLUMNS}キーの列は足せません：{key}")
+        raise HTTPException(400, f"{WRONG_COLUMNS}a key column cannot be added: {key}")
     return None
 
 
@@ -289,4 +290,4 @@ def choose_columns(
 def check_added(kind: str, names: dict[str, str | None]) -> None:
     """Refuse a join by rows that adds no column, all of the joined table's being named like the input's (400)."""
     if kind == "rows" and not names:
-        raise HTTPException(400, "保持する列がありません：結合する表の列はすべて元の表と同じ名前です")
+        raise HTTPException(400, "No columns to keep: every column of the table to join has the name of a column of the original table")

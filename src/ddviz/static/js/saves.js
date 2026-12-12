@@ -17,6 +17,7 @@
 // kill it (`running`), whichever menu starts it. The history lives as long
 // as the page; in the window a button in the title bar opens it, in a
 // browser the plot bar's save menu (`datamenu.js`).
+import { counted } from "./plural.js";
 import { Popup } from "./popup.js";
 import { waitingText } from "./waiting.js";
 
@@ -68,36 +69,36 @@ const RUNNING = new Set(["preparing", "writing", "transfer"]);
 // The words of each step of an export before its rows are written, with what
 // is done of how many in the steps that count.
 const STEPS = {
-  rows: () => "書く行を選んでいます…",
-  cut: (done, total) => `書き出す区切りを決めています（${done.toLocaleString()} / ${total.toLocaleString()} 行）`,
-  ranges: () => "X の順の区間を決めています…",
-  batches: (done, total) => `列を並べ替えています（${done.toLocaleString()} / ${total.toLocaleString()} 束）`,
+  rows: () => "Choosing the rows to write…",
+  cut: (done, total) => `Finding where to split the output (${done.toLocaleString()} / ${counted(total, "row")})`,
+  ranges: () => "Finding the intervals in X order…",
+  batches: (done, total) => `Reordering columns (${done.toLocaleString()} / ${counted(total, "batch", "batches")})`,
 };
 
 // Returns the text of a save's state: in its toast (`toast`) or in its row
 // of the history.
 export function saveText(save, toast) { // noqa: C901, PLR0912
-  if (save.cancelling && RUNNING.has(save.state)) return "中止しています…";
+  if (save.cancelling && RUNNING.has(save.state)) return "Aborting…";
   switch (save.state) {
     case "preparing":
       return save.waiting ?? STEPS[save.step](save.done, save.total);
     case "writing":
-      return `データを書き出しています（${save.done.toLocaleString()} / ${save.total.toLocaleString()} 行）`;
+      return `Writing data (${save.done.toLocaleString()} / ${counted(save.total, "row")})`;
     case "transfer":
       // A size of 0 or less is not known (WebView2 may send -1).
-      if (save.transferTotal > 0) return `保存しています（${formatSizes(save.received, save.transferTotal)}）`;
-      return save.received ? `保存しています（${formatSize(save.received)}）` : "保存しています…";
+      if (save.transferTotal > 0) return `Saving (${formatSizes(save.received, save.transferTotal)})`;
+      return save.received ? `Saving (${formatSize(save.received)})` : "Saving…";
     case "saved":
     case "missing":
-      if (toast) return `ダウンロードに保存しました（${save.name}）`;
-      return save.state === "missing" ? "移動または削除されました" : `${formatSize(save.size)} · ${clock(save.ended)}`;
+      if (toast) return `Saved to Downloads (${save.name})`;
+      return save.state === "missing" ? "Moved or deleted" : `${formatSize(save.size)} · ${clock(save.ended)}`;
     case "browser":
-      return toast ? `ダウンロードを開始しました（${save.name}）` : `ブラウザーのダウンロード · ${clock(save.ended)}`;
+      return toast ? `Started the download (${save.name})` : `Browser download · ${clock(save.ended)}`;
     case "error":
-      return toast ? `保存できませんでした：${save.error}` : `失敗：${save.error}`;
+      return toast ? `Could not save: ${save.error}` : `Failed: ${save.error}`;
     case "cancelled":
-      if (!toast) return "中止しました";
-      return save.name ? `保存を中止しました（${save.name}）` : "保存を中止しました";
+      if (!toast) return "Aborted";
+      return save.name ? `Aborted the save (${save.name})` : "Aborted the save";
     default:
       return "";
   }
@@ -201,10 +202,10 @@ export class Saves {
         this.end(save, "cancelled");
         return;
       }
-      if (response.status === 404) throw new Error("図が新しくなりました。もう一度選んでください");
+      if (response.status === 404) throw new Error("The plot has changed. Pick again");
       if (!response.ok) {
         const reason = await detail(response);
-        throw new Error(reason === "no selection" ? "範囲選択が解除されました" : reason);
+        throw new Error(reason === "no selection" ? "The selection was cleared" : reason);
       }
       const written = await response.json();
       save.name = written.name;
@@ -303,7 +304,7 @@ export class Saves {
     if (!response.ok) {
       save.cancelling = false;
       this.update(save);
-      this.toasts.show(`中止できませんでした：${await detail(response)}`);
+      this.toasts.show(`Could not abort: ${await detail(response)}`);
     }
   }
 
@@ -315,9 +316,9 @@ export class Saves {
     if (response.status === 404 && reason === "missing") {
       save.state = "missing";
       this.update(save);
-      this.toasts.show(`ファイルが見つかりません。移動または削除されました（${save.name}）`);
+      this.toasts.show(`File not found. It was moved or deleted (${save.name})`);
     } else {
-      this.toasts.show(`開けませんでした：${reason}`);
+      this.toasts.show(`Could not open: ${reason}`);
     }
   }
 
@@ -347,9 +348,9 @@ export class Saves {
     line.className = "save-line";
     const status = document.createElement("span");
     status.className = "save-status";
-    const open = iconButton("save-action save-open", "open", "ファイルを開く");
+    const open = iconButton("save-action save-open", "open", "Open file");
     open.addEventListener("click", () => this.act(save, "open"));
-    const reveal = iconButton("save-action save-reveal", "reveal", "フォルダーに表示");
+    const reveal = iconButton("save-action save-reveal", "reveal", "Show in folder");
     reveal.addEventListener("click", () => this.act(save, "reveal"));
     line.append(status, open, reveal);
     const progress = document.createElement("div");
@@ -372,7 +373,7 @@ export class Saves {
   render(save, view) {
     const running = RUNNING.has(save.state);
     // Without a name until the export has written the file.
-    view.name.textContent = save.name ?? `${FORMATS[save.format]} ${running ? "を書き出しています" : "の保存"}`;
+    view.name.textContent = save.name ?? (running ? `Exporting ${FORMATS[save.format]}` : `${FORMATS[save.format]} save`);
     view.name.title = save.name ?? "";
     // A toast's end says the name in its text.
     view.head.hidden = view.toast && !running;
@@ -401,7 +402,7 @@ export class Saves {
   titleButton() {
     const bar = document.getElementById("titlebar");
     if (bar === null) return null;
-    const button = iconButton("titlebar-saves", "history", "保存の履歴");
+    const button = iconButton("titlebar-saves", "history", "Save history");
     button.hidden = true;
     button.insertAdjacentHTML(
       "afterbegin",
@@ -434,10 +435,10 @@ export class Saves {
     const panel = document.createElement("div");
     panel.className = "saves-panel";
     panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "保存の履歴");
+    panel.setAttribute("aria-label", "Save history");
     const head = document.createElement("div");
     head.className = "saves-panel-heading";
-    head.textContent = "保存の履歴";
+    head.textContent = "Save history";
     const list = document.createElement("div");
     list.className = "saves-list";
     panel.append(head, list);

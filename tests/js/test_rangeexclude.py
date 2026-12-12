@@ -31,7 +31,7 @@ def test_exclude_and_include_send_the_flag_and_its_values(js_page: Page) -> None
           let status = 200;
           window.fetch = async (url, init) => {
             bodies.push([url, JSON.parse(init.body)]);
-            const body = status === 200 ? { name: "range_excluded", merged: false } : { detail: "既にある列名です：range_excluded" };
+            const body = status === 200 ? { name: "range_excluded", merged: false } : { detail: "Column name already exists: range_excluded" };
             return new Response(JSON.stringify(body), { status });
           };
           const answers = [await m.sendExclusion(false), await m.sendExclusion(true)];
@@ -47,21 +47,21 @@ def test_exclude_and_include_send_the_flag_and_its_values(js_page: Page) -> None
         ["/api/flags/selection", include],
         ["/api/flags/selection", exclude],
     ]
-    assert sent["answers"] == [None, None, "既にある列名です：range_excluded"]
+    assert sent["answers"] == [None, None, "Column name already exists: range_excluded"]
 
 
 def test_why_exclude_and_include_cannot_be_pressed(js_page: Page) -> None:
     """Both have the reasons of a flag of the selected rows; Include also needs the flag among the flags of the selected rows."""
     assert _blocked(js_page, False, READY, {}) == ""
     assert _blocked(js_page, True, READY, FLAGGED) == ""
-    assert _blocked(js_page, True, READY, {}) == "自動範囲から除外した行がありません"
+    assert _blocked(js_page, True, READY, {}) == "No rows are excluded from the automatic ranges"
     condition = {"range_excluded": {"kind": "condition", "labels": ["a", "b"]}}
-    assert _blocked(js_page, True, READY, condition) == "自動範囲から除外した行がありません"
+    assert _blocked(js_page, True, READY, condition) == "No rows are excluded from the automatic ranges"
     none = {**READY, "selected": False, "plotting": True}
-    assert _blocked(js_page, False, none, FLAGGED) == "範囲選択がありません、描画中"
-    assert _blocked(js_page, True, none, {}) == "範囲選択がありません、描画中、自動範囲から除外した行がありません"
-    assert _blocked(js_page, False, {**READY, "rows": 0}, {}) == "選んだ行がありません"
-    assert _blocked(js_page, True, {**READY, "gathering": True, "converting": True}, FLAGGED) == "選んだ行を集約中、変換中"
+    assert _blocked(js_page, False, none, FLAGGED) == "No selection, Plotting"
+    assert _blocked(js_page, True, none, {}) == "No selection, Plotting, No rows are excluded from the automatic ranges"
+    assert _blocked(js_page, False, {**READY, "rows": 0}, {}) == "No selected rows"
+    assert _blocked(js_page, True, {**READY, "gathering": True, "converting": True}, FLAGGED) == "Aggregating selected rows, Converting"
 
 
 # Opens the table's ⋮ menu under a button, the flag off for `flagReason`
@@ -105,11 +105,11 @@ def test_the_selection_menu_holds_the_flag_exclude_and_include(js_page: Page) ->
     ]
     assert result["done"] == ["flag", False, True]
     assert result["open"] is False
-    off = js_page.evaluate(MENU, ["範囲選択がありません", "自動範囲から除外した行がありません"])
+    off = js_page.evaluate(MENU, ["No selection", "No rows are excluded from the automatic ranges"])
     flag, exclude, include = off["rows"]
-    assert (flag["disabled"], flag["title"]) == (True, "範囲選択がありません")
+    assert (flag["disabled"], flag["title"]) == (True, "No selection")
     assert (exclude["disabled"], exclude["title"]) == (False, "")
-    assert (include["disabled"], include["title"]) == (True, "自動範囲から除外した行がありません")
+    assert (include["disabled"], include["title"]) == (True, "No rows are excluded from the automatic ranges")
     # A disabled item does nothing.
     assert off["done"] == [False]
 

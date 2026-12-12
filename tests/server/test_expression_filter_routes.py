@@ -91,8 +91,8 @@ def test_a_boolean_expression_is_taken_with_the_columns_it_reads(
 @pytest.mark.parametrize(
     ("expr", "message"),
     [
-        ('pl.col("n") + 1', "式の結果が Boolean ではありません（Int64）。true か false になる式を書いてください"),
-        ('pl.col("label")', "式の結果が Boolean ではありません（String）。true か false になる式を書いてください"),
+        ('pl.col("n") + 1', "The result of the expression is not Boolean (Int64). Write an expression that gives true or false"),
+        ('pl.col("label")', "The result of the expression is not Boolean (String). Write an expression that gives true or false"),
         ("", "式を書いてください"),
     ],
     ids=["number", "text", "blank"],

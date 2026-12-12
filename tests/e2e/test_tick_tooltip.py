@@ -130,7 +130,7 @@ def test_a_cut_label_of_a_grid_that_fits_shows_its_whole_text(app_page: Page) ->
     assert_whole_on(page, label)
     page.mouse.click(label["x"], label["y"], button="right")
     menu = page.locator(".axis-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: name")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: name")
     expect(tip).to_be_hidden()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)

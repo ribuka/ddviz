@@ -7,7 +7,7 @@ from playwright.sync_api import Page
 
 pytestmark = pytest.mark.js
 
-ITEM = "フィルタで除外された水準も軸に残す"
+ITEM = "Keep levels filtered out on the axis"
 
 
 def test_the_setting_is_one_per_column_and_stays_off_the_graph(js_page: Page) -> None:
@@ -99,7 +99,7 @@ def test_the_item_is_enabled_on_a_categorical_column_only(js_page: Page) -> None
     """The item is enabled on a categorical x, checked as the meta has it; grayed out on a numeric y and on the one band of an empty X."""
     result = _call(
         js_page,
-        """const item = (rows) => rows.find((r) => r.text === "フィルタで除外された水準も軸に残す");
+        """const item = (rows) => rows.find((r) => r.text === "Keep levels filtered out on the axis");
         const categorical = item(menu("x", 0));
         const numericY = item(menu("y", 0));
         meta = { ...drawn, keep_unfiltered_axis_levels: ["g"] };
@@ -122,7 +122,7 @@ def test_picking_the_item_plots_again_and_a_refusal_turns_it_back(js_page: Page)
         js_page,
         """const pick = () =>
           [...document.querySelectorAll(".axis-menu .scale-menu-item")]
-            .find((row) => row.textContent === "フィルタで除外された水準も軸に残す")
+            .find((row) => row.textContent === "Keep levels filtered out on the axis")
             .click();
         menu("x", 0);
         pick();

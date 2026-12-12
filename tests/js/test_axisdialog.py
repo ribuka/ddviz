@@ -15,9 +15,9 @@ pytestmark = pytest.mark.js
 
 DAY_MS = 86_400_000
 UNITS = ["millisecond", "second", "minute", "hour", "day", "week"]
-DIGITS_ERROR = "0〜15 の整数にしてください"
-ANGLE_ERROR = "−90〜90 の整数にしてください"
-COUNT_ERROR = "有効な正の整数を入力してください"
+DIGITS_ERROR = "Enter an integer from 0 to 15"
+ANGLE_ERROR = "Enter an integer from −90 to 90"
+COUNT_ERROR = "Enter a positive integer"
 LINE = {"type": "value", "color": "#000000", "dash": "dash"}
 
 # Opens the dialog with `args` (the settings over empty ones) and records
@@ -26,7 +26,7 @@ OPEN = """async (args) => {
   const m = await import("/static/js/axisdialog.js");
   window.applied = [];
   m.openAxisDialog({
-    title: "X 軸: c",
+    title: "X axis: c",
     ...args,
     settings: { ...m.emptySettings(), ...(args.settings ?? {}) },
     onApply: (settings, range, angle) => window.applied.push({ settings, range, angle }),
@@ -101,20 +101,20 @@ def test_wrong_numeric_fields_tell_why(page: Page) -> None:
     base = {"min": "0", "max": "1", "dtick": "", "minor": ""}
     cases = [
         ({"min": "3", "max": "2", "dtick": "-1", "minor": "5"},
-         {"max": "最小値より大きくしてください", "dtick": "0 より大きくしてください"}),
-        ({"min": "", "max": "a"}, {"min": "数値を入れてください", "max": "数値を入れてください"}),
-        ({"dtick": "abc"}, {"dtick": "数値を入れてください"}),
-        ({"dtick": "0"}, {"dtick": "0 より大きくしてください"}),
-        ({"dtick": "1", "minor": "1"}, {"minor": "2〜100 の整数にしてください"}),
-        ({"dtick": "1", "minor": "101"}, {"minor": "2〜100 の整数にしてください"}),
-        ({"dtick": "1", "minor": "2.5"}, {"minor": "2〜100 の整数にしてください"}),
-        ({"minor": "2"}, {"minor": "間隔を入れたときだけ使えます"}),
+         {"max": "Make it greater than the minimum", "dtick": "Make it greater than 0"}),
+        ({"min": "", "max": "a"}, {"min": "Enter a number", "max": "Enter a number"}),
+        ({"dtick": "abc"}, {"dtick": "Enter a number"}),
+        ({"dtick": "0"}, {"dtick": "Make it greater than 0"}),
+        ({"dtick": "1", "minor": "1"}, {"minor": "Enter an integer from 2 to 100"}),
+        ({"dtick": "1", "minor": "101"}, {"minor": "Enter an integer from 2 to 100"}),
+        ({"dtick": "1", "minor": "2.5"}, {"minor": "Enter an integer from 2 to 100"}),
+        ({"minor": "2"}, {"minor": "Only with an interval set"}),
         (
             {"min": "3", "max": "2", "dtick": "abc", "minor": "1", "format": "fixed", "digits": "-1"},
             {
-                "max": "最小値より大きくしてください",
-                "dtick": "数値を入れてください",
-                "minor": "2〜100 の整数にしてください",
+                "max": "Make it greater than the minimum",
+                "dtick": "Enter a number",
+                "minor": "Enter an integer from 2 to 100",
                 "digits": DIGITS_ERROR,
             },
         ),
@@ -129,9 +129,9 @@ def test_wrong_numeric_fields_tell_why(page: Page) -> None:
 
     dialog = open_dialog(page, range=[0, 1])
     dialog.locator("input[name=line]").fill("a")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     expect(dialog.locator("input[name=line] ~ .axis-dialog-error")).to_have_text(
-        "数値を入れてください"
+        "Enter a number"
     )
     expect(dialog.locator(".axis-dialog-line")).to_have_count(0)
 
@@ -330,7 +330,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(page: Page, kind: st
         assert re.fullmatch(shape, dialog.locator(f"input[name={name}]").input_value())
     # The ends' units, then the unit of a reference line's value.
     if kind == "duration":
-        expect(dialog.locator(".axis-dialog-unit")).to_have_text(["秒", "秒", "秒"])
+        expect(dialog.locator(".axis-dialog-unit")).to_have_text(["s", "s", "s"])
     else:
         expect(dialog.locator(".axis-dialog-unit")).to_have_text([""])
     dialog.get_by_role("button", name="Apply").click()
@@ -339,7 +339,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(page: Page, kind: st
     dialog.locator("input[name=min]").fill(low)
     dialog.locator("input[name=max]").fill(high)
     dialog.locator("input[name=line]").fill(line)
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     expect(dialog.locator(".axis-dialog-line-value")).to_have_text([listed])
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
@@ -353,16 +353,16 @@ def test_wrong_fields_of_a_temporal_axis_tell_why(page: Page) -> None:
     """Dates that do not exist, wrong times, empty ends, a minimum not below the maximum, wrong intervals and splits are each refused beside their field."""
     cases = [
         (("2026-02-30", "2026-10-31 24:00", "0", "5"),
-         {"min": "The date does not exist", "max": "The time is not valid", "dtick": "0 より大きくしてください"}),
+         {"min": "The date does not exist", "max": "The time is not valid", "dtick": "Make it greater than 0"}),
         (("", "2026-10-31 12:00Z", "abc", "11"),
          {"min": "Enter a value", "max": "A time zone is not allowed",
-          "dtick": "数値を入れてください", "minor": "2〜10 の整数にしてください"}),
+          "dtick": "Enter a number", "minor": "Enter an integer from 2 to 10"}),
         (("2026-10-31 12:00", "2026-10-31 12:00:00.0", "", "2"),
-         {"max": "最小値より大きくしてください", "minor": "間隔を入れたときだけ使えます"}),
+         {"max": "Make it greater than the minimum", "minor": "Only with an interval set"}),
         (("2026-10-31 12:61", "2026-10-31", "1", "1"),
-         {"min": "The time is not valid", "minor": "2〜10 の整数にしてください"}),
+         {"min": "The time is not valid", "minor": "Enter an integer from 2 to 10"}),
         (("2026-10-31 12:61", "2026-10-31", "1", "1.5"),
-         {"min": "The time is not valid", "minor": "2〜10 の整数にしてください"}),
+         {"min": "The time is not valid", "minor": "Enter an integer from 2 to 10"}),
     ]
     fields = [
         {"kind": "datetime", "min": a, "max": b, "dtick": c, "minor": d, "unit": "minute"}
@@ -379,7 +379,7 @@ def test_wrong_fields_of_a_temporal_axis_tell_why(page: Page) -> None:
         dialog.get_by_role("button", name="OK").click()
         expect(errors.nth(1)).to_have_text("The duration is too large")
         dialog.locator("input[name=line]").fill(text)
-        dialog.get_by_role("button", name="追加").click()
+        dialog.get_by_role("button", name="Add").click()
         expect(dialog.locator("input[name=line] ~ .axis-dialog-error")).to_have_text(
             "The duration is too large"
         )
@@ -567,10 +567,10 @@ def test_calendar_ticks_of_a_date_axis_follow_the_months(page: Page) -> None:
     dialog.locator("select[name=unit]").select_option("month")
     expect(dialog.locator("input[name=minor]")).to_be_hidden()
     row = dialog.locator(".axis-dialog-check:has([name=calendar-minor])")
-    expect(row).to_have_text("1か月ごとに補助目盛りを表示")
+    expect(row).to_have_text("Show a minor tick every month")
     expect(dialog.locator("input[name=calendar-minor]")).not_to_be_checked()
     dialog.locator("select[name=unit]").select_option("year")
-    expect(row).to_have_text("1年ごとに補助目盛りを表示")
+    expect(row).to_have_text("Show a minor tick every year")
 
 
 def test_wrong_calendar_intervals_and_the_minor_check(page: Page) -> None:  # noqa: PLR0915
@@ -690,14 +690,14 @@ def test_enter_in_the_line_adds_it_unless_it_commits_a_conversion(page: Page) ->
 
 # ---- editing a reference line's value in place ----
 
-NUMBER_ERROR = "数値を入れてください"
+NUMBER_ERROR = "Enter a number"
 
 
 def add_lines(dialog: Locator, *values: str) -> None:
     """Add a reference line of each value, in order."""
     for value in values:
         dialog.locator("input[name=line]").fill(value)
-        dialog.get_by_role("button", name="追加").click()
+        dialog.get_by_role("button", name="Add").click()
 
 
 def line_values(dialog: Locator) -> Locator:
@@ -718,8 +718,8 @@ def test_the_pencil_edits_a_value_keeping_its_line(page: Page) -> None:
     order = second.evaluate("(row) => [...row.children].map((c) => c.className || c.tagName)")
     assert order == ["axis-dialog-line-edit", "axis-dialog-line-value", "INPUT", "SELECT", "BUTTON"]
     pencil = second.locator(".axis-dialog-line-edit")
-    expect(pencil).to_have_attribute("title", "値を編集")
-    expect(pencil).to_have_attribute("aria-label", "値を編集")
+    expect(pencil).to_have_attribute("title", "Edit value")
+    expect(pencil).to_have_attribute("aria-label", "Edit value")
     expect(pencil).to_have_attribute("type", "button")
     expect(pencil.locator("svg")).to_have_attribute("viewBox", "0 0 16 16")
     expect(pencil.locator("svg")).to_have_attribute("aria-hidden", "true")
@@ -761,7 +761,7 @@ def test_leaving_the_field_commits_the_edit(page: Page) -> None:
 
 
 def test_a_click_that_commits_the_edit_still_lands(page: Page) -> None:
-    """While a right value is typed, one click on another row's pencil commits it and edits that row, one click on a 削除 commits and deletes, and Tab moves on to the color."""
+    """While a right value is typed, one click on another row's pencil commits it and edits that row, one click on a Delete commits and deletes, and Tab moves on to the color."""
     dialog = open_dialog(page, range=[0, 10])
     add_lines(dialog, "1", "2", "3")
     rows = dialog.locator(".axis-dialog-line")
@@ -774,7 +774,7 @@ def test_a_click_that_commits_the_edit_still_lands(page: Page) -> None:
     expect(rows.first.locator(".axis-dialog-line-value")).to_have_text("4")
 
     field.fill("5")
-    rows.nth(2).get_by_role("button", name="削除").click()
+    rows.nth(2).get_by_role("button", name="Delete").click()
     expect(rows).to_have_count(2)
     expect(line_values(dialog)).to_have_text(["4", "5"])
 
@@ -786,7 +786,7 @@ def test_a_click_that_commits_the_edit_still_lands(page: Page) -> None:
 
     rows.first.locator(".axis-dialog-line-edit").click()
     field.fill("7")
-    rows.first.get_by_role("button", name="削除").click()
+    rows.first.get_by_role("button", name="Delete").click()
     expect(line_values(dialog)).to_have_text(["5"])
     dialog.get_by_role("button", name="Apply").click()
     assert [line["value"] for line in applied(page)[-1]["settings"]["lines"]] == [5]
@@ -864,7 +864,7 @@ def test_a_wrong_value_keeps_the_field_and_applies_nothing(page: Page) -> None:
     field.fill("")
     field.press("Enter")
     expect(rows.nth(1).locator(".axis-dialog-error")).not_to_be_empty()
-    rows.nth(1).get_by_role("button", name="削除").click()
+    rows.nth(1).get_by_role("button", name="Delete").click()
     expect(rows).to_have_count(1)
     expect(field).to_have_count(0)
     dialog.get_by_role("button", name="Apply").click()
@@ -921,8 +921,8 @@ def test_a_categorical_axis_cannot_edit_its_lines(page: Page) -> None:
 
 # ---- reference lines of the statistics of each panel's rows ----
 
-SIGMA_ERROR = "0 以上の数を入れてください"
-PERCENT_ERROR = "0〜100 の数を入れてください"
+SIGMA_ERROR = "Enter a number of 0 or more"
+PERCENT_ERROR = "Enter a number from 0 to 100"
 
 
 def add_typed(dialog: Locator, *lines: tuple[str, str]) -> None:
@@ -930,7 +930,7 @@ def add_typed(dialog: Locator, *lines: tuple[str, str]) -> None:
     for kind, text in lines:
         dialog.locator("select[name=line-type]").select_option(kind)
         dialog.locator("input[name=line]").fill(text)
-        dialog.get_by_role("button", name="追加").click()
+        dialog.get_by_role("button", name="Add").click()
 
 
 def line_error(dialog: Locator) -> Locator:
@@ -950,7 +950,7 @@ def test_lines_of_each_kind_are_added_in_order(page: Page) -> None:
         ("quantile", "50"),
         ("value", "1.5"),
     )
-    expect(line_values(dialog)).to_have_text(["平均 ± 3σ", "平均", "分位 95%", "分位 50%", "1.5"])
+    expect(line_values(dialog)).to_have_text(["Mean ± 3σ", "Mean", "Quantile 95%", "Quantile 50%", "1.5"])
     dialog.get_by_role("button", name="Apply").click()
     lines = applied(page)[-1]["settings"]["lines"]
     assert [(line["type"], line["value"]) for line in lines] == [
@@ -958,8 +958,8 @@ def test_lines_of_each_kind_are_added_in_order(page: Page) -> None:
     ]
     assert all((line["color"], line["dash"]) == ("#000000", "dash") for line in lines)
     add_typed(dialog, ("sigma", "2.5"), ("quantile", "99.865"))
-    expect(line_values(dialog).nth(5)).to_have_text("平均 ± 2.5σ")
-    expect(line_values(dialog).nth(6)).to_have_text("分位 99.865%")
+    expect(line_values(dialog).nth(5)).to_have_text("Mean ± 2.5σ")
+    expect(line_values(dialog).nth(6)).to_have_text("Quantile 99.865%")
 
 
 @pytest.mark.parametrize(
@@ -1003,7 +1003,7 @@ def test_a_temporal_axis_adds_values_alone(page: Page, kind: str) -> None:
     """The statistics are of numeric axes: a temporal axis's dialog offers them and their bands disabled, the range of values enabled."""
     dialog = open_dialog(page, kind=kind, range=SHOWN[kind])
     options = dialog.locator("select[name=line-type] option")
-    expect(options).to_have_text(["値", "平均 ± nσ", "分位", "範囲", "平均 ± nσ の帯", "分位の帯"])
+    expect(options).to_have_text(["Value", "Mean ± nσ", "Quantile", "Range", "Mean ± nσ band", "Quantile band"])
     assert [options.nth(i).is_disabled() for i in range(6)] == [False, True, True, False, True, True]
     page.evaluate(CLOSE)
     number = open_dialog(page, range=[0, 1]).locator("select[name=line-type] option")
@@ -1022,7 +1022,7 @@ def test_enter_adds_a_statistic_unless_it_commits_a_conversion(page: Page) -> No
     press_plain_enter(value)
     expect(rows).to_have_count(1)
     expect(dialog).to_be_visible()
-    expect(line_values(dialog)).to_have_text(["分位 95%"])
+    expect(line_values(dialog)).to_have_text(["Quantile 95%"])
 
 
 def test_the_pencil_edits_the_number_of_a_statistic(page: Page) -> None:
@@ -1030,8 +1030,8 @@ def test_the_pencil_edits_the_number_of_a_statistic(page: Page) -> None:
     dialog = open_dialog(page, range=[0, 10])
     add_typed(dialog, ("sigma", "3"), ("quantile", "95"))
     for row, wrong, error, right, listed in [
-        (0, "-2", SIGMA_ERROR, "2", "平均 ± 2σ"),
-        (1, "100.5", PERCENT_ERROR, "50", "分位 50%"),
+        (0, "-2", SIGMA_ERROR, "2", "Mean ± 2σ"),
+        (1, "100.5", PERCENT_ERROR, "50", "Quantile 50%"),
     ]:
         dialog.locator(".axis-dialog-line-edit").nth(row).click()
         field = dialog.locator(".axis-dialog-line-input")
@@ -1095,11 +1095,11 @@ def test_statistic_lines_lie_at_each_panels_values(page: Page) -> None:
         ("y", "x domain", 11.0, 11.0, "+3σ"),
         ("y", "x domain", -1.0, -1.0, "−3σ"),
         ("y", "x domain", 5.0, 5.0, "μ"),
-        ("y", "x domain", 4.5, 4.5, "中央値"),
+        ("y", "x domain", 4.5, 4.5, "Median"),
         ("y", "x domain", 9.0, 9.0, "P95"),
         ("y", "x domain", 2.5, 2.5, None),
         ("y2", "x2 domain", 1.0, 1.0, "μ"),
-        ("y2", "x2 domain", 1.0, 1.0, "中央値"),
+        ("y2", "x2 domain", 1.0, 1.0, "Median"),
         ("y2", "x2 domain", 1.0, 1.0, "P95"),
         ("y2", "x2 domain", 2.5, 2.5, None),
     ]
@@ -1125,7 +1125,7 @@ def test_statistic_lines_of_an_x_column_are_vertical(page: Page) -> None:
     drawn = [(s["xref"], s["yref"], s["x0"], s["x1"], s.get("label", {}).get("text")) for s in shapes]
     assert drawn == [
         ("x", "y domain", 3, 3, None),
-        ("x2", "y2 domain", 7.0, 7.0, "中央値"),
+        ("x2", "y2 domain", 7.0, 7.0, "Median"),
         ("x2", "y2 domain", 3, 3, None),
     ]
     label = shapes[1]["label"]
@@ -1146,8 +1146,8 @@ def test_statistic_lines_need_a_numeric_axis_and_a_kind(page: Page) -> None:
 
 # ---- bands: a range, the mean plus or minus n standard deviations, two quantiles (Issue #463) ----
 
-UPPER_ERROR = "下限より大きくしてください"
-BAND_SIGMA_ERROR = "0 より大きい数を入れてください"
+UPPER_ERROR = "Make it greater than the lower end"
+BAND_SIGMA_ERROR = "Enter a number greater than 0"
 
 
 def test_read_line_checks_the_bands(page: Page) -> None:
@@ -1205,7 +1205,7 @@ def test_a_temporal_range_reads_its_kinds_values(page: Page) -> None:
 
 
 def test_line_text_of_the_bands(page: Page) -> None:
-    """A band is listed as 範囲 lower〜upper (in its axis's text), 帯 平均 ± nσ or 帯 分位 p1%〜p2%."""
+    """A band is listed as Range lower – upper (in its axis's text), Mean ± nσ band or Quantile p1%–p2% band."""
     got = call(
         page,
         ["lineText", "number", {"type": "range", "value": [1.5, 2.5]}],
@@ -1213,11 +1213,11 @@ def test_line_text_of_the_bands(page: Page) -> None:
         ["lineText", "number", {"type": "sigma_band", "value": 3}],
         ["lineText", "number", {"type": "quantile_band", "value": [5, 95]}],
     )
-    assert got == ["範囲 1.5〜2.5", "範囲 2026-10-31 01:00:00〜2026-11-01 00:00:00", "帯 平均 ± 3σ", "帯 分位 5%〜95%"]
+    assert got == ["Range 1.5 – 2.5", "Range 2026-10-31 01:00:00 – 2026-11-01 00:00:00", "Mean ± 3σ band", "Quantile 5%–95% band"]
 
 
 def test_bands_are_added_with_two_fields(page: Page) -> None:
-    """A range and a band of quantiles show a second field after 〜, with their unit after it; a band's row has its dash disabled and keeps its color."""
+    """A range and a band of quantiles show a second field after –, with their unit after it; a band's row has its dash disabled and keeps its color."""
     dialog = open_dialog(page, range=[0, 10])
     kind = dialog.locator("select[name=line-type]")
     value = dialog.locator("input[name=line]")
@@ -1234,7 +1234,7 @@ def test_bands_are_added_with_two_fields(page: Page) -> None:
         kind.select_option(picked)
         if pair:
             expect(upper).to_be_visible()
-            expect(tilde).to_have_text("〜")
+            expect(tilde).to_have_text("–")
         else:
             expect(upper).to_be_hidden()
             expect(tilde).to_be_hidden()
@@ -1247,7 +1247,7 @@ def test_bands_are_added_with_two_fields(page: Page) -> None:
     kind.select_option("range")
     value.fill("2")
     upper.fill("1")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     expect(line_error(dialog)).to_have_text(UPPER_ERROR)
     expect(dialog.locator(".axis-dialog-line")).to_have_count(0)
     upper.fill("2.5")
@@ -1258,9 +1258,9 @@ def test_bands_are_added_with_two_fields(page: Page) -> None:
     kind.select_option("quantile_band")
     value.fill("5")
     upper.fill("95")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     add_typed(dialog, ("value", "4"))
-    expect(line_values(dialog)).to_have_text(["範囲 2〜2.5", "帯 平均 ± 3σ", "帯 分位 5%〜95%", "4"])
+    expect(line_values(dialog)).to_have_text(["Range 2 – 2.5", "Mean ± 3σ band", "Quantile 5%–95% band", "4"])
     dashes = dialog.locator(".axis-dialog-line select")
     assert [dashes.nth(i).is_disabled() for i in range(4)] == [True, True, True, False]
     dialog.locator(".axis-dialog-line input[type=color]").first.evaluate(
@@ -1276,20 +1276,20 @@ def test_bands_are_added_with_two_fields(page: Page) -> None:
 
 
 def test_the_pencil_edits_both_ends_of_a_band(page: Page) -> None:
-    """The pencil of a range shows two fields with 〜 between them; Tab between them keeps the edit, an upper end not above the lower says why, and 1.5〜3 replaces the value in the list and the settings."""
+    """The pencil of a range shows two fields with – between them; Tab between them keeps the edit, an upper end not above the lower says why, and 1.5 – 3 replaces the value in the list and the settings."""
     dialog = open_dialog(page, range=[0, 10])
     add_typed(dialog, ("sigma_band", "2"))
     kind = dialog.locator("select[name=line-type]")
     kind.select_option("range")
     dialog.locator("input[name=line]").fill("1")
     dialog.locator("input[name=line-upper]").fill("2")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     row = dialog.locator(".axis-dialog-line").nth(1)
     row.locator(".axis-dialog-line-edit").click()
     fields = row.locator("input.axis-dialog-line-input")
     expect(fields).to_have_count(2)
     assert [fields.nth(0).input_value(), fields.nth(1).input_value()] == ["1", "2"]
-    expect(row.locator(".axis-dialog-tilde")).to_have_text("〜")
+    expect(row.locator(".axis-dialog-tilde")).to_have_text("–")
     expect(fields.first).to_be_focused()
     fields.first.fill("1.5")
     fields.first.press("Tab")
@@ -1302,7 +1302,7 @@ def test_the_pencil_edits_both_ends_of_a_band(page: Page) -> None:
     fields.nth(1).press("Enter")
     expect(fields).to_have_count(0)
     expect(row.locator(".axis-dialog-tilde")).to_have_count(0)
-    expect(line_values(dialog)).to_have_text(["帯 平均 ± 2σ", "範囲 1.5〜3"])
+    expect(line_values(dialog)).to_have_text(["Mean ± 2σ band", "Range 1.5 – 3"])
     dialog.get_by_role("button", name="Apply").click()
     assert [line["value"] for line in applied(page)[-1]["settings"]["lines"]] == [2, [1.5, 3]]
 
@@ -1314,7 +1314,7 @@ def test_the_pencil_edits_both_ends_of_a_band(page: Page) -> None:
     field.press("Enter")
     expect(dialog.locator(".axis-dialog-line .axis-dialog-error")).to_have_text(BAND_SIGMA_ERROR)
     field.press("Escape")
-    expect(line_values(dialog)).to_have_text(["帯 平均 ± 2σ", "範囲 1.5〜3"])
+    expect(line_values(dialog)).to_have_text(["Mean ± 2σ band", "Range 1.5 – 3"])
 
 
 def test_a_temporal_range_left_as_written_keeps_its_ends(page: Page) -> None:
@@ -1323,7 +1323,7 @@ def test_a_temporal_range_left_as_written_keeps_its_ends(page: Page) -> None:
     dialog.locator("select[name=line-type]").select_option("range")
     dialog.locator("input[name=line]").fill("00:00:00.123456789")
     dialog.locator("input[name=line-upper]").fill("01:00")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     dialog.get_by_role("button", name="Apply").click()
     exact = applied(page)[-1]["settings"]["lines"][0]["value"][0]
     assert exact == pytest.approx(123.456789, abs=1e-9)

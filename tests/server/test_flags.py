@@ -98,36 +98,36 @@ def _listed(client: TestClient) -> dict[str, dict]:
 
 #: A flag refused: the body (a text as Python's JSON writes NaN and the infinities) and the reason, after the flag `FLAG` is made.
 REFUSED = [
-    ({"column": "none", "op": "ge", "value": 10}, "列がありません：none"),
-    ({"column": "label", "op": "ge", "value": 10}, "この列では使えない演算子です：ge"),
-    ({"column": "day", "op": "eq", "value": "x"}, "この列では使えない演算子です：eq"),
-    ({"column": "t_ge_10", "op": "between", "value": [1, 2]}, "この列では使えない演算子です：between"),
-    ({"column": FLAG, "op": "eq", "value": "x"}, f"フラグ列は対象外です：{FLAG}"),
-    ({"column": "t", "op": "contains", "value": "1"}, "この列では使えない演算子です：contains"),
-    ({"column": "t", "op": "in", "value": 10}, "知らない演算子です：in"),
-    ({"column": "t", "op": "ge", "value": True}, "値は有限な数にしてください"),
-    ({"column": "t", "op": "ge", "value": "10"}, "値は有限な数にしてください"),
-    ({"column": "t", "op": "ge", "value": None}, "値は有限な数にしてください"),
-    ('{"column": "t", "op": "ge", "value": NaN}', "値は有限な数にしてください"),
-    ('{"column": "t", "op": "ge", "value": Infinity}', "値は有限な数にしてください"),
-    ({"column": "t", "op": "ge", "value": 10**400}, "値は有限な数にしてください"),
-    ({"column": "t", "op": "ge", "value": 10.0}, f"同じフラグがあります：{FLAG}"),
-    ({"column": "t", "op": "between", "value": 1}, "範囲は [下限, 上限] にしてください"),
-    ({"column": "t", "op": "between", "value": [1]}, "範囲は [下限, 上限] にしてください"),
-    ({"column": "t", "op": "between", "value": [3, 1]}, "範囲は [下限, 上限] にしてください"),
-    ({"column": "t", "op": "between", "value": [1, "2"]}, "範囲は [下限, 上限] にしてください"),
-    ('{"column": "t", "op": "between", "value": [1, Infinity]}', "範囲は [下限, 上限] にしてください"),
-    ({"column": "label", "op": "eq", "value": 1}, "値は文字列にしてください"),
-    ({"column": "label", "op": "contains", "value": "  "}, "含む文字を入れてください"),
-    ({"column": "label", "op": "contains", "value": None}, "含む文字を入れてください"),
-    ({"column": "t", "op": "ge", "value": 1, "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
-    ({"column": "t", "op": "ge", "value": 1, "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
-    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", 1]}, "値の文字は 2 つの文字列にしてください"),
-    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "値の文字を入れてください"),
-    ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
-    ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "既にある列名です：x"),
-    ({"column": "t", "op": "ge", "value": 1, "name": FLAG}, f"既にある列名です：{FLAG}"),
-    ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "使えない列名です：\0a"),
+    ({"column": "none", "op": "ge", "value": 10}, "Column not in the data: none"),
+    ({"column": "label", "op": "ge", "value": 10}, "Operator not for this column: ge"),
+    ({"column": "day", "op": "eq", "value": "x"}, "Operator not for this column: eq"),
+    ({"column": "t_ge_10", "op": "between", "value": [1, 2]}, "Operator not for this column: between"),
+    ({"column": FLAG, "op": "eq", "value": "x"}, f"Not for flag columns: {FLAG}"),
+    ({"column": "t", "op": "contains", "value": "1"}, "Operator not for this column: contains"),
+    ({"column": "t", "op": "in", "value": 10}, "Unknown operator: in"),
+    ({"column": "t", "op": "ge", "value": True}, "Make the value a finite number"),
+    ({"column": "t", "op": "ge", "value": "10"}, "Make the value a finite number"),
+    ({"column": "t", "op": "ge", "value": None}, "Make the value a finite number"),
+    ('{"column": "t", "op": "ge", "value": NaN}', "Make the value a finite number"),
+    ('{"column": "t", "op": "ge", "value": Infinity}', "Make the value a finite number"),
+    ({"column": "t", "op": "ge", "value": 10**400}, "Make the value a finite number"),
+    ({"column": "t", "op": "ge", "value": 10.0}, f"The same flag already exists: {FLAG}"),
+    ({"column": "t", "op": "between", "value": 1}, "Make the range [lower, upper]"),
+    ({"column": "t", "op": "between", "value": [1]}, "Make the range [lower, upper]"),
+    ({"column": "t", "op": "between", "value": [3, 1]}, "Make the range [lower, upper]"),
+    ({"column": "t", "op": "between", "value": [1, "2"]}, "Make the range [lower, upper]"),
+    ('{"column": "t", "op": "between", "value": [1, Infinity]}', "Make the range [lower, upper]"),
+    ({"column": "label", "op": "eq", "value": 1}, "Make the value a string"),
+    ({"column": "label", "op": "contains", "value": "  "}, "Enter the text to contain"),
+    ({"column": "label", "op": "contains", "value": None}, "Enter the text to contain"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a"]}, "Make the value labels two strings"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": "a"}, "Make the value labels two strings"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", 1]}, "Make the value labels two strings"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": ["a", " "]}, "Enter the value labels"),
+    ({"column": "t", "op": "ge", "value": 1, "labels": [" a", "a "]}, "Make the two value labels different"),
+    ({"column": "t", "op": "ge", "value": 1, "name": "x"}, "Column name already exists: x"),
+    ({"column": "t", "op": "ge", "value": 1, "name": FLAG}, f"Column name already exists: {FLAG}"),
+    ({"column": "t", "op": "ge", "value": 1, "name": "\0a"}, "Not a usable column name: \0a"),
 ]
 
 
@@ -156,7 +156,7 @@ def test_only_a_flag_column_is_removed(serve: Callable[..., AbstractContextManag
         for name in ("x", "t_ge_10", "none"):
             response = client.post("/api/flags/delete", json={"name": name})
             assert response.status_code == 400
-            assert response.json()["detail"] == f"フラグ列ではありません：{name}"
+            assert response.json()["detail"] == f"Not a flag column: {name}"
         assert _names(client) == COLUMNS
         assert _create(client, "t", "ge", 10) == FLAG
         removed = client.post("/api/flags/delete", json={"name": FLAG})
@@ -357,7 +357,7 @@ def test_the_values_and_the_name_given(serve: Callable[..., AbstractContextManag
         assert client.post("/api/flags", json=body).json() == {"name": "heat"}
         assert _series(client, "heat") == ["cold", "hot"]
         again = client.post("/api/flags", json={**body, "name": "heat2"})
-        assert again.json()["detail"] == "同じフラグがあります：heat"
+        assert again.json()["detail"] == "The same flag already exists: heat"
         assert _create(client, "t", "ge", 10) == FLAG
         blank = client.post("/api/flags", json={"column": "t", "op": "lt", "value": 10, "name": "  "})
         assert blank.json() == {"name": "t_lt_10"}
@@ -417,20 +417,20 @@ CHECKED = [
         "x",
         {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
     ),
-    ('(pl.col("t") > 1)', "x", {"ok": False, "message": "列名 x はもうあります。Name に別の名前を書いてください", "start": None, "end": None}),
-    ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Name に列名を書いてください", "start": None, "end": None}),
-    ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "この名前は列名にできません：\0x", "start": None, "end": None}),
+    ('(pl.col("t") > 1)', "x", {"ok": False, "message": "Column name x already exists. Write another name in Name", "start": None, "end": None}),
+    ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Write a column name in Name", "start": None, "end": None}),
+    ('(pl.col("t") > 1)', "\0x", {"ok": False, "message": "This name cannot be a column name: \0x", "start": None, "end": None}),
     (
         '(pl.col("none") > 1)',
         "f",
-        {"ok": False, "message": "列 none はありません", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+        {"ok": False, "message": "Column none not in the data", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
     ),
     (
         '(pl.col("lable") == "p")',
         "f",
         {
             "ok": False,
-            "message": '列 lable はありません（"label" のことですか？）',
+            "message": 'Column lable not in the data (did you mean "label"?)',
             "start": {"line": 1, "column": 1},
             "end": {"line": 1, "column": 16},
         },
@@ -440,7 +440,7 @@ CHECKED = [
         "f",
         {
             "ok": False,
-            "message": "フラグ列 t_ge_10_2 は式で読めません。元の列で書いてください",
+            "message": "Flag column t_ge_10_2 cannot be read in an expression. Write it with the original columns",
             "start": {"line": 1, "column": 1},
             "end": {"line": 1, "column": 20},
         },

@@ -1097,7 +1097,7 @@ def test_plot_data_without_free_space_for_its_batches_is_refused(
     refused = client.post(f"/api/plot-data/{meta['task']}", json=body)
     assert refused.status_code == 400
     assert re.fullmatch(
-        r"ディスクの空きが足りません（一時ファイルに \d+\.\d GB 要り、空きは 0\.0 GB）",
+        r"Not enough free disk space \(the temporary files need \d+\.\d GB, 0\.0 GB free\)",
         refused.json()["detail"],
     )
     assert list((tmp_path / "run" / "table").iterdir()) == []

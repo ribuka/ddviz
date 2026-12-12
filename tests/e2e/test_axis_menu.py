@@ -121,8 +121,8 @@ def test_the_tick_menu_toggles_a_log_axis(app_page: Page) -> None:
 
     _right_click_tick(page, "x")
     menu = page.locator(".axis-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("X 軸: x")
-    item = menu.get_by_role("button", name="対数表示")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("X axis: x")
+    item = menu.get_by_role("button", name="Log scale")
     expect(item).to_be_enabled()
     expect(item).not_to_have_class("scale-menu-item checked")
     item.click()
@@ -159,7 +159,7 @@ def test_the_tick_menu_toggles_a_log_axis(app_page: Page) -> None:
     assert page.evaluate(f"{FULL}.xaxis.type") == "log"
 
     _right_click_tick(page, "x")
-    item = page.locator(".axis-menu").get_by_role("button", name="対数表示")
+    item = page.locator(".axis-menu").get_by_role("button", name="Log scale")
     expect(item).to_have_class("scale-menu-item checked")
     item.click()
     page.wait_for_function(f"() => {FULL}.xaxis.type === 'linear'")
@@ -175,7 +175,7 @@ def test_the_log_item_of_a_categorical_axis_is_grayed_out(app_page: Page) -> Non
     place(page, "color", "y")
     _right_click_tick(page, "x")
     menu = page.locator(".axis-menu")
-    expect(menu.get_by_role("button", name="対数表示")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Log scale")).to_be_disabled()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
     # The middle of the plot keeps the plot's own menu.
@@ -190,9 +190,9 @@ def test_the_log_item_of_a_categorical_axis_is_grayed_out(app_page: Page) -> Non
     margins = y_margins(page)
     (row,) = margins["rows"]
     page.mouse.click(margins["zone"] + 1, (row["top"] + row["bottom"]) / 2, button="right")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: color")
-    expect(menu.get_by_role("button", name="対数表示")).to_be_disabled()
-    expect(menu.get_by_role("button", name="向きを反転")).to_be_enabled()
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: color")
+    expect(menu.get_by_role("button", name="Log scale")).to_be_disabled()
+    expect(menu.get_by_role("button", name="Reverse")).to_be_enabled()
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
 
@@ -204,7 +204,7 @@ def test_a_box_dragged_on_a_log_axis_selects_by_its_values(app_page: Page) -> No
     place(page, "x", "x")
     place(page, "y", "y")
     _right_click_tick(page, "x")
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(f"() => {FULL}.xaxis.type === 'log'")
     _settled(page)
     page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
@@ -278,7 +278,7 @@ def test_the_left_margin_of_y_opens_its_menu(app_page: Page) -> None:
     margins = y_margins(page)
     (row,) = margins["rows"]
     for x, y in margin_points(margins, row):
-        assert menu_at(page, x, y) == "Y 軸: y", (x, y)
+        assert menu_at(page, x, y) == "Y axis: y", (x, y)
     middle = (row["top"] + row["bottom"]) / 2
     halfway = (margins["zone"] + row["left"]) / 2
     # Above and below the panel, in the y zone and on the plot area: not y's.
@@ -305,8 +305,8 @@ def test_the_left_margin_of_y_opens_its_menu(app_page: Page) -> None:
     menu = page.locator(".axis-menu")
     for expected, checked in [([high, low], False), ([low, high], True)]:
         page.mouse.click(margins["zone"] + 1, row["between"], button="right")
-        expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: y")
-        item = menu.get_by_role("button", name="向きを反転")
+        expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: y")
+        item = menu.get_by_role("button", name="Reverse")
         if checked:
             expect(item).to_have_class("scale-menu-item checked")
         item.click()
@@ -330,7 +330,7 @@ def test_each_panel_row_of_the_margin_opens_its_own_column(app_page: Page) -> No
     assert len(margins["rows"]) == 4
     for row, column in zip(margins["rows"], ["y", "x", "y", "x"], strict=True):
         for x, y in margin_points(margins, row):
-            assert menu_at(page, x, y) == f"Y 軸: {column}", (x, y)
+            assert menu_at(page, x, y) == f"Y axis: {column}", (x, y)
 
     # Wrap draws one y column, its panels in two rows.
     page.locator('.zone[data-role="row"] .chip-remove').click()
@@ -344,7 +344,7 @@ def test_each_panel_row_of_the_margin_opens_its_own_column(app_page: Page) -> No
     first, second = margins["rows"]
     for row in (first, second):
         for x, y in margin_points(margins, row):
-            assert menu_at(page, x, y) == "Y 軸: y", (x, y)
+            assert menu_at(page, x, y) == "Y axis: y", (x, y)
     halfway = (margins["zone"] + first["left"]) / 2
     for y in [first["top"] - 2, (first["bottom"] + second["top"]) / 2, second["bottom"] + 2]:
         assert menu_at(page, halfway, y) is None, y

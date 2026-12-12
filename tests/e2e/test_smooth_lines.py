@@ -150,7 +150,7 @@ def test_the_line_shows_its_white_edge_over_dense_points_and_a_selection(
     # A picked color moves the line to it, still between white edges.
     marker = page.locator("#legend .legend-marker").first
     marker.click(button="right")
-    page.locator(".shape-menu").get_by_text("色", exact=True).hover()
+    page.locator(".shape-menu").get_by_text("Color", exact=True).hover()
     page.locator('.color-panel .color-cell[title="#000000"]').click()
     wait_line(page, (0, 0, 0))
 
@@ -237,21 +237,21 @@ def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
 
     menu = open_smooth_menu(page)
     with page.expect_response(PLOT) as answer:
-        menu.get_by_text("直線（最小二乗）", exact=True).click()
+        menu.get_by_text("Line (least squares)", exact=True).click()
     settle(page)
     assert plots[-1]["smooth"] == {"method": "ols", "coef": "pearson"}
     panel = answer.value.json()["meta"]["panels"][0]
     assert sorted(s for s, _ in panel["smooth_fits"]) == [0, 1]
-    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"直線（最小二乗）、Pearson r"))
+    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"Line \(least squares\), Pearson r"))
 
     menu = open_smooth_menu(page)
-    expect(menu.locator(".scale-menu-heading")).to_contain_text(["相関係数", "帯"])
-    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["直線（最小二乗）", "Pearson r", "なし"])
+    expect(menu.locator(".scale-menu-heading")).to_contain_text(["Correlation coefficient", "Band"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Line (least squares)", "Pearson r", "None"])
 
     # The band draws again without a plot.
     before = page.evaluate(PANEL_PAINTED)
-    menu.get_by_text("予測帯 95%", exact=True).click()
-    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"直線（最小二乗）、Pearson r、予測帯 95%"))
+    menu.get_by_text("Prediction band 95%", exact=True).click()
+    expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"Line \(least squares\), Pearson r, Prediction band 95%"))
     page.wait_for_function(f"(before) => ({PANEL_PAINTED})() > before", arg=before)
     page.wait_for_timeout(300)
     assert len(plots) == 2
@@ -259,7 +259,7 @@ def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
     # Near the line, its numbers.
     text = hover_line(page, panel["smooths"][0])
     lines = text.split("\n")
-    assert lines[1] == "直線（最小二乗）"
+    assert lines[1] == "Line (least squares)"
     slope = float(re.fullmatch(r"Slope: (\S+)", lines[2]).group(1))
     assert slope == pytest.approx(2, abs=0.01)
     assert lines[3].startswith("Intercept: ")
@@ -270,12 +270,12 @@ def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
 
     # Another method hides the sections of a straight line.
     with page.expect_response(PLOT):
-        open_smooth_menu(page).get_by_text("GCV 平滑化スプライン", exact=True).click()
+        open_smooth_menu(page).get_by_text("GCV smoothing spline", exact=True).click()
     settle(page)
     assert plots[-1]["smooth"] == {"method": "gcv"}
     menu = open_smooth_menu(page)
-    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["相関係数"])
-    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["帯"])
+    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["Correlation coefficient"])
+    expect(menu.locator(".scale-menu-heading")).not_to_contain_text(["Band"])
     page.keyboard.press("Escape")
     assert errors == []
 
@@ -292,11 +292,11 @@ def test_a_straight_line_of_a_datetime_x_has_a_slope_per_day(app_page: Page) -> 
         smooth_icon(page).click()
     settle(page)
     with page.expect_response(PLOT) as answer:
-        open_smooth_menu(page).get_by_text("直線（最小二乗）", exact=True).click()
+        open_smooth_menu(page).get_by_text("Line (least squares)", exact=True).click()
     settle(page)
     panel = answer.value.json()["meta"]["panels"][0]
     lines = hover_line(page, panel["smooths"][0]).split("\n")
-    assert lines[0] == "直線（最小二乗）"
+    assert lines[0] == "Line (least squares)"
     slope = re.fullmatch(r"Slope: (\S+) / day", lines[1])
     assert float(slope.group(1)) == pytest.approx(2, abs=0.01)
     assert not any(line.startswith("Intercept") for line in lines)

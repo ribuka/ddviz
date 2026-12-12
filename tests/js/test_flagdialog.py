@@ -73,13 +73,13 @@ def test_the_values_read_and_the_body_sent(js_page: Page) -> None:
     )
     assert found["reads"] == [
         {"value": 10.5},
-        {"error": "数値を入れてください"},
+        {"error": "Enter a number"},
         {"empty": True},
-        {"error": "数値を入れてください"},
+        {"error": "Enter a number"},
         {"value": 1_793_458_800_000},
-        {"error": "日時を入れてください"},
+        {"error": "Enter a date and time"},
         {"value": [1, 10]},
-        {"error": "範囲は [下限, 上限] にしてください"},
+        {"error": "Make the range [lower, upper]"},
         {"empty": True},
         {"value": ""},
         {"empty": True},
@@ -97,7 +97,7 @@ def test_the_values_read_and_the_body_sent(js_page: Page) -> None:
           return [["a", "b"], [" ", "b"], ["a ", " a"]].map((pair) => labelsError(pair));
         }"""
     )
-    assert errors == [None, "値の文字を入れてください", "両側の値の文字を変えてください"]
+    assert errors == [None, "Enter the value labels", "Make the two value labels different"]
 
 
 def _places(page: Page, settings: dict, name: str) -> list[str]:
@@ -109,16 +109,16 @@ def _places(page: Page, settings: dict, name: str) -> list[str]:
 
 def test_the_places_that_use_a_column_in_their_order(js_page: Page) -> None:
     """The confirmation names the places of the settings that refer to the column, in their order; none for a column they do not use."""
-    assert _places(js_page, SETTINGS, "a") == ["X", "Local filter", "軸の設定"]
-    assert _places(js_page, SETTINGS, "s") == ["Symbol", "凡例の設定"]
-    assert _places(js_page, SETTINGS, "w") == ["Wrap", "軸の設定", "凡例の設定"]
+    assert _places(js_page, SETTINGS, "a") == ["X", "Local filter", "Axis settings"]
+    assert _places(js_page, SETTINGS, "s") == ["Symbol", "Legend settings"]
+    assert _places(js_page, SETTINGS, "w") == ["Wrap", "Axis settings", "Legend settings"]
     assert _places(js_page, SETTINGS, "c") == ["Color"]
     assert _places(js_page, SETTINGS, "f") == ["Local filter"]
     assert _places(js_page, SETTINGS, "none") == []
     text = js_page.evaluate(
         """async () => (await import("/static/js/flagdialog.js")).deleteText("t_ge_10", ["Color", "Local filter"])"""
     )
-    assert text == "t_ge_10 を削除します。使っている次の設定から外します：Color、Local filter"
+    assert text == "Deleting t_ge_10 also removes it from these settings that use it: Color, Local filter"
 
 
 def test_the_settings_without_a_column_and_the_names_removed(js_page: Page) -> None:
@@ -150,7 +150,7 @@ def test_the_settings_without_a_column_and_the_names_removed(js_page: Page) -> N
     assert found["filters"] == ["a"]
     assert found["stripped"] == ["c"]
     assert (found["keptColor"], found["kept"], found["given"]) == ("c", [], "c")
-    assert found["text"] == "削除したフラグ列を外しました：a, b"
+    assert found["text"] == "Removed the deleted flag columns: a, b"
 
 
 def test_a_flag_made_again_of_another_kind_is_taken_out_of_the_settings_holding_the_old(js_page: Page) -> None:
@@ -286,7 +286,7 @@ def test_the_dialog_makes_a_flag_on_enter(dialog: Page) -> None:
     expect(root.locator(".flag-create")).to_be_disabled()
     value = root.locator(".flag-value")
     value.fill("abc")
-    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    expect(root.locator(".flag-value-error")).to_have_text("Enter a number")
     expect(root.locator(".flag-create")).to_be_disabled()
     root.locator(".flag-op").select_option("lt")
     value.fill("10.0")
@@ -304,10 +304,10 @@ def test_the_dialog_makes_a_flag_on_enter(dialog: Page) -> None:
 def test_a_refusal_stays_in_the_dialog_and_cancel_makes_nothing(dialog: Page) -> None:
     """The server's refusal is told in the dialog, which stays open; Cancel closes it without a flag."""
     root = dialog.locator("#flag-under-test")
-    dialog.evaluate("window.flagAnswer = [400, { detail: '同じフラグがあります：Temperature_ge_10' }]")
+    dialog.evaluate("window.flagAnswer = [400, { detail: 'The same flag already exists: Temperature_ge_10' }]")
     root.locator(".flag-value").fill("10")
     root.locator(".flag-create").click()
-    expect(root.locator(".flag-error")).to_have_text("同じフラグがあります：Temperature_ge_10")
+    expect(root.locator(".flag-error")).to_have_text("The same flag already exists: Temperature_ge_10")
     expect(root).to_be_visible()
     root.locator(".flag-cancel").click()
     expect(root).not_to_be_visible()
@@ -376,7 +376,7 @@ def test_values_alike_turn_create_off(dialog: Page) -> None:
     root.locator(".flag-value").fill("10")
     root.locator(".flag-held").fill("x")
     root.locator(".flag-other").fill(" x ")
-    expect(root.locator(".flag-label-error")).to_have_text("両側の値の文字を変えてください")
+    expect(root.locator(".flag-label-error")).to_have_text("Make the two value labels different")
     expect(root.locator(".flag-create")).to_be_disabled()
     root.locator(".flag-other").fill("y")
     expect(root.locator(".flag-label-error")).to_have_text("")
@@ -393,7 +393,7 @@ def test_a_range_follows_its_slider(dialog: Page) -> None:
     expect(root.locator(".flag-slider input[type=range]")).to_have_count(2)
     fields.nth(0).fill("10")
     fields.nth(1).fill("5")
-    expect(root.locator(".flag-value-error")).to_have_text("範囲は [下限, 上限] にしてください")
+    expect(root.locator(".flag-value-error")).to_have_text("Make the range [lower, upper]")
     expect(root.locator(".flag-create")).to_be_disabled()
     root.locator(".flag-slider input[type=range]").nth(1).evaluate(
         "(thumb) => { thumb.value = 500; thumb.dispatchEvent(new Event('input')); }"
@@ -422,7 +422,7 @@ def test_a_datetime_is_typed_as_text_or_picked(js_page: Page) -> None:
     expect(value).to_have_value("2026-11-01 09:30:00.000000")
     expect(root.locator(".flag-held")).to_have_value(">= 2026-11-01 09:30")
     value.fill("tomorrow")
-    expect(root.locator(".flag-value-error")).to_have_text("日時を入れてください")
+    expect(root.locator(".flag-value-error")).to_have_text("Enter a date and time")
 
 
 def test_a_categorical_column_takes_a_text_with_candidates(js_page: Page) -> None:
@@ -449,7 +449,7 @@ def test_another_column_opens_with_nothing_typed(dialog: Page) -> None:
     """What was typed for a column, then cancelled, is not the value of the next column opened."""
     root = dialog.locator("#flag-under-test")
     root.locator(".flag-value").fill("abc")
-    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    expect(root.locator(".flag-value-error")).to_have_text("Enter a number")
     root.locator(".flag-cancel").click()
     dialog.evaluate("window.flagDialog.open({ name: 'city', numeric: false, temporal: null, flag: false })")
     expect(root.locator(".flag-value")).to_have_value("")

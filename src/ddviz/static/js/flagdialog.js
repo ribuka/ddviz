@@ -15,9 +15,9 @@ import { errorText } from "./notice.js";
 // How the server starts its refusal of a flag of the definition of another,
 // by condition and by expression (`SAME_FLAG`, `SAME_EXPRESSION` of
 // ddviz.server.flags).
-export const SAME_FLAGS = ["同じフラグがあります：", "同じ式のフラグ列がもうあります："];
-const BLANK_LABEL = "値の文字を入れてください";
-const SAME_LABELS = "両側の値の文字を変えてください";
+export const SAME_FLAGS = ["The same flag already exists: ", "A flag column of the same expression already exists: "];
+const BLANK_LABEL = "Enter the value labels";
+const SAME_LABELS = "Make the two value labels different";
 
 // Returns the error of the values `labels` of a flag: blank, or alike
 // (without white space at either end); null when they can be sent.
@@ -37,8 +37,8 @@ const PLACES = [
   ["Facet row", (s, name) => s.zones.encoding.row === name],
   ["Wrap", (s, name) => s.zones.encoding.wrap === name],
   ["Local filter", (s, name) => s.filters.some((card) => (card.expr === undefined ? card.name === name : card.columns.includes(name)))],
-  ["軸の設定", (s, name) => axisColumns(s.axes).has(name)],
-  ["凡例の設定", (s, name) => legendColumns(s.options).has(name)],
+  ["Axis settings", (s, name) => axisColumns(s.axes).has(name)],
+  ["Legend settings", (s, name) => legendColumns(s.options).has(name)],
 ];
 
 // Returns the columns of the axes' settings: the dialog's, the angles', the
@@ -70,7 +70,7 @@ export function flagPlaces(settings, name) {
 // Returns the text of the confirmation of the removal of the flag column
 // `name` the places `places` use.
 export function deleteText(name, places) {
-  return `${name} を削除します。使っている次の設定から外します：${places.join("、")}`;
+  return `Deleting ${name} also removes it from these settings that use it: ${places.join(", ")}`;
 }
 
 // Returns `{settings, dropped}`: the drawing settings `settings` without the
@@ -87,7 +87,7 @@ export function withoutColumns(settings, names) {
 // Returns the toast of the flag columns removed, `dropped`, taken out of
 // settings applied.
 export function droppedFlagsText(dropped) {
-  return `削除したフラグ列を外しました：${dropped.join(", ")}`;
+  return `Removed the deleted flag columns: ${dropped.join(", ")}`;
 }
 
 // The names of the flag columns removed on this page: one made again under
@@ -167,10 +167,10 @@ export class FlagDialog {
     this.values = new FlagValues(() => this.update());
     const condition = make("div", "flag-condition");
     condition.append(this.op, this.values.element);
-    this.held = this.textField("held", "成り立つ側");
-    this.other = this.textField("other", "成り立たない側");
+    this.held = this.textField("held", "Label when true");
+    this.other = this.textField("other", "Label when false");
     this.labelError = make("div", "flag-label-error");
-    this.name = this.textField("name", "列名");
+    this.name = this.textField("name", "Column name");
     this.error = make("div", "join-error flag-error");
     this.createButton = make("button", "primary flag-create", "Create");
     this.createButton.type = "button";
@@ -370,5 +370,5 @@ export async function createFlags(flags, transforms = true) {
 // that could not be made, refused with `detail`; of the transformation of
 // the column `name` with `transform`.
 export function refusedFlagText({ name, detail, transform = false }) {
-  return `描画設定の${transform ? "置き換え" : "フラグ"}を作れませんでした（${name}：${detail}）`;
+  return `Could not make the ${transform ? "transform" : "flag"} of the drawing settings (${name}: ${detail})`;
 }

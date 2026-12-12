@@ -144,7 +144,7 @@ def pick_first_color(page: Page) -> None:
     """Pick black for the first color level in its legend marker's menu."""
     legend = page.locator("#legend")
     legend.locator(".legend-marker").first.click(button="right")
-    page.locator(".shape-menu").get_by_text("色", exact=True).hover()
+    page.locator(".shape-menu").get_by_text("Color", exact=True).hover()
     page.locator('.color-panel .color-cell[title="#000000"]').click()
     expect(legend.locator(".legend-item .swatch").first).to_have_css("background-color", BLACK)
 
@@ -173,7 +173,7 @@ def pick_first_shape(page: Page) -> None:
     """Pick the shape x for the first symbol level in its legend marker's menu, and wait for the plot it asks for."""
     marker = page.locator("#legend .legend-marker").first
     marker.click(button="right")
-    page.locator(".shape-menu").get_by_text("形", exact=True).hover()
+    page.locator(".shape-menu").get_by_text("Shape", exact=True).hover()
     with page.expect_request("**/api/plot") as request:
         page.locator('.shape-panel .shape-cell[data-shape="x"]').click()
     assert list(request.value.post_data_json["level_shapes"].values()) == ["x"]
@@ -203,7 +203,7 @@ def set_wrap_cols(page: Page, cols: str) -> None:
     """Set the wrap's panels to a row in its form, and wait for the plot it asks for."""
     chip(page, "wrap").click(button="right")
     form = page.locator(".wrap-menu")
-    form.get_by_label("指定").check()
+    form.get_by_label("Custom").check()
     page.locator("#wrap-cols-input").fill(cols)
     with page.expect_request("**/api/plot") as request:
         form.get_by_role("button", name="Apply").click()

@@ -1,4 +1,4 @@
-"""E2E: the axis menu's "フィルタで除外された水準も軸に残す" keeps the bands of every row of a categorical axis through the local filter (Issue #281)."""
+"""E2E: the axis menu's "Keep levels filtered out on the axis" keeps the bands of every row of a categorical axis through the local filter (Issue #281)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.e2e
 
 ROWS = 600
 TICKS = "() => document.getElementById('plot')._fullLayout.xaxis.ticktext"
-ITEM = "フィルタで除外された水準も軸に残す"
+ITEM = "Keep levels filtered out on the axis"
 EVERY = [f"g{i}" for i in range(6)]
 
 

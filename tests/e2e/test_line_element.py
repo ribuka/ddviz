@@ -245,7 +245,7 @@ def test_the_width_of_the_lines_is_picked_in_their_icon_menu(app_page: Page) -> 
     line.click(button="right")
     menu = page.locator(".scale-menu")
     expect(menu.locator(".scale-menu-heading")).to_have_text(
-        ["線の太さ（全系列）", "同じ X の扱い"]
+        ["Line width (all series)", "Rows of the same X"]
     )
     expect(menu.locator(".scale-menu-item")).to_have_text(
         ["1 px", "2 px", "3 px", "4 px", "5 px", *AGGREGATIONS]

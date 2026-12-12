@@ -359,7 +359,7 @@ def test_a_file_joined_with_columns_picked_joins_them_again(
     settings_store: SettingsStore,
     join_paths: list[Path],
 ) -> None:
-    """A join of `score` alone (`選んだ列だけ`) saves its columns; a server opened with the file joins `score` alone again and draws it on X (Issue #358)."""
+    """A join of `score` alone (`Picked columns only`) saves its columns; a server opened with the file joins `score` alone again and draws it on X (Issue #358)."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     page.wait_for_function("window.ddvizCanJoin()")
@@ -367,9 +367,9 @@ def test_a_file_joined_with_columns_picked_joins_them_again(
     page.keyboard.press("Control+j")
     read_source(page, join_paths)
     pick(page, 0, 0, "lab", "label")
-    join_dialog(page).get_by_label("選んだ列だけ").check()
+    join_dialog(page).get_by_label("Picked columns only").check()
     pick_added(page, 0, "sco", "score")
-    run_join(page, "2 列を結合しました。")
+    run_join(page, "Joined 2 columns.")
     place(page, "score", "x")
     place(page, "y", "y")
     wait_idle(page)
@@ -400,15 +400,15 @@ def test_a_file_joined_on_skip_equal_compares_again(
     settings_store: SettingsStore,
     equal_paths: list[Path],
 ) -> None:
-    """A join without touching the radios (`中身が違えば保持`) saves ``"skip_equal"``; a server opened with the file joins with it again and lists the same joined columns (Issue #359, #378)."""
+    """A join without touching the radios (`Keep if the values differ`) saves ``"skip_equal"``; a server opened with the file joins with it again and lists the same joined columns (Issue #359, #378)."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     page.wait_for_function("window.ddvizCanJoin()")
     page.evaluate("document.activeElement?.blur()")
     page.keyboard.press("Control+j")
-    read_source(page, equal_paths, "2 ファイル・1,500 行・6 列")
+    read_source(page, equal_paths, "2 files, 1,500 rows, 6 columns")
     pick(page, 0, 0, "lab", "label")
-    run_join(page, "元の表と名前も中身も同じ 1 列は保持しませんでした。")
+    run_join(page, " Did not keep 1 column with the same name and values as in the original table.")
     marks = joined_marks(page)
     place(page, "score", "x")
     place(page, "y", "y")
@@ -467,7 +467,7 @@ def test_a_join_that_fails_opens_the_file_without_it(
         assert request.value.post_data_json["filters"] == []
         wait_idle(page)
         texts = page.evaluate("window.statusTexts")
-        prefix = "Error: Could not make the join of the drawing settings (結合する表でキーが重複しています："
+        prefix = "Error: Could not make the join of the drawing settings (Keys repeat in the table to join: "
         assert any(text.startswith(prefix) for text in texts), texts
         expect(page.locator("#toasts .toast-text").filter(has_text=DROPPED_SCORE)).to_be_visible()
         expect(page.locator(".filter-card")).to_have_count(0)
@@ -549,7 +549,7 @@ def test_a_flag_that_cannot_be_made_is_left_out(
         wait_idle(page)
         expect(page.locator("#toasts .toast")).to_contain_text(
             [
-                "描画設定のフラグを作れませんでした（x_ge_0：列がありません：gone）",
+                "Could not make the flag of the drawing settings (x_ge_0: Column not in the data: gone)",
                 "Removed the columns of the drawing settings that the data lacks or holds as another kind: x_ge_0",
             ]
         )
@@ -596,7 +596,7 @@ def test_a_file_with_a_flag_of_the_selected_rows_paints_it_again(
     select(app_page, (-0.5, -0.5), (1.0, 1.0))
     menu_entry(app_page).click()
     root.get_by_role("textbox", name="Name").fill("selection")
-    root.get_by_role("textbox", name="選んだ行").fill("B")
+    root.get_by_role("textbox", name="Selected rows").fill("B")
     with app_page.expect_response("**/api/plot"):
         root.get_by_role("button", name="Merge").click()
     wait_idle(app_page)

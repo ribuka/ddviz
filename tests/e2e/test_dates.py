@@ -184,7 +184,7 @@ def test_a_reversed_datetime_axis_under_a_second_keeps_its_range(
     page.mouse.click(
         box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right"
     )
-    page.locator(".axis-menu").get_by_role("button", name="向きを反転").click()
+    page.locator(".axis-menu").get_by_role("button", name="Reverse").click()
     page.wait_for_function(f"() => ({SHOWN_X_RANGE})()[0] > ({SHOWN_X_RANGE})()[1]")
     # The same milliseconds through plotly's date text (UTC), the other way round.
     assert page.evaluate(SHOWN_X_RANGE) == [high, low]
@@ -241,15 +241,15 @@ def test_the_left_margin_of_a_temporal_y_opens_its_menu_and_dialog(
         point = ((margins["zone"] + row["left"]) / 2, row["between"])
         page.mouse.click(*point, button="right")
         menu = page.locator(".axis-menu")
-        expect(menu.locator(".scale-menu-heading")).to_have_text(f"Y 軸: {column}")
-        log = menu.get_by_role("button", name="対数表示")
+        expect(menu.locator(".scale-menu-heading")).to_have_text(f"Y axis: {column}")
+        log = menu.get_by_role("button", name="Log scale")
         if loggable:
             expect(log).to_be_enabled()
         else:
             expect(log).to_be_disabled()
-        expect(menu.get_by_role("button", name="向きを反転")).to_be_enabled()
+        expect(menu.get_by_role("button", name="Reverse")).to_be_enabled()
         page.keyboard.press("Escape")
-        assert menu_at(page, margins["zone"] + 1, row["top"] + 2) == f"Y 軸: {column}"
+        assert menu_at(page, margins["zone"] + 1, row["top"] + 2) == f"Y axis: {column}"
         assert dialog_at(page, *point) == f"Y axis: {column}"
 
 
@@ -390,7 +390,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(
     for name in ["min", "max"]:
         assert re.fullmatch(shape, dialog.locator(f"input[name={name}]").input_value())
     if column == "took":
-        expect(dialog.locator(".axis-dialog-unit")).to_have_text(["秒", "秒", "秒"])
+        expect(dialog.locator(".axis-dialog-unit")).to_have_text(["s", "s", "s"])
     # Left alone, the range applied moves no axis and asks nothing.
     dialog.get_by_role("button", name="Apply").click()
     page.wait_for_timeout(300)
@@ -400,7 +400,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(
     dialog.locator("input[name=min]").fill(low)
     dialog.locator("input[name=max]").fill(high)
     dialog.locator("input[name=line]").fill(line)
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     expect(dialog.locator(".axis-dialog-line-value")).to_have_text([listed])
     with page.expect_request("**/api/view") as request:
         dialog.get_by_role("button", name="OK").click()
@@ -430,7 +430,7 @@ def test_temporal_ticks_draw_on_every_panel_and_stay(app_page: Page) -> None:
     dialog.locator("input[name=dtick]").fill("1")
     dialog.locator("select[name=unit]").select_option("week")
     dialog.locator("input[name=line]").fill("12:00")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
     for key in ["xaxis", "xaxis2"]:
@@ -469,7 +469,7 @@ def test_finer_ticks_of_a_temporal_y_widen_its_margin(app_page: Page) -> None:
     urls = record(page)
     dialog = open_dialog(page, "y")
     dialog.locator("input[name=line]").fill("10:00:10")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     dialog.get_by_role("button", name="Apply").click()
     page.wait_for_timeout(600)
     assert urls == []
@@ -542,7 +542,7 @@ def test_calendar_ticks_of_a_zoned_y_stay_on_its_local_years(
     check = dialog.locator("input[name=calendar-minor]")
     expect(
         dialog.locator(".axis-dialog-check:has([name=calendar-minor])")
-    ).to_have_text("1年ごとに補助目盛りを表示")
+    ).to_have_text("Show a minor tick every year")
     check.check()
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
@@ -569,7 +569,7 @@ def test_calendar_ticks_of_a_zoned_y_stay_on_its_local_years(
     page.mouse.click(
         (margins["zone"] + row["left"]) / 2, row["between"], button="right"
     )
-    page.locator(".axis-menu").get_by_role("button", name="向きを反転").click()
+    page.locator(".axis-menu").get_by_role("button", name="Reverse").click()
     page.wait_for_function(
         "() => { const r = document.getElementById('plot')._fullLayout.yaxis.range;"
         " return r[0] > r[1]; }"

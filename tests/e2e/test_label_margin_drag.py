@@ -311,7 +311,7 @@ def test_the_margins_off_the_edges_keep_the_menu_and_the_dialog(app_page: Page) 
     x, y = middle(edge)
     page.mouse.click(x - 25, y, button="right")
     menu = page.locator(".axis-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: v")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: v")
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
 
