@@ -68,7 +68,6 @@
     { label: "Help", items: [{ command: "version", label: "Version" }] },
   ];
   const NEW_CONFIRM =
-    "現在のグラフ設定とフィルタを破棄し、Parquet 選択画面に戻ります。\n" +
     "This discards the current graph settings and filters and returns to the Parquet file selection.";
   const NEW_DISCARD = "Discard and Start Over";
   const NEW_CANCEL = "Cancel";
@@ -334,7 +333,7 @@
     try {
       state = await call("settings");
     } catch (error) {
-      await ask(`設定を読み込めませんでした：${error?.message ?? error}`, ["OK"], "OK");
+      await ask(`Could not read the settings: ${error?.message ?? error}`, ["OK"], "OK");
       return;
     }
     await window.ddvizPreferences.open({

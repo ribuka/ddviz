@@ -77,11 +77,11 @@ def test_worst_levels_tick_in_their_bands(js_page: Page) -> None:
     assert result["ticks"]["tickvals"] == [0, 1, 2]
     long, empty, markup = result["ticks"]["ticktext"]
     assert long.endswith("…") and LONG_LEVEL.startswith(long.removesuffix("…"))
-    assert empty == "（空文字列）"
+    assert empty == "(empty string)"
     assert markup == "&lt;b&gt;bold&lt;/b&gt;"
     assert result["cut"].endswith("…") and result["cutWidth"] <= 100
     assert result["whole"] == "short"
-    assert result["empty"] == "（空文字列）"
+    assert result["empty"] == "(empty string)"
     assert result["markup"] == "a &amp; &lt;b&gt;bold&lt;/b&gt;"
 
 

@@ -10,6 +10,7 @@ from ddviz.compute.cuts import cut_index, cut_labels, find_cuts
 from ddviz.compute.missing import is_missing, numeric_columns, numeric_roles
 from ddviz.compute.plotscan import plot_scan, range_query
 from ddviz.compute.rowfilter import filter_conditions
+from ddviz.shared import plural
 from ddviz.shared.missing import MISSING
 from ddviz.shared.natural import natural_key
 from ddviz.shared.scatter import (
@@ -89,11 +90,11 @@ def check_levels(
     for c, n in counted.items():
         limits = []
         if c in series:
-            limits.append((spec.max_levels, "Color・Symbol・Group・Wrap の上限"))
+            limits.append((spec.max_levels, "Color, Symbol, Group, and Wrap"))
         if c in axes:
-            limits.append((spec.max_axis_levels, "X・Y のカテゴリの軸の上限"))
+            limits.append((spec.max_axis_levels, "categorical X and Y axes"))
         refused = [
-            f"{c} は {n:,} 個で、{name}は {limit:,} 個"
+            f"{c} has {plural.counted(n, 'level')}; the limit of {name} is {limit:,}"
             for limit, name in limits
             if n > limit
         ]
@@ -114,26 +115,26 @@ def check_levels(
                     and "symbol" not in spec.binned
                     and spec.symbol in refused
                 ),
-                "「フィルタで除外された水準も凡例に残す」",
+                '"Keep levels filtered out in the legend"',
             ),
             (
                 any(c in refused for c in spec.keep_unfiltered_axis_levels if c in axes),
-                "「フィルタで除外された水準も軸に残す」",
+                '"Keep levels filtered out on the axis"',
             ),
         )
         if kept
     ]
     advice = (
-        "水準はフィルタの前の行から数える設定のため、別の列を使うか、"
-        + "か".join(settings)
-        + "を外す"
+        "The levels are counted over the rows before the filter: use another"
+        + " column, or uncheck "
+        + " or ".join(settings)
         if settings
-        else "フィルタで水準を絞るか、別の列を使う"
+        else "Narrow the levels with a filter, or use another column"
     )
     raise ValueError(
-        "水準が上限を超えるため描けない（"
-        + "。".join(text for _, refused in over for text in refused)
-        + "）。"
+        "Too many levels to draw ("
+        + "; ".join(text for _, refused in over for text in refused)
+        + "). "
         + advice
     )
 
@@ -484,7 +485,7 @@ def found_levels(  # noqa: C901, PLR0912
             )
     for c in axes:
         limits.setdefault(c, []).append(
-            (spec.max_axis_levels, "X・Y のカテゴリの軸", None)
+            (spec.max_axis_levels, "a categorical axis", None)
         )
     found = {
         c: levels_among_filter(spec, c, max(n for n, _, _ in ls))
@@ -558,8 +559,8 @@ def missing_name_message(columns: list[str]) -> str:
         The error message.
     """
     return (
-        f"列 {'、'.join(columns)} の値に欠損の水準の内部名（{MISSING!r}）と同じ"
-        "文字列があるため描けない"
+        f"Cannot draw: a value in {', '.join(columns)} is the same text as the"
+        f" internal name of the null level ({MISSING!r})"
     )
 
 

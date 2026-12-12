@@ -66,8 +66,8 @@ def test_kept_symbol_levels_past_the_limit_name_the_setting(tmp_path: Path) -> N
     assert aggregate(spec).levels["symbol"] == ["p", "q"]
     with pytest.raises(ValueError) as refused:
         aggregate(replace(spec, keep_unfiltered_symbol_levels=True))
-    assert "s は 4 個で、Color・Symbol・Group・Wrap の上限は 3 個" in str(refused.value)
+    assert "s has 4 levels; the limit of Color, Symbol, Group, and Wrap is 3" in str(refused.value)
     assert str(refused.value).endswith(
-        "水準はフィルタの前の行から数える設定のため、別の列を使うか、"
-        "「フィルタで除外された水準も凡例に残す」を外す"
+        "The levels are counted over the rows before the filter: use another"
+        ' column, or uncheck "Keep levels filtered out in the legend"'
     )

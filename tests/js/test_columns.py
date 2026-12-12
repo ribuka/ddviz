@@ -12,7 +12,7 @@ from playwright.sync_api import Page, Route
 pytestmark = pytest.mark.js
 
 INDEX = Path(__file__).parents[2] / "src" / "ddviz" / "static" / "index.html"
-HINT = "クリックで表のこの列へ移動"
+HINT = "Click to go to this column in the table"
 
 
 def _column(name: str, nonnull: int) -> dict:
@@ -90,8 +90,8 @@ def list_page(clock_page: Page) -> Page:
 
 def test_a_click_jumps_only_while_the_list_is_jumpable(list_page: Page) -> None:
     """Off, a click jumps nowhere and the item keeps its title and grab cursor; on, it jumps to that column, with a pointer and the hint on a line of its own."""
-    alpha = "alpha（Float64、非 null 7 行）"
-    beta = "beta（Float64、非 null 10 行）"
+    alpha = "alpha (Float64, 7 non-null rows)"
+    beta = "beta (Float64, 10 non-null rows)"
     off = {"jumps": [], "items": [{"title": alpha, "cursor": "grab"}, {"title": beta, "cursor": "grab"}]}
     assert list_page.evaluate(CLICK) == off
     list_page.evaluate("() => list.setJumpable(true)")
@@ -115,7 +115,7 @@ def test_items_a_search_makes_take_the_hint(list_page: Page) -> None:
           await list.refresh();
         }"""
     )
-    beta = "beta（Float64、非 null 10 行）"
+    beta = "beta (Float64, 10 non-null rows)"
     assert list_page.evaluate(CLICK) == {
         "jumps": ["beta"],
         "items": [{"title": f"{beta}\n{HINT}", "cursor": "pointer"}],

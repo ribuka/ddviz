@@ -122,7 +122,7 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     sent = plots(page)
     with page.expect_response("**/api/plot"):
         root.get_by_role("textbox", name="選んだ行").press("Enter")
-    dialog_done(page, "フラグ列を作りました：range_excluded")
+    dialog_done(page, "Created flag column: range_excluded")
     settle(page)
     assert len(sent) == 1
     assert shown(page, "yaxis") == pytest.approx(NARROWED)
@@ -136,7 +136,7 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     root.get_by_role("textbox", name="選んだ行").fill("B")
     with page.expect_response("**/api/plot"):
         root.get_by_role("button", name="Merge").click()
-    dialog_done(page, "フラグ列に塗り重ねました：range_excluded")
+    dialog_done(page, "Painted over flag column: range_excluded")
     settle(page)
     assert len(sent) == 2
     open_plot_menu(page)

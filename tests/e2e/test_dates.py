@@ -115,13 +115,13 @@ def test_a_datetime_axis_hovers_and_filters_as_dates(
     first, last = temporal_frame["at"][0], temporal_frame["at"][-1]
     assert epoch_ms(first) - 3_600_000 < low <= epoch_ms(first)
     assert epoch_ms(last) <= high < epoch_ms(last) + 3_600_000
-    expect(page.locator("#status")).not_to_contain_text("表示範囲")
+    expect(page.locator("#status")).not_to_contain_text("In view")
 
     page.mouse.move(pixel["x"], pixel["y"])
     label = page.locator("#hover-label")
     expect(label).to_be_visible()
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    row = temporal_frame.row(int(lines["行番号"]), named=True)
+    row = temporal_frame.row(int(lines["Row"]), named=True)
     assert lines["at"] == f"{row['at']:%Y-%m-%d %H:%M:%S.%f}"
 
     # A zoom to the first half (dates on plotly's axis) aggregates its rows.
@@ -129,10 +129,10 @@ def test_a_datetime_axis_hovers_and_filters_as_dates(
     page.evaluate(
         f"Plotly.relayout('plot', {{'xaxis.range': ['{START:%Y-%m-%d %H:%M}', '{half:%Y-%m-%d %H:%M}']}})"
     )
-    expect(page.locator("#status")).to_contain_text("表示範囲")
+    expect(page.locator("#status")).to_contain_text("In view")
     page.wait_for_function(SETTLED)
     rows = int(
-        re.search(r"([\d,]+) 行", page.locator("#status").inner_text())[1].replace(
+        re.search(r"([\d,]+) rows?", page.locator("#status").inner_text())[1].replace(
             ",", ""
         )
     )
@@ -150,10 +150,10 @@ def test_a_datetime_axis_hovers_and_filters_as_dates(
     low.press("Enter")
     expect(low).to_have_value("2026-10-31 15:00:00.000000")
     expect(page.locator(".filter-summary")).to_contain_text(
-        "at: 2026-10-31 15:00:00.000000〜"
+        "at: 2026-10-31 15:00:00.000000 – "
     )
     kept = ROWS - 15 * 60
-    expect(page.locator("#status")).to_contain_text(f"{kept:,} 行（フィルタ後）")
+    expect(page.locator("#status")).to_contain_text(f"{kept:,} rows (filtered)")
     assert errors == []
 
 
@@ -168,7 +168,7 @@ def test_a_reversed_datetime_axis_under_a_second_keeps_its_range(
     place(page, "at", "x")
     place(page, "y", "y")
     pixel = page.wait_for_function(PAINTED_PIXEL).json_value()
-    expect(page.locator("#status")).not_to_contain_text("表示範囲")
+    expect(page.locator("#status")).not_to_contain_text("In view")
     low, high = page.evaluate(SHOWN_X_RANGE)
     first, last = temporal_frame["at"][0], temporal_frame["at"][-1]
     # The axis pads the data's range by a few hundredths of it.
@@ -179,7 +179,7 @@ def test_a_reversed_datetime_axis_under_a_second_keeps_its_range(
     label = page.locator("#hover-label")
     expect(label).to_be_visible()
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    row = temporal_frame.row(int(lines["行番号"]), named=True)
+    row = temporal_frame.row(int(lines["Row"]), named=True)
     assert lines["at"] == f"{row['at']:%Y-%m-%d %H:%M:%S.%f}"
 
     ticks = page.locator("#plot .xtick text")
@@ -253,7 +253,7 @@ def test_the_left_margin_of_a_temporal_y_opens_its_menu_and_dialog(
         expect(menu.get_by_role("button", name="向きを反転")).to_be_enabled()
         page.keyboard.press("Escape")
         assert menu_at(page, margins["zone"] + 1, row["top"] + 2) == f"Y 軸: {column}"
-        assert dialog_at(page, *point) == f"Y 軸: {column}"
+        assert dialog_at(page, *point) == f"Y axis: {column}"
 
 
 # The axis `key` of the plot drawn: its range, ticks and minor ticks in
@@ -330,7 +330,7 @@ def reset_axes(page: Page) -> None:
     wait_apart(page)
     box = page.locator("#plot .nsewdrag").first.bounding_box()
     page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    expect(page.locator("#status")).not_to_contain_text("表示範囲に")
+    expect(page.locator("#status")).not_to_contain_text("In view:")
     page.wait_for_function(SETTLED)
 
 
@@ -388,7 +388,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(
     shown = page.evaluate(AXIS, key)["range"]
     urls = record(page)
     dialog = open_dialog(page, role)
-    expect(dialog.locator("h2")).to_have_text(f"{role.upper()} 軸: {column}")
+    expect(dialog.locator("h2")).to_have_text(f"{role.upper()} axis: {column}")
     low, high, line, expected, at, listed, shape = CASES[column]
     for name in ["min", "max"]:
         assert re.fullmatch(shape, dialog.locator(f"input[name={name}]").input_value())

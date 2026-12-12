@@ -157,14 +157,14 @@ def test_a_join_by_keys_lists_the_joined_columns_marked_and_they_draw(
 
     names = page.locator("#columns .column").evaluate_all("(items) => items.map((i) => i.dataset.name)")
     assert names[-len(ADDED) :] == ADDED
-    title = "結合：a.parquet and 1 more"
+    title = "Joined: a.parquet and 1 more"
     expect(page.locator("#columns .column .joined")).to_have_count(len(ADDED))
     assert joined_marks(page) == [[name, "J", title] for name in ADDED]
 
     place(page, "score", "x")
     place(page, "y", "y")
     drawn_task(page)
-    expect(page.locator("#status")).to_contain_text("行")
+    expect(page.locator("#status")).to_contain_text("row")
     expect(page.locator("#empty")).to_be_hidden()
 
 

@@ -66,7 +66,7 @@ def make(page: Page) -> None:
     expect(fields.nth(1)).to_have_value("id")
     dialog.locator(".flag-create").click()
     expect(dialog).not_to_be_visible()
-    expect(page.locator("#toasts .toast").filter(has_text="フラグ列を作りました：duplicated")).to_have_count(1)
+    expect(page.locator("#toasts .toast").filter(has_text="Created flag column: duplicated")).to_have_count(1)
     expect(listed(page).last).to_have_attribute("data-name", "duplicated")
 
 
@@ -82,7 +82,7 @@ def test_a_flag_of_duplicates_colors_filters_and_shows_in_the_table(app_page: Pa
     color_by(page, "duplicated")
     expect(page.locator(LEGEND_NAMES)).to_have_text(["duplicated", "unique"])
     status = page.locator("#status")
-    expect(status).to_contain_text(f"{2 * ROWS:,} 行")
+    expect(status).to_contain_text(f"{2 * ROWS:,} rows")
     open_menu(page, "duplicated")
     item(page, "Add to Local filter").click()
     card = page.locator(".filter-card")
@@ -90,7 +90,7 @@ def test_a_flag_of_duplicates_colors_filters_and_shows_in_the_table(app_page: Pa
     expect(level).to_be_visible()
     level.locator("input").check()
     assert 0 < DUPLICATED < 2 * ROWS
-    expect(status).to_contain_text(f"{DUPLICATED:,} 行（フィルタ後）")
+    expect(status).to_contain_text(f"{DUPLICATED:,} rows (filtered)")
     box_select(page)
     page.locator("#table-open").click()
     expect(page.locator('#table .dt-large-colhead[title="duplicated"]')).to_be_visible()

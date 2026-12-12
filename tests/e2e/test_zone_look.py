@@ -249,11 +249,11 @@ def test_the_left_pane_names_its_parts_by_icons(app_page: Page) -> None:
     page = app_page
     expect(column(page, "x")).to_be_visible()
     icon = page.locator("#columns .pane-icon")
-    expect(icon).to_have_attribute("title", "列")
-    expect(icon).to_have_attribute("aria-label", "列")
+    expect(icon).to_have_attribute("title", "Columns")
+    expect(icon).to_have_attribute("aria-label", "Columns")
     search = page.locator(".column-search").bounding_box()
     assert abs(center(icon.bounding_box())[1] - center(search)[1]) < 2
-    expect(page.locator("#filters .pane-icon")).to_have_attribute("aria-label", "フィルタ")
+    expect(page.locator("#filters .pane-icon")).to_have_attribute("aria-label", "Filters")
     expect(page.locator("#columns .pane-head")).to_have_count(0)
 
 

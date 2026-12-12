@@ -1,10 +1,11 @@
 // After Load, tells once which columns the files of a folder hold with
 // different types, and the type all are read as (`GET /api/source`). The
 // join dialog (joindialog.js) shows the same of the table to join.
+import { counted } from "./plural.js";
 
 // The sentence over the list of `casts` of `files` files.
 export function castsText(files, casts) {
-  return `${files.toLocaleString()} 個のファイルで型が違う ${casts.length.toLocaleString()} 列を、共通の型に揃えて読みます。`;
+  return `${counted(casts.length, "column")} ${casts.length === 1 ? "has" : "have"} different types across ${counted(files, "file")}; each is read as one common type.`;
 }
 
 // The rows of the list: the column, its types in the files and the type read.

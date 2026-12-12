@@ -248,7 +248,7 @@ export class AxisControls {
     const full = this.gd._fullLayout[axisKey(current[`${axis}_axes`][index])];
     let held = ascending(linearRange(full));
     openAxisDialog({
-      title: `${axis.toUpperCase()} 軸: ${column}`,
+      title: `${axis.toUpperCase()} axis: ${column}`,
       kind: dialogKind(current, axis, index),
       range: held,
       settings: this.settingsOf(column) ?? emptySettings(),

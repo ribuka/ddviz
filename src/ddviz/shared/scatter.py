@@ -103,14 +103,12 @@ def filtered_levels_message(over: list[tuple[str, str, int]]) -> str:
         The message. The levels are not all counted, so their number is
         not told.
     """
-    # An ASCII name (Color) is set apart from the Japanese after it.
-    parts = "、".join(
-        f"{name}{' ' if name[-1].isascii() else ''}の {column} は上限 {limit:,} 個"
-        for name, column, limit in over
+    parts = "; ".join(
+        f"{column} on {name} (limit {limit:,})" for name, column, limit in over
     )
     return (
-        f"水準がフィルタの後も上限を超えるため描けない（{parts}）。"
-        "フィルタで水準を絞るか、別の列を使う"
+        f"Too many levels to draw, even after the filter ({parts})."
+        " Narrow the levels with a filter, or use another column"
     )
 
 

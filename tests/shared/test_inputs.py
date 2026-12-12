@@ -113,7 +113,7 @@ def test_a_missing_path_is_refused(tmp_path: Path, several: bool) -> None:
     (tmp_path / "data.parquet").write_bytes(b"")
     missing = tmp_path / "missing.parquet"
     paths = [tmp_path / "data.parquet", missing] if several else [missing]
-    with pytest.raises(ValueError, match="ファイルかフォルダがありません") as refused:
+    with pytest.raises(ValueError, match="No such file or folder") as refused:
         parquet_files(paths)
     assert str(missing) in str(refused.value)
 

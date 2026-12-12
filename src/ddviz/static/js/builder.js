@@ -78,7 +78,7 @@ const INSERT_SHARE = 0.25;
 const CHIP_GAP = 4;
 const ZONE_INSET = 4;
 // Why the history's menu cannot put a column on Wrap (`exclusion` "axes").
-const WRAP_REFUSED = "第 n 軸があると Wrap に置けない";
+const WRAP_REFUSED = "Wrap is not allowed with a second axis";
 
 // The menu of a zone's history.
 const historyPopup = new Popup();
@@ -341,7 +341,7 @@ export class Builder {
       ({ index, insert } = this.position(zone, event));
     }
     if (this.exclusion(role, insert, column.from) === "wrap") {
-      return { refused: true, reason: "Wrap に列があると第 n 軸を置けない" };
+      return { refused: true, reason: "A second axis is not allowed with a column on Wrap" };
     }
     if (insert) {
       // Where the column ends up once a chip of this role has left its place.
@@ -378,11 +378,11 @@ export class Builder {
   menuRefusals(role, mode, name) {
     const placed = this.placed(role);
     const reasons = [];
-    if (placed.includes(name)) reasons.push("既に配置済み");
-    if (mode === "overwrite" && placed.length === 0) reasons.push("置き換える軸がない");
+    if (placed.includes(name)) reasons.push("Already placed");
+    if (mode === "overwrite" && placed.length === 0) reasons.push("No axis to replace");
     const exclusion = this.exclusion(role, mode === "append" && placed.length > 0);
-    if (exclusion === "wrap") reasons.push("Wrap が配置されている");
-    if (exclusion === "axes") reasons.push("第2軸以降がある");
+    if (exclusion === "wrap") reasons.push("Wrap has a column");
+    if (exclusion === "axes") reasons.push("There is a second axis");
     return reasons;
   }
 
@@ -683,7 +683,7 @@ export class Builder {
     chip.title = name;
     if (this.stashed.has(role)) {
       chip.classList.add("stashed");
-      chip.title = `${name}（Stash 中：描画では無いものとして扱う。右クリックの Stash で戻す）`;
+      chip.title = `${name} (stashed: left out of the plot. Right-click > Stash to bring it back)`;
     }
     const text = document.createElement("span");
     text.className = "chip-name";
@@ -693,7 +693,7 @@ export class Builder {
     close.className = "chip-remove";
     close.type = "button";
     close.textContent = "×";
-    close.title = "外す";
+    close.title = "Remove";
     close.addEventListener("click", () => this.remove(role, index));
     chip.append(text, close);
     if (this.historyNames(role).length) chip.append(this.historyButton(role, index));
@@ -714,8 +714,8 @@ export class Builder {
     button.className = "chip-history";
     button.type = "button";
     button.textContent = "▾";
-    button.title = "最近の列";
-    button.setAttribute("aria-label", "最近の列");
+    button.title = "Recent columns";
+    button.setAttribute("aria-label", "Recent columns");
     button.setAttribute("aria-haspopup", "menu");
     button.addEventListener("click", () => {
       if (historyPopup.anchor === button) {

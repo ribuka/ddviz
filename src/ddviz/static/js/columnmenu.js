@@ -29,12 +29,12 @@ const ITEMS = [
   ["row", "set", "Add to Facet row"],
   ["wrap", "set", "Add to Wrap"],
 ];
-const PLACED = "既に配置済み";
-const FLAG = "フラグ列は対象外";
-const NOT_FLAG = "フラグ列だけ";
-const NOT_TRANSFORMED = "置き換えた列だけ";
-const PLOTTING = "描画中";
-const CONVERTING = "変換中";
+const PLACED = "Already placed";
+const FLAG = "Not for flag columns";
+const NOT_FLAG = "Flag columns only";
+const NOT_TRANSFORMED = "Transformed columns only";
+const PLOTTING = "Plotting";
+const CONVERTING = "Converting";
 // The narrowest a submenu of long names is cut to beside the menu; with
 // less room on both sides, it takes the window's width over the menu.
 const SUBMENU_MIN_WIDTH = 120;
@@ -92,7 +92,7 @@ function flagItem(text, reasons, pick) {
     },
     { disabled: reasons.length > 0 },
   );
-  row.title = reasons.join("、");
+  row.title = reasons.join(", ");
   row.addEventListener("pointerenter", closeSub);
   return row;
 }
@@ -140,7 +140,7 @@ export function openColumnMenu(event, column, builder, filters, flags) {
     }
     // An item that cannot be done is disabled, with the reasons as its tip.
     const row = menuItem(text, pick, { disabled: reasons.length > 0 });
-    row.title = reasons.join("、");
+    row.title = reasons.join(", ");
     row.dataset.role = role;
     if (mode) row.dataset.mode = mode;
     if (axes.length > 1) row.classList.add("has-sub");

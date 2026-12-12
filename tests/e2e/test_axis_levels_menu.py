@@ -109,7 +109,7 @@ def test_a_refused_item_turns_back(app_page: Page) -> None:
     with page.expect_response("**/api/plot") as refused:
         item_of_x(page).click()
     assert not refused.value.ok
-    assert "「フィルタで除外された水準も軸に残す」を外す" in refused.value.text()
+    assert 'uncheck "Keep levels filtered out on the axis"' in refused.value.json()["detail"]
     settle(page)
     expect(page.locator("#status")).to_have_class("notice-error")
     close_toasts(page)

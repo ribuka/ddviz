@@ -155,7 +155,7 @@ def test_a_refused_level_limit_keeps_the_plot_and_can_be_tried_again(app_page: P
         assert not response.value.ok
         assert bodies[-1]["encoding"]["color"] == "month"
         assert len(bodies) == attempt + 1
-        expect(status).to_contain_text("上限")
+        expect(status).to_contain_text("limit")
         expect(status).to_have_class("notice-error")
         expect(zone(page, "color").locator(".chip-name")).to_have_count(0)
         assert placed_names(page) == before
@@ -202,7 +202,7 @@ def test_a_failed_drop_on_any_role_comes_back_whole(app_page: Page) -> None:
     ]
     for i, edit in enumerate(edits, 1):
         edit()
-        expect(status).to_have_text(f"エラー: 集約に失敗した {i}")
+        expect(status).to_have_text(f"Error: 集約に失敗した {i}")
         assert placed_names(page) == before, i
         assert page.evaluate(ELEMENTS) == elements, i
         assert page.evaluate(LAYOUT) == layout, i
@@ -216,7 +216,7 @@ def test_a_failed_drop_on_any_role_comes_back_whole(app_page: Page) -> None:
     assert committed["color"] == ["z"]
     failing(page)
     move(page, "col", "row")
-    expect(status).to_have_text("エラー: 集約に失敗した 1")
+    expect(status).to_have_text("Error: 集約に失敗した 1")
     assert placed_names(page) == committed
     assert errors == []
 
@@ -232,7 +232,7 @@ def test_first_network_image_failures_and_a_removal(app_page: Page) -> None:  # 
     # to the empty graph and no figure.
     page.route("**/api/plot", lambda route: route.abort())
     drop(page, "period", "x")
-    expect(status).to_contain_text("描画の要求に失敗した")
+    expect(status).to_contain_text("The plot request failed")
     expect(zone(page, "x").locator(".chip")).to_have_count(0)
     expect(page.locator("#empty")).to_be_visible()
     page.unroute("**/api/plot")
@@ -261,11 +261,11 @@ def test_first_network_image_failures_and_a_removal(app_page: Page) -> None:  # 
     ) as restored:
         drop(page, "color", "color")
     assert restored.value.ok
-    expect(status).to_contain_text("描画の要求に失敗した")
+    expect(status).to_contain_text("The plot request failed")
     assert placed_names(page) == before
     page.wait_for_function(PAINTED_PIXEL)
     assert page.evaluate(LAYOUT) == layout
-    expect(status).to_contain_text("描画の要求に失敗した")
+    expect(status).to_contain_text("The plot request failed")
     # The server's overview is the drawn graph's again.
     overview = page.evaluate(
         """async () => (await (await fetch('/api/overview', {method: 'POST',
@@ -290,11 +290,11 @@ def test_first_network_image_failures_and_a_removal(app_page: Page) -> None:  # 
 
     page.route("**/api/images/*", images)
     drop(page, "color", "color")
-    expect(status).to_contain_text("図の画像を読み込めなかった")
+    expect(status).to_contain_text("Could not load the plot images")
     assert placed_names(page) == before
     page.wait_for_function(PAINTED_PIXEL)
     assert [b["encoding"]["color"] for b in bodies] == ["color", None]
-    expect(status).to_contain_text("図の画像を読み込めなかった")
+    expect(status).to_contain_text("Could not load the plot images")
     page.unroute("**/api/images/*")
 
     # Removing Y leaves X alone, and removing X nothing to draw: the figure
@@ -321,7 +321,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     status = page.locator("#status")
     start(page)
     page.evaluate("Plotly.relayout('plot', {'xaxis.range': [100, 300]})")
-    expect(status).to_contain_text("表示範囲")
+    expect(status).to_contain_text("In view")
     page.wait_for_function(SETTLED)
     page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
     box = page.locator("#plot .nsewdrag").first.bounding_box()
@@ -334,7 +334,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     rows = selected.value.json()["rows"]
     table = page.locator("#table")
     expect(table).to_be_visible()
-    expect(status).to_contain_text("選んだ行")
+    expect(status).to_contain_text("Selected")
     shown = page.evaluate(X_RANGE)
     selections = page.evaluate(SELECTIONS)
     layout = page.evaluate(LAYOUT)
@@ -342,7 +342,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
 
     failing(page)
     drop(page, "color", "color")
-    expect(status).to_have_text("エラー: 集約に失敗した 1")
+    expect(status).to_have_text("Error: 集約に失敗した 1")
     assert placed_names(page) == before
     assert page.evaluate(X_RANGE) == shown
     assert page.evaluate(SELECTIONS) == selections
@@ -367,7 +367,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     with page.expect_response("**/api/selection") as reselected:
         drop(page, "color", "color")
     assert reselected.value.json()["rows"] == rows
-    expect(status).to_contain_text("図の画像を読み込めなかった")
+    expect(status).to_contain_text("Could not load the plot images")
     assert placed_names(page) == before
     assert page.evaluate(X_RANGE) == pytest.approx(shown)
     assert page.evaluate(SELECTIONS) == selections
@@ -386,7 +386,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
 
     # The save of the plot bar saves the selected rows while there is a
     # selection (Issue #662): those of the box over the drawn plot.
-    page.locator('#plot-bar [title="選んだ行を保存（CSV / Parquet）"]').click()
+    page.locator('#plot-bar [title="Save selected rows (CSV / Parquet)"]').click()
     with page.expect_download() as download:
         page.locator(".data-menu").get_by_role("button", name="CSV").click()
     saved = pl.read_csv(download.value.path())
@@ -406,7 +406,7 @@ def test_a_failure_keeps_the_zoom_and_the_selection(app_page: Page) -> None:  # 
     meta = filtered.value.json()["meta"]
     assert meta["filters"]
     expect(status).to_have_attribute("data-task", str(meta["task"]))
-    expect(status).to_contain_text("選んだ行：")
+    expect(status).to_contain_text("Selected: ")
     # The page logs only the images this test failed.
     assert [e.splitlines()[0].split(" of task")[0] for e in errors] == ["Error: images"]
 
@@ -449,7 +449,7 @@ def test_an_older_answer_does_not_undo_a_newer_drop(app_page: Page) -> None:
     ]:
         held = hold_first(page, lambda route, _: route.continue_())
         drop(page, "color", "color")
-        page.wait_for_function("() => document.querySelector('#status').textContent.includes('集約中')")
+        page.wait_for_function("() => document.querySelector('#status').textContent.includes('Aggregating')")
         drop(page, "facet", "col")
         page.wait_for_function(SETTLED)
         answer(held[0])
@@ -479,17 +479,17 @@ def test_a_newer_failure_goes_back_to_the_last_committed_graph(app_page: Page) -
     # Two failures: the newer one tells; the older one changes nothing.
     held = hold_first(page, lambda route, _: fail_with(route, "新しい失敗"))
     drop(page, "color", "color")
-    page.wait_for_function("() => document.querySelector('#status').textContent.includes('集約中')")
+    page.wait_for_function("() => document.querySelector('#status').textContent.includes('Aggregating')")
     drop(page, "facet", "col")
-    expect(status).to_have_text("エラー: 新しい失敗")
+    expect(status).to_have_text("Error: 新しい失敗")
     assert placed_names(page) == before
     fail_with(held[0], "古い失敗")
     settle(page)
-    expect(toasts).to_have_text(["エラー: 新しい失敗×"])
+    expect(toasts).to_have_text(["Error: 新しい失敗×"])
     assert placed_names(page) == before
     page.unroute("**/api/plot")
     # The pointer passes through the toasts (`toasts_let_drops_through`).
-    toasts.get_by_role("button", name="閉じる").dispatch_event("click")
+    toasts.get_by_role("button", name="Close").dispatch_event("click")
 
     # The older plot succeeds on the server before the newer one fails: the
     # drawn graph is plotted again, and the error stays.
@@ -514,7 +514,7 @@ def test_a_newer_failure_goes_back_to_the_last_committed_graph(app_page: Page) -
         page.wait_for_timeout(100)
     assert len(answers) == 1
     drop(page, "facet", "col")
-    expect(status).to_have_text("エラー: 新しい失敗")
+    expect(status).to_have_text("Error: 新しい失敗")
     assert placed_names(page) == before
     # The drawn graph again: no color and no Facet column.
     with page.expect_response(
@@ -527,7 +527,7 @@ def test_a_newer_failure_goes_back_to_the_last_committed_graph(app_page: Page) -
     assert bodies[-1]["encoding"]["col"] is None
     page.wait_for_function(PAINTED_PIXEL)
     settle(page)
-    expect(status).to_have_text("エラー: 新しい失敗")
+    expect(status).to_have_text("Error: 新しい失敗")
     assert placed_names(page) == before
     page.unroute("**/api/plot")
     assert errors == []
@@ -594,13 +594,13 @@ def test_a_plot_waiting_for_its_images_is_not_committed(app_page: Page) -> None:
     ) as restored:
         drop(page, "facet", "col")
     assert restored.value.ok
-    expect(status).to_have_text("エラー: 新しい失敗")
+    expect(status).to_have_text("Error: 新しい失敗")
     assert placed_names(page) == before
     held[0].fulfill(status=500, body="gone")
     page.wait_for_function(PAINTED_PIXEL)
     settle(page)
     assert placed_names(page) == before
-    expect(status).to_have_text("エラー: 新しい失敗")
+    expect(status).to_have_text("Error: 新しい失敗")
     assert [b["encoding"]["color"] for b in bodies] == ["color", "color", None]
 
 
@@ -624,7 +624,7 @@ def test_a_figure_that_cannot_be_drawn_keeps_the_legend(app_page: Page) -> None:
     items.first.click()
     expect(items.first).to_have_class(re.compile(r"\binactive\b"))
     page.evaluate("Plotly.relayout('plot', {'xaxis.range': [100, 300]})")
-    expect(status).to_contain_text("表示範囲")
+    expect(status).to_contain_text("In view")
     page.wait_for_function(SETTLED)
     shown = page.evaluate(X_RANGE)
     before = placed_names(page)
@@ -632,7 +632,7 @@ def test_a_figure_that_cannot_be_drawn_keeps_the_legend(app_page: Page) -> None:
     with page.expect_response("**/api/view") as view:
         drop(page, "facet", "color")
     assert view.value.ok
-    expect(status).to_contain_text("図を描けなかった（broken）")
+    expect(status).to_contain_text("Could not draw the plot (broken)")
     assert placed_names(page) == before
     expect(page.locator("#legend .legend-title")).to_have_text("color")
     expect(items.first).to_have_class(re.compile(r"\binactive\b"))
@@ -674,7 +674,7 @@ def test_a_zoom_while_the_images_load_waits_for_the_plot(app_page: Page) -> None
     page.unroute("**/api/images/*")
     failing(page)
     drop(page, "facet", "col")
-    expect(status).to_have_text("エラー: 集約に失敗した 1")
+    expect(status).to_have_text("Error: 集約に失敗した 1")
     assert placed_names(page)["color"] == ["color"]
     expect(page.locator("#legend .legend-title")).to_have_text("color")
     assert errors == []
@@ -815,9 +815,9 @@ def test_an_unreadable_aggregation_answer_ends_the_wait(app_page: Page) -> None:
         lambda route: route.fulfill(status=200, content_type="application/json", body="not json"),
     )
     page.set_viewport_size({"width": 1000, "height": 640})
-    expect(page.locator("#status")).to_contain_text("集約の応答を読めなかった")
+    expect(page.locator("#status")).to_contain_text("Could not read the aggregation response")
     page.unroute("**/api/overview")
-    resized_after_failure(page, "集約の応答を読めなかった", 900)
+    resized_after_failure(page, "Could not read the aggregation response", 900)
 
 
 def test_aggregated_images_that_fail_end_the_wait(app_page: Page) -> None:
@@ -830,9 +830,9 @@ def test_aggregated_images_that_fail_end_the_wait(app_page: Page) -> None:
         lambda response: response.url.endswith("/api/overview") and response.ok
     ):
         page.set_viewport_size({"width": 1000, "height": 640})
-    expect(page.locator("#status")).to_contain_text("図の画像を読み込めなかった")
+    expect(page.locator("#status")).to_contain_text("Could not load the plot images")
     page.unroute("**/api/images/*")
-    resized_after_failure(page, "図の画像を読み込めなかった", 900)
+    resized_after_failure(page, "Could not load the plot images", 900)
 
 
 def test_an_aggregation_that_cannot_be_drawn_ends_the_wait(app_page: Page) -> None:
@@ -845,4 +845,4 @@ def test_an_aggregation_that_cannot_be_drawn_ends_the_wait(app_page: Page) -> No
         lambda response: response.url.endswith("/api/overview") and response.ok
     ):
         page.set_viewport_size({"width": 1000, "height": 640})
-    resized_after_failure(page, "図を描けなかった（broken）", 900)
+    resized_after_failure(page, "Could not draw the plot (broken)", 900)

@@ -15,7 +15,7 @@ MISSING = "\x00null"
 # How the page shows it.
 MISSING_TEXT = "(null)"
 # The mark of a real `MISSING_TEXT` text beside the missing level.
-TEXT_NOTE = "（文字列）"
+TEXT_NOTE = "(text)"
 # Its default color, on the color role.
 MISSING_COLOR = "#808080"
 # Its default shape, on the symbol role when it draws shapes; the shapes

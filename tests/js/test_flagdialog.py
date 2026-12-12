@@ -202,23 +202,23 @@ def test_the_reasons_the_flag_items_are_off(js_page: Page) -> None:
           ];
         }"""
     )
-    plain = {"transform": [], "restore": ["置き換えた列だけ"]}
-    flag = {"transform": ["フラグ列は対象外"], "restore": ["置き換えた列だけ"]}
+    plain = {"transform": [], "restore": ["Transformed columns only"]}
+    flag = {"transform": ["Not for flag columns"], "restore": ["Transformed columns only"]}
     assert found == [
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], **plain},
-        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": [], **flag},
-        {"create": ["フラグ列は対象外"], "duplicate": ["フラグ列は対象外"], "remove": ["描画中"], "transform": ["フラグ列は対象外"], "restore": ["置き換えた列だけ", "描画中"]},
+        {"create": [], "duplicate": [], "remove": ["Flag columns only"], **plain},
+        {"create": [], "duplicate": [], "remove": ["Flag columns only"], **plain},
+        {"create": [], "duplicate": [], "remove": ["Flag columns only"], **plain},
+        {"create": ["Not for flag columns"], "duplicate": ["Not for flag columns"], "remove": [], **flag},
+        {"create": ["Not for flag columns"], "duplicate": ["Not for flag columns"], "remove": ["Plotting"], "transform": ["Not for flag columns"], "restore": ["Transformed columns only", "Plotting"]},
         {
-            "create": ["変換中"],
-            "duplicate": ["変換中"],
-            "remove": ["フラグ列だけ", "描画中", "変換中"],
-            "transform": ["変換中"],
-            "restore": ["置き換えた列だけ", "描画中", "変換中"],
+            "create": ["Converting"],
+            "duplicate": ["Converting"],
+            "remove": ["Flag columns only", "Plotting", "Converting"],
+            "transform": ["Converting"],
+            "restore": ["Transformed columns only", "Plotting", "Converting"],
         },
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ"], "transform": [], "restore": []},
-        {"create": [], "duplicate": [], "remove": ["フラグ列だけ", "描画中"], "transform": [], "restore": ["描画中"]},
+        {"create": [], "duplicate": [], "remove": ["Flag columns only"], "transform": [], "restore": []},
+        {"create": [], "duplicate": [], "remove": ["Flag columns only", "Plotting"], "transform": [], "restore": ["Plotting"]},
     ]
 
 

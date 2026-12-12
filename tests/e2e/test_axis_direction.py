@@ -98,7 +98,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     page.wait_for_function(
         "() => !document.querySelector('#plot').classList.contains('pending')"
     )
-    button = page.locator('#plot-bar [title^="データを保存"]')
+    button = page.locator('#plot-bar [title^="Save data"]')
 
     def saved() -> bytes:
         button.click()
@@ -123,7 +123,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     query = parse_qs(urlparse(hover.value.url).query)
     assert float(query["sx"][0]) > 0 and float(query["sy"][0]) > 0
     label = page.locator("#hover-label")
-    expect(label).to_contain_text("行番号: ")
+    expect(label).to_contain_text("Row: ")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
     at = page.evaluate(
         """([px, py]) => {

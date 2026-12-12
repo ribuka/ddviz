@@ -142,7 +142,7 @@ def test_a_cut_label_of_a_grid_that_fits_shows_its_whole_text(app_page: Page) ->
     page.mouse.dblclick(label["x"], label["y"])
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog).to_be_visible()
-    expect(dialog.locator("h2")).to_have_text("Y 軸: name")
+    expect(dialog.locator("h2")).to_have_text("Y axis: name")
     expect(tip).to_be_hidden()
     controls = dialog.locator(".axis-dialog-section").locator("input, select, button")
     enabled = controls.evaluate_all(

@@ -27,7 +27,7 @@ def index_page(template: Path, title: str | None) -> str:
     page = template.read_text(encoding="utf-8")
     if title is None:
         return page
-    page = page.replace('<html lang="ja"', '<html lang="ja" class="desktop"', 1)
+    page = page.replace('<html lang="en"', '<html lang="en" class="desktop"', 1)
     return page.replace(
         "<title>ddviz</title>", f"<title>{html.escape(title)}</title>", 1
     )

@@ -180,7 +180,7 @@ def test_the_first_plot_of_a_file_holds_its_filter_conditions(
             ]
         ]
         expect(page.locator(".filter-card")).to_have_count(3)
-        expect(page.locator("#filters .filter-summary")).to_contain_text("（3）")
+        expect(page.locator("#filters .filter-summary")).to_contain_text("(3)")
         # The settings read are the first step: nothing to undo.
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
         page.wait_for_timeout(600)
@@ -217,7 +217,7 @@ def test_a_column_the_data_lacks_is_left_out_with_a_warning(
         expect(page.locator('.zone[data-role="color"] .chip')).to_have_count(0)
         assert chip_names(page, "x") == ["x"]
         expect(page.locator("#toasts .toast")).to_contain_text(
-            "描画設定のうち、データに無い列か種類の違う列を外しました：gone"
+            "Removed the columns of the drawing settings that the data lacks or holds as another kind: gone"
         )
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
 
@@ -281,7 +281,7 @@ window.fetch = async (...args) => {
   return response;
 };
 """
-DROPPED_SCORE = "描画設定のうち、データに無い列か種類の違う列を外しました：score"
+DROPPED_SCORE = "Removed the columns of the drawing settings that the data lacks or holds as another kind: score"
 
 
 def test_a_file_joined_joins_again_and_draws_its_joined_columns(
@@ -346,7 +346,7 @@ def test_a_file_joined_joins_again_and_draws_its_joined_columns(
         assert page.evaluate("window.ddvizCanJoin()") is False
         # The overlay told of the join and stayed until it was answered,
         # through the progress of reading the table's columns.
-        assert page.evaluate("window.overlayTexts")[0] == "結合しています…"
+        assert page.evaluate("window.overlayTexts")[0] == "Joining…"
         log = page.evaluate("window.overlayLog")
         assert log[: log.index("joined") + 1] == ["shown", "joined"], log
         assert errors == []
@@ -468,7 +468,7 @@ def test_a_join_that_fails_opens_the_file_without_it(
         assert request.value.post_data_json["filters"] == []
         wait_idle(page)
         texts = page.evaluate("window.statusTexts")
-        prefix = "エラー: 描画設定の結合ができませんでした（結合する表でキーが重複しています："
+        prefix = "Error: Could not make the join of the drawing settings (結合する表でキーが重複しています："
         assert any(text.startswith(prefix) for text in texts), texts
         expect(page.locator("#toasts .toast-text").filter(has_text=DROPPED_SCORE)).to_be_visible()
         expect(page.locator(".filter-card")).to_have_count(0)
@@ -498,7 +498,7 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     content = json.loads(page.evaluate("window.savedDrawFiles[0]"))
     assert content["settings"]["zones"]["encoding"]["x"] == ["x"]
     assert content["source"]["paths"][0].endswith(".parquet")
-    expect(page.locator("#toasts .toast")).to_contain_text("描画設定を保存しました（scatter.ddviz.json）")
+    expect(page.locator("#toasts .toast")).to_contain_text("Saved the drawing settings (scatter.ddviz.json)")
 
 
 # ---- the flag columns (Issue #387) ----
@@ -550,7 +550,7 @@ def test_a_flag_that_cannot_be_made_is_left_out(
         expect(page.locator("#toasts .toast")).to_contain_text(
             [
                 "描画設定のフラグを作れませんでした（x_ge_0：列がありません：gone）",
-                "描画設定のうち、データに無い列か種類の違う列を外しました：x_ge_0",
+                "Removed the columns of the drawing settings that the data lacks or holds as another kind: x_ge_0",
             ]
         )
         assert chip_names(page, "color") == []
@@ -643,7 +643,7 @@ def test_a_flag_by_expression_of_numbers_once_categorical_is_left_out(
         expect(row.locator(".flag")).to_have_text("F")
         expect(row.locator(".column-type")).to_have_text("#")
         expect(page.locator("#toasts .toast")).to_contain_text(
-            "描画設定のうち、データに無い列か種類の違う列を外しました：x_ge_0"
+            "Removed the columns of the drawing settings that the data lacks or holds as another kind: x_ge_0"
         )
         assert chip_names(page, "color") == []
         assert (chip_names(page, "x"), chip_names(page, "y")) == (["x"], ["y"])

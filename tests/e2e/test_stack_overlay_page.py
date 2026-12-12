@@ -57,12 +57,12 @@ def test_a_stack_past_its_band_hovers_as_points_and_a_zoom_parts_it(
     at = page.evaluate(AT, [0, 1.0])
     page.mouse.move(at["x"], at["y"])
     label = page.locator("#hover-label")
-    expect(label).to_contain_text(f"このピクセル: {STACK} 行")
-    expect(label).to_contain_text("行番号: ")
+    expect(label).to_contain_text(f"This pixel: {STACK} rows")
+    expect(label).to_contain_text("Row: ")
     expect(label).not_to_contain_text("重なる点の集まり")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
     assert lines["g"] == "a"
-    assert lines["行番号"] == str(STACK - 1)
+    assert lines["Row"] == str(STACK - 1)
 
     page.mouse.move(at["x"], at["y"] - 200)
     with page.expect_response("**/api/view") as response:
@@ -76,8 +76,8 @@ def test_a_stack_past_its_band_hovers_as_points_and_a_zoom_parts_it(
     at = page.evaluate(AT, [0, 1.0])
 
     page.mouse.move(at["x"], at["y"])
-    expect(label).to_contain_text("このピクセル: 1 行")
+    expect(label).to_contain_text("This pixel: 1 row")
     lines = dict(line.split(": ", 1) for line in label.inner_text().splitlines())
-    assert int(lines["行番号"]) < STACK
+    assert int(lines["Row"]) < STACK
     assert lines["y"] == "1"
 

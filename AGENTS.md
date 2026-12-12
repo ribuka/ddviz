@@ -2,6 +2,7 @@
 
 - A repository for ddviz: a drag-and-drop graph builder app for very large Parquet data, shipped as a standalone exe that runs offline.
 - Always respond in Japanese.
+- User-facing text in the app is English (UI, error messages, dialogs, `config/settings.toml` comments). See "画面の言語" in `docs/spec.md`.
 - `docs/spec.md` holds design decisions (with their reasons) and verified facts. Read the relevant sections before changing code.
   - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update `docs/spec.md` in the same change.
   - For investigation, questions, or review requests, do NOT edit `docs/spec.md`. Report findings in your reply (or an Issue comment) instead.

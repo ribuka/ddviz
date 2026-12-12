@@ -143,7 +143,7 @@ def test_a_stash_draws_the_zone_empty_until_its_column_changes(js_page: Page) ->
         "c",
         True,
         True,
-        "c（Stash 中：描画では無いものとして扱う。右クリックの Stash で戻す）",
+        "c (stashed: left out of the plot. Right-click > Stash to bring it back)",
     ]
     assert result["rolledBack"] == [False, False]
     assert result["rolledBackStashed"] == [True, True]
@@ -230,12 +230,12 @@ def test_the_status_bar_says_why_a_zone_refuses_the_column(js_page: Page) -> Non
     """Over a zone that Wrap and the n-th axes keep from taking the column, the status bar says why until the pointer leaves it, the column is dropped or the drag ends; a zone that takes the column and a drop back on a chip's own place show nothing."""
     result = js_page.evaluate(REASON)
     assert result == {
-        "wrap": "第 n 軸があると Wrap に置けない",
+        "wrap": "Wrap is not allowed with a second axis",
         "leftWrap": None,
         "color": None,
         "ended": None,
         "dropped": [None, None],
-        "insert": "Wrap に列があると第 n 軸を置けない",
+        "insert": "A second axis is not allowed with a column on Wrap",
         "replace": None,
         "samePlace": [None, False],
     }
@@ -527,4 +527,4 @@ def test_wrap_history_cannot_be_picked_while_x_has_an_nth_axis(js_page: Page) ->
         root.remove();
         return [items, title, builder.encoding.wrap];""",
     )
-    assert result == [[["w", True]], "第 n 軸があると Wrap に置けない", None]
+    assert result == [[["w", True]], "Wrap is not allowed with a second axis", None]

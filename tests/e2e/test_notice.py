@@ -37,7 +37,7 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
     drop(page, "x", "x")
 
     status = page.locator("#status")
-    expect(status).to_have_text("エラー: 集約に失敗した")
+    expect(status).to_have_text("Error: 集約に失敗した")
     expect(status).to_have_class("notice-error")
     # The first plot failed: back to the graph before the drop, without a figure.
     expect(page.locator('.zone[data-role="x"] .chip')).to_have_count(0)
@@ -47,7 +47,7 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
 
     toast = page.locator("#toasts .toast")
     expect(toast).to_have_count(1)  # the same error again replaces its toast
-    expect(toast).to_have_text("エラー: 集約に失敗した×")
+    expect(toast).to_have_text("Error: 集約に失敗した×")
     expect(toast).to_have_attribute("role", "alert")
     box = toast.bounding_box()
     viewport = page.viewport_size
@@ -55,7 +55,7 @@ def test_an_error_shows_its_icon_and_a_toast(app_page: Page) -> None:
     assert box["y"] < 50
     assert box["x"] + box["width"] > viewport["width"] - 50
 
-    toast.get_by_role("button", name="閉じる").click()
+    toast.get_by_role("button", name="Close").click()
     expect(toast).to_have_count(0)
 
     page.unroute("**/api/plot")
@@ -138,7 +138,7 @@ def test_a_toast_is_12_px_from_the_top_right_in_a_browser(app_page: Page) -> Non
     right, top = page.evaluate(GAPS)
     assert right == pytest.approx(12, abs=0.5)
     assert top == pytest.approx(12, abs=0.5)
-    expect(page.locator("#toasts .toast")).to_have_text("ダウンロードに保存しました（a.csv）×")
+    expect(page.locator("#toasts .toast")).to_have_text("Saved to Downloads (a.csv)×")
 
 
 @pytest.mark.parametrize("desktop", [True])

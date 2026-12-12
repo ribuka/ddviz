@@ -130,5 +130,5 @@ export function reconcile(settings, columns, kinds) {
 
 // Returns the warning of the columns `dropped` taken out (`reconcile`).
 export function droppedText(dropped) {
-  return `描画設定のうち、データに無い列か種類の違う列を外しました：${dropped.join(", ")}`;
+  return `Removed the columns of the drawing settings that the data lacks or holds as another kind: ${dropped.join(", ")}`;
 }

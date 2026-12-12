@@ -18,7 +18,7 @@ def test_a_browser_gets_the_page_as_it_is() -> None:
 def test_the_window_gets_the_title_bar_and_its_title() -> None:
     """In the window, the page is marked for the title bar and titled, with the title escaped."""
     page = index_page(TEMPLATE, "ddviz - a&b <1>.parquet")
-    assert '<html lang="ja" class="desktop" data-screen="graph">' in page
+    assert '<html lang="en" class="desktop" data-screen="graph">' in page
     assert "<title>ddviz - a&amp;b &lt;1&gt;.parquet</title>" in page
     assert '<script src="/static/js/titlebar.js"></script>' in page
 

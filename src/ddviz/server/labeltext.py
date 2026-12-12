@@ -14,7 +14,7 @@ import unicodedata
 
 # Shown for a level that is an empty string; the same as `EMPTY_LEVEL` in
 # ``static/js/names.js``.
-EMPTY_LEVEL = "（空文字列）"
+EMPTY_LEVEL = "(empty string)"
 # Width of each ASCII character in plotly's 12px font ('"Open Sans", verdana,
 # arial, sans-serif'), in pixels, measured in Chrome on Windows 11
 # (2026-11-01; docs/spec.md, "最悪のデータでの表示"). A wide or full-width

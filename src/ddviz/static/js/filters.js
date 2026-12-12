@@ -19,7 +19,7 @@
 // says, `GET /api/filter-levels`) gets a card of candidates: a search of its
 // levels, the first 100 of which it lists by Name or Count to tick, and the
 // ticked ones the list does not show, apart. The card switches to the text box
-// (`部分一致`); only the mode shown sets its condition. A search or an order
+// (`Contains`); only the mode shown sets its condition. A search or an order
 // only fetches the candidates: the plot is not aggregated again.
 //
 // `Add expression filter…` at the top of the pane opens the dialog of an
@@ -32,6 +32,7 @@ import { attachDrag } from "./dragresize.js";
 import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
 import { errorText } from "./notice.js";
+import { counted } from "./plural.js";
 import { Popup } from "./popup.js";
 import { RangeSlider } from "./rangeslider.js";
 import { formatTemporal, isDateKind, parseTemporal } from "./temporal.js";
@@ -46,8 +47,8 @@ export const LISTED = 100;
 // ▼ step through them, as the table of the selected rows does.
 const STATES = ["collapsed", "open", "maximized"];
 const TITLES = {
-  up: { collapsed: "フィルタ欄を開く", open: "左ペインいっぱいに広げる" },
-  down: { open: "フィルタ欄を畳む（条件の要約は見出しに残る）", maximized: "元の高さに戻す" },
+  up: { collapsed: "Open the filter pane", open: "Fill the left pane" },
+  down: { open: "Fold the filter pane (the head keeps a summary of the conditions)", maximized: "Back to the previous height" },
 };
 // Bounds of a dragged height: the pane's own, and what it leaves the column list.
 const MIN_HEIGHT = 80;
@@ -82,8 +83,8 @@ export function edgeSpeed(top, bottom, y) {
 
 // Orders of the levels a card lists, by the "Sort by" menu.
 const LEVEL_ORDERS = [
-  ["name", "Name", "水準の名前の順（数字は値の順）"],
-  ["count", "Count", "行数の多い順（同じ行数は名前の順）"],
+  ["name", "Name", "By level name (numbers by value)"],
+  ["count", "Count", "Most rows first (ties by name)"],
 ];
 
 // Returns the `[level, count]` pairs of a summary in `order`: "name" keeps
@@ -262,8 +263,8 @@ function cardState(card) {
 // Returns the count of a card's ticked levels: `picked` of `total` and the
 // missing rows (`nulls`), or `idle` with nothing ticked.
 function pickedText(picked, total, nulls, idle) {
-  if (picked) return `${picked.toLocaleString()} / ${total} 水準${nulls ? "と null " : ""}を選択`;
-  return nulls ? "null を選択" : idle;
+  if (picked) return `${picked.toLocaleString("en-US")} of ${counted(total, "level")}${nulls ? " and null" : ""} selected`;
+  return nulls ? "null selected" : idle;
 }
 
 // Returns the row of a card's count of ticked levels and its button that
@@ -275,7 +276,7 @@ function clearBar(title) {
   const clear = document.createElement("button");
   clear.type = "button";
   clear.className = "filter-reset";
-  clear.textContent = "すべて外す";
+  clear.textContent = "Clear all";
   clear.title = title;
   bar.append(counter, clear);
   return { bar, counter, clear };
@@ -515,7 +516,7 @@ export class FilterPane {
       const known = this.cards.some((c) => c.name === column.name);
       event.dataTransfer.dropEffect = known ? "none" : "copy";
       target.classList.toggle("over", !known);
-      showDropReason(known ? `${column.name} はフィルタにある` : null);
+      showDropReason(known ? `${column.name} is already a filter` : null);
     });
     target.addEventListener("dragleave", (event) => {
       if (target.contains(event.relatedTarget)) return;
@@ -777,10 +778,10 @@ export class FilterPane {
     return card.levels.size > 0 || keepsNulls(card);
   }
 
-  // Returns the conditions in a few words: "g1: 3/10、x: −2〜5、id: 「a1」を含む",
+  // Returns the conditions in a few words: `g1: 3/10, x: −2 – 5, id: contains "a1"`,
   // with "+null" for a card that keeps the missing rows too, "g1: null" for
-  // one that keeps only them and "x: null を除く" for a numeric card that
-  // only leaves them out; "式: <expression on one line>" for a card of an
+  // one that keeps only them and "x: not null" for a numeric card that
+  // only leaves them out; "Expression: <expression on one line>" for a card of an
   // expression.
   summaryText() {
     return this.cards
@@ -788,21 +789,21 @@ export class FilterPane {
       .map((card) => {
         const kind = cardKind(card);
         const plus = keepsNulls(card) ? "+null" : "";
-        if (kind === "expression") return `式: ${oneLine(card.expr)}`;
+        if (kind === "expression") return `Expression: ${oneLine(card.expr)}`;
         if (kind === "range") {
-          if (!narrowed(card)) return `${card.name}: null を除く`;
-          return `${card.name}: ${formatBound(card, card.range[0])}〜${formatBound(card, card.range[1])}${plus}`;
+          if (!narrowed(card)) return `${card.name}: not null`;
+          return `${card.name}: ${formatBound(card, card.range[0])} – ${formatBound(card, card.range[1])}${plus}`;
         }
         let values = null;
         if (kind === "contains") {
-          if (card.contains !== "") values = `「${card.contains}」を含む`;
+          if (card.contains !== "") values = `contains "${card.contains}"`;
         } else if (card.levels.size > 0) {
           const total = kind === "pick" ? card.candidates.n_levels : card.summary.levels.length;
           values = `${card.levels.size}/${total}`;
         }
         return values === null ? `${card.name}: null` : `${card.name}: ${values}${plus}`;
       })
-      .join("、");
+      .join(", ");
   }
 
   // Sends the conditions now, unless they are the ones sent last, and
@@ -922,8 +923,8 @@ export class FilterPane {
       for (const card of cards) this.preparing.delete(card);
     }
     for (const card of cards) {
-      if (card.summary === null) throw new Error(`フィルタの列 ${card.name} の要約を読めませんでした：${errorText(card.error ?? "")}`);
-      if (card.failure !== null) throw new Error(`フィルタの列 ${card.name} の候補を読めませんでした：${card.failure}`);
+      if (card.summary === null) throw new Error(`Could not read the summary of the filter column ${card.name}: ${errorText(card.error ?? "")}`);
+      if (card.failure !== null) throw new Error(`Could not read the candidates of the filter column ${card.name}: ${card.failure}`);
     }
   }
 
@@ -978,7 +979,7 @@ export class FilterPane {
   updateSummary() {
     const text = this.summaryText();
     const count = this.cards.filter((c) => this.isActive(c)).length;
-    this.head.textContent = count ? `（${count}）${text}` : "";
+    this.head.textContent = count ? `(${count}) ${text}` : "";
     this.head.title = text;
     this.onSummary(count, text, this.cards.length);
   }
@@ -1011,7 +1012,7 @@ export class FilterPane {
       sort.type = "button";
       sort.className = "filter-card-sort";
       sort.textContent = "…";
-      sort.title = "水準の並べ替え";
+      sort.title = "Sort levels";
       sort.setAttribute("aria-label", "Sort by");
       sort.addEventListener("click", () => {
         if (closeLevelMenu() === sort) return;
@@ -1030,7 +1031,7 @@ export class FilterPane {
       head.append(sort);
     }
     head.append(close);
-    head.title = "ドラッグでカードの順番を変える";
+    head.title = "Drag to reorder the cards";
     this.attachReorder(card, head);
     element.append(head);
     const body = document.createElement("div");
@@ -1038,9 +1039,9 @@ export class FilterPane {
     element.append(body);
     card.levelList = null;
     if (card.error) {
-      body.textContent = `エラー: ${card.error}`;
+      body.textContent = `Error: ${card.error}`;
     } else if (!card.summary) {
-      body.textContent = "集計中…";
+      body.textContent = "Counting…";
     } else if (card.numeric) {
       this.numericBody(card, body);
     } else {
@@ -1056,7 +1057,7 @@ export class FilterPane {
     close.type = "button";
     close.className = "filter-card-remove";
     close.textContent = "×";
-    close.title = "このフィルタを外す";
+    close.title = "Remove this filter";
     close.addEventListener("click", () => this.remove(card));
     return close;
   }
@@ -1074,11 +1075,11 @@ export class FilterPane {
     name.title = card.expr;
     const edit = make("button", "filter-card-edit", "✎");
     edit.type = "button";
-    edit.title = "式を直す";
+    edit.title = "Edit the expression";
     edit.setAttribute("aria-label", "Edit expression");
     edit.addEventListener("click", () => this.openExpression(card));
     head.append(make("span", "column-type expression", "ƒ"), name, edit, this.removeButton(card));
-    head.title = "ドラッグでカードの順番を変える";
+    head.title = "Drag to reorder the cards";
     this.attachReorder(card, head);
     const body = make("div", "filter-card-body");
     body.append(make("pre", "filter-expression", card.expr));
@@ -1107,7 +1108,7 @@ export class FilterPane {
   listHandle(card) {
     const handle = document.createElement("div");
     handle.className = "filter-list-resize";
-    handle.title = "ドラッグで一覧の高さを変える";
+    handle.title = "Drag to resize the list";
     attachDrag(handle, (event) => {
       const list = card.levelList;
       const startY = event.clientY;
@@ -1292,10 +1293,10 @@ export class FilterPane {
     const fromText = (text) => (dates ? parseTemporal(temporal, text) : text === "" ? null : Number(text));
     const note = document.createElement("div");
     note.className = "filter-note";
-    note.textContent = `最小 ${formatBound(card, min)}　最大 ${formatBound(card, max)}`;
+    note.textContent = `Min ${formatBound(card, min)}  Max ${formatBound(card, max)}`;
     body.append(note);
     if (min === null) {
-      note.textContent = "有限な値が無い";
+      note.textContent = "No finite values";
       if (hasNulls(card)) body.append(this.nullRow(card, () => {}));
       return;
     }
@@ -1325,7 +1326,7 @@ export class FilterPane {
       input.value = toText(card.range[i]);
       return input;
     });
-    boxes.append(inputs[0], "〜", inputs[1]);
+    boxes.append(inputs[0], "–", inputs[1]);
     const show = () => {
       slider.set(card.range);
       for (const i of [0, 1]) {
@@ -1349,8 +1350,8 @@ export class FilterPane {
     const reset = document.createElement("button");
     reset.type = "button";
     reset.className = "filter-reset";
-    reset.textContent = "全範囲";
-    reset.title = "範囲を最小〜最大に戻す（絞らない）";
+    reset.textContent = "Full range";
+    reset.title = "Reset the range to min – max (no filtering)";
     reset.addEventListener("click", () => {
       card.range = [min, max];
       show();
@@ -1384,7 +1385,7 @@ export class FilterPane {
       else this.candidateBody(card, body);
       return;
     }
-    const { bar, counter, clear } = clearBar("選んだ水準を外す（絞らない）");
+    const { bar, counter, clear } = clearBar("Clear the selected levels (no filtering)");
     const list = document.createElement("div");
     list.className = "filter-levels";
     const labels = new Map();
@@ -1412,7 +1413,7 @@ export class FilterPane {
     const update = () => {
       const picked = card.levels.size;
       const nulls = keepsNulls(card);
-      counter.textContent = pickedText(picked, levels.length, nulls, `${levels.length} 水準（選ぶと絞る）`);
+      counter.textContent = pickedText(picked, levels.length, nulls, `${counted(levels.length, "level")} (select to filter)`);
       clear.disabled = picked === 0 && !nulls;
     };
     clear.addEventListener("click", () => {
@@ -1428,13 +1429,13 @@ export class FilterPane {
     this.fitList(card);
   }
 
-  // A card of candidates: "候補を集計中…" until the first answer (or its
+  // A card of candidates: "Counting candidates…" until the first answer (or its
   // failure), then the switch of its modes over either the search of the
   // candidates or the text box.
   candidateBody(card, body) {
     if (card.candidates === null) {
       if (card.failure) body.append(this.failureLine(card));
-      else body.textContent = "候補を集計中…";
+      else body.textContent = "Counting candidates…";
       return;
     }
     body.append(this.modeSwitch(card));
@@ -1442,18 +1443,18 @@ export class FilterPane {
       this.containsBody(card, body);
       return;
     }
-    const { bar, counter, clear } = clearBar("選んだ水準を、候補に無いものも含めて外す（絞らない）");
+    const { bar, counter, clear } = clearBar("Clear the selected levels, also those not in the candidates (no filtering)");
     const search = document.createElement("div");
     search.className = "filter-search";
     const input = document.createElement("input");
     input.type = "text";
     input.value = card.draft;
-    input.placeholder = "候補を検索";
-    input.title = "空白で区切った語をすべて含む水準を探す（順不同。大文字と小文字を区別しない。空ならすべて）。Enter か「検索」で探す";
+    input.placeholder = "Search candidates";
+    input.title = "Find the levels that contain every word separated by spaces (in any order, ignoring case; all when empty). Press Enter or Search";
     const go = document.createElement("button");
     go.type = "button";
     go.className = "filter-reset filter-search-go";
-    go.textContent = "検索";
+    go.textContent = "Search";
     search.append(input, go);
     const status = document.createElement("div");
     status.className = "filter-candidates-status";
@@ -1461,12 +1462,12 @@ export class FilterPane {
     list.className = "filter-levels";
     const more = document.createElement("div");
     more.className = "filter-note filter-truncated";
-    more.textContent = `先頭${LISTED}件を表示しています。検索語を絞ってください`;
+    more.textContent = `Showing the first ${LISTED}. Narrow the search`;
     const picked = document.createElement("div");
     picked.className = "filter-picked";
     const pickedHead = document.createElement("div");
     pickedHead.className = "filter-note";
-    pickedHead.textContent = "選択済み";
+    pickedHead.textContent = "Selected";
     const pickedList = document.createElement("div");
     pickedList.className = "filter-levels";
     picked.append(pickedHead, pickedList);
@@ -1488,8 +1489,8 @@ export class FilterPane {
     const count = () => {
       const size = card.levels.size;
       const nulls = keepsNulls(card);
-      const total = card.candidates.n_levels.toLocaleString();
-      counter.textContent = pickedText(size, total, nulls, `${total} 水準（検索して選ぶと絞る）`);
+      const total = card.candidates.n_levels;
+      counter.textContent = pickedText(size, total, nulls, `${counted(total, "level")} (search to filter)`);
       clear.disabled = size === 0 && !nulls;
     };
     // A ticked level the candidates do not list, to untick.
@@ -1517,9 +1518,9 @@ export class FilterPane {
     card.refresh = () => {
       const { levels, truncated } = card.candidates;
       status.replaceChildren();
-      if (card.loading) status.textContent = "候補を取得中…";
+      if (card.loading) status.textContent = "Loading candidates…";
       else if (card.failure) status.append(this.failureLine(card));
-      else if (levels.length === 0) status.textContent = "一致する候補がありません";
+      else if (levels.length === 0) status.textContent = "No matching candidates";
       status.hidden = !status.hasChildNodes();
       list.classList.toggle("loading", card.loading);
       // The missing rows' row comes last whatever the search, past the
@@ -1563,12 +1564,12 @@ export class FilterPane {
     const line = document.createElement("div");
     line.className = "filter-error";
     const text = document.createElement("span");
-    text.textContent = `エラー: ${card.failure}`;
+    text.textContent = `Error: ${card.failure}`;
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "filter-reset";
-    retry.textContent = "再試行";
-    retry.title = "同じ検索語と並び順で候補を取り直す";
+    retry.textContent = "Retry";
+    retry.title = "Load the candidates again with the same search and order";
     retry.addEventListener("click", () => this.loadCandidates(card));
     line.append(text, retry);
     return line;
@@ -1581,8 +1582,8 @@ export class FilterPane {
     bar.className = "filter-mode";
     bar.setAttribute("role", "group");
     for (const [mode, text, title] of [
-      ["pick", "水準を選択", "水準を検索してチェックした値と一致する行だけを残す"],
-      ["contains", "部分一致", "入力した語をすべて含む行だけを残す"],
+      ["pick", "Select levels", "Keep only the rows whose value is one of the levels searched and checked"],
+      ["contains", "Contains", "Keep only the rows that contain every word typed"],
     ]) {
       const button = document.createElement("button");
       button.type = "button";
@@ -1609,17 +1610,17 @@ export class FilterPane {
     const note = document.createElement("div");
     note.className = "filter-note";
     if (card.candidates) {
-      note.textContent = `${card.candidates.n_levels.toLocaleString()} 水準から部分一致で絞る`;
+      note.textContent = `Filter ${counted(card.candidates.n_levels, "level")} by text`;
     } else {
-      note.textContent = `水準が多すぎる（約 ${count.toLocaleString()} 個）ため、部分一致で絞る`;
+      note.textContent = `Too many levels (about ${count.toLocaleString("en-US")}): filter by text`;
     }
     const bar = document.createElement("div");
     bar.className = "filter-contains";
     const input = document.createElement("input");
     input.type = "text";
     input.value = card.contains;
-    input.placeholder = "含む文字列";
-    input.title = "空白で区切った語をすべて含む行だけを残す（順不同。大文字と小文字を区別しない。空なら絞らない）";
+    input.placeholder = "Text to contain";
+    input.title = "Keep only the rows that contain every word separated by spaces (in any order, ignoring case; no filtering when empty)";
     input.addEventListener("change", () => {
       card.contains = input.value.trim();
       this.commit();

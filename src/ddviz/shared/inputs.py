@@ -105,12 +105,12 @@ def parquet_files(paths: list[Path], recursive: bool = False) -> list[Path]:
     """
     missing = [p for p in paths if not p.exists()]
     if missing:
-        raise ValueError(f"ファイルかフォルダがありません：{missing[0]}")
+        raise ValueError(f"No such file or folder: {missing[0]}")
     if len(paths) > 1:
         folders = [p for p in paths if p.is_dir()]
         if folders:
             raise ValueError(
-                f"複数を選ぶときはファイルだけにしてください：{folders[0]}"
+                f"Choose only files when choosing several: {folders[0]}"
             )
     return list_parquet_files(paths, recursive=recursive)
 
