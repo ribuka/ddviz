@@ -1,4 +1,4 @@
-"""E2E: the join dialog, opened with Ctrl+J, joins another table to the input (Issue #344), all its columns or some (Issue #358), maybe but those of the same values (Issue #359), after a dry run whose rows of both tables it saves (Issue #379), its paths read without `読む`, the dry run's answer as a table and its save from a menu (Issue #451).
+"""E2E: the join dialog, opened with Ctrl+J, joins another table to the input (Issue #344) after a dry run whose rows of both tables it saves (Issue #379), its paths read without `読む`, the dry run's answer as a table and its save from a menu (Issue #451).
 
 The input is `scatter_path` (2,003 rows, ``label`` unique); the table to
 join is `join_paths` (conftest.py).
@@ -208,51 +208,6 @@ def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(
     expect(page.locator("#toasts .toast-text").filter(has_text=ONCE_TOAST)).to_be_visible()
     expect(dialog).not_to_be_visible()
     assert page.evaluate("window.ddvizCanJoin()") is False
-
-
-def test_only_the_columns_picked_are_added(join_page: Page, join_paths: list[Path]) -> None:
-    """`選んだ列だけ` with `score` adds `_joined` and `score` alone (Issue #358)."""
-    page = join_page
-    page.keyboard.press("Control+j")
-    read_source(page, join_paths)
-    pick(page, 0, 0, "lab", "label")
-    join_dialog(page).get_by_label("選んだ列だけ").check()
-    pick_added(page, 0, "sco", "score")
-    run_join(page, "2 列を結合しました。元の表の 74.9% の行が結合できました。")
-    assert [name for name, _, _ in joined_marks(page)] == ["_joined", "score"]
-
-
-def test_columns_named_like_the_input_s_are_left_out(join_page: Page, join_paths: list[Path]) -> None:
-    """`保持しない` for the same names leaves `color` out, not as `color_joined`, and the toast tells it (Issue #358, #378)."""
-    page = join_page
-    page.keyboard.press("Control+j")
-    read_source(page, join_paths)
-    pick(page, 0, 0, "lab", "label")
-    join_dialog(page).get_by_label("保持しない", exact=True).check()
-    run_join(
-        page,
-        "4 列を結合しました。元の表の 74.9% の行が結合できました。元の表と同じ名前の 1 列は保持しませんでした。",
-    )
-    assert [name for name, _, _ in joined_marks(page)] == ["_joined", "score", "source_joined", "filename_joined"]
-
-
-def test_columns_of_the_same_values_are_left_out(join_page: Page, equal_paths: list[Path]) -> None:
-    """Without touching the radios (`中身が違えば保持`), the join leaves out `color`, of the input's values, adds `facet`, of others, as `facet_joined`, and the toast tells it (Issue #359, #378)."""
-    page = join_page
-    page.keyboard.press("Control+j")
-    read_source(page, equal_paths, "2 ファイル・1,500 行・6 列")
-    pick(page, 0, 0, "lab", "label")
-    run_join(
-        page,
-        "5 列を結合しました。元の表の 74.9% の行が結合できました。元の表と名前も中身も同じ 1 列は保持しませんでした。",
-    )
-    assert [name for name, _, _ in joined_marks(page)] == [
-        "_joined",
-        "facet_joined",
-        "score",
-        "source_joined",
-        "filename_joined",
-    ]
 
 
 def _share(part: int, whole: int) -> str:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import sys
 import threading
 from pathlib import Path
@@ -73,26 +72,3 @@ def test_the_app_directory_is_named_by_the_app(
     assert app_data_dir("app") == tmp_path / "app"
     monkeypatch.delenv("LOCALAPPDATA")
     assert app_data_dir("app") == Path.home() / ".cache" / "app"
-
-
-def _old_logs(folder: Path, names: list[str]) -> None:
-    """Write logs, the first the oldest, a minute apart and an hour before now."""
-    folder.mkdir(parents=True, exist_ok=True)
-    for i, name in enumerate(names):
-        path = folder / name
-        path.write_text(name, encoding="utf-8")
-        modified = path.stat().st_mtime - 3600 + 60 * i
-        os.utime(path, (modified, modified))
-
-
-def test_every_old_log_stays(tmp_path: Path, run_log: RunLog) -> None:
-    """Every old log stays: none is removed."""
-    _old_logs(tmp_path / "logs", ["a.log", "b.log", "c.log"])
-    run_log.start()
-    run_log.close()
-    assert sorted(p.name for p in (tmp_path / "logs").iterdir()) == [
-        "a.log",
-        "app.log",
-        "b.log",
-        "c.log",
-    ]

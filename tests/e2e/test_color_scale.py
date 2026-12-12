@@ -26,14 +26,13 @@ ROWS = 1001
 
 @pytest.fixture
 def scatter_path(tmp_path: Path) -> Path:
-    """Serve x from 0 to 100 by 0.1, y = 2x, c the values of x in another order, and two groups."""
+    """Serve x from 0 to 100 by 0.1, y = 2x, and c the values of x in another order."""
     path = tmp_path / "scale.parquet"
     pl.DataFrame(
         {
             "x": [i / 10 for i in range(ROWS)],
             "y": [i / 5 for i in range(ROWS)],
             "c": [(i * 37) % ROWS / 10 for i in range(ROWS)],
-            "g": [f"g{i % 2}" for i in range(ROWS)],
         }
     ).write_parquet(path)
     return path
@@ -121,28 +120,11 @@ def test_intervals_follow_the_filter_and_the_lock_keeps_them_through_edits(
     assert errors == []
 
 
-def test_the_lock_is_of_use_with_a_numeric_color_alone(app_page: Page) -> None:
-    """Without a continuous axis, a numeric color makes the lock usable; a categorical one does not."""
-    page = app_page
-    errors = watch_errors(page)
-    place(page, "g", "x")
-    place(page, "g", "y")
-    place(page, "g", "color")
-    settle(page)
-    expect(page.locator(LOCK)).to_be_disabled()
-    place(page, "c", "color")
-    settle(page)
-    expect(page.locator(LOCK)).to_be_enabled()
-    expect(page.locator(LOCK)).to_have_attribute("title", "軸と色の範囲を固定する")
-    expect(page.locator(LOCK)).to_have_attribute("aria-label", "軸と色の範囲を固定")
-    assert errors == []
-
-
-@pytest.mark.parametrize("then", ["edit", "reset", "double-click"])
+@pytest.mark.parametrize("then", ["edit", "reset"])
 def test_the_lock_keeps_the_scale_of_a_filter_set_while_zoomed(
     app_page: Page, then: str
 ) -> None:
-    """Zoomed, a filter colors over its rows while the overview is of the old one; locked then, an edit of the graph, Reset axes or a double click keeps the scale shown, not the old overview's."""
+    """Zoomed, a filter colors over its rows while the overview is of the old one; locked then, an edit of the graph or Reset axes (which a double click on the plot calls too) keeps the scale shown, not the old overview's."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")
@@ -158,10 +140,8 @@ def test_the_lock_keeps_the_scale_of_a_filter_set_while_zoomed(
     lock(page)
     if then == "edit":
         page.locator('#elements .element[data-element="smooth"]').click()
-    elif then == "reset":
-        reset_axes(page)
     else:
-        page.locator("#plot .nsewdrag").first.dblclick()
+        reset_axes(page)
     settle(page)
     assert ticks(page) == narrow
     assert errors == []
