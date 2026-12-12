@@ -3,7 +3,7 @@
 The schema is read on the first request (Load) and kept in the column cache
 until a source file is added, removed or changed. The files of a folder are
 read one after another as one table, and so are several files
-(`ddcommon.shared.inputs`). Columns a plot
+(`ddviz.shared.inputs`). Columns a plot
 uses for the first time are converted into the column cache before the plot
 task, and the plot reads them from there. The share of non-null values of
 each column is measured once after Load and kept in the cache; the filter
@@ -28,9 +28,6 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from ddcommon.shared.flagexpr import ExpressionError
-from ddcommon.shared.inputs import input_label, parquet_files, unique
-from ddcommon.shared.names import joined_names
 from ddviz.server.broker import Pool, TaskBroker
 from ddviz.server.cancelling import Cancelling
 from ddviz.server.errors import ensure_done
@@ -69,6 +66,7 @@ from ddviz.server.tablecache import clear_table_dir, copy_dir, table_dir
 from ddviz.server.tablecopier import TableCopier
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
+from ddviz.shared.flagexpr import ExpressionError
 from ddviz.shared.flags import (
     duplicate_part_key,
     expression_part_key,
@@ -77,12 +75,14 @@ from ddviz.shared.flags import (
     transform_part_key,
 )
 from ddviz.shared.generated import part_key
+from ddviz.shared.inputs import input_label, parquet_files, unique
 from ddviz.shared.joined import (
     MAP_COLUMN,
     join_id,
     joined_part_key,
     map_part_key,
 )
+from ddviz.shared.names import joined_names
 from ddviz.shared.scatter import RANGE_EXCLUDED, LocalFilter, ScatterSpec
 from ddviz.shared.tasks import (
     CHECK_TYPES,
@@ -1098,7 +1098,7 @@ class Source:
         `ddviz.server.join.choose_columns` are then compared (`_run_equal`),
         still with plots refused.
         Its columns then follow the input's
-        (`ddcommon.shared.names.joined_names`). A refused join adds nothing,
+        (`ddviz.shared.names.joined_names`). A refused join adds nothing,
         and the table read stays for another try. A join by keys right after
         a dry run of the same keys (`check_join`) takes its map instead of
         running the join task again. A join cancelled (`cancel_running`)
@@ -1444,7 +1444,7 @@ class Source:
         """Return the join for ``GET /api/source``, or None without one.
 
         ``"label"`` names the joined table as the window's title names an
-        input (`ddcommon.shared.inputs.input_label`); the column list shows it
+        input (`ddviz.shared.inputs.input_label`); the column list shows it
         on the mark of the joined columns.
         """
         join = self.joined

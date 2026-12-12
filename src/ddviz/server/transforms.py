@@ -1,7 +1,7 @@
 """The columns transformed: a column of the input or of a join whose values an expression replaces, and the checks of a new one and of its removal (Issue #632).
 
 A transformation holds the values of one polars expression over columns of
-the input (`ddcommon.shared.flagexpr`, as a flag by expression reads them,
+the input (`ddviz.shared.flagexpr`, as a flag by expression reads them,
 and the column itself) in place of the column's: the column keeps its name
 and place, and every reader of it (plots, the tables, the filter, the
 saves) reads the values of its last transformation. A column may be
@@ -21,8 +21,8 @@ from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
-from ddcommon.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.server.flags import DuplicateFlag, ExpressionFlag, Flag, SelectionFlag
+from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.scatter import PSEUDO_COLUMNS
 
 
@@ -35,7 +35,7 @@ class Transform:
     column : str
         The column transformed.
     expr : str
-        The expression as written (`ddcommon.shared.flagexpr`).
+        The expression as written (`ddviz.shared.flagexpr`).
     columns : tuple of str
         The columns it reads, in the order first written; the column itself
         among them is read as the transformations before left it.
@@ -132,7 +132,7 @@ def read_transform(column: str, expr: str, schema: dict[str, dict], made: list[M
 
     Raises
     ------
-    ddcommon.shared.flagexpr.ExpressionError
+    ddviz.shared.flagexpr.ExpressionError
         For a column the input lacks or a flag column to transform, one a
         flag column or a transformation of another column reads
         (`readers_refusal`), all with no place; as `check_expression`

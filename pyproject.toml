@@ -42,7 +42,7 @@ path = "VERSION"
 pattern = "(?P<version>\\S+)"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ddcommon", "src/ddviz"]
+packages = ["src/ddviz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

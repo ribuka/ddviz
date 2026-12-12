@@ -207,7 +207,7 @@ def expression_part_key(expr: str, dtype: str, source_keys: list[str]) -> str:
     expr : str
         The expression as written, white space at either end aside.
     dtype : str
-        The type of its values (`ddviz.compute.flagexpr.kept_type`, Issue
+        The type of its values (`ddviz.compute.polarsexpr.kept_type`, Issue
         #534): parts of another type are not taken.
     source_keys : list of str
         What names the parts of each column it reads besides their names,

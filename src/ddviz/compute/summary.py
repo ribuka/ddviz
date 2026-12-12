@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import polars as pl
 
-from ddcommon.compute.temporal import temporal_kind
-from ddcommon.shared.natural import natural_key
-from ddviz.compute.temporal import as_number
+from ddviz.compute.temporal import as_number, temporal_kind
+from ddviz.shared.natural import natural_key
 
 # Most levels the filter pane lists for a categorical column. A column with
 # about one level per row (an ID) cannot be filtered by ticking levels.
@@ -34,7 +33,7 @@ def summarize_column(files: list[str], column: str) -> dict:
         ``min`` and ``max`` (None without finite values), a temporal column's
         as numbers (`ddviz.compute.temporal.as_number`); for a categorical column,
         ``numeric: False`` and ``levels``, ``[text, count]`` pairs in the
-        natural order of the text (`ddcommon.shared.natural`), or None when it
+        natural order of the text (`ddviz.shared.natural`), or None when it
         has more than `MAX_FILTER_LEVELS` levels, with ``n_levels`` (an
         estimate then).
     """

@@ -11,8 +11,8 @@ no distribution that the build leaves out (``packaging/excluded_packages.py``)
 is in ``_internal`` or ``licenses``, and
 that the large table's script and stylesheet are in ``_internal`` byte for
 byte as in the installed ``awesome_datatable_large`` (its ``STATIC_DIR``), with
-``awesome_datatable``'s templates beside them, and the shared static files
-byte for byte as in ``src/ddcommon/static``. It then
+``awesome_datatable``'s templates beside them, and the title bar's row's
+static files byte for byte as in ``src/ddviz/static/common``. It then
 writes a small Parquet file, starts ``ddviz.exe --worker`` and has it count
 the non-null values (polars and pyarrow, inside the exe), then checks the
 counts. It also has workers write
@@ -53,10 +53,10 @@ from ddviz.workers.worker import REUSE
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
-#: The shared static files (the title bar's row): their sources, and where
-#: they are in the exe.
-COMMON_STATIC = ROOT / "src" / "ddcommon" / "static"
-COMMON_TARGET = Path("_internal") / "ddcommon" / "static"
+#: The static files of the title bar's row (served at ``/common``): their
+#: sources, and where they are in the exe.
+COMMON_STATIC = ROOT / "src" / "ddviz" / "static" / "common"
+COMMON_TARGET = Path("_internal") / "ddviz" / "static" / "common"
 #: Where the copies with marked DLLs are made, one folder per run.
 WORK = ROOT / "tmp" / "exe-smoke"
 TIMEOUT_S = 120

@@ -10,8 +10,10 @@ import polars as pl
 import pytest
 from polars.testing import assert_series_equal
 
-from ddcommon.compute.flagexpr import flag_expression, kept_type
-from ddcommon.shared.flagallowed import (
+from ddviz.compute.flagexpr import run_flag_check, run_flag_expression
+from ddviz.compute.polarsexpr import flag_expression, kept_type
+from ddviz.compute.temporal import listed_type
+from ddviz.shared.flagallowed import (
     ALLOWED,
     DT_METHOD,
     LIST_METHOD,
@@ -21,8 +23,6 @@ from ddcommon.shared.flagallowed import (
     STRUCT_METHOD,
     TYPE,
 )
-from ddviz.compute.flagexpr import run_flag_check, run_flag_expression
-from ddviz.compute.temporal import listed_type
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import FlagCheckTask, FlagExpressionTask
 

@@ -1,6 +1,6 @@
 /* ddviz's parts of the desktop window's title bar (js/titlebar.js): its
    buttons beside the `…` menu, its submenus and its dialog. The row and
-   the menus are ddcommon's (/common/titlebar.css), which this follows. */
+   the menus are static/common's (/common/titlebar.css), which this follows. */
 
 /* Undo and redo of the drawing settings (js/undo.js), right of the `…`
    menu; only the graph's page adds them. They are narrower than the `…` and

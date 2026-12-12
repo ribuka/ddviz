@@ -3,7 +3,7 @@
 An input can take the columns of another table (the joined table) side by
 side, by keys or by the order of the rows (`ddviz.server.source.Source.join`).
 The names of the columns it adds are given by
-`ddcommon.shared.names.joined_names`.
+`ddviz.shared.names.joined_names`.
 """
 
 from __future__ import annotations

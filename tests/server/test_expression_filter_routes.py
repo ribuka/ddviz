@@ -13,8 +13,8 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
-from ddcommon.shared.flagexpr import ExpressionError
 from ddviz.server.plan import parse_filters
+from ddviz.shared.flagexpr import ExpressionError
 from ddviz.shared.scatter import ExpressionFilter, Filter
 from tests.server.test_source_columns import plot_body, write_parquet_file
 

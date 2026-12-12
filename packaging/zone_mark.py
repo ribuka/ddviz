@@ -3,7 +3,7 @@
 The mark is the ``Zone.Identifier`` alternate data stream that Windows
 writes on files from the internet (on NTFS; off Windows it is a file of
 that name, which the tests use). The DLLs are found here on their own, not
-with the code that the smoke test checks (`ddcommon.desktop.dll_access`).
+with the code that the smoke test checks (`ddviz.desktop.dll_access`).
 """
 
 from __future__ import annotations

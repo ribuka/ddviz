@@ -20,8 +20,8 @@
 - Always use `uv run -m`.
 - NEVER use `python -m`.
 - Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
-- Choose the package for new code from "パッケージ構成" in `docs/spec.md`: the two packages (`ddcommon`, the base of the app, and `ddviz`), their subpackages and what each may import, and the module tables of `ddcommon`, `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
-  - When adding a module to `ddcommon`, `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec.md`.
+- Choose the subpackage for new code from "パッケージ構成" in `docs/spec.md`: the subpackages of `ddviz` and what each may import, and the module tables of `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
+  - When adding a module to `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec.md`.
 
 ## JavaScript
 

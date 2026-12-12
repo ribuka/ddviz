@@ -15,7 +15,7 @@ found through the same map (`run_join_equal`). The rows of the joined table
 some row of the input matches are found from the map too (`write_matched`),
 for the summary and the rows of both tables of a dry run
 (`ddviz.compute.joinsummary`, `ddviz.compute.joinrows`). The duplicate keys
-of the joined table are counted by `ddcommon.compute.joinkeys`.
+of the joined table are counted by `ddviz.compute.joinkeys`.
 """
 
 from __future__ import annotations
@@ -27,13 +27,13 @@ import numpy as np
 import polars as pl
 import polars_helpers as plh
 
-from ddcommon.compute.joinkeys import bucket_count, duplicate_keys, free_column
-from ddcommon.shared.names import INDICATOR
+from ddviz.compute.joinkeys import bucket_count, duplicate_keys, free_column
 from ddviz.compute.parts import sink_part, write_part
 from ddviz.compute.progress import Emit
 from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import BOTH, MAP_COLUMN
 from ddviz.shared.manifest import write_manifest
+from ddviz.shared.names import INDICATOR
 from ddviz.shared.tasks import JoinConvertTask, JoinEqualTask, JoinTask
 
 # The rows of the joined table a map holds fit 32 bits below this.
@@ -92,7 +92,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     joined table hold the same keys, which would add rows to the input.
     The merge keeps its intermediate data and its result on disk under
     `out` (`polars_helpers.merge_on_disk`), in the pieces of
-    `ddcommon.compute.joinkeys.bucket_count` for the joined table. The parts
+    `ddviz.compute.joinkeys.bucket_count` for the joined table. The parts
     are sunk from the result file by file, and the result is then removed.
 
     Parameters

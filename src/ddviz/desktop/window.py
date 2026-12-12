@@ -24,21 +24,21 @@ import uvicorn
 import webview
 from webview.dom import DOMEventHandler
 
-from ddcommon.desktop.jsapi import after_this_thread
-from ddcommon.desktop.offline import OfflineGuard
-from ddcommon.desktop.ports import browsable_socket
-from ddcommon.desktop.runlog import RunLog
-from ddcommon.desktop.splash import close_splash
-from ddcommon.desktop.titlebar import (
+from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
+from ddviz.desktop.downloads import Downloads
+from ddviz.desktop.jsapi import after_this_thread
+from ddviz.desktop.offline import OfflineGuard
+from ddviz.desktop.ports import browsable_socket
+from ddviz.desktop.runlog import RunLog
+from ddviz.desktop.single_instance import Outcome, claim, record_window
+from ddviz.desktop.splash import close_splash
+from ddviz.desktop.titlebar import (
     CaptionColors,
     TitleBar,
     embedded_script,
     embedded_style,
 )
-from ddcommon.desktop.webview2_access import choose_runtime
-from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
-from ddviz.desktop.downloads import Downloads
-from ddviz.desktop.single_instance import Outcome, claim, record_window
+from ddviz.desktop.webview2_access import choose_runtime
 from ddviz.desktop.webview2_processes import FrontendProcesses
 
 _log = logging.getLogger(__name__)
@@ -47,12 +47,12 @@ _log = logging.getLogger(__name__)
 TITLE = "ddviz"
 
 #: The title bar's colors: the row's light gray (``#f3f3f3``, the default of
-#: ``ddcommon/static/titlebar.css``) and light buttons, whatever the OS's theme.
-CAPTION_COLORS = CaptionColors(row=0x00F3F3F3, dark=False)
+#: ``static/common/titlebar.css``) and light buttons, whatever the OS's theme.
+CAPTION_COLORS = CaptionColors(row=0x00F3F3F3)
 
 # The title bar of the UI server's page, which the window's own pages embed:
 # the server does not serve them, and file URLs are not allowed. The row is
-# ddcommon's, the menu ddviz's.
+# ``static/common``'s, the menu ``static``'s.
 _STATIC = Path(__file__).parents[1] / "static"
 _TITLEBAR_CSS = embedded_style() + (_STATIC / "titlebar.css").read_text(encoding="utf-8")
 _TITLEBAR_JS = embedded_script() + (_STATIC / "js" / "titlebar.js").read_text(encoding="utf-8")
@@ -869,12 +869,12 @@ def run_window(
         footer).
     label : callable
         Names an input in the window's title
-        (`ddcommon.shared.inputs.input_label`; the window does not import it).
+        (`ddviz.shared.inputs.input_label`; the window does not import it).
     has_parquet : callable
         Whether an input picked on the chooser has a Parquet file to read,
         given its paths and whether to read its subfolders; the chooser
         opens no folder without one
-        (`ddcommon.shared.inputs.has_parquet_files`; the window does not import it).
+        (`ddviz.shared.inputs.has_parquet_files`; the window does not import it).
     preferences : Preferences
         The settings of the Preferences dialog, which the app menu opens on
         the chooser and on the input's page; they outlive the UI servers,
@@ -906,7 +906,7 @@ def run_window(
     runtime = choose_runtime(APP_NAME, show_warning, webview.settings)
     if runtime is None:
         return 1
-    log = RunLog(app_dir(), "ddviz.log", keep=None, marker=True)
+    log = RunLog(app_dir(), "ddviz.log")
     try:
         if log.start():
             show_warning(

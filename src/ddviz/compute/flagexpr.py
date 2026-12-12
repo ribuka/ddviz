@@ -1,6 +1,6 @@
-"""The flag columns by expression and the columns transformed: the check of their types and their parts (`ddcommon.shared.flagexpr`, Issue #404, #632).
+"""The flag columns by expression and the columns transformed: the check of their types and their parts (`ddviz.shared.flagexpr`, Issue #404, #632).
 
-The values of a flag are built as `ddcommon.compute.flagexpr` builds them:
+The values of a flag are built as `ddviz.compute.polarsexpr` builds them:
 a float column read takes NaN for null, and the result keeps its type when
 it is a number or temporal and is a string otherwise (`kept_type`, Issue
 #534). Those of a column transformed are polars' ``with_columns`` of the
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import polars as pl
 
-from ddcommon.compute.flagexpr import first_paragraph, flag_expression, typed
 from ddviz.compute.parts import sink_part
+from ddviz.compute.polarsexpr import first_paragraph, flag_expression, typed
 from ddviz.compute.progress import Emit
 from ddviz.compute.temporal import listed_type
 from ddviz.shared.manifest import write_manifest

@@ -6,10 +6,10 @@ import math
 from collections.abc import Collection
 from dataclasses import replace
 
-from ddcommon.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.axisscale import parse_axis_scales
+from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.layout import MARGIN_BOTTOM, MARGIN_LEFT, bottom_margin, left_margin
 from ddviz.shared.scatter import (
     ECDF_BINS,
@@ -339,7 +339,7 @@ def _categorical_filter(column: str, item: dict) -> Filter:
 def expression_filter(item: dict, columns: Collection[str]) -> ExpressionFilter:
     """Return the filter by an expression the page sent, ``{"expr"}``, its text checked (Issue #633).
 
-    The text is checked as a flag's (`ddcommon.shared.flagexpr.check_expression`)
+    The text is checked as a flag's (`ddviz.shared.flagexpr.check_expression`)
     and may read any column of the data, flag columns included; the type
     of its result is not checked here (``POST /api/filters/check`` does,
     `ddviz.server.source.Source.check_filter`): a result that is not
@@ -359,7 +359,7 @@ def expression_filter(item: dict, columns: Collection[str]) -> ExpressionFilter:
 
     Raises
     ------
-    ddcommon.shared.flagexpr.ExpressionError
+    ddviz.shared.flagexpr.ExpressionError
         A `ValueError`: for keys but ``expr``, a text that is not a string,
         what `check_expression` refuses, and a column the data lacks (at its
         ``pl.col``, with a column of a close name).

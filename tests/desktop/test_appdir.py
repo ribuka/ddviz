@@ -6,8 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from ddcommon.desktop import messages
-from ddviz.desktop import appdir
+from ddviz.desktop import appdir, messages
 
 
 def test_the_directory_and_the_box_carry_the_apps_name(

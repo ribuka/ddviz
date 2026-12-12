@@ -1,6 +1,6 @@
 # JavaScript coding
 
-Follow [common/coding.md](common/coding.md) first; this file adds what is specific to the JS under `src/ddviz/static/js/` and `src/ddcommon/static/`.
+Follow [common/coding.md](common/coding.md) first; this file adds what is specific to the JS under `src/ddviz/static/js/` and `src/ddviz/static/common/`.
 
 ## Rules
 

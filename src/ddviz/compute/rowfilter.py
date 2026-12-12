@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import polars as pl
 
-from ddcommon.compute.flagexpr import flag_expression
 from ddviz.compute.missing import is_missing
+from ddviz.compute.polarsexpr import flag_expression
 from ddviz.shared.keywords import keywords
 from ddviz.shared.scatter import ExpressionFilter, Filter, LocalFilter, as_read
 

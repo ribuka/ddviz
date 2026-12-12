@@ -6,9 +6,9 @@ threshold or a range, a categorical one by a value or keywords. Its values
 and its name are those given, or by default the condition's
 (`flag_texts`) and the first free one of ``<column>_<op>_<v>``, ``..._2``,
 ``..._3`` among every column, as a join names the columns it adds
-(`ddcommon.shared.names.free_name`). A flag by expression is one polars
+(`ddviz.shared.names.free_name`). A flag by expression is one polars
 expression over columns of the input, named apart from it
-(`ddcommon.shared.flagexpr`). A flag of the selected rows holds a value for
+(`ddviz.shared.flagexpr`). A flag of the selected rows holds a value for
 the rows a selection picked and another for the others; painted again
 under its name, the rows the selection then picks take a new value. Each
 step keeps the flags it read as they were then, so that its rows are
@@ -26,8 +26,7 @@ from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
-from ddcommon.shared.flagexpr import ExpressionError, check_expression, close_name
-from ddcommon.shared.names import free_name
+from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.flags import (
     NUMBER_OPS,
     OPS,
@@ -38,6 +37,7 @@ from ddviz.shared.flags import (
     flag_texts,
 )
 from ddviz.shared.keywords import keywords
+from ddviz.shared.names import free_name
 from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
 
 # The start of the refusal of a flag whose definition another has, by
@@ -109,7 +109,7 @@ class ExpressionFlag:
     Attributes
     ----------
     expr : str
-        The expression as written (`ddcommon.shared.flagexpr`).
+        The expression as written (`ddviz.shared.flagexpr`).
     columns : tuple of str
         The columns it reads, in the order first written.
     name : str
@@ -291,7 +291,7 @@ def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Fla
     ------
     fastapi.HTTPException
         400 as `check_condition` and `check_labels` refuse, and for an
-        expression `ddcommon.shared.flagexpr.check_expression` refuses.
+        expression `ddviz.shared.flagexpr.check_expression` refuses.
     KeyError, TypeError
         For a definition of the wrong shape.
     """
@@ -653,7 +653,7 @@ def read_expression_flag(
 
     Raises
     ------
-    ddcommon.shared.flagexpr.ExpressionError
+    ddviz.shared.flagexpr.ExpressionError
         As `check_expression` refuses; for a column the input lacks or a
         flag column it reads (at its ``pl.col``), an expression of another
         flag, and a name blank, starting with NUL or taken (no place: the
