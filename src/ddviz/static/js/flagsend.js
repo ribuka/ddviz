@@ -1,4 +1,4 @@
-// The flag columns (docs/spec.md, "フラグ列"): how the dialogs that make one
+// The flag columns (docs/spec/flags.md, "フラグ列"): how the dialogs that make one
 // (flagdialog.js, flagexpressiondialog.js, selectionflagdialog.js) send it
 // to the server and take the answer.
 import { errorText } from "./notice.js";

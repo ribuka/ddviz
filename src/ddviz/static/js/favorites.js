@@ -1,4 +1,4 @@
-// The favorites of the drawing settings (docs/spec.md, "Favorites"): up to
+// The favorites of the drawing settings (docs/spec/ui-state.md, "Favorites"): up to
 // three settings saved by hand with a thumbnail, recalled from the pull-down
 // of a star button right of redo in the window's title bar (a browser has
 // none). The page alone keeps them: a new graph or a reload drops them.

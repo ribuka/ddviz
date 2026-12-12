@@ -1,4 +1,4 @@
-// The flags of a card of the local filter (docs/spec.md, "フィルタのカードの
+// The flags of a card of the local filter (docs/spec/flags.md, "フィルタのカードの
 // フラグ"; Issue #680): the dialog that makes one from the condition of a
 // card (`POST /api/flags/filter`), and why a card cannot make one now. The
 // filter pane (filters.js) opens it from `Create flag…` of a card's "…"

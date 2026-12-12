@@ -23,7 +23,7 @@ from ddviz.shared.shapes import default_shape
 MAX_LEVELS = 100
 # Default of the most levels a categorical x or y column may have
 # (`ScatterSpec.max_axis_levels`). A million levels drew in about 8s at a
-# peak of 1GB in the worker; more were not measured (`docs/spec.md`,
+# peak of 1GB in the worker; more were not measured (`docs/spec/axes.md`,
 # "カテゴリの軸の水準の上限").
 MAX_AXIS_LEVELS = 1_000_000
 # Default size in pixels of the markers (`ScatterSpec.shape_size`): the
@@ -77,7 +77,7 @@ LINE_METHODS = ("ols", "ols_fixed", "tls")
 # Coefficients of correlation of a straight line (`Smoothing.coef`).
 COEFS = ("pearson", "spearman")
 # The flag of the selected rows that marks the rows left out of the
-# automatic ranges (`ScatterSpec.range_exclude`; docs/spec.md,
+# automatic ranges (`ScatterSpec.range_exclude`; docs/spec/axes.md,
 # "自動範囲から除外する行"), the value of those rows, and that of the others.
 RANGE_EXCLUDED = "range_excluded"
 RANGE_EXCLUDED_LABEL = "excluded"

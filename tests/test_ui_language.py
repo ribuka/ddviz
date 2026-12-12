@@ -1,4 +1,4 @@
-"""The app shows the user English only (`docs/spec.md`, "画面の言語").
+"""The app shows the user English only (`docs/spec/ui.md`, "画面の言語").
 
 Fails on Japanese characters in the text the app may show: the strings of the
 Python modules (not their docstrings), the JS, CSS and HTML of the page
@@ -245,7 +245,7 @@ def test_the_app_has_no_japanese_text() -> None:
     ]
     assert {p.suffix for p in files} == {*SUFFIXES, ".toml"}
     assert not found, (
-        "Japanese in the text of the app (docs/spec.md, 画面の言語):\n"
+        "Japanese in the text of the app (docs/spec/ui.md, 画面の言語):\n"
         + "\n".join(found)
     )
 

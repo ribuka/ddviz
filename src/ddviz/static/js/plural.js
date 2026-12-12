@@ -1,5 +1,5 @@
 // Counts in the English of the screen: a number with its noun, singular for
-// one and plural otherwise ("画面の言語" in docs/spec.md).
+// one and plural otherwise ("画面の言語" in docs/spec/ui.md).
 
 // Returns `count` with thousands separators and its noun: `singular` for 1,
 // `plural` (by default `singular` + "s") for any other count ("1 row",

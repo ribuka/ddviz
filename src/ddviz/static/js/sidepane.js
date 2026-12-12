@@ -1,5 +1,5 @@
 // The window's button that folds the right column (`#side`: the plot bar and
-// the legend) into a strip, and opens it again (docs/spec.md, "右の欄を畳む").
+// the legend) into a strip, and opens it again (docs/spec/zoom-pan.md, "右の欄を畳む").
 // It sits in the title bar, right of every other button of the page, next to
 // the OS caption buttons; a browser has no title bar and no button. Folded,
 // the strip shows the plot bar's buttons in a column and no legend; the plot

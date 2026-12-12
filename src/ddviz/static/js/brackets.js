@@ -1,5 +1,5 @@
 // The brackets of a field of code (a textarea, as the expression of a flag:
-// docs/spec.md, "式のフラグ"): which bracket matches which, strings and
+// docs/spec/flags.md, "式のフラグ"): which bracket matches which, strings and
 // comments not counted, and the layer behind the field that marks the
 // bracket next to the caret with its match, and every bracket matching none.
 

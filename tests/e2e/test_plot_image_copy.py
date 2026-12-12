@@ -3,7 +3,7 @@
 The page's `navigator.clipboard.write` is replaced: the test takes the PNG
 the page hands the clipboard (`CAPTURE`), decodes it in the page and compares
 regions of it with what the page draws. It does not check the OS's clipboard
-(the WebView2 check in `docs/spec.md`, "グラフ画像のコピー"), nor whole images
+(the WebView2 check in `docs/spec/ui-state.md`, "グラフ画像のコピー"), nor whole images
 or text widths, which the fonts change.
 """
 

@@ -2,10 +2,11 @@
 
 - A repository for ddviz: a drag-and-drop graph builder app for very large Parquet data, shipped as a standalone exe that runs offline.
 - Always respond in Japanese.
-- User-facing text in the app is English (UI, error messages, dialogs, `config/settings.toml` comments). See "画面の言語" in `docs/spec.md`.
-- `docs/spec.md` holds design decisions (with their reasons) and verified facts. Read the relevant sections before changing code.
-  - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update `docs/spec.md` in the same change.
-  - For investigation, questions, or review requests, do NOT edit `docs/spec.md`. Report findings in your reply (or an Issue comment) instead.
+- User-facing text in the app is English (UI, error messages, dialogs, `config/settings.toml` comments). See "画面の言語" in `docs/spec/ui.md`.
+- `docs/spec/` holds design decisions (with their reasons) and verified facts, one file per area. Before changing code, read the files for the area: [docs/spec/README.md](docs/spec/README.md) lists them and when to read each.
+  - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update the file for its area in the same change.
+  - Add a file only when no area fits, and add its row to the table in `docs/spec/README.md`.
+  - For investigation, questions, or review requests, do NOT edit anything under `docs/spec/`. Report findings in your reply (or an Issue comment) instead.
 - This repository is in development (0.x); backward compatibility is NOT required.
   - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
 - Coding rules for every language (keeping the code easy to change): [.agents/docs/common/coding.md](.agents/docs/common/coding.md)
@@ -21,8 +22,8 @@
 - Always use `uv run -m`.
 - NEVER use `python -m`.
 - Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
-- Choose the subpackage for new code from "パッケージ構成" in `docs/spec.md`: the subpackages of `ddviz` and what each may import, and the module tables of `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
-  - When adding a module to `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec.md`.
+- Choose the subpackage for new code from "パッケージ構成" in `docs/spec/development.md`: the subpackages of `ddviz` and what each may import, and the module tables of `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
+  - When adding a module to `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec/development.md`.
 
 ## JavaScript
 

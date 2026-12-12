@@ -1,5 +1,5 @@
 // The tooltip of a categorical axis's tick label cut with "…": under the
-// pointer, it shows the level's whole text (`docs/spec.md`, "最悪のデータでの表示").
+// pointer, it shows the level's whole text (`docs/spec/ui.md`, "最悪のデータでの表示").
 // plotly's labels of a grid that fits lie under its drag areas, and the
 // strips of a grid that scrolls let the pointer through (`sticky.js`), so a
 // label takes no `title`: the tooltip finds the label under the pointer by

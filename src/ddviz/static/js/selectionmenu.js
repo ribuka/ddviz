@@ -1,7 +1,7 @@
 // The ⋮ menu of the table's bar (Issue #662): what the selected rows can
-// do, the flag of the selected rows (docs/spec.md, "範囲選択のフラグ") and
+// do, the flag of the selected rows (docs/spec/flags.md, "範囲選択のフラグ") and
 // the selected rows left out of the automatic ranges or put back
-// (docs/spec.md, "自動範囲から除外する行"). It opens under its button, looks as
+// (docs/spec/axes.md, "自動範囲から除外する行"). It opens under its button, looks as
 // the plot's menu does (`popup.js`), and turns an item that cannot be
 // pressed off, with its reason as its title, asked as the menu opens.
 import { menuItem, Popup } from "./popup.js";

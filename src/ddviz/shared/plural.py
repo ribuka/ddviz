@@ -1,7 +1,7 @@
 """Counts in the English of the screen.
 
 A number with its noun, singular for one and plural otherwise
-(docs/spec.md, "画面の言語").
+(docs/spec/ui.md, "画面の言語").
 """
 
 

@@ -1,4 +1,4 @@
-// The flags of the selected rows (docs/spec.md, "範囲選択のフラグ"): the
+// The flags of the selected rows (docs/spec/flags.md, "範囲選択のフラグ"): the
 // dialog that makes one from the rows a box selects (`POST
 // /api/flags/selection`), or paints them over on one of its name, and why it
 // cannot open now. The page (app.js) opens it from `Create flag from

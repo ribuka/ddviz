@@ -325,7 +325,7 @@ def count_stacks(frame: pl.LazyFrame, coordinates: Coordinates) -> pl.DataFrame:
     Only the keys and a count (and the largest marker, when the markers
     differ): a streaming group_by of 25M distinct keys of an Int64 and a
     Float64 took about 3.2GB, and about 9GB with each one's center, panel
-    and largest marker besides (`docs/spec.md`, "カテゴリの軸の点の重なり").
+    and largest marker besides (`docs/spec/chart-elements.md`, "カテゴリの軸の点の重なり").
 
     Parameters
     ----------

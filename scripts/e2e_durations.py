@@ -1,7 +1,7 @@
 """Write `tests/e2e/durations.json`, the seconds of each E2E test, from a local run's durations.
 
 The file is for dealing CI's E2E shards by recorded seconds. That deal was
-tried and not adopted (Issue #598, `docs/spec.md` "E2E テスト"): nothing reads
+tried and not adopted (Issue #598, `docs/spec/development.md` "E2E テスト"): nothing reads
 the file now; it is kept for a retry (`.agents/docs/e2e.md`).
 
 Run ``uv run -m pytest -m e2e --durations=0 --durations-min=0 -q``, save its

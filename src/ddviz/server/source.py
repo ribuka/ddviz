@@ -2117,7 +2117,7 @@ class Source:
         The columns without a summary yet are converted in one conversion
         and summarized in one task, so that a drawing settings' cards wait
         for neither a task per card nor the worker each task after the
-        first starts (docs/spec.md, "フィルタの要約をまとめて求める"). A
+        first starts (docs/spec/filters.md, "フィルタの要約をまとめて求める"). A
         column not converted yet is converted first, in the summary pool:
         reading a folder's source files one after another with a scan each
         went past 5.9GB at 100 files.
@@ -2214,7 +2214,7 @@ class Source:
         The index is named by a hash of the column's parts, which tell its
         type, an added column's kind and the input's paths besides its name.
         The same task answers the first search: a second task would wait
-        for the worker it starts (docs/spec.md, "フィルタの要約をまとめて求める").
+        for the worker it starts (docs/spec/filters.md, "フィルタの要約をまとめて求める").
 
         Returns
         -------

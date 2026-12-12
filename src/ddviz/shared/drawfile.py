@@ -4,7 +4,7 @@ The graph's page saves its drawing settings (`captureSettings()` of
 ``static/js/app.js``) with the input it loaded and the table joined to it
 (Issue #345) as JSON; the window's chooser opens such a file, finds the data
 and loads it with the settings, which the page joins again first
-(``docs/spec.md``, "描画設定のファイル"). This module builds the file
+(``docs/spec/ui-state.md``, "描画設定のファイル"). This module builds the file
 (`build`), reads it (`parse`) and finds its data (`resolve`); it touches the
 file system only in `resolve`.
 """
@@ -197,7 +197,7 @@ def build(
     Returns
     -------
     dict
-        The file's content (``docs/spec.md``, "描画設定のファイル").
+        The file's content (``docs/spec/ui-state.md``, "描画設定のファイル").
     """
     when = saved_at or dt.datetime.now().astimezone()
     relative = None

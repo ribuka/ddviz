@@ -1,4 +1,4 @@
-// The flag columns (docs/spec.md, "フラグ列"): the dialog that makes one
+// The flag columns (docs/spec/flags.md, "フラグ列"): the dialog that makes one
 // from a column and a condition, with its values and name (`POST
 // /api/flags`), the confirmation of the removal of one the drawing settings
 // use, and the names of the flag columns removed on this page, which the

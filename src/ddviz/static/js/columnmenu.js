@@ -5,7 +5,7 @@
 // Below a separator, three more of the flag columns (flagdialog.js), always
 // shown as well: `Create flag…` and `Flag duplicates…` of a column that is
 // no flag, and `Delete flag` of a flag column; then two of the columns
-// transformed (docs/spec.md, "列の置き換え"): `Transform column…` of a
+// transformed (docs/spec/flags.md, "列の置き換え"): `Transform column…` of a
 // column that is no flag, and `Restore column` of a column transformed.
 // Overwrite on X or Y replaces the axis there when there is one; with two
 // or more, it opens a submenu of the axes in their order (`1. name`), and

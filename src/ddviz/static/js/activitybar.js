@@ -1,6 +1,6 @@
 // The activity bar at the left edge (`#activity`): its buttons open and fold
 // the left pane (`LeftPane`) and set the filter pane's state (`FilterPane`)
-// together, as three states of the left pane (docs/spec.md, "左の欄"):
+// together, as three states of the left pane (docs/spec/filters.md, "左の欄"):
 // "columns" (open, the filter pane under the column list, or folded to its
 // head), "filters" (open, the filter pane maximized) and "closed". The
 // button of the state shows a line of the accent; the filter button takes a

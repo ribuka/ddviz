@@ -1,5 +1,5 @@
 // The resolution of a PNG: its pHYs chunk, which tells the pixels per metre
-// (`docs/spec.md`, "グラフ画像のコピー"). A canvas's PNG has none; a copied
+// (`docs/spec/ui-state.md`, "グラフ画像のコピー"). A canvas's PNG has none; a copied
 // graph image gets one after its IHDR, so that an application that reads it
 // knows the image's size in inches.
 

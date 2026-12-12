@@ -1,7 +1,7 @@
 """A pytest plugin that counts the worker tasks and the server starts of each test.
 
 The time of a server test is about ``0.25 s * tasks + 0.7 s * starts``
-(`docs/spec.md` "サーバーのテスト"): count both before and after rewriting
+(`docs/spec/development.md` "サーバーのテスト"): count both before and after rewriting
 server tests, rather than timing them, which varies with the machine's load.
 
 Run it serially, from the repository root::
@@ -31,7 +31,7 @@ import pytest
 from ddviz.server.broker import TaskBroker
 from ddviz.workers.runner import WorkerPool
 
-# Seconds a task and the rest of a server start take (`docs/spec.md` "サーバーのテスト").
+# Seconds a task and the rest of a server start take (`docs/spec/development.md` "サーバーのテスト").
 TASK_SECONDS = 0.25
 START_SECONDS = 0.7
 

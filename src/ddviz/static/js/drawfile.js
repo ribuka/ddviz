@@ -1,4 +1,4 @@
-// The file of the drawing settings (docs/spec.md, "描画設定のファイル"):
+// The file of the drawing settings (docs/spec/ui-state.md, "描画設定のファイル"):
 // the columns the settings refer to, which the file lists with their kinds,
 // and the check of opened settings against the columns of the data loaded,
 // which takes out those it lacks or holds with another kind. The page

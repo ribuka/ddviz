@@ -1,4 +1,4 @@
-// The Preferences dialog (… → Edit → Preferences…; docs/spec.md,
+// The Preferences dialog (… → Edit → Preferences…; docs/spec/ui-state.md,
 // "Preferences"): every setting of the TOML files in four groups, with when
 // each takes effect, saved into config/settings.local.toml.
 //

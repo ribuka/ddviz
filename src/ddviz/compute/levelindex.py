@@ -21,7 +21,7 @@ from ddviz.shared.natural import natural_key
 
 # Most levels a column may have to be searched; one with more is filtered by
 # the text its values contain. The largest count measured on 100M rows
-# (10k to 2M levels) whose searches all answered within 0.5s (docs/spec.md,
+# (10k to 2M levels) whose searches all answered within 0.5s (docs/spec/filters.md,
 # "フィルタの候補の検索の計測").
 MAX_SEARCH_LEVELS = 2_000_000
 # Most levels a search returns.

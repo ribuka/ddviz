@@ -1,5 +1,5 @@
 // The buttons and keys of undo and redo of the drawing settings
-// (docs/spec.md, "undo/redo"): the buttons in the window's title bar right
+// (docs/spec/ui-state.md, "undo/redo"): the buttons in the window's title bar right
 // of its `…` menu (a browser has none); Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z,
 // in both.
 

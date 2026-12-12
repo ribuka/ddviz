@@ -3,7 +3,7 @@
 The window saves the plot's data to Downloads itself
 (`ddviz.desktop.downloads`), and only it knows where each file went. The
 page asks for these by HTTP, never through the window's JS API, so that the
-window stays out of the page ("窓への依存の閉じ込め" in ``docs/spec.md``):
+window stays out of the page ("窓への依存の閉じ込め" in ``docs/spec/architecture.md``):
 the window gives the server its `SaveActions` (`ddviz.server.app.create_app`),
 and a browser (``--port``) has none of these routes. A save is known by the
 id of its file (``/api/plot-data/file/{id}``).

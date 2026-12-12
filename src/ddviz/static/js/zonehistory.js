@@ -3,7 +3,7 @@
 // HISTORY_SIZE a zone, each column once, with the settings the zone kept
 // for it (`columnsettings.js`), so that a column picked from the history
 // comes back with them. Only the page holds it: it is in no drawing
-// settings, and a reload drops it (docs/spec.md, "欄の履歴"). A copy
+// settings, and a reload drops it (docs/spec/ui-state.md, "欄の履歴"). A copy
 // (`copy`) keeps it as it was, for an edit rolled back.
 
 export const HISTORY_SIZE = 5;

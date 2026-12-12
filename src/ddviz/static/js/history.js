@@ -1,5 +1,5 @@
 // The history of the drawing settings committed, for undo and redo
-// (docs/spec.md, "undo/redo"). Pure: the page captures and applies the
+// (docs/spec/ui-state.md, "undo/redo"). Pure: the page captures and applies the
 // settings (`app.js`), this keeps the steps and the position among them.
 
 // The most steps kept: past it, the oldest go.

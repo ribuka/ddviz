@@ -1,6 +1,6 @@
 // The settings a zone of the builder keeps for the column it holds, which
 // go with the column into the zone's history as it leaves (`zonehistory.js`)
-// and come back with it when it is picked from there (docs/spec.md,
+// and come back with it when it is picked from there (docs/spec/ui-state.md,
 // "欄の履歴"): Color's intervals of a numeric column (`PlotOptions.colorBins`)
 // and the colors picked for its levels (`colorscale.js`), Symbol's shapes
 // picked for its levels, and Wrap's number of panels to a row with the

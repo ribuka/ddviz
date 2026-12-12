@@ -21,7 +21,7 @@ Windows Server 2016 など、WebView2 の入っていない PC では、管理�
 ## 固定版を置く
 
 1. https://developer.microsoft.com/microsoft-edge/webview2/ の「Fixed Version」で、版と「x64」を選んで「Download」を押します。出てくる Microsoft の利用条件を読んで同意し、`.cab` を取ります。
-   - 版は、Server 2016 で動く版を選びます（今は 156 系。ddviz のリポジトリの `docs/spec.md` の「未確認事項」の「Server 2016 で動く WebView2 固定版」を参照）。
+   - 版は、Server 2016 で動く版を選びます（今は 156 系。ddviz のリポジトリの `docs/spec/overview.md` の「未確認事項」の「Server 2016 で動く WebView2 固定版」を参照）。
 2. 取った `.cab` を展開します（展開先のフォルダは先に作っておきます）。
 
    ```bat

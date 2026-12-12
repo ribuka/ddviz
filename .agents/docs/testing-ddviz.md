@@ -11,7 +11,7 @@ Follow [common/testing.md](common/testing.md) first; this file adds what is spec
   - `js_page` (`tests/js/conftest.py`) is the blank page the tests of a session share. A test that installs `page.clock` uses `clock_page`, a page of its own, instead.
   - An E2E test checks validation with one value only: the error shows beside the field and the plot does not change.
   - CI runs them in the `JS` job, beside the E2E jobs.
-- Keep E2E to the end-to-end flow through the whole page (load, draw, hover; "E2E テスト" in `docs/spec.md`). How to run and write them: [e2e.md](e2e.md).
+- Keep E2E to the end-to-end flow through the whole page (load, draw, hover; "E2E テスト" in `docs/spec/development.md`). How to run and write them: [e2e.md](e2e.md).
 
 ## Edge cases of this app
 

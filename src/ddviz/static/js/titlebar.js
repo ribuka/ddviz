@@ -1,5 +1,5 @@
 // ddviz's title bar: the app menu (…) and the title, in the row of the OS
-// caption buttons (docs/spec.md, "アプリメニュー"). The row's geometry and
+// caption buttons (docs/spec/architecture.md, "アプリメニュー"). The row's geometry and
 // its style are static/common's (/common/caption.js, which the page loads before
 // this script, and /common/titlebar.css).
 //

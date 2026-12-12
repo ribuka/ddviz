@@ -33,7 +33,7 @@ class SourceScans:
     since (polars 2.1.0): a frame of other columns of a kept scan reads no
     footer again. The footer of a file of many columns is large (6MB for
     1,001 columns by 50 row groups), and reading it is most of the time a
-    frame of new columns takes (docs/spec.md, "表の読み手の作り直し").
+    frame of new columns takes (docs/spec/selection-and-table.md, "表の読み手の作り直し").
 
     The files must not change while the scans are kept: a caller keeps
     them for the same files (paths, sizes and modification times) only.
