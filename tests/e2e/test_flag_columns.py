@@ -74,7 +74,7 @@ def made(page: Page, name: str) -> None:
 
 
 def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
-    """The name field is the name made; the flag comes last with its mark, among the categorical columns and alone on the tab 🚩; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
+    """The name field is the name made; the flag comes last with its mark, among the categorical columns and alone on the flag tab; on Color its levels are the conditions; a value that is no number and the same flag again are refused in the dialog."""
     page = app_page
     errors = watch_errors(page)
     x_and_y(page)
@@ -90,7 +90,18 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     root.locator(".flag-value").press("Enter")
     made(page, FLAG)
     mark = listed(page).last.locator(".flag")
-    expect(mark).to_have_text("F")
+    # The flag icon of the tab of the added columns, faint and without a frame (Issue #676).
+    expect(mark).to_have_text("")
+    expect(mark.locator("svg")).to_have_count(1)
+    tab = page.locator('.column-kinds [data-kind="added"] svg path')
+    expect(mark.locator("svg path")).to_have_attribute("d", tab.get_attribute("d"))
+    expect(mark).to_have_css("border-top-style", "none")
+    faint = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--text-faint').trim()")
+    expect(mark).to_have_css("color", page.evaluate(
+        "(c) => { const e = document.createElement('span'); e.style.color = c; document.body.append(e);"
+        " const v = getComputedStyle(e).color; e.remove(); return v; }",
+        faint,
+    ))
     expect(mark).to_have_attribute("title", "フラグ：Temperature >= 10")
     page.locator("#columns [data-kind]").filter(has_text="Categorical").click()
     expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(0)

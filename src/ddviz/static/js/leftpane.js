@@ -5,9 +5,9 @@
 import { attachDrag } from "./dragresize.js";
 
 // The narrowest width (CSS, without the right border) the open pane drags
-// to: the column-kind buttons (All, Numeric, Categorical, 🚩) take 213px in
-// one row with their margins in Chrome (Segoe UI 13px); a font that sets them
-// wider raises it to fit them.
+// to: the column-kind buttons (All, Numeric, Categorical and the flag icon)
+// take 209px in one row with their margins in Chrome (Segoe UI 13px, Issue
+// #676); a font that sets them wider raises it to fit them.
 const MIN_WIDTH = 216;
 const MAX_WIDTH = 600;
 

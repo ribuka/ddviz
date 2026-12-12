@@ -68,7 +68,7 @@ def test_the_null_rows_of_a_categorical_and_a_numeric_card(
     task = drawn_task(page)
     null_g.locator("input").check()
     _rows_after(page, task, missing_g)
-    expect(page.locator(".filter-summary")).to_have_text("(1) g: null")
+    expect(page.locator("#status")).to_contain_text("(filtered)")
 
     task = drawn_task(page)
     g.locator(".filter-note .filter-reset").click()
@@ -89,9 +89,9 @@ def test_the_null_rows_of_a_categorical_and_a_numeric_card(
     high.press("Enter")
     within = value.is_between(2, 6).fill_null(False)
     _rows_after(page, task, int((within | missing).sum()))
-    expect(page.locator(".filter-summary")).to_have_text("(1) v: 2 – 6+null")
+    expect(page.locator("#status")).to_contain_text("(filtered)")
 
     task = drawn_task(page)
     null_v.locator("input").uncheck()
     _rows_after(page, task, int((within & ~missing).sum()))
-    expect(page.locator(".filter-summary")).to_have_text("(1) v: 2 – 6")
+    expect(page.locator("#status")).to_contain_text("(filtered)")

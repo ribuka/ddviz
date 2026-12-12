@@ -92,7 +92,7 @@ def test_the_values_transformed_draw_filter_show_and_save(app_page: Page) -> Non
     inputs = card(page, "n").locator(".filter-range input")
     assert [float(v.input_value().replace(",", "")) for v in inputs.all()] == [1000, 20_000]
     set_range(page, "n", "1000", "5000")
-    expect(page.locator(".filter-summary")).not_to_have_text("")
+    expect(page.locator("#status")).to_contain_text("(filtered)")
 
     button = page.locator('#plot-bar [title^="Save data"]')
     button.click()
@@ -236,5 +236,5 @@ def test_a_favorite_saved_after_a_range_taken_back_keeps_the_whole_range(page: P
     wait_idle(page)
     inputs = card(page, "n").locator(".filter-range input")
     assert [float(v.input_value().replace(",", "")) for v in inputs.all()] == [1000, 20_000]
-    expect(page.locator(".filter-summary")).to_have_text("")
+    expect(page.locator("#status")).not_to_contain_text("(filtered)")
     assert page.evaluate(X_TOP) > 15_000

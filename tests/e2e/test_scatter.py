@@ -594,8 +594,6 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
         pl.col("y").is_finite(),
     ).height
     expect(status).to_have_text(f"{kept:,} rows (filtered)")
-    summary = page.locator(".filter-summary")
-    expect(summary).to_have_text('(1) label: contains "r12"')
 
     # Every keyword, in any case and order: ABC-123 and 123-abc stay.
     task = drawn_task(page)
@@ -604,7 +602,6 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     new_result(page, task)
     page.wait_for_function(SETTLED)
     expect(status).to_have_text("2 rows (filtered)")
-    expect(summary).to_have_text('(1) label: contains "abc 123"')
 
     # A blank box sends no condition.
     task = drawn_task(page)
@@ -613,7 +610,6 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     new_result(page, task)
     page.wait_for_function(SETTLED)
     expect(status).to_have_text(f"{scatter_frame.height:,} rows")
-    expect(summary).to_have_text("")
     expect(card.get_by_role("button", name="Sort by")).to_have_count(0)
 
 
@@ -647,8 +643,8 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     ).locator("input").check()
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    summary = page.locator(".filter-summary")
-    expect(summary).to_have_text("(1) color: 1/3")
+    ticked = card.locator(".filter-level input:checked")
+    expect(ticked).to_have_count(1)
     task = drawn_task(page)
     counts = dict(
         zip(
@@ -700,7 +696,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     page.wait_for_timeout(600)
     assert requests == []
     expect(status).to_have_attribute("data-task", task)
-    expect(summary).to_have_text("(1) color: 1/3")
+    expect(ticked).to_have_count(1)
 
     # A button at the bottom of the window opens the menu above it, within the window.
     height = page.viewport_size["height"]
@@ -1554,15 +1550,29 @@ def test_axis_drop_marks_follow_the_regions(app_page: Page) -> None:
 def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     app_page: Page,
 ) -> None:
-    """Facet row is not rotated, as plotly's row labels, while Y is; the column list speaks English, fills the chosen kind's tab and lists none on the tab 🚩 of the columns added, of which there are none."""
+    """Facet row is not rotated, as plotly's row labels, while Y is; the column list speaks English, fills the chosen kind's tab and lists none on the flag tab of the columns added, of which there are none.
+
+    The flag tab is a one-colored outline icon (Issue #676): no text, one
+    `svg` in `currentColor` only, white on the chosen tab as the tab's text;
+    the list has no box of a least share of non-null rows.
+    """
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     expect(page.locator(".column-search")).to_have_attribute("placeholder", "Search ...")
     expect(page.locator(".filter-drop")).to_have_text("Drop a column to filter")
     tabs = page.locator(".column-kinds button")
-    expect(tabs).to_have_text(["All", "Numeric", "Categorical", "🚩"])
+    expect(tabs).to_have_text(["All", "Numeric", "Categorical", ""])
     expect(tabs.nth(3)).to_have_attribute("title", "Added columns")
     expect(tabs.nth(3)).to_have_attribute("aria-label", "Added columns")
+    flag = tabs.nth(3).locator("svg")
+    expect(flag).to_have_count(1)
+    expect(flag.locator("path")).to_have_attribute("stroke", "currentColor")
+    paints = flag.evaluate(
+        """s => [s, ...s.querySelectorAll("*")].flatMap((e) =>
+             ["fill", "stroke"].map((a) => e.getAttribute(a)).filter((v) => v !== null))"""
+    )
+    assert set(paints) <= {"currentColor", "none"}, paints
+    expect(page.locator(".column-min-share")).to_have_count(0)
     on = {"background-color": "rgb(42, 111, 219)", "color": "rgb(255, 255, 255)"}
     for name, value in on.items():
         expect(tabs.nth(0)).to_have_css(name, value)
@@ -1571,9 +1581,15 @@ def test_facet_row_reads_top_to_bottom_and_the_kind_tabs_show_the_chosen(
     for name, value in on.items():
         expect(tabs.nth(1)).to_have_css(name, value)
     expect(tabs.nth(0)).not_to_have_css("background-color", on["background-color"])
-    # Without a column added, the tab 🚩 lists none.
+    # Without a column added, the flag tab lists none; chosen, its icon is as white as a chosen tab's text.
     tabs.nth(3).click()
     expect(page.locator("#columns .column")).to_have_count(0)
+    white = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--text-on-color')")
+    expect(flag).to_have_css("color", page.evaluate(
+        "(c) => { const e = document.createElement('span'); e.style.color = c; document.body.append(e);"
+        " const v = getComputedStyle(e).color; e.remove(); return v; }",
+        white,
+    ))
     tabs.nth(0).click()
 
     place(page, "x", "x")
@@ -1607,7 +1623,7 @@ def assert_kinds_fit(page: Page) -> None:
 
 
 def test_the_left_pane_at_its_narrowest_holds_the_column_kinds(app_page: Page) -> None:
-    """At its default width of 240px and dragged to its narrowest, the left pane holds All, Numeric, Categorical and 🚩 in one row (Issue #635); folded by the activity bar, it is gone."""
+    """At its default width of 240px and dragged to its narrowest, the left pane holds All, Numeric, Categorical and the flag tab in one row (Issue #635); folded by the activity bar, it is gone."""
     page = app_page
     expect(page.locator("#columns .column").first).to_be_visible()
     assert page.locator("#left").evaluate("e => parseFloat(getComputedStyle(e).width)") == 240
@@ -2061,7 +2077,7 @@ def test_a_chip_dragged_to_the_filters_adds_a_card_and_stays_placed(
         expect(page.locator(".filter-card-name")).to_have_text([column])
         assert placed_names(page) == before, role
         # The card alone sets no condition.
-        expect(page.locator(".filter-summary")).to_have_text("")
+        expect(page.locator("#status")).not_to_contain_text("(filtered)")
         expect(page.locator("#drop-reason")).to_be_hidden()
         expect(page.locator("#filters")).not_to_have_class(re.compile(r"\bover\b"))
         page.wait_for_function(SETTLED)
@@ -2115,9 +2131,6 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     new_result(page, task)
     page.wait_for_function(SETTLED)
     expect(status).to_contain_text(" (filtered)")
-    summary = page.locator(".filter-summary")
-    expect(summary).to_contain_text("x:")
-    condition = summary.inner_text()
     task = drawn_task(page)
 
     # The same column again: refused, with the status bar saying so while it hovers.
@@ -2132,7 +2145,6 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     page.mouse.up()
     expect(page.locator("#drop-reason")).to_be_hidden()
     expect(card).to_have_count(1)
-    expect(summary).to_have_text(condition)
     expect(lo).to_have_value("0")
     expect(status).to_have_attribute("data-task", task)
     expect(page.locator('.zone[data-role="x"] .chip-name')).to_have_text(["x"])
@@ -2150,7 +2162,7 @@ def test_chips_dragged_to_the_filters_make_the_cards_the_column_list_makes(  # n
     levels.filter(has=page.get_by_text("a", exact=True)).locator("input").check()
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    expect(summary).to_contain_text("color:")
+    expect(levels.locator("input:checked")).to_have_count(1)
 
     # The builder still moves a chip between roles and removes one dropped outside.
     page.locator('.zone[data-role="color"] .chip').drag_to(
@@ -2599,9 +2611,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     expect(up).to_be_enabled()
     expect(down).to_be_enabled()
     expect(up).to_have_attribute("title", "Fill the left pane")
-    expect(down).to_have_attribute(
-        "title", "Fold the filter pane (the head keeps a summary of the conditions)"
-    )
+    expect(down).to_have_attribute("title", "Fold the filter pane")
     expect(handle).to_have_attribute("title", "Drag to resize")
     assert handle.evaluate("e => getComputedStyle(e).cursor") == "ns-resize"
 
@@ -2615,9 +2625,8 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     hi.press("Enter")
     new_result(page, task)
     page.wait_for_function(SETTLED)
-    summary = page.locator(".filter-summary")
-    expect(summary).to_contain_text("x:")
-    condition = summary.inner_text()
+    status = page.locator("#status")
+    expect(status).to_contain_text(" (filtered)")
     values = [lo.input_value(), hi.input_value()]
     task = drawn_task(page)
     plot = page.locator("#plot").bounding_box()
@@ -2637,7 +2646,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     expect(up).to_be_disabled()
     expect(down).to_have_attribute("title", "Back to the previous height")
     assert abs(pane_height(filters) - left.evaluate("e => e.clientHeight")) <= 2
-    expect(summary).to_have_text(condition)
+    expect(status).to_contain_text(" (filtered)")
     down.click()
     expect(filters).not_to_have_class(re.compile(r"\bmaximized\b"))
     expect(columns).to_be_visible()
@@ -2649,7 +2658,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     expect(down).to_be_disabled()
     expect(up).to_have_attribute("title", "Open the filter pane")
     expect(handle).to_be_hidden()
-    expect(summary).to_have_text(condition)
+    expect(status).to_contain_text(" (filtered)")
 
     # A double click on the head steps once: up when folded, down otherwise.
     head = page.locator(".filter-head > span").first
@@ -2731,7 +2740,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     # Nothing of it changed the condition, the card, or the plot area. Only
     # the left pane's folding and the window's size (which change the plot
     # area) sent requests.
-    expect(summary).to_have_text(condition)
+    expect(status).to_contain_text(" (filtered)")
     assert [lo.input_value(), hi.input_value()] == values
     assert page.locator("#plot").bounding_box() == plot
     drag_filter_edge(page, 100)
@@ -2741,7 +2750,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     page.wait_for_timeout(500)
     assert len(requests) == requests_before_resize
     assert page.locator("#plot").bounding_box() == plot
-    expect(summary).to_have_text(condition)
+    expect(status).to_contain_text(" (filtered)")
     assert errors == []
 
 

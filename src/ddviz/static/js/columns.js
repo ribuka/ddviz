@@ -32,6 +32,11 @@ import { attachSearchHistory } from "./searchhistory.js";
 const SEARCH_DELAY_MS = 150;
 const PENDING_RETRY_MS = 1000;
 
+// The flag icon, a one-colored outline in `currentColor`: the tab of the
+// added columns and the mark of a flag column (Issue #676).
+export const FLAG_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5v13M3.5 2.5h8.5l-2 3 2 3h-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+
 // `onMenu(event, column)` opens the menu of a listed column (`{name,
 // numeric, temporal, flag, transformed, placed}`) at a right click on its row. It returns
 // `loaded`, the first search, and `refresh`, which searches again with the
@@ -42,7 +47,7 @@ const PENDING_RETRY_MS = 1000;
 // (docs/spec.md, "列の置き換え"). A column a
 // join added (`joined`) has a mark right of its name, whose title names the
 // joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
-// (`flag`) has the mark `F`, whose title tells its condition, from the
+// (`flag`) has the flag icon as its mark, whose title tells its condition, from the
 // answer's `flags` (`flagTitle`), which `flags()` returns as last answered.
 // `onJump(name)` jumps the table to a column clicked while `setJumpable(true)`
 // holds; `setJumpable(on)` turns the clicks and their hints on or off.
@@ -50,7 +55,6 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
   const input = root.querySelector(".column-search");
   const kinds = root.querySelectorAll("[data-kind]");
   const hideEmpty = root.querySelector(".column-hide-empty");
-  const minShare = root.querySelector(".column-min-share");
   const orderButton = root.querySelector(".column-order");
   const count = root.querySelector(".column-count");
   const list = root.querySelector(".column-list");
@@ -75,9 +79,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     const mine = ++generation;
     const query = new URLSearchParams({ q: input.value });
     if (kind) query.set("kind", kind);
-    const min = Number(minShare.value);
-    if (min > 0) query.set("min_share", min / 100);
-    else if (hideEmpty.checked) query.set("min_share", 0);
+    if (hideEmpty.checked) query.set("min_share", 0);
     if (order !== "file") query.set("order", order);
     const response = await fetch(`/api/columns?${query}`);
     if (mine !== generation) return true;
@@ -95,7 +97,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     const shares = { pending: " (counting non-null rows)", failed: " (could not count non-null rows)" }[found.shares] ?? "";
     count.textContent = `${found.matched.toLocaleString("en-US")} of ${counted(found.total, "column")}${shown}${shares}`;
     sharesDone = found.shares === "done";
-    for (const control of [hideEmpty, minShare]) control.disabled = !sharesDone;
+    hideEmpty.disabled = !sharesDone;
     const countItem = sortMenu.element?.querySelector('[data-order="count"]');
     if (countItem) countItem.disabled = !sharesDone;
     showColumns(list, found, remember, onMenu, joinLabel());
@@ -112,7 +114,6 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
 
   input.addEventListener("input", searchSoon);
   const remember = attachSearchHistory(input, search);
-  minShare.addEventListener("input", searchSoon);
   hideEmpty.addEventListener("change", search);
   orderButton.addEventListener("click", () => {
     if (closeSortMenu()) return;
@@ -122,6 +123,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
       search();
     });
   });
+  root.querySelector('[data-kind="added"]').innerHTML = FLAG_ICON;
   for (const button of kinds) {
     button.addEventListener("click", () => {
       kind = button.dataset.kind || null;
@@ -256,7 +258,7 @@ function columnItem(column, expr, placed, onMenu) {
   share.className = "column-share";
   item.append(type, name);
   if (column.joined) item.append(Object.assign(document.createElement("span"), { className: "joined", textContent: "J" }));
-  if (column.flag) item.append(Object.assign(document.createElement("span"), { className: "flag", textContent: "F" }));
+  if (column.flag) item.append(Object.assign(document.createElement("span"), { className: "flag", innerHTML: FLAG_ICON }));
   if (transformed) item.append(Object.assign(document.createElement("span"), { className: "transformed", textContent: "T" }));
   item.append(share);
   item.addEventListener("dragstart", (event) => {

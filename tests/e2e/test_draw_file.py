@@ -180,7 +180,6 @@ def test_the_first_plot_of_a_file_holds_its_filter_conditions(
             ]
         ]
         expect(page.locator(".filter-card")).to_have_count(3)
-        expect(page.locator("#filters .filter-summary")).to_contain_text("(3)")
         # The settings read are the first step: nothing to undo.
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
         page.wait_for_timeout(600)
@@ -533,7 +532,8 @@ def test_a_file_with_a_flag_makes_it_again(
         assert chip_names(page, "color") == ["x_ge_0"]
         row = page.locator("#columns .column").last
         expect(row).to_have_attribute("data-name", "x_ge_0")
-        expect(row.locator(".flag")).to_have_text("F")
+        expect(row.locator(".flag")).to_have_text("")
+        expect(row.locator(".flag svg")).to_have_count(1)
 
 
 def test_a_flag_that_cannot_be_made_is_left_out(
@@ -640,7 +640,8 @@ def test_a_flag_by_expression_of_numbers_once_categorical_is_left_out(
         wait_idle(page)
         row = page.locator("#columns .column").last
         expect(row).to_have_attribute("data-name", "x_ge_0")
-        expect(row.locator(".flag")).to_have_text("F")
+        expect(row.locator(".flag")).to_have_text("")
+        expect(row.locator(".flag svg")).to_have_count(1)
         expect(row.locator(".column-type")).to_have_text("#")
         expect(page.locator("#toasts .toast")).to_contain_text(
             "Removed the columns of the drawing settings that the data lacks or holds as another kind: x_ge_0"

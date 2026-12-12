@@ -1,4 +1,4 @@
-"""JS: activitybar.js moves the left pane among its three states, follows the filter pane's state and shows the cards (Issue #522), and its table button opens the table (Issue #545)."""
+"""JS: activitybar.js moves the left pane among its three states, follows the filter pane's state (Issue #522), and its table button opens the table (Issue #545)."""
 
 from __future__ import annotations
 
@@ -15,9 +15,8 @@ BAR = """async () => {
   const root = document.createElement("nav");
   root.innerHTML = `
     <button class="activity-columns"></button>
-    <button class="activity-filters"><span class="activity-badge" hidden></span></button>
+    <button class="activity-filters"></button>
     <button class="activity-table"></button>
-    <button class="activity-summary" hidden></button>
     <button class="activity-preferences" hidden></button>`;
   document.body.append(root);
   const left = {
@@ -40,13 +39,10 @@ BAR = """async () => {
   return { bar, left, filters, root };
 }"""
 
-# What the bar shows: which button is pressed, the badge and the summary.
+# What the bar shows: which button is pressed.
 SHOWN = """(root) => ({
   columns: root.querySelector(".activity-columns").getAttribute("aria-pressed"),
   filters: root.querySelector(".activity-filters").getAttribute("aria-pressed"),
-  badge: root.querySelector(".activity-badge").hidden ? null : root.querySelector(".activity-badge").textContent,
-  filtered: root.querySelector(".activity-badge").classList.contains("filtered"),
-  summary: root.querySelector(".activity-summary").hidden ? null : root.querySelector(".activity-summary").textContent,
 })"""
 
 
@@ -157,58 +153,6 @@ def test_the_closed_pane_marks_neither_button(js_page: Page) -> None:
         }}"""
     )
     assert shown == ["false", "false"]
-
-
-@pytest.mark.parametrize(
-    ("cards", "active", "expected"),
-    [
-        (0, 0, None),
-        (1, 0, {"text": "1", "filtered": False}),
-        (1, 1, {"text": "1", "filtered": True}),
-        (12, 3, {"text": "12", "filtered": True}),
-    ],
-)
-def test_the_badge_counts_the_cards_and_is_orange_with_a_condition(
-    js_page: Page, cards: int, active: int, expected: dict | None
-) -> None:
-    """No card, no badge; cards without a condition gray; any condition orange."""
-    badge = js_page.evaluate(
-        """async ([cards, active]) => {
-          const { filterBadge } = await import("/static/js/activitybar.js");
-          return filterBadge(cards, active);
-        }""",
-        [cards, active],
-    )
-    assert badge == expected
-
-
-def test_the_badge_and_the_summary_follow_the_cards_and_the_state(js_page: Page) -> None:
-    """The badge shows the count, gray then orange; the summary shows only closed with a condition, and goes with the condition."""
-    shown = js_page.evaluate(
-        f"""async () => {{
-          const {{ bar, root }} = await ({BAR})();
-          const seen = [];
-          const look = () => {{ const s = ({SHOWN})(root); seen.push([s.badge, s.filtered, s.summary]); }};
-          look();
-          bar.setFilter(0, "", 1);
-          look();
-          bar.setFilter(1, "x: −2 – 5", 1);
-          look();
-          bar.press("columns");
-          look();
-          bar.setFilter(0, "", 1);
-          look();
-          root.remove();
-          return seen;
-        }}"""
-    )
-    assert shown == [
-        [None, False, None],
-        ["1", False, None],
-        ["1", True, None],
-        ["1", True, "1 filter: x: −2 – 5"],
-        ["1", False, None],
-    ]
 
 
 def test_a_browser_shows_no_gear(js_page: Page) -> None:

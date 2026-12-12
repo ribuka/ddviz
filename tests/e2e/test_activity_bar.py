@@ -1,4 +1,4 @@
-"""E2E: the activity bar opens and folds the left pane, shows the filter's cards and takes a column, its table button opens the table (Issue #545), and the window's title bar folds the right column (Issue #522)."""
+"""E2E: the activity bar opens and folds the left pane, takes a column on its filter button with no count of the cards, its table button opens the table (Issue #545), and the window's title bar folds the right column (Issue #522)."""
 
 from __future__ import annotations
 
@@ -81,47 +81,48 @@ def test_the_bar_follows_the_filter_panes_own_buttons(app_page: Page) -> None:
     assert left_state(page) == COLUMNS
 
 
-def test_the_badge_and_the_summary_show_the_filter(app_page: Page) -> None:
-    """A card without a condition shows a gray 1, a range turns it orange; folded, the conditions show in words as the filter's summary, and go with the condition."""
+# The text of the filter button and of the bar, and the children of the button.
+BAR_TEXT = """() => ({
+  button: document.querySelector(".activity-filters").innerText,
+  children: [...document.querySelector(".activity-filters").children].map((e) => e.tagName),
+  bar: document.getElementById("activity").innerText,
+})"""
+
+# The text of the filter pane's head besides its buttons (⋮ ▲ ▼).
+HEAD_TEXT = """() => [...document.querySelector(".filter-head").childNodes]
+  .filter((n) => !(n instanceof HTMLButtonElement))
+  .map((n) => n.textContent)
+  .join("")
+  .trim()"""
+
+
+def test_neither_the_head_nor_the_bar_shows_the_filter(app_page: Page) -> None:
+    """With 0, 1 or 2 cards, with a condition or not, the filter button is its icon alone, with no count; folded with a condition, the filter pane's head and the closed bar show no words (Issue #676)."""
     page = app_page
-    badge = page.locator(".activity-badge")
-    summary = page.locator(".activity-summary")
-    expect(badge).to_be_hidden()
+    expect(page.locator("#columns .column").first).to_be_visible()
+    expect(page.locator(".filter-summary")).to_have_count(0)
+    expect(page.locator(".activity-summary")).to_have_count(0)
+    expect(page.locator(".activity-badge")).to_have_count(0)
+    alone = {"button": "", "children": ["svg"], "bar": ""}
+    assert page.evaluate(BAR_TEXT) == alone
     drop_on_filters(page, column(page, "x"), 1)
-    expect(badge).to_have_text("1")
-    gray = badge.evaluate("e => getComputedStyle(e).backgroundColor")
+    assert page.evaluate(BAR_TEXT) == alone
     inputs = card(page, "x").locator(".filter-range input")
     for field, value in ((inputs.first, "-1"), (inputs.last, "1")):
         field.fill(value)
         field.press("Enter")
-    expect(page.locator(".filter-summary")).not_to_have_text("")
-    orange = page.evaluate(
-        "() => getComputedStyle(document.documentElement).getPropertyValue('--filtered').trim()"
-    )
-    expect(badge).to_have_css("background-color", hex_rgb(orange))
-    assert gray != hex_rgb(orange)
-    expect(summary).to_be_hidden()
+    expect(inputs.first).to_have_value("-1")
+    expect(inputs.last).to_have_value("1")
+    assert page.evaluate(BAR_TEXT) == alone
+    drop_on_filters(page, column(page, "y"), 2)
+    assert page.evaluate(BAR_TEXT) == alone
 
+    page.locator(".filter-down").click()
+    expect(page.locator("#filters")).to_have_class(COLLAPSED)
+    assert page.evaluate(HEAD_TEXT) == ""
     press(page, "columns")
-    text = page.locator(".filter-summary").get_attribute("title")
-    expect(summary).to_be_visible()
-    expect(summary).to_have_text(f"1 filter: {text}")
-    expect(summary).to_have_css("writing-mode", "vertical-rl")
-
-    # Pressing the words opens the filters (③ → ②).
-    summary.click()
-    assert left_state(page) == FILTERS
-    card(page, "x").get_by_role("button", name="Full range").click()
-    expect(badge).not_to_have_class(re.compile(r"\bfiltered\b"))
-    press(page, "filters")
-    assert left_state(page) == CLOSED_MAXIMIZED
-    expect(summary).to_be_hidden()
-
-
-def hex_rgb(color: str) -> str:
-    """Return `#rrggbb` as the `rgb(r, g, b)` that computed styles give."""
-    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
-    return f"rgb({r}, {g}, {b})"
+    assert left_state(page) == CLOSED
+    assert page.evaluate(BAR_TEXT) == alone
 
 
 def drag_to(page: Page, source: Locator, target: Locator) -> str:
@@ -148,7 +149,6 @@ def test_a_column_dropped_on_the_filter_button_gets_a_card(app_page: Page) -> No
     expect(page.locator(".filter-card")).to_have_count(1)
     expect(page.locator(".filter-card-body").filter(has_text="Counting…")).to_have_count(0)
     drag_to(page, column(page, "color"), button)
-    expect(page.locator(".activity-badge")).to_have_text("1")
     expect(page.locator(".filter-card")).to_have_count(1)
     assert left_state(page) == COLUMNS
 
@@ -156,7 +156,7 @@ def test_a_column_dropped_on_the_filter_button_gets_a_card(app_page: Page) -> No
     place(page, "x", "x")
     press(page, "columns")
     drag_to(page, page.locator('.zone[data-role="x"] .chip'), button)
-    expect(page.locator(".activity-badge")).to_have_text("2")
+    expect(page.locator(".filter-card")).to_have_count(2)
     assert left_state(page) == CLOSED
 
 

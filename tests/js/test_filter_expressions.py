@@ -1,4 +1,4 @@
-"""JS: the cards of filters by expressions in the filter pane (filters.js, Issue #633): made and edited from the dialog, their conditions, summary and drawing settings."""
+"""JS: the cards of filters by expressions in the filter pane (filters.js, Issue #633): made from the ⋮ menu of the pane's head (Issue #676) and edited from the dialog, their conditions and drawing settings."""
 
 from __future__ import annotations
 
@@ -24,10 +24,11 @@ SETUP = """async () => {
     return new Response(JSON.stringify(summaries[column]));
   };
   document.body.innerHTML = `
-    <div id="filters"><div class="filter-head"><span class="filter-summary"></span>
+    <div id="filters"><div class="filter-head"><span class="pane-icon"></span>
+    <button class="filter-menu" aria-haspopup="menu">⋮</button>
     <button class="filter-up"></button><button class="filter-down"></button></div>
     <div class="filter-resize"></div>
-    <div class="filter-body"><button class="filter-add-expression"></button><div class="filter-list"></div>
+    <div class="filter-body"><div class="filter-list"></div>
     <div class="filter-drop"></div></div></div>
     <span id="drop-reason" hidden></span>`;
   const { FilterPane, filterSettings, filtersKey } = await import("/static/js/filters.js");
@@ -39,7 +40,6 @@ SETUP = """async () => {
   window.pane = new FilterPane(
     document.getElementById("filters"),
     (conditions) => window.sent.push(conditions),
-    () => {},
     (edit) => window.edits.push(edit),
     (card) => window.opened.push(card),
   );
@@ -54,18 +54,19 @@ def pane(js_page: Page) -> Page:
 
 
 def add(page: Page, expr: str) -> None:
-    """Add a card of `expr` as the dialog gives it, opened by the button."""
+    """Add a card of `expr` as the dialog gives it, opened by the item of the ⋮ menu."""
     page.evaluate(
         """(expr) => {
-          document.querySelector(".filter-add-expression").click();
+          document.querySelector(".filter-menu").click();
+          document.querySelector(".filter-actions .scale-menu-item").click();
           window.pane.takeExpression({ card: window.opened.at(-1), expr, columns: ["n", "g"] });
         }""",
         expr,
     )
 
 
-def test_the_button_adds_a_card_whose_condition_is_sent_at_once(pane: Page) -> None:
-    """The button opens the dialog for a new card; the card made is listed last, with its expression on one line in its head and as written below, and its condition is sent at once; the summary names it."""
+def test_the_menu_item_adds_a_card_whose_condition_is_sent_at_once(pane: Page) -> None:
+    """The item of the ⋮ menu opens the dialog for a new card; the card made is listed last, with its expression on one line in its head and as written below, and its condition is sent at once."""
     page = pane
     add(page, EXPR)
     result = page.evaluate(
@@ -75,7 +76,6 @@ def test_the_button_adds_a_card_whose_condition_is_sent_at_once(pane: Page) -> N
           head: document.querySelector(".filter-card .filter-card-name").textContent,
           body: document.querySelector(".filter-card .filter-expression").textContent,
           type: document.querySelector(".filter-card .column-type").textContent,
-          summary: document.querySelector(".filter-summary").textContent,
           drop: document.querySelector(".filter-drop").hidden,
         })"""
     )
@@ -84,8 +84,44 @@ def test_the_button_adds_a_card_whose_condition_is_sent_at_once(pane: Page) -> N
     assert result["head"] == '(pl.col("n") > 2) | (pl.col("g") == "a")'
     assert result["body"] == EXPR
     assert result["type"] == "ƒ"
-    assert result["summary"] == '(1) Expression: (pl.col("n") > 2) | (pl.col("g") == "a")'
     assert result["drop"] is True
+
+
+# What the ⋮ menu shows: whether it is open, and its items' texts and titles.
+MENU = """() => {
+  const menu = document.querySelector(".filter-actions");
+  return menu === null ? null : [...menu.querySelectorAll(".scale-menu-item")].map((i) => [i.textContent, i.title]);
+}"""
+
+
+@pytest.mark.parametrize("state", ["open", "collapsed", "maximized"])
+def test_the_menu_opens_closes_and_adds_an_expression_in_any_state(pane: Page, state: str) -> None:
+    """⋮ opens a menu of one item, Add expression filter…; its item closes the menu and opens the dialog of a new card once; ⋮ again closes the menu without opening it. A card made from a folded pane opens the pane."""
+    page = pane
+    result = page.evaluate(
+        f"""(state) => {{
+          window.pane.setState(state);
+          const button = document.querySelector(".filter-menu");
+          const seen = [];
+          const look = () => seen.push([({MENU})(), window.opened.length]);
+          button.click();
+          look();
+          document.querySelector(".filter-actions .scale-menu-item").click();
+          look();
+          button.click();
+          look();
+          button.click();
+          look();
+          window.pane.takeExpression({{ card: window.opened[0], expr: "pl.col('n') > 1", columns: ["n"] }});
+          return {{ seen, opened: window.opened, popup: button.getAttribute("aria-haspopup"), after: window.pane.state }};
+        }}""",
+        state,
+    )
+    item = [["Add expression filter…", "Add a card that filters rows by an expression"]]
+    assert result["seen"] == [[item, 0], [None, 1], [item, 1], [None, 1]]
+    assert result["opened"] == [None]
+    assert result["popup"] == "menu"
+    assert result["after"] == ("maximized" if state == "maximized" else "open")
 
 
 def test_the_edit_button_and_a_right_click_edit_the_card(pane: Page) -> None:
@@ -186,7 +222,8 @@ def test_the_cards_of_the_settings_hold_only_the_conditions_drawn(pane: Page) ->
           const [first] = window.pane.cards;
           const drawn = window.filterSettings(window.pane.snapshot());
           window.pane.takeExpression({ card: first, expr: other, columns: ["n"] });
-          document.querySelector(".filter-add-expression").click();
+          document.querySelector(".filter-menu").click();
+          document.querySelector(".filter-actions .scale-menu-item").click();
           window.pane.takeExpression({ card: null, expr: "y", columns: ["n"] });
           const edited = window.pane.withCards(drawn);
           window.pane.remove(first);

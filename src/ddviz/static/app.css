@@ -11,7 +11,6 @@
   --accent-on-bg: #e5eefc;
   --accent-on-text: #1f4f9f;
   --categorical: #d9822b;
-  --filtered: #b35c00;
 
   /* text, from dark to light */
   --text: #222;
@@ -184,62 +183,12 @@ button {
   background: var(--accent-bg);
 }
 
-/* The number of filter cards: orange while a condition is set. */
-.activity-badge {
-  position: absolute;
-  top: 3px;
-  right: 4px;
-  min-width: 14px;
-  height: 14px;
-  box-sizing: border-box;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--text-hint);
-  color: var(--text-on-color);
-  font-size: 10px;
-  line-height: 14px;
-  text-align: center;
-}
-
-.activity-badge.filtered {
-  background: var(--filtered);
-}
-
-.activity-badge[hidden] {
-  display: none;
-}
-
 .activity-separator {
   flex: none;
   width: 24px;
   height: 1px;
   margin: 4px 0;
   background: var(--border);
-}
-
-/* The conditions of the folded pane, read from the top. */
-.activity-summary {
-  flex: 0 1 auto;
-  min-height: 0;
-  margin-top: 6px;
-  padding: 4px 0;
-  border: 0;
-  background: none;
-  writing-mode: vertical-rl;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--filtered);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.activity-summary:hover {
-  background: var(--bg-hover);
-}
-
-.activity-summary[hidden] {
-  display: none;
 }
 
 /* Preferences, at the bottom (the window only). */
@@ -369,19 +318,13 @@ button {
   cursor: default;
 }
 
-.filter-summary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--filtered);
-  font-weight: normal;
-  font-size: 12px;
-}
-
 .filter-head button {
   margin-left: 0;
+}
+
+/* ⋮, ▲ and ▼ at the right end of the head. */
+.filter-head .filter-menu {
+  margin-left: auto;
 }
 
 .filter-head button:disabled {
@@ -406,23 +349,6 @@ button {
   color: var(--text-placeholder);
   font-size: 12px;
   text-align: center;
-}
-
-/* Opens the dialog of an expression filter (filters.js, Issue #633). */
-.filter-add-expression {
-  display: block;
-  margin: 6px 8px 0;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.filter-add-expression:hover {
-  border-color: var(--accent);
 }
 
 .filter-card {
@@ -774,8 +700,7 @@ body.filter-reordering * {
   display: none;
 }
 
-/* The icon that names a part of the left pane (index.html): the column
-   list's left of its search box, the filter pane's in its head. */
+/* The icon that names the filter pane, in its head (index.html). */
 .pane-icon {
   flex: none;
   display: grid;
@@ -783,11 +708,10 @@ body.filter-reordering * {
   color: var(--text-faint);
 }
 
-/* The column list's icon, its search box and ◀ in one row. */
+/* The column list's search box, the whole width of its row. */
 .column-head {
   display: flex;
   align-items: center;
-  gap: 4px;
   margin: 6px 8px 4px;
 }
 
@@ -903,9 +827,18 @@ body.filter-reordering * {
   cursor: pointer;
 }
 
-/* The tab of the columns added (🚩): one emoji needs a margin narrower still. */
+/* The tab of the columns added: the flag icon (columns.js, `FLAG_ICON`),
+   in the tab's color, needs a margin narrower still. */
 .column-kinds button[data-kind="added"] {
+  display: inline-grid;
+  place-items: center;
+  align-self: stretch;
   padding: 1px 2px;
+}
+
+.column-kinds button[data-kind="added"] svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* The chosen kind stands out: filled with the accent, its text white. */
@@ -926,11 +859,6 @@ body.filter-reordering * {
 
 .column-shares label {
   white-space: nowrap;
-}
-
-.column-min-share {
-  width: 44px;
-  font: inherit;
 }
 
 .column-order {
@@ -1639,8 +1567,10 @@ body.filter-reordering * {
   cursor: default;
 }
 
-/* The ⋮ in bold, so that it reads as plainly as ▲ and ▼ beside it. */
-.table-menu {
+/* The ⋮ in bold, so that it reads as plainly as ▲ and ▼ beside it: the
+   table's bar and the filter pane's head (filters.js). */
+.table-menu,
+.filter-menu {
   font-weight: 600;
 }
 
@@ -2832,11 +2762,9 @@ html.desktop #toasts {
 
 /* ---- the join (joindialog.js, docs/spec.md "横の結合") ---- */
 
-/* The mark of a column a join added, of a flag column (flagdialog.js), and
-   of a column transformed (docs/spec.md "列の置き換え"), right of its name in
-   the column list. */
+/* The mark of a column a join added and of a column transformed
+   (docs/spec.md "列の置き換え"), right of its name in the column list. */
 .column .joined,
-.column .flag,
 .column .transformed {
   flex: none;
   padding: 0 3px;
@@ -2845,6 +2773,19 @@ html.desktop #toasts {
   color: var(--accent-on-text);
   font-size: 10px;
   line-height: 12px;
+}
+
+/* The mark of a flag column (flagdialog.js): the flag icon (columns.js,
+   `FLAG_ICON`) in a faint color, without a frame. */
+.column .flag {
+  flex: none;
+  display: grid;
+  color: var(--text-faint);
+}
+
+.column .flag svg {
+  width: 12px;
+  height: 12px;
 }
 
 .join-dialog {

@@ -1,7 +1,8 @@
-"""E2E: the cards of filters by expressions (Issue #633): `Add expression filter…` makes one that filters the graph and the table of every row; the file of the drawing settings, a favorite and undo/redo keep it."""
+"""E2E: the cards of filters by expressions (Issue #633): `Add expression filter…` of the ⋮ menu of the filter pane's head (Issue #676) makes one that filters the graph and the table of every row; the file of the drawing settings, a favorite and undo/redo keep it."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import polars as pl
@@ -71,9 +72,17 @@ def write_expression(page: Page, opener: Locator, expr: str, button: str) -> Non
     wait_idle(page)
 
 
+def open_add_expression(page: Page) -> Locator:
+    """Open the ⋮ menu of the filter pane's head, and return its item `Add expression filter…`."""
+    page.locator(".filter-menu").click()
+    item = page.locator(".filter-actions .scale-menu-item")
+    expect(item).to_have_text(["Add expression filter…"])
+    return item
+
+
 def add_expression(page: Page, expr: str) -> None:
-    """Add a card of `expr` by `Add expression filter…`."""
-    write_expression(page, page.locator(".filter-add-expression"), expr, "Add")
+    """Add a card of `expr` by `Add expression filter…` of the ⋮ menu."""
+    write_expression(page, open_add_expression(page), expr, "Add")
     expect(cards(page).last.locator(".filter-expression")).to_have_text(expr)
 
 
@@ -109,7 +118,8 @@ def test_a_card_of_an_expression_filters_the_graph_and_the_table(app_page: Page,
     errors = watch_errors(page)
     draw(page)
     expect_rows(page, ROWS, filtered=False)
-    page.locator(".filter-add-expression").click()
+    open_add_expression(page).click()
+    expect(page.locator(".filter-actions")).to_have_count(0)
     dialog = page.locator("#filter-expression")
     dialog.locator(".flag-expression-text").fill('pl.col("n") + 1')
     expect(dialog.locator(".flag-expression-problem")).to_have_text(
@@ -131,6 +141,24 @@ def test_a_card_of_an_expression_filters_the_graph_and_the_table(app_page: Page,
     expect_every_row(page, filtered_rows(rows_kept), rows_kept)
     expect(cards(page)).to_have_count(1)
     assert errors == []
+
+
+def test_the_menu_of_the_head_makes_a_card_from_a_folded_pane(app_page: Page, scatter_frame: pl.DataFrame) -> None:
+    """⋮ stands in the filter pane's head just before ▲ and opens a menu; the pane's body has no button of its own; from the folded pane the item makes a card that opens the pane and filters the graph (Issue #676)."""
+    page = app_page
+    draw(page)
+    expect_rows(page, ROWS, filtered=False)
+    expect(page.locator(".filter-add-expression")).to_have_count(0)
+    menu = page.locator(".filter-head .filter-menu")
+    expect(menu).to_have_attribute("aria-haspopup", "menu")
+    expect(menu).to_have_attribute("aria-label", "Filter actions")
+    assert menu.evaluate("e => e.nextElementSibling.classList.contains('filter-up')")
+    page.locator(".filter-down").click()
+    filters = page.locator("#filters")
+    expect(filters).to_have_class(re.compile(r"\bcollapsed\b"))
+    add_expression(page, EXPR)
+    expect(filters).not_to_have_class(re.compile(r"\b(collapsed|maximized)\b"))
+    expect_rows(page, kept(scatter_frame, (pl.col("n") > 15) | (pl.col("cat") == "a")))
 
 
 @pytest.mark.parametrize("desktop", [True])

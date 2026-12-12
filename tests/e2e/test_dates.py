@@ -149,9 +149,6 @@ def test_a_datetime_axis_hovers_and_filters_as_dates(
     low.fill("2026-10-31 15:00")
     low.press("Enter")
     expect(low).to_have_value("2026-10-31 15:00:00.000000")
-    expect(page.locator(".filter-summary")).to_contain_text(
-        "at: 2026-10-31 15:00:00.000000 – "
-    )
     kept = ROWS - 15 * 60
     expect(page.locator("#status")).to_contain_text(f"{kept:,} rows (filtered)")
     assert errors == []

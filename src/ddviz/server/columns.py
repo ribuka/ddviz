@@ -8,7 +8,7 @@ from ddviz.shared.keywords import keywords, matches
 from ddviz.shared.natural import natural_key
 
 # "added" keeps the columns added to the input: the flag columns, those a
-# join added and those transformed (the column list's tab 🚩, Issue #635).
+# join added and those transformed (the column list's tab of the flag icon, Issue #635).
 KINDS = ("numeric", "categorical", "added")
 ORDERS = ("file", "name", "count")
 

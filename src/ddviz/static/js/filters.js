@@ -22,8 +22,8 @@
 // (`Contains`); only the mode shown sets its condition. A search or an order
 // only fetches the candidates: the plot is not aggregated again.
 //
-// `Add expression filter…` at the top of the pane opens the dialog of an
-// expression (flagexpressiondialog.js, `FILTER`; Issue #633): the card it
+// `Add expression filter…` in the ⋮ menu of the pane's head opens the dialog
+// of an expression (flagexpressiondialog.js, `FILTER`; Issue #633): the card it
 // makes keeps the rows for which the expression gives true. Its ✎ button
 // or a right click on it edits the expression. It always sets its
 // condition, and has no summary.
@@ -33,7 +33,7 @@ import { plainEnter } from "./keys.js";
 import { levelText, MISSING } from "./names.js";
 import { errorText } from "./notice.js";
 import { counted } from "./plural.js";
-import { Popup } from "./popup.js";
+import { menuItem, Popup } from "./popup.js";
 import { RangeSlider } from "./rangeslider.js";
 import { formatTemporal, isDateKind, parseTemporal } from "./temporal.js";
 
@@ -41,14 +41,13 @@ const TICK_SETTLE_MS = 400;
 const SUMMARY_RETRY_MS = 300;
 // Most candidates a search lists (`ddviz.compute.levelindex.LISTED`).
 export const LISTED = 100;
-// Heights of the pane, lowest first: its head only (with the conditions in
-// words), below the column list (55% of the left pane at most, or the height
+// Heights of the pane, lowest first: its head only, below the column list (55% of the left pane at most, or the height
 // it was dragged to), and the whole left pane, the column list hidden. ▲ and
 // ▼ step through them, as the table of the selected rows does.
 const STATES = ["collapsed", "open", "maximized"];
 const TITLES = {
   up: { collapsed: "Open the filter pane", open: "Fill the left pane" },
-  down: { open: "Fold the filter pane (the head keeps a summary of the conditions)", maximized: "Back to the previous height" },
+  down: { open: "Fold the filter pane", maximized: "Back to the previous height" },
 };
 // Bounds of a dragged height: the pane's own, and what it leaves the column list.
 const MIN_HEIGHT = 80;
@@ -132,6 +131,32 @@ function openLevelMenu(button, order, pick) {
     menu.append(row);
   }
   levelMenu.openUnder(menu, button, { align: "left", gap: 2 });
+}
+
+// The ⋮ menu of the pane's head: a second click on ⋮ closes it.
+const filterMenu = new Popup();
+
+// Closes the ⋮ menu of the pane's head; returns whether it was open.
+function closeFilterMenu() {
+  const open = filterMenu.anchor !== null;
+  filterMenu.close();
+  return open;
+}
+
+// Opens the ⋮ menu of the pane's head under `button`, its right edge on the
+// button's; `addExpression` makes a card of an expression.
+function openFilterMenu(button, addExpression) {
+  const menu = document.createElement("div");
+  menu.className = "scale-menu filter-actions";
+  menu.setAttribute("role", "menu");
+  const item = menuItem("Add expression filter…", () => {
+    closeFilterMenu();
+    addExpression();
+  });
+  item.setAttribute("role", "menuitem");
+  item.title = "Add a card that filters rows by an expression";
+  menu.append(item);
+  filterMenu.openUnder(menu, button, { align: "right", gap: 2 });
 }
 
 // Returns the row of a level to tick: its box, its name and its rows (none
@@ -383,9 +408,7 @@ export function filterSettings(snapshot) {
 
 export class FilterPane {
   // `root` is the pane (`#filters`); `onChange` gets the conditions after each
-  // committed change; `onSummary(count, text, cards)` gets the summary
-  // whenever it or the cards change: `count` cards that set a condition,
-  // `text` in words, `cards` cards in all. `root` gets the event
+  // committed change. `root` gets the event
   // `statechange` after each change of the pane's state (`setState`).
   // `onCards(edit)` is called after a card is added, removed or moved: a
   // change of the cards themselves, which the drawing settings keep;
@@ -393,12 +416,11 @@ export class FilterPane {
   // (`filterSettings`) with that change alone. `openExpression(card)` opens
   // the dialog of a card of an expression (null for a new one), which gives
   // what it made to `takeExpression`.
-  constructor(root, onChange, onSummary, onCards = () => {}, openExpression = () => {}) {
+  constructor(root, onChange, onCards = () => {}, openExpression = () => {}) {
     this.root = root;
     this.list = root.querySelector(".filter-list");
     // What scrolls the cards (the list itself in a page without it).
     this.body = root.querySelector(".filter-body") ?? this.list;
-    this.head = root.querySelector(".filter-summary");
     // The dashed "Drop a column to filter": shown only while no card is
     // there (render). The whole pane takes a drop either way (acceptDrop).
     this.drop = root.querySelector(".filter-drop");
@@ -406,7 +428,6 @@ export class FilterPane {
     this.down = root.querySelector(".filter-down");
     this.state = "open";
     this.onChange = onChange;
-    this.onSummary = onSummary;
     this.onCards = onCards;
     this.openExpression = openExpression;
     // One card per column, in the order shown (added last at the end, moved
@@ -446,7 +467,11 @@ export class FilterPane {
     });
     this.attachResize(root.querySelector(".filter-resize"));
     this.acceptDrop(root);
-    root.querySelector(".filter-add-expression")?.addEventListener("click", () => this.openExpression(null));
+    const menuButton = root.querySelector(".filter-menu");
+    menuButton?.addEventListener("click", () => {
+      if (closeFilterMenu()) return;
+      openFilterMenu(menuButton, () => this.openExpression(null));
+    });
     // A drag ended over the pane (Escape) leaves no reason behind.
     document.addEventListener("dragend", () => showDropReason(null));
     this.setState("open");
@@ -742,7 +767,6 @@ export class FilterPane {
       this.cancelReorder();
       card.element.replaceWith(this.cardElement(card));
     }
-    this.updateSummary();
   }
 
   // Returns the conditions of the cards that leave rows out, for the server
@@ -778,40 +802,11 @@ export class FilterPane {
     return card.levels.size > 0 || keepsNulls(card);
   }
 
-  // Returns the conditions in a few words: `g1: 3/10, x: −2 – 5, id: contains "a1"`,
-  // with "+null" for a card that keeps the missing rows too, "g1: null" for
-  // one that keeps only them and "x: not null" for a numeric card that
-  // only leaves them out; "Expression: <expression on one line>" for a card of an
-  // expression.
-  summaryText() {
-    return this.cards
-      .filter((card) => this.isActive(card))
-      .map((card) => {
-        const kind = cardKind(card);
-        const plus = keepsNulls(card) ? "+null" : "";
-        if (kind === "expression") return `Expression: ${oneLine(card.expr)}`;
-        if (kind === "range") {
-          if (!narrowed(card)) return `${card.name}: not null`;
-          return `${card.name}: ${formatBound(card, card.range[0])} – ${formatBound(card, card.range[1])}${plus}`;
-        }
-        let values = null;
-        if (kind === "contains") {
-          if (card.contains !== "") values = `contains "${card.contains}"`;
-        } else if (card.levels.size > 0) {
-          const total = kind === "pick" ? card.candidates.n_levels : card.summary.levels.length;
-          values = `${card.levels.size}/${total}`;
-        }
-        return values === null ? `${card.name}: null` : `${card.name}: ${values}${plus}`;
-      })
-      .join(", ");
-  }
-
   // Sends the conditions now, unless they are the ones sent last, and
   // returns whether it sent them. The state they come from is kept as
   // `sent` (`snapshot`), for a failed request to go back to (`RestorePoint`).
   commit() {
     clearTimeout(this.timer);
-    this.updateSummary();
     const conditions = this.conditions();
     const key = JSON.stringify(conditions);
     if (key === this.committed) return false;
@@ -971,24 +966,14 @@ export class FilterPane {
 
   // Sends the conditions once the ticks have stopped for a moment.
   commitSoon() {
-    this.updateSummary();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.commit(), TICK_SETTLE_MS);
-  }
-
-  updateSummary() {
-    const text = this.summaryText();
-    const count = this.cards.filter((c) => this.isActive(c)).length;
-    this.head.textContent = count ? `(${count}) ${text}` : "";
-    this.head.title = text;
-    this.onSummary(count, text, this.cards.length);
   }
 
   render() {
     this.cancelReorder();
     this.list.replaceChildren(...this.cards.map((card) => this.cardElement(card)));
     if (this.drop) this.drop.hidden = this.cards.length > 0;
-    this.updateSummary();
   }
 
   cardElement(card) {
@@ -1271,7 +1256,6 @@ export class FilterPane {
     if (this.list.moveBefore) this.list.moveBefore(card.element, next);
     else this.list.insertBefore(card.element, next);
     for (const [e, top] of lists) e.scrollTop = top;
-    this.updateSummary();
     // In `entries`, the card goes before the card now after it, or last.
     const after = rest[index + 1] ? keyOf(rest[index + 1]) : null;
     this.onCards((entries) => {
@@ -1305,7 +1289,6 @@ export class FilterPane {
       input: (values) => {
         card.range = values;
         show();
-        this.updateSummary();
       },
       change: () => this.commit(),
     });

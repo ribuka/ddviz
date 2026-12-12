@@ -1768,7 +1768,6 @@ const filterPane = new FilterPane(
     statusLine.release();
     applyFilters();
   },
-  (count, text, cards) => activityBar.setFilter(count, text, cards),
   // A card added, removed or moved is committed at once (`recordImmediate`).
   (edit) => recordImmediate("filters", edit),
   // The dialog of a card of an expression (Issue #633), while no other

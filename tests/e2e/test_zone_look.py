@@ -245,14 +245,12 @@ def test_the_elements_fit_one_row_of_the_narrowest_left_pane(app_page: Page) -> 
 
 
 def test_the_left_pane_names_its_parts_by_icons(app_page: Page) -> None:
-    """The column list's icon shares the row of its search box, and the filter pane's head names it by an icon."""
+    """The column list's search box has its row to itself, with no icon (Issue #676), and the filter pane's head names it by an icon."""
     page = app_page
     expect(column(page, "x")).to_be_visible()
-    icon = page.locator("#columns .pane-icon")
-    expect(icon).to_have_attribute("title", "Columns")
-    expect(icon).to_have_attribute("aria-label", "Columns")
-    search = page.locator(".column-search").bounding_box()
-    assert abs(center(icon.bounding_box())[1] - center(search)[1]) < 2
+    expect(page.locator("#columns .pane-icon")).to_have_count(0)
+    children = page.locator(".column-head").evaluate("e => [...e.children].map((c) => c.className)")
+    assert children == ["column-search"]
     expect(page.locator("#filters .pane-icon")).to_have_attribute("aria-label", "Filters")
     expect(page.locator("#columns .pane-head")).to_have_count(0)
 
