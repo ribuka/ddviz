@@ -21,9 +21,10 @@ SUFFIXES = (".py", ".js", ".css", ".html")
 
 # Kana, kanji, and the full-width forms (`！` to `｠`).
 JAPANESE = re.compile("[\u3040-\u30ff\u4e00-\u9fff\uff01-\uff60]")
-# The characters, and the reserved words, after which a `/` in JS starts a
-# regular expression, not a division. Words that may also name a variable
-# (`of`, `yield`, `await`) are left out: a division after them is more likely.
+# The characters, and the keywords, after which a `/` in JS starts a regular
+# expression, not a division. `await` and `yield` cannot name a variable in a
+# module or in strict code; `of` can, and a regular expression after it would
+# be iterated, so it is left out.
 BEFORE_REGEX = set("(,=:[!&|?{};+-*%<>~^")
 KEYWORDS_BEFORE_REGEX = {
     "return",
@@ -37,6 +38,8 @@ KEYWORDS_BEFORE_REGEX = {
     "delete",
     "void",
     "throw",
+    "await",
+    "yield",
 }
 
 
@@ -268,6 +271,8 @@ def test_js_strings_are_checked_but_not_comments() -> None:
         "const g = a[0] / b / 2; // 日本語\n"
         "const of = 4; const h = of / 2; // 日本語\n"
         "const k = obj.return / 2; // 日本語\n"
+        'async function m() { return await /[//]/.test("保存"); }\n'
+        'function* n() { yield /[//]/.test("保存"); }\n'
     )
 
     assert _japanese_lines(_without_comments(source, js=True)) == [
@@ -275,6 +280,8 @@ def test_js_strings_are_checked_but_not_comments() -> None:
         (5, "const b = `${n}件`;"),
         (6, "const c = `${f(`x`)}行`;"),
         (9, 'function f() { return /[//]/.test("保存"); }'),
+        (13, 'async function m() { return await /[//]/.test("保存"); }'),
+        (14, 'function* n() { yield /[//]/.test("保存"); }'),
     ]
 
 
