@@ -1,12 +1,12 @@
-// The flags by expression (docs/spec.md, "式のフラグ"): the dialog where a
+// The flags by expression (docs/spec/flags.md, "式のフラグ"): the dialog where a
 // name and one polars expression are written, checked as they are typed (`POST
 // /api/flags/check`) and made (`POST /api/flags/expression`), and Ctrl+Shift+J,
 // which opens it. The page (app.js) wires it to `Data → Flag by
 // expression…` of the window's menu (titlebar.js). The same dialog, made
-// with the mode `TRANSFORM`, transforms a column (docs/spec.md, "列の置き換え"): no
+// with the mode `TRANSFORM`, transforms a column (docs/spec/flags.md, "列の置き換え"): no
 // name, the expression checked (`POST /api/transforms/check`) and applied
 // (`POST /api/transforms`) to the column it opened for. With the mode
-// `FILTER`, it writes the expression of a filter of the rows (docs/spec.md,
+// `FILTER`, it writes the expression of a filter of the rows (docs/spec/filters.md,
 // "ローカルフィルタ", Issue #633): checked (`POST /api/filters/check`), and
 // given to the filter pane, which makes nothing on the server.
 import { BracketLayer } from "./brackets.js";

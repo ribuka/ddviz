@@ -1,4 +1,4 @@
-// The conditions of the flag columns (docs/spec.md, "フラグ列"), written as
+// The conditions of the flag columns (docs/spec/flags.md, "フラグ列"), written as
 // the server writes them (`ddviz.shared.flags`): the operators of each kind
 // of column, how a value is written, the default values and name of a
 // flag, and the body of `POST /api/flags`. A temporal value is the column's

@@ -1,7 +1,7 @@
 r"""The search history of the column list, kept per input across runs.
 
 A keyword goes in when a column it found is placed on a role or the filter
-pane (`docs/spec.md`, "列リスト"). Each input has its own file in
+pane (`docs/spec/ui.md`, "列リスト"). Each input has its own file in
 ``%LOCALAPPDATA%\ddviz\history``, named from its paths, so that windows on
 different inputs never write the same file.
 """

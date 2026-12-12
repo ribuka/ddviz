@@ -37,7 +37,7 @@ LINE_POINTS = 128
 # Rows whose ranks are found at a time (`_rank_sums`): the lines are read in
 # passes of about this many rows, a line of more in a pass of its own.
 # Ranking 100M rows of 5 lines in one query grew past 8.6GB; in passes the
-# overview peaked at 5.5-5.9GB (`docs/spec.md`, "平滑線の直線の集約").
+# overview peaked at 5.5-5.9GB (`docs/spec/chart-elements.md`, "平滑線の直線の集約").
 RANK_ROWS_PER_PASS = 25_000_000
 
 CELL = "__cell"

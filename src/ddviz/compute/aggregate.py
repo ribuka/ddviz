@@ -984,7 +984,7 @@ def _lines(
                 spec.line_aggregation,
                 y_col in spec.log_y,
                 # Not streaming: its sort peaked at 1.34GB on 10M rows,
-                # against 0.90GB in memory (`docs/spec.md`, "点を結ぶ線").
+                # against 0.90GB in memory (`docs/spec/chart-elements.md`, "点を結ぶ線").
             ).collect()
             found = line_pixels(
                 frame,

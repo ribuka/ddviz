@@ -3,7 +3,7 @@
 These tests replace `navigator.clipboard` and `ClipboardItem` (the blank page
 is not a secure context) and plotly's `toImage`: they check what the page
 hands the clipboard, not that the OS's clipboard gets it (`tests/e2e`, and the
-WebView2 check in `docs/spec.md`, "グラフ画像のコピー").
+WebView2 check in `docs/spec/ui-state.md`, "グラフ画像のコピー").
 """
 
 from __future__ import annotations

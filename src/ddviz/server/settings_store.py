@@ -3,7 +3,7 @@
 One store lives for the whole run: the chooser and every UI server that `New`
 builds again share it (`ddviz.__main__`). A task reads `current` once when it
 starts and keeps that snapshot to its end; a save replaces the snapshot for
-the tasks that start after it (`docs/spec.md`, "設定").
+the tasks that start after it (`docs/spec/ui-state.md`, "設定").
 """
 
 from __future__ import annotations

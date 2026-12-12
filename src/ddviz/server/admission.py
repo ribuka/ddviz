@@ -1,4 +1,4 @@
-"""Lets the heavy tasks in: a machine-wide slot, then enough free memory (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
+"""Lets the heavy tasks in: a machine-wide slot, then enough free memory (`docs/spec/architecture.md`, "重い処理の枠と空きメモリの確認").
 
 A heavy task (the plot, table, tableread and tablestats pools) first takes this process's share of
 a slot (`ddviz.workers.slots.HeavySlots`), then checks the free physical

@@ -1,4 +1,4 @@
-// The rows flagged out of the automatic ranges (docs/spec.md, "自動範囲から
+// The rows flagged out of the automatic ranges (docs/spec/axes.md, "自動範囲から
 // 除外する行"): the flag of the selected rows that marks them
 // (`ddviz.shared.scatter.RANGE_EXCLUDED`), what Exclude and Include send to
 // `POST /api/flags/selection`, why they cannot be pressed, the toast of each,

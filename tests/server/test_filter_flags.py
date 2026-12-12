@@ -2,7 +2,7 @@
 
 The values over each kind of condition are checked without the server, in
 `tests/compute/test_filter_flag_parts.py`; here each path goes through once
-(docs/spec.md, "サーバーのテスト").
+(docs/spec/development.md, "サーバーのテスト").
 """
 
 from __future__ import annotations

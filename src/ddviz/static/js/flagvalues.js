@@ -1,4 +1,4 @@
-// The value of a flag's condition in its dialog (flagdialog.js, docs/spec.md
+// The value of a flag's condition in its dialog (flagdialog.js, docs/spec/flags.md
 // "フラグ列"): the field of a threshold, the two of a range, or the text of
 // a categorical column, read as the server takes them (`ddviz.server.flags`).
 // A datetime, date or time is typed as text as the filter reads it

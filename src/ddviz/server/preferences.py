@@ -65,7 +65,7 @@ class PreferenceItem:
     choices: tuple[int, ...] = ()
 
 
-#: The items, in the order of the dialog (`docs/spec.md`, "Preferences").
+#: The items, in the order of the dialog (`docs/spec/ui-state.md`, "Preferences").
 ITEMS = (
     PreferenceItem(
         "plot.legend.inactive_opacity",

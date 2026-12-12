@@ -1,4 +1,4 @@
-// The dialog of the join (docs/spec.md, "横の結合"): it reads the table to
+// The dialog of the join (docs/spec/join.md, "横の結合"): it reads the table to
 // join (`POST /api/join/source`) as soon as its paths are given (picked with
 // the window's OS dialog, or in a browser typed in a field and read once the
 // typing pauses), its columns cast told behind a warning, takes the kind

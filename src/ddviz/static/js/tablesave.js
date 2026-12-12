@@ -1,4 +1,4 @@
-// The save of the whole table as Parquet (docs/spec.md, "データの保存", Issue
+// The save of the whole table as Parquet (docs/spec/selection-and-table.md, "データの保存", Issue
 // #634): the dialog the window's `File → Save table as Parquet…` opens
 // (titlebar.js, through app.js), where the rows are picked, `All filtered
 // rows` (the rows the local filter keeps, the default) or `All rows`. Save

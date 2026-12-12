@@ -1,4 +1,4 @@
-// The list of what an expression of a flag may be written with (docs/spec.md,
+// The list of what an expression of a flag may be written with (docs/spec/flags.md,
 // "式のフラグ"): the allow list by kind, each item with what it does, and
 // what may not be written with why and what to write instead (`GET
 // /api/flags/allowed`, read once per page). The dialog of a flag by

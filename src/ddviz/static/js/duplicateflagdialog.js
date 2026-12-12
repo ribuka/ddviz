@@ -1,4 +1,4 @@
-// The flags of duplicates (docs/spec.md, "重複のフラグ"): the dialog where the
+// The flags of duplicates (docs/spec/flags.md, "重複のフラグ"): the dialog where the
 // columns are picked, one a row, with the values of the rows duplicated and
 // of the others and the name, and the flag made (`POST
 // /api/flags/duplicate`). Making it waits with a spinner and `Abort` (`POST

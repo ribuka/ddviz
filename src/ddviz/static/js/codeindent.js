@@ -1,5 +1,5 @@
 // Tab and Shift+Tab in a field of code (a textarea, as the expression of a
-// flag: docs/spec.md, "式のフラグ"): the edit of the text that indents or
+// flag: docs/spec/flags.md, "式のフラグ"): the edit of the text that indents or
 // outdents, and the keys that make it. An edit goes through the browser's
 // editing, so that Ctrl+Z takes it back in one step.
 

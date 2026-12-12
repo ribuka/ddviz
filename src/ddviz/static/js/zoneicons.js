@@ -1,5 +1,5 @@
 // The look of the drop zones that show an icon in place of their name
-// (docs/spec.md, "D&D の画面の配置"): the icons of Color, Symbol, Facet
+// (docs/spec/ui.md, "D&D の画面の配置"): the icons of Color, Symbol, Facet
 // column, Facet row and Wrap, and the ¬ of Wrap: a band above the figure
 // and a leg down over Facet row, outlined by an SVG path (a `clip-path`
 // would cut the dashes off its edges). The zones' behavior is builder.js's.

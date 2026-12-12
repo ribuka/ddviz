@@ -1,7 +1,7 @@
 """Text of the figure's labels made from the data: levels as shown, fitted to their room.
 
 The data's levels and column names can be of any length and hold any
-characters (docs/spec.md, "最悪のデータでの表示"). A facet label longer than
+characters (docs/spec/ui.md, "最悪のデータでの表示"). A facet label longer than
 its panels ends in "…" instead of running over its neighbors, and an empty
 string is shown by a placeholder. plotly reads a label's text as its own
 markup, so the text that goes to plotly is escaped.
@@ -17,7 +17,7 @@ import unicodedata
 EMPTY_LEVEL = "(empty string)"
 # Width of each ASCII character in plotly's 12px font ('"Open Sans", verdana,
 # arial, sans-serif'), in pixels, measured in Chrome on Windows 11
-# (2026-11-01; docs/spec.md, "最悪のデータでの表示"). A wide or full-width
+# (2026-11-01; docs/spec/ui.md, "最悪のデータでの表示"). A wide or full-width
 # character (CJK) takes `WIDE_PX`, an emoji or other symbol `SYMBOL_PX`, any
 # other `OTHER_PX` (the widest of the common ASCII). `MARGIN` leaves room for
 # a font that draws a little wider (another fallback, as on the CI runner).

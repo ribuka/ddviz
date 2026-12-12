@@ -371,7 +371,7 @@ let applying = null;
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
 let emptySettings = null;
-// The flag columns removed on this page (docs/spec.md, "フラグ列"), and the
+// The flag columns removed on this page (docs/spec/flags.md, "フラグ列"), and the
 // settings shown of a step applied without them, `{step, settings}`, or
 // null (`keepShown`).
 const deletedFlags = new DeletedFlags();
@@ -1308,7 +1308,7 @@ async function requestAgain({ path, body, ranges, whole, status, onFailed = null
     await showAgain({ figure, meta, size, bitmaps, ranges, whole, drawn, mine, filterCandidate });
   } catch (error) {
     // The images not drawn yet are freed; the state switched before the
-    // failure stays (docs/spec.md).
+    // failure stays (docs/spec/).
     releaseImages(bitmaps);
     drawFailed(error);
   }
@@ -2080,7 +2080,7 @@ builder.emptyYName = () => {
   return countAxisName(options.histogram, ecdf);
 };
 builder.render();
-// ---- undo and redo of the drawing settings (docs/spec.md, "undo/redo") ----
+// ---- undo and redo of the drawing settings (docs/spec/ui-state.md, "undo/redo") ----
 
 // Returns the drawing settings of the zones' snapshot `snapshot`
 // (`Builder.snapshot`) and the filter pane's state `filterState`
@@ -2256,7 +2256,7 @@ function applySettings(settings, index = null) {
   showUndo();
 }
 
-// ---- the file of the drawing settings (docs/spec.md, "描画設定のファイル") ----
+// ---- the file of the drawing settings (docs/spec/ui-state.md, "描画設定のファイル") ----
 
 // Whether the drawing settings can be saved to a file: a figure drawn, no
 // plot in flight and no conversion's overlay, as a favorite's save.
@@ -2290,14 +2290,14 @@ window.ddvizDrawFileSaved = (result) => {
   else toasts.show(`Could not save the drawing settings: ${result.error}`);
 };
 
-// ---- the join (docs/spec.md, "横の結合") ----
+// ---- the join (docs/spec/join.md, "横の結合") ----
 
 // Whether the input is joined (`GET /api/source`), null until known, and
 // the joined table's name, which the column list shows on the joined columns.
 let joined = null;
 let joinLabel = "";
 // The transformations of columns on the server, `[{column, expr}]` in the
-// order made (`GET /api/source`), which a favorite keeps (docs/spec.md,
+// order made (`GET /api/source`), which a favorite keeps (docs/spec/flags.md,
 // "列の置き換え").
 let transformList = [];
 const joinDialog = new JoinDialog(document.getElementById("join"), {
@@ -2438,7 +2438,7 @@ async function joinInitialDraw(join) {
 // the status bar, and the next is made: the settings that refer to a flag
 // refused are taken out as any column the data lacks. The transformations
 // are made only while the server has none: a page loaded again finds them
-// made (docs/spec.md, "列の置き換え"). The transformations made are read
+// made (docs/spec/flags.md, "列の置き換え"). The transformations made are read
 // again (`readSource`), for a favorite saved next to keep them.
 async function flagInitialDraw(flags) {
   const transforms = ((await readSource())?.transforms ?? []).length === 0;
@@ -2447,7 +2447,7 @@ async function flagInitialDraw(flags) {
   await columnList.refresh();
 }
 
-// ---- the flag columns (docs/spec.md, "フラグ列") ----
+// ---- the flag columns (docs/spec/flags.md, "フラグ列") ----
 
 // The dialogs that make a flag column and confirm the removal of one in use.
 const flagDialog
@@ -2524,7 +2524,7 @@ window.ddvizOpenSaveTable = () => {
   if (canFlagExpression()) tableSaveDialog.open();
 };
 
-// ---- the columns transformed (docs/spec.md, "列の置き換え") ----
+// ---- the columns transformed (docs/spec/flags.md, "列の置き換え") ----
 
 // The dialog that transforms a column (`Transform column…` of the column
 // menu), that of a flag by expression titled for it: it may open as that
@@ -2677,7 +2677,7 @@ async function applyFavorite({ transforms, ...settings }) {
   if (changed.length && applying === null) replot();
 }
 
-// ---- the flags of the selected rows (docs/spec.md, "範囲選択のフラグ") ----
+// ---- the flags of the selected rows (docs/spec/flags.md, "範囲選択のフラグ") ----
 
 // The dialog of a flag of the selected rows (`Create flag from selection…`
 // of the table's ⋮ menu), which paints over
@@ -2731,7 +2731,7 @@ function selectionFlagMade({ name, merged }) {
 // plotted again (the same settings, so no new step of undo) when its
 // settings refer to the flag painted over, or when the flag is that of the
 // rows left out of the automatic ranges and they are left out, whichever
-// way it was made or painted (docs/spec.md, "自動範囲から除外する行").
+// way it was made or painted (docs/spec/axes.md, "自動範囲から除外する行").
 async function flagPainted(name, merged, message) {
   await forgetDeleted(name);
   toasts.show(message, "success");
@@ -2746,7 +2746,7 @@ async function flagPainted(name, merged, message) {
   if (excluded || (merged && referencedColumns(shownSettings()).includes(name))) replot();
 }
 
-// ---- the rows left out of the automatic ranges (docs/spec.md, "自動範囲から除外する行") ----
+// ---- the rows left out of the automatic ranges (docs/spec/axes.md, "自動範囲から除外する行") ----
 
 // Whether the rows flagged out of the automatic ranges are left out of them
 // (`Data → Exclude flagged rows from auto range`): on by default, held by
@@ -3118,7 +3118,7 @@ elementBar = new ElementBar(
 elementBar.setSmoothText(smoothingText(options.smoothing));
 elementBar.setHistogram(options.histogram);
 // The file of the drawing settings the window's chooser opened with the
-// input (docs/spec.md, "描画設定のファイル"), or null.
+// input (docs/spec/ui-state.md, "描画設定のファイル"), or null.
 let initialDraw = null;
 try {
   const response = await fetch("/api/initial-draw");
@@ -3192,7 +3192,7 @@ if (!initialDraw) table.startAll(filters);
 // the inactive series redraws the images drawn, without aggregating again,
 // the column list searches again as it is, and the limit of the color bins
 // and the DPI of the image copy are taken for the next ones; the server reads the other
-// settings at its next task (docs/spec.md, "Preferences"). It rejects when
+// settings at its next task (docs/spec/ui-state.md, "Preferences"). It rejects when
 // the page could not follow, which the dialog tells apart from a failed save.
 window.ddvizApplySettings = async (values, changed) => {
   for (const key of changed) appliedSettings.add(key);

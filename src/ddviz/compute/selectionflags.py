@@ -47,7 +47,7 @@ def _write(picked: np.ndarray, label: str, name: str, before: str | None, base: 
 
     The value is a ``when`` over the rows picked: on 100M rows,
     ``replace_strict`` of a column of numbers peaked at about 1.8 GiB, as it
-    holds the whole column, and ``when`` at about 0.4 GiB (docs/spec.md,
+    holds the whole column, and ``when`` at about 0.4 GiB (docs/spec/flags.md,
     "範囲選択のフラグ").
     """
     frame = pl.LazyFrame({_PICKED: picked})

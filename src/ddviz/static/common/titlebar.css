@@ -1,5 +1,5 @@
 /* The title bar's row and its menus
-   (docs/spec.md, "アプリメニュー"). Self-contained: the windows embed it in
+   (docs/spec/architecture.md, "アプリメニュー"). Self-contained: the windows embed it in
    their own pages, which no server serves. The window sets
    --caption-buttons-width and --caption-row (caption.js).
 

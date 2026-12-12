@@ -1,5 +1,5 @@
 // The geometry of the window's caption row, which the page's title bar
-// takes (docs/spec.md, "アプリメニュー").
+// takes (docs/spec/architecture.md, "アプリメニュー").
 //
 // A plain script without imports: the windows embed it in their own pages
 // (ddviz's chooser and loading page), which no

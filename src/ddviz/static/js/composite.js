@@ -5,7 +5,7 @@
 // instead of one per panel and series: where it draws in software (no GPU),
 // a cropped or scaled `drawImage` costs several times a whole image's 1:1,
 // so a legend click or a pan step drawing every series' tiles took about
-// 0.3 seconds (`docs/spec.md`, "画像の層の合成").
+// 0.3 seconds (`docs/spec/rendering.md`, "画像の層の合成").
 
 // Returns the key of a composite of `bitmaps` (an image per series, or null)
 // drawn in `order` (series, bottom first) at `alpha(s)`: the images and the

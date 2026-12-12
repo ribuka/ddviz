@@ -3,7 +3,7 @@
 The worker of the ``tableread`` pool stays after a read, with its reader,
 to answer the next one fast (`ddviz.server.broker`). It holds memory while
 it stays, and no process may hold memory while the data is not being used
-(`docs/spec.md`, "プロセス構成"): it stops (`TaskBroker.release`) when the
+(`docs/spec/architecture.md`, "プロセス構成"): it stops (`TaskBroker.release`) when the
 page hides the table (`hidden`), or once no request of the table came for
 ``table.idle_minutes`` minutes since the last one ended (0: only when the
 table is hidden). A request counts whole, with every task it runs (the

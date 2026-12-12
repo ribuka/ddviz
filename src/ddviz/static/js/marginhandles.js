@@ -1,6 +1,6 @@
 // The edges of the left and bottom margins of the figure, which drag to set
 // their size by hand: the room of the y tick labels and of the x tick labels
-// (`docs/spec.md`, "目盛りラベルの領域のドラッグ"). A drag shows a guide line
+// (`docs/spec/axes.md`, "目盛りラベルの領域のドラッグ"). A drag shows a guide line
 // alone; on release its place is the margin's size by hand, and the page
 // aggregates the figure again once if the margin drawn changes. A double
 // click on an edge drops its size by hand: the margin is measured again

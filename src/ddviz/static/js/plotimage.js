@@ -1,7 +1,7 @@
 // "Copy graph image" of the plot's menu (plotmenu.js): every panel of the
 // drawn figure, scrolled out of sight or not, with its axis names, ticks,
 // facet labels and the legend, as one PNG on a white background copied to
-// the clipboard (`docs/spec.md`, "グラフ画像のコピー").
+// the clipboard (`docs/spec/ui-state.md`, "グラフ画像のコピー").
 //
 // - The state is taken at the click (`captureScene`): plotly's figure, the
 //   series layers (painted at once on the output's canvas, from the images

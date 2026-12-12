@@ -1,5 +1,5 @@
 // Ticks of the categorical axes: a level at the middle of its band, thinned
-// to labels that can be read (`docs/spec.md`, "カテゴリの軸の目盛り").
+// to labels that can be read (`docs/spec/ui.md`, "カテゴリの軸の目盛り").
 //
 // Of the levels in the shown range, every `step`-th one (from the first
 // level) has a tick and a label, `step` the fewest bands that hold the
@@ -12,7 +12,7 @@
 // in to bands that each hold their label, every level shown is named.
 // A margin whose width is set by hand (`marginhandles.js`) cuts the labels
 // to its room: a y axis's to the left margin, an x axis's at an angle set to
-// the bottom margin (`docs/spec.md`, "目盛りラベルの領域のドラッグ").
+// the bottom margin (`docs/spec/axes.md`, "目盛りラベルの領域のドラッグ").
 
 import { axisKey } from "./axiskey.js";
 import { MARGIN_LEFT } from "./leftmargin.js";

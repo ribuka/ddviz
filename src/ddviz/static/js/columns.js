@@ -44,9 +44,9 @@ export const FLAG_ICON =
 // saved, or after a join) and rejects when the server refuses. A column
 // transformed (`transformed`) has the mark `T`, whose title tells the
 // expression of its last transformation, from the answer's `transforms`
-// (docs/spec.md, "列の置き換え"). A column a
+// (docs/spec/flags.md, "列の置き換え"). A column a
 // join added (`joined`) has a mark right of its name, whose title names the
-// joined table, `joinLabel()` (docs/spec.md, "横の結合"). A flag column
+// joined table, `joinLabel()` (docs/spec/join.md, "横の結合"). A flag column
 // (`flag`) has the flag icon as its mark, whose title tells its condition, from the
 // answer's `flags` (`flagTitle`), which `flags()` returns as last answered.
 // `onJump(name)` jumps the table to a column clicked while `setJumpable(true)`

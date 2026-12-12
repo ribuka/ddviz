@@ -1,6 +1,6 @@
 """The settings of ddviz: their definition, their checks and the files they are read from.
 
-The values are layered key by key (`docs/spec.md`, "設定"): the defaults of
+The values are layered key by key (`docs/spec/ui-state.md`, "設定"): the defaults of
 the dataclasses below, then ``config/settings.toml``, then
 ``config/settings.local.toml`` beside it, which the Preferences dialog writes
 (`ddviz.server.settings_store`).
@@ -18,21 +18,21 @@ from ddviz.server.settings_files import merge_tables, read_table
 from ddviz.shared.scatter import MAX_AXIS_LEVELS, MAX_LEVELS
 
 # Most columns the column list shows by default. 1,000 lists as fast as 200
-# did; thousands make each search slow to draw (`docs/spec.md`, "列リストの件数").
+# did; thousands make each search slow to draw (`docs/spec/ui.md`, "列リストの件数").
 MAX_LISTED = 1000
-# Most keywords the search history of the column list keeps (`docs/spec.md`, "列リスト").
+# Most keywords the search history of the column list keeps (`docs/spec/ui.md`, "列リスト").
 MAX_HISTORY = 20
-# Opacity of the series made inactive in the legend (`docs/spec.md`, "凡例クリック").
+# Opacity of the series made inactive in the legend (`docs/spec/overview.md`, "凡例クリック").
 INACTIVE_OPACITY = 0.15
 # Resolutions the graph image copy may use; the first is the default
-# (`docs/spec.md`, "グラフ画像のコピー").
+# (`docs/spec/ui-state.md`, "グラフ画像のコピー").
 IMAGE_COPY_DPIS = (300, 96)
 # Bytes of a gigabyte in the sizes of the settings.
 GB = 2**30
 # Name of the file beside ``settings.toml`` whose keys win over its own.
 LOCAL_NAME = "settings.local.toml"
 # What a heavy task does when too little memory is free; the first is the
-# default (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
+# default (`docs/spec/architecture.md`, "重い処理の枠と空きメモリの確認").
 LOW_MEMORY_ACTIONS = ("refuse", "wait", "wait_then_run")
 # Most share of the physical memory the caps of the users running heavy tasks
 # at once may add up to, on a shared server.
@@ -310,7 +310,7 @@ class WorkersSettings:
 
 @dataclass(frozen=True)
 class ServerSettings:
-    """Sharing of the machine among its users (`docs/spec.md`, "重い処理の枠と空きメモリの確認").
+    """Sharing of the machine among its users (`docs/spec/architecture.md`, "重い処理の枠と空きメモリの確認").
 
     Parameters
     ----------

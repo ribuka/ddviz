@@ -252,7 +252,7 @@ def test_a_warning_keeps_the_height_of_the_status_bar(app_page: Page) -> None:
 
     A short line stands in for the font of the CI runner (Linux), where the
     icon made the bar taller and the overview was aggregated again
-    (`docs/spec.md`, "フッターのエラーと警告").
+    (`docs/spec/ui.md`, "フッターのエラーと警告").
     """
     page = app_page
     heights = page.evaluate(

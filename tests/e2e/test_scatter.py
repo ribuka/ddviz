@@ -2051,7 +2051,7 @@ def watch_errors(page: Page) -> list[str]:
     """Collect the page's errors and console errors from now on.
 
     A failed load is left out: Chromium asks for the favicon without the
-    cookie (`docs/spec.md`, "認証").
+    cookie (`docs/spec/architecture.md`, "認証").
     """
     errors: list[str] = []
 

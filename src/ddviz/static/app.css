@@ -1,6 +1,6 @@
 /* The page fills the window: the column list on the left, the graph
    builder (drop zones around the plot area) in the middle, a status bar below. */
-/* Colors by role (docs/spec.md, "画面の色と数字"). Rules use these instead
+/* Colors by role (docs/spec/ui.md, "画面の色と数字"). Rules use these instead
    of writing a color, so a later dark mode only redefines them here. */
 :root {
   /* the accent: chosen, dragged over, numeric */
@@ -828,7 +828,7 @@ body.filter-reordering * {
 
 /* The buttons keep their width, so the left pane's narrowest width
    (leftpane.js) holds the row. Their margins are narrow, so that the four
-   fit the pane's default width (docs/spec.md, "列リスト"). */
+   fit the pane's default width (docs/spec/ui.md, "列リスト"). */
 .column-kinds button {
   flex: none;
   border: 1px solid var(--border);
@@ -1346,7 +1346,7 @@ body.filter-reordering * {
 }
 
 /* A long column name or level ends in "…" in the side pane; the tooltip
-   has it whole (docs/spec.md, "最悪のデータでの表示"). */
+   has it whole (docs/spec/ui.md, "最悪のデータでの表示"). */
 .legend-title {
   margin: 2px 4px 4px;
   font-weight: 600;
@@ -1700,7 +1700,7 @@ html.desktop #toasts {
   box-shadow: var(--shadow-float);
   font-size: 13px;
   /* Only toasts move: they come in from the right and leave faster than they
-     came (docs/spec.md, "画面の動き"). EXIT_MS in notice.js is the 150ms. */
+     came (docs/spec/ui.md, "画面の動き"). EXIT_MS in notice.js is the 150ms. */
   transition: opacity 200ms ease-out, transform 200ms ease-out;
 }
 
@@ -2778,10 +2778,10 @@ html.desktop #toasts {
   color: var(--text-on-color);
 }
 
-/* ---- the join (joindialog.js, docs/spec.md "横の結合") ---- */
+/* ---- the join (joindialog.js, docs/spec/join.md "横の結合") ---- */
 
 /* The mark of a column a join added and of a column transformed
-   (docs/spec.md "列の置き換え"), right of its name in the column list. */
+   (docs/spec/flags.md "列の置き換え"), right of its name in the column list. */
 .column .joined,
 .column .transformed {
   flex: none;
@@ -3186,7 +3186,7 @@ html.desktop #toasts {
   opacity: 0.5;
 }
 
-/* ---- the flag columns (flagdialog.js, docs/spec.md "フラグ列") ---- */
+/* ---- the flag columns (flagdialog.js, docs/spec/flags.md "フラグ列") ---- */
 
 /* The confirmation of a removal: narrower than the join's dialog. */
 .flag-delete-dialog {
