@@ -122,7 +122,7 @@ def table_frame(task: LargeTableTask, columns: list[str], copy: str | None = Non
     columns : list of str
         The columns, each once.
     copy : str or None
-        The copy of the input (`ddviz.compute.tablecopy.ready_copy`),
+        The copy of the input (`ddviz.compute.tablecopy.made_copy`),
         which the columns of the source files are read from instead of the
         files; None reads the files.
 

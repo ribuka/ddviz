@@ -545,11 +545,11 @@ class LargeTableTask:
         answers only the reads of the same table
         (`ddviz.compute.tasks.largetable.read_reader`).
     copy : TableCopy or None
-        Where the copy of the input is made, for the columns and the reads
-        (``"info"``, ``"read"``): the task starts it, and a read reads the
-        columns of the source files from it once it is made. None makes
-        and reads no copy (a summary, or an input larger than
-        ``cache.copy_max_gb``), and stops the copy being made.
+        Where the copy of the input is made (`TableCopyTask`), for the
+        reads: a read reads the columns of the source files from it once
+        it is made, and the copy waits while the read runs. None reads no
+        copy (the columns, a summary, or an input larger than
+        ``cache.copy_max_gb``).
     """
 
     KIND: ClassVar[str] = "large_table"
@@ -566,6 +566,20 @@ class LargeTableTask:
     version: int
     table: str
     copy: TableCopy | None = None
+
+
+@dataclass(frozen=True)
+class TableCopyTask:
+    """Make the large table's copy of the input (`ddviz.compute.tablecopy`).
+
+    Parameters
+    ----------
+    copy : TableCopy
+        Where the copy is made, and its source files.
+    """
+
+    KIND: ClassVar[str] = "table_copy"
+    copy: TableCopy
 
 
 @dataclass(frozen=True)
@@ -733,6 +747,7 @@ Task = (
     | PlotTask
     | SelectionTask
     | LargeTableTask
+    | TableCopyTask
     | SummaryTask
     | LevelIndexTask
     | LevelSearchTask
@@ -757,6 +772,7 @@ TASKS: dict[str, type[Task]] = {
         PlotTask,
         SelectionTask,
         LargeTableTask,
+        TableCopyTask,
         SummaryTask,
         LevelIndexTask,
         LevelSearchTask,

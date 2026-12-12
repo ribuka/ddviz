@@ -1,4 +1,4 @@
-"""The large table's copy of the input: every column of the source files written again with small row groups, which the table's reads read once it is made.
+"""The large table's copy of the input: every column of the source files written again with small row groups, made in a process of its own, which the table's reads read once it is made.
 
 `awesome_datatable_large`'s reader makes a copy of its table in a
 background thread (``copy_mode="background"``): every column of the table
@@ -13,12 +13,14 @@ copy's own directory (`ddviz.server.tablecache.copy_dir`), whatever the
 table shows. Once it is made, the table's frames read the columns of the
 source files from it (`ddviz.compute.tableframe.table_frame`).
 
-The maker lives in the process of the table's reads (the ``tableread``
-pool, whose worker stays: `ddviz.server.broker`), one per process. The
-copy waits while a read of the table runs (`reading`), as the component's
-copy waits for the reads of its own reader. A worker stopped (killed)
-before the copy is whole leaves the component's temporary file: the next
-maker removes it before it starts (`_remove_unfinished`).
+The maker runs in a task of its own (`run_table_copy`, the ``tablecopy``
+pool: `ddviz.server.tablecopier`), not in the process of the table's reads,
+which a newer read, a cancel, or the table hidden kills: a copy not whole
+would then start over (Issue #646). The copy waits while a read of the
+table runs, as the component's copy waits for the reads of its own reader:
+the reads hold their process's mark (`reading`), which the task looks at
+(`ddviz.compute.readmarks`). The reads find the copy made by its file
+(`made_copy`).
 """
 
 from __future__ import annotations
@@ -31,16 +33,26 @@ import time
 from collections.abc import Generator
 from pathlib import Path
 
+import polars as pl
 from awesome_datatable_large.reader import LargeTableReader
 
+from ddviz.compute.progress import Emit
+from ddviz.compute.readmarks import ReadWatch, marked
 from ddviz.compute.rowscan import scan_source
-from ddviz.shared.tasks import SourceFiles, TableCopy
+from ddviz.shared.manifest import write_manifest
+from ddviz.shared.tasks import SourceFiles, TableCopy, TableCopyTask
 
-#: Last part of the name of the component's temporary file of a copy.
-UNFINISHED_SUFFIX = ".tmp"
+#: Directory of the marks of the table's reads, in the copy's directory.
+READS_DIR = "reads"
+# Seconds between two looks of the task at the marks and at its copy. The
+# copy takes its next batch half a second after the last read ended
+# (``COPY_RESUME_DELAY`` of the component), so a read is seen well before.
+LOOK_INTERVAL = 0.05
+# The states of the maker's copy while it is made (``copy_state``).
+_MAKING = ("waiting", "building")
 
-# The maker of the copy in this process, with its directory and key.
-_maker: tuple[tuple[str, str], LargeTableReader] | None = None
+# The file of the copy, by the copy's directory and key (`copy_key`).
+_path: tuple[tuple[str, str], Path] | None = None
 
 
 def copy_key(source: SourceFiles) -> str:
@@ -68,76 +80,150 @@ def copy_key(source: SourceFiles) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _remove_unfinished(directory: Path) -> None:
-    """Remove the temporary files of copies a worker killed before their end left in `directory`.
+def _copy_path(copy: TableCopy) -> Path:
+    """Return the file of the copy, made or not.
 
-    A file still open (in a process being killed) is left for the next
-    maker.
+    The component names the copy of a frame by its directory and key
+    alone (``LargeTableReader.copy_path``), so a reader of an empty frame
+    with them, which makes nothing (``copy_mode="never"``), names it.
     """
-    for path in directory.glob(f"*{UNFINISHED_SUFFIX}"):
-        with contextlib.suppress(OSError):
-            path.unlink()
+    global _path
+    found = (copy.dir, copy_key(copy.source))
+    if _path is None or _path[0] != found:
+        reader = LargeTableReader(pl.LazyFrame(), cache_dir=copy.dir, cache_key=found[1], copy_mode="never")
+        _path = (found, reader.copy_path())
+    return _path[1]
 
 
-def _stop() -> None:
-    """Stop the maker of this process, if any (`LargeTableReader.close`), and drop it."""
-    global _maker
-    if _maker is not None:
-        _maker[1].close()
-        _maker = None
-
-
-def ready_copy(copy: TableCopy | None) -> str | None:
-    """Start the copy when it is not started in this process, and return it once it is made.
+def made_copy(copy: TableCopy | None) -> str | None:
+    """Return the copy's file once it is made.
 
     Parameters
     ----------
     copy : TableCopy or None
-        Where the copy is made and its source files; None stops the copy
-        being made in this process (its temporary file is removed; a copy
-        made is kept).
+        Where the copy is made and its source files.
 
     Returns
     -------
     str or None
-        The copy's file when it is made; None while it is made, when it
-        cannot be made, or without `copy`.
+        The file; None while the copy is made, when it cannot be made, or
+        without `copy`.
     """
-    global _maker
     if copy is None:
-        _stop()
         return None
-    found = (copy.dir, copy_key(copy.source))
-    if _maker is None or _maker[0] != found:
-        _stop()
-        _remove_unfinished(Path(copy.dir))
-        frame = scan_source(copy.source, list(copy.source.dtypes))
-        _maker = (found, LargeTableReader(frame, cache_dir=copy.dir, cache_key=found[1], copy_mode="background"))
-    maker = _maker[1]
-    return str(maker.copy_path()) if maker.copy_state() == "ready" else None
+    path = _copy_path(copy)
+    return str(path) if path.exists() else None
 
 
 @contextlib.contextmanager
-def reading() -> Generator[None]:
-    """Count a read of the table as a read of the maker while it runs, so that the copy waits for it.
+def reading(copy: TableCopy | None) -> Generator[None]:
+    """Hold this process's mark while a read of the table runs, so that the copy being made waits for it.
 
-    The component's copy takes its next batch of rows only once none of
-    its reader's reads has run for half a second
-    (``LargeTableReader.read``, docs/spec.md, "表の写し"). The table's reads
-    use other readers, so they are counted on the maker here as
-    ``LargeTableReader.read`` counts its own: the component has no public
-    call for it. Without a maker, nothing is counted.
+    Parameters
+    ----------
+    copy : TableCopy or None
+        The read's copy (`ddviz.shared.tasks.LargeTableTask.copy`); None
+        holds no mark.
     """
-    maker = None if _maker is None else _maker[1]
-    if maker is None:
+    if copy is None:
         yield
         return
-    with maker._lock:
-        maker._reads += 1
-    try:
+    with marked(Path(copy.dir) / READS_DIR):
         yield
+
+
+class _Maker(LargeTableReader):
+    """The component's reader that makes the copy, counting the reads of the table the marks tell of as its own reads, so that its copy waits for them.
+
+    The component's copy takes its next batch only once none of its
+    reader's reads has run for half a second (``LargeTableReader.read``,
+    docs/spec.md, "表の写し"). The table's reads run in another process,
+    so they are counted here as ``LargeTableReader.read`` counts its own:
+    the component has no public call for it. The marks are looked at
+    every `LOOK_INTERVAL` (`look`), and also right before each wait of the
+    copy (``_yield_to_reads``), so that the first batch, taken as soon as
+    the reader is made, waits for a read that runs already.
+
+    Parameters
+    ----------
+    copy : TableCopy
+        Where the copy is made and its source files.
+    watch : ReadWatch
+        The marks of the reads.
+    """
+
+    def __init__(self, copy: TableCopy, watch: ReadWatch) -> None:
+        # Set before the component's reader is made: it starts the copy.
+        self._watch = watch
+        # Whether a read of the table is counted now.
+        self._counted = False
+        frame = scan_source(copy.source, list(copy.source.dtypes))
+        super().__init__(frame, cache_dir=copy.dir, cache_key=copy_key(copy.source), copy_mode="background")
+
+    def look(self) -> None:
+        """Count a read that runs, and end it (or one that ran between two looks) once it ended."""
+        with self._lock:
+            running, ended = self._watch.look()
+            if running == self._counted and not ended:
+                return
+            if running != self._counted:
+                self._reads += 1 if running else -1
+                self._counted = running
+            if not running:
+                self._last_read = time.monotonic()
+            self._reads_changed.notify_all()
+
+    def _yield_to_reads(self) -> None:
+        """Look at the marks, then wait as the component's copy waits for the reads."""
+        self.look()
+        super()._yield_to_reads()
+
+
+def make_copy(copy: TableCopy) -> str:
+    """Make the copy, waiting while a read of the table runs, and return its file.
+
+    Parameters
+    ----------
+    copy : TableCopy
+        Where the copy is made and its source files.
+
+    Returns
+    -------
+    str
+        The copy's file (made already, or made here).
+
+    Raises
+    ------
+    RuntimeError
+        If the copy could not be made, or the files changed meanwhile.
+    """
+    watch = ReadWatch(Path(copy.dir) / READS_DIR)
+    try:
+        maker = _Maker(copy, watch)
+        try:
+            while (state := maker.copy_state()) in _MAKING:
+                maker.look()
+                time.sleep(LOOK_INTERVAL)
+        finally:
+            maker.close()
     finally:
-        with maker._lock:
-            maker._reads -= 1
-            maker._last_read = time.monotonic()
-            maker._reads_changed.notify_all()
+        watch.close()
+    if state != "ready":
+        raise RuntimeError(f"the copy of the input was not made ({state})")
+    return str(maker.copy_path())
+
+
+def run_table_copy(task: TableCopyTask, out: Path, _emit: Emit) -> None:
+    """Make the copy of the input and write its file as the manifest, ``{"kind": "table_copy", "path"}``.
+
+    Parameters
+    ----------
+    task : TableCopyTask
+        The copy to make.
+    out : pathlib.Path
+        Directory to write the manifest into.
+    _emit : callable
+        Receives progress messages: none is sent, since nobody follows the
+        copy's progress (the ``tablecopy`` pool's is not streamed).
+    """
+    write_manifest(out, {"kind": "table_copy", "path": make_copy(task.copy)})

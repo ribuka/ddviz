@@ -66,6 +66,7 @@ from ddviz.server.join import (
 from ddviz.server.plan import expression_filter, parse_filters
 from ddviz.server.settings import CacheSettings
 from ddviz.server.tablecache import clear_table_dir, copy_dir, table_dir
+from ddviz.server.tablecopier import TableCopier
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flags import (
@@ -198,6 +199,8 @@ class Source:
         # The tasks run in the background (the non-null counts), shared with
         # every table to join read, so that `close` stops them all.
         self._background: set[asyncio.Task] = set()
+        # Makes the large table's copy of the input (`table_copy`).
+        self._copier = TableCopier(broker)
         # True while the plot pool converts missing parts; plots are refused meanwhile.
         self.converting = False
         # One conversion at a time: the filter pane's and a plot's could
@@ -339,7 +342,8 @@ class Source:
             task.add_done_callback(self._background.discard)
 
     async def close(self) -> None:
-        """Cancel the tasks run in the background, of the input and of every table to join read, and wait for their ends; call before the pools close."""
+        """Cancel the tasks run in the background, of the input and of every table to join read, and the wait for the table's copy, and wait for their ends; call before the pools close."""
+        await self._copier.close()
         tasks = list(self._background)
         for task in tasks:
             task.cancel()
@@ -368,13 +372,19 @@ class Source:
         if self.cache is not None:
             await asyncio.to_thread(clear_table_dir, table_dir(self.cache.dir))
 
-    def table_copy(self) -> TableCopy | None:
-        """Return where the large table makes its copy of the input and its columns (`ddviz.compute.tablecopy`), its directory made if missing; call after Load.
+    async def table_copy(self) -> TableCopy | None:
+        """Return where the large table makes its copy of the input and its columns (`ddviz.compute.tablecopy`), its directory made if missing, and make it when it is not made or being made (`TableCopier`); call after Load.
 
         Every column of the input is in the copy, those a join added or a
         flag column are not. None when ``cache.copy_max_gb`` is 0 or the
-        source files together are larger.
+        source files together are larger: the copy being made then stops.
         """
+        copy = self._wanted_copy()
+        await self._copier.want(copy)
+        return copy
+
+    def _wanted_copy(self) -> TableCopy | None:
+        """Return the copy `table_copy` returns, its directory made if missing."""
         limit = self._cache_limits().copy_max_bytes
         if limit == 0 or self.files_bytes > limit:
             return None
