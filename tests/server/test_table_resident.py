@@ -124,6 +124,29 @@ def test_a_new_box_reads_its_own_rows(
     assert len(_reused(started)) == 2
 
 
+def test_the_tables_read_the_input_and_make_no_copy_of_it(
+    client: TestClient, scatter_frame: pl.DataFrame, tmp_path: Path
+) -> None:
+    """The table of every row with a local filter and the table of a box read their rows, and leave no copy of the input (``*.copy.parquet``) and no directory of one in the column cache (Issue #669)."""
+    assert _read_all(client, _register(client, _x_from(0))) == _passing(scatter_frame, 0)
+    plot = client.post("/api/plot", json=PLOT).json()
+    box = {"task": plot["meta"]["task"], "panel": 0, "x_range": [-1, 1], "y_range": [-1, 1]}
+    assert client.post("/api/selection", json=box).status_code == 200
+    rows = scatter_frame.with_row_index("n").filter(
+        pl.col("x").is_between(-1, 1),
+        pl.col("y").is_between(-1, 1),
+        pl.col("facet") == "p",
+        pl.col("color").is_not_null(),
+    )
+    read = client.post("/api/table/read", params={"table": "t"}, json={"seq": 2, "rows": [0, len(rows)], "columns": [0, 5]})
+    assert read.status_code == 200, read.text
+    assert sorted(read.json()["row_numbers"]) == rows["n"].to_list()
+    assert _read_all(client, _register(client, _x_from(-1)), seq=3) == _passing(scatter_frame, -1)
+    cache = tmp_path / "cache"
+    assert list(cache.glob("*/table"))
+    assert not list(cache.glob("**/*.copy.parquet"))
+    assert not list(cache.glob("**/tablecopy"))
+
 def test_hiding_the_table_stops_its_worker_and_the_next_read_starts_one(
     client: TestClient, started: list[subprocess.Popen], scatter_frame: pl.DataFrame
 ) -> None:
