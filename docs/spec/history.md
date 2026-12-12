@@ -295,3 +295,14 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 ### 欠損の水準（2026-11-05 ユーザー判断・実装。Issue #87）
 
 - 2026-11-08 までは symbol を Color に置き、symbol 側の設定を color の役割に移していた）。
+
+## flags.md
+
+### 式のフラグ（2026-11-30 決定・実装。Issue #404。2026-12-01 に列名を式と別の欄へ。2026-12-03 に `str.split`・`str.splitn` の要素の取り出しを足した（Issue #444）。2026-12-06 に数値・日時の結果を型のまま持つようにした（Issue #534）。計測は「フラグ列の部品」）
+
+- 評価 の行：
+  2026-12-07 から 12-12 まで Viewer の式の列と共有するため `ddcommon` にあった：Issue #558・#649）。
+
+### 範囲選択のフラグ（2026-12-04 決定・実装。Issue #464。計測は下の表）
+
+- 2026-12-04 から 2026-12-11 までは、図の右クリックのメニュー（`plotmenu.js`）の `Copy graph image` の後の区切り線と `Create flag from selection…`、範囲選択の表の見出しの `.table-flag`（文字 `F`、`aria-label` と `title` は `選んだ行からフラグ列を作る`）の 2 つだった。
