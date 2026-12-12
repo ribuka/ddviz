@@ -192,7 +192,10 @@ export class BoxSelection {
     }
   }
 
-  // Drops the selection; `server` also tells the server (a new plot drops it there).
+  // Drops the selection; `server` also tells the server and drops plotly's
+  // box (a new plot drops both). plotly drops its box only on a double
+  // click: a click beside the box leaves it, and a draw of the same figure
+  // moves only the axes.
   clear(server = true) {
     this.#generation++;
     if (!this.#state) return;
@@ -202,6 +205,7 @@ export class BoxSelection {
     this.table.show(null);
     this.changed();
     if (server) {
+      if (this.gd?.layout?.selections?.length) Plotly.relayout(this.gd, { selections: [] });
       fetch("/api/selection", { method: "DELETE" });
       const meta = this.current();
       if (meta) this.showRows(meta);

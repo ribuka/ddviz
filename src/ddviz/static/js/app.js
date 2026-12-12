@@ -1605,9 +1605,10 @@ function atWhole(shown) {
 
 // Reset axes, and the double click on the plot (`onDoubleClick`): the axes
 // go back to the automatic ranges of the filter (`showWhole`), and are no
-// longer set by hand; `only` lists the axis columns ({role, index}) of a
-// double click on an axis, which alone go back. The lock stays as it is:
-// on, it keeps the ranges gone back to.
+// longer set by hand, and the selection of rows with a box is dropped;
+// `only` lists the axis columns ({role, index}) of a double click on an
+// axis, which alone go back, keeping the selection. The lock stays as it
+// is: on, it keeps the ranges gone back to.
 function resetAxes(only = null) { // noqa: C901
   hideHover();
   if (!overview || !current || !gd._fullLayout) return;
@@ -1627,6 +1628,7 @@ function resetAxes(only = null) { // noqa: C901
     }
   } else {
     axisRanges.reset();
+    boxSelection.clear();
   }
   // A view asked for now would kill the plot in flight: a failed plot asks for it.
   if (plotting) {
@@ -1648,6 +1650,13 @@ gd.addEventListener(
   },
   { capture: true },
 );
+// plotly takes the first press on its box of the selection to edit the box
+// and draws it again, so a double click there makes no `plotly_doubleclick`:
+// the second click (`detail` 2, which Chromium counts by time and place, not
+// by the element pressed) resets the axes as a double click elsewhere does.
+gd.addEventListener("click", (event) => {
+  if (event.detail === 2 && event.target.closest?.(".selectionlayer")) resetAxes();
+});
 function onDoubleClick() {
   const kind = /\b(\w+)drag\b/.exec(pressedDrag?.getAttribute("class") ?? "")?.[1];
   const ids = /^(x\d*)(y\d*)$/.exec(pressedDrag?.parentNode?.getAttribute?.("class") ?? "");
