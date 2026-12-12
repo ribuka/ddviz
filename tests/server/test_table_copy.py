@@ -163,3 +163,37 @@ def test_reading_the_input_as_the_table_to_join_keeps_its_copy(
         assert _copy_files(cache) == made
         assert _read(client, _register(client, -1), 2) == _passing(scatter_frame, -1)
         assert _copy_files(cache) == made
+
+
+def _labels(client: TestClient, params: dict, seq: int) -> list[str]:
+    """Open the table of `params` and return the cells of its column ``label`` over every row."""
+    info = client.get("/api/table/info", params=params)
+    assert info.status_code == 200, info.text
+    names = [c["name"] for c in info.json()["columns"]]
+    read = client.post(
+        "/api/table/read",
+        params={**params, "table": "t"},
+        json={"seq": seq, "rows": [0, info.json()["total_rows"]], "columns": [0, len(names)]},
+    )
+    assert read.status_code == 200, read.text
+    return read.json()["cells"][names.index("label")]
+
+
+def test_a_column_transformed_with_the_copy_made_reads_its_values_transformed(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
+    tmp_path: Path,
+) -> None:
+    """With the copy made (``ready``), the table reads a column transformed from the column cache, not from the copy: the values transformed, and those of the input after Restore."""
+    cache = tmp_path / "cache"
+    labels = scatter_frame.filter(pl.col("x").is_between(0, 1))["label"].to_list()
+    with serve([scatter_path]) as client:
+        assert _labels(client, _register(client, 0), 1) == labels
+        made = _made(cache)
+        transformed = client.post("/api/transforms", json={"column": "label", "expr": 'pl.col("label") + "!"'})
+        assert transformed.status_code == 200, transformed.text
+        assert _labels(client, _register(client, 0), 2) == [f"{v}!" for v in labels]
+        assert client.post("/api/transforms/restore", json={"column": "label"}).status_code == 200
+        assert _labels(client, _register(client, 0), 3) == labels
+        assert _copy_files(cache) == made
