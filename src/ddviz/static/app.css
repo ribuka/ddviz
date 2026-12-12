@@ -2643,7 +2643,7 @@ html.desktop #toasts {
 
 .axis-dialog-label {
   flex: none;
-  width: 96px;
+  width: 116px;
 }
 
 .axis-dialog-field input,
@@ -2657,12 +2657,12 @@ html.desktop #toasts {
    the field after it lines up with those above. */
 .axis-dialog-field select.axis-dialog-line-type {
   flex: none;
-  width: 96px;
+  width: 116px;
 }
 
 /* The check box of the thousands separators, under the fields' inputs. */
 .axis-dialog-check {
-  padding-left: 102px;
+  padding-left: 122px;
 }
 
 .axis-dialog-field[hidden] {
@@ -2687,9 +2687,9 @@ html.desktop #toasts {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  /* The fields' 102px less the pencil and the row's gap: the values line up
-     with the input of 値 above. */
-  margin: 4px 0 0 76px;
+  /* The fields' 122px less the pencil and the row's gap: the values line up
+     with the input of the value above. */
+  margin: 4px 0 0 96px;
 }
 
 .axis-dialog-line {
@@ -2699,7 +2699,7 @@ html.desktop #toasts {
 }
 
 .axis-dialog-line-value {
-  width: 110px;
+  width: 150px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2723,13 +2723,20 @@ html.desktop #toasts {
   cursor: default;
 }
 
+/* As wide as the value it edits; the two fields of a pair as those of the
+   row that adds a line. */
 .axis-dialog-line-input {
-  width: 110px;
+  width: 150px;
   font: inherit;
   font-variant-numeric: tabular-nums;
 }
 
-/* The "〜" between the two ends of a band's range or quantiles. */
+.axis-dialog-line-input:has(+ .axis-dialog-tilde),
+.axis-dialog-tilde + .axis-dialog-line-input {
+  width: 110px;
+}
+
+/* The "–" between the two ends of a band's range or quantiles. */
 .axis-dialog-tilde {
   flex: none;
 }

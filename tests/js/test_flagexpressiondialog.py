@@ -117,9 +117,9 @@ def test_a_name_changed_is_checked_and_its_enter_makes_the_flag(dialog: Page) ->
     name = root.locator(".flag-expression-name")
     root.locator(".flag-expression-text").fill('(pl.col("a") > 1)')
     expect(root.locator(".flag-create")).to_be_enabled()
-    dialog.evaluate("window.checkAnswer = { ok: false, message: '既にある列名です：a', start: null, end: null }")
+    dialog.evaluate("window.checkAnswer = { ok: false, message: 'Column name already exists: a', start: null, end: null }")
     name.fill("a")
-    expect(root.locator(".flag-expression-problem")).to_have_text("既にある列名です：a")
+    expect(root.locator(".flag-expression-problem")).to_have_text("Column name already exists: a")
     expect(root.locator(".flag-create")).to_be_disabled()
     dialog.evaluate("window.checkAnswer = { ok: true, name: 'f' }")
     name.fill("f")
@@ -225,7 +225,7 @@ def test_a_file_s_flags_by_expression_are_made_again(js_page: Page) -> None:
         ["/api/flags", {"column": "t", "op": "ge", "labels": ["a", "b"], "name": "c", "value": 1}],
     ]
     assert found["refused"] == []
-    assert found["title"] == "式：E"
+    assert found["title"] == "Expression: E"
 
 
 def test_the_dialog_stays_open_while_create_waits(dialog: Page) -> None:
@@ -310,7 +310,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
     found = js_page.evaluate(
         """async () => {
           const { createFlags } = await import("/static/js/flagdialog.js");
-          const details = ["同じフラグがあります：c", "同じ式のフラグ列がもうあります：e", "列 t はありません"];
+          const details = ["The same flag already exists: c", "A flag column of the same expression already exists: e", "列 t はありません"];
           window.fetch = async () => new Response(JSON.stringify({ detail: details.shift() }), { status: 400 });
           return createFlags([
             { kind: "condition", column: "t", op: "ge", value: 1, labels: ["a", "b"], name: "c" },

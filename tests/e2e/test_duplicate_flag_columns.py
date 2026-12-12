@@ -79,7 +79,7 @@ def test_a_flag_of_duplicates_colors_filters_and_shows_in_the_table(app_page: Pa
     mark = listed(page).last.locator(".flag")
     expect(mark).to_have_text("")
     expect(mark.locator("svg")).to_have_count(1)
-    expect(mark).to_have_attribute("title", "重複：lot, id")
+    expect(mark).to_have_attribute("title", "Duplicates: lot, id")
     color_by(page, "duplicated")
     expect(page.locator(LEGEND_NAMES)).to_have_text(["duplicated", "unique"])
     status = page.locator("#status")

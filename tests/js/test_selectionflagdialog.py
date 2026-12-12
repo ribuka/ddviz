@@ -71,12 +71,12 @@ def test_the_dialog_opens_with_the_defaults_and_paints_over_a_flag_of_its_name(d
     assert [b.text_content() for b in dialog.locator("#selection-flag-under-test .join-buttons button").all()] == [
         "Create", "Cancel",
     ]
-    base = dialog.get_by_role("textbox", name="選ばなかった行")
+    base = dialog.get_by_role("textbox", name="Other rows")
     base.fill("others")
     name = dialog.get_by_role("textbox", name="Name")
     name.fill("sel")
     state = _state(dialog)
-    assert (state["notice"], state["button"], state["base"], state["baseOff"]) == ("sel に塗り重ねます", "Merge", "rest", True)
+    assert (state["notice"], state["button"], state["base"], state["baseOff"]) == ("Paints over sel", "Merge", "rest", True)
     for other in ("sel ", "cond", "se"):
         name.fill(other)
         state = _state(dialog)
@@ -85,10 +85,10 @@ def test_the_dialog_opens_with_the_defaults_and_paints_over_a_flag_of_its_name(d
 
 def test_values_blank_or_alike_turn_the_button_off(dialog: Page) -> None:
     """A blank value, or alike values when making one, is told under the fields with the button off; painting over, the value alike to the base is fine."""
-    label = dialog.get_by_role("textbox", name="選んだ行")
-    base = dialog.get_by_role("textbox", name="選ばなかった行")
+    label = dialog.get_by_role("textbox", name="Selected rows")
+    base = dialog.get_by_role("textbox", name="Other rows")
     name = dialog.get_by_role("textbox", name="Name")
-    for typed, error in ((("  ", "x"), "値の文字を入れてください"), (("x", " "), "値の文字を入れてください"), ((" x", "x "), "両側の値の文字を変えてください")):
+    for typed, error in ((("  ", "x"), "Enter the value labels"), (("x", " "), "Enter the value labels"), ((" x", "x "), "Make the two value labels different")):
         label.fill(typed[0])
         base.fill(typed[1])
         assert (_state(dialog)["error"], _state(dialog)["off"]) == (error, True)
@@ -96,14 +96,14 @@ def test_values_blank_or_alike_turn_the_button_off(dialog: Page) -> None:
     name.fill("sel")
     assert (_state(dialog)["error"], _state(dialog)["off"]) == ("", False)
     label.fill(" ")
-    assert (_state(dialog)["error"], _state(dialog)["off"]) == ("値の文字を入れてください", True)
+    assert (_state(dialog)["error"], _state(dialog)["off"]) == ("Enter the value labels", True)
     label.press("Enter")
     assert dialog.evaluate("() => window.sent") == []
 
 
 def test_the_body_sent_and_its_answers(dialog: Page) -> None:
     """Making one sends the values and the name (null when blank); painting over sends no base; a refusal stays open with the server's reason; Enter sends; Escape and Cancel close without sending."""
-    label = dialog.get_by_role("textbox", name="選んだ行")
+    label = dialog.get_by_role("textbox", name="Selected rows")
     label.press("Enter")
     expect(dialog.locator("#selection-flag-under-test")).not_to_have_attribute("open", "")
     assert dialog.evaluate("() => [window.sent, window.made, window.answered]") == [
@@ -112,12 +112,12 @@ def test_the_body_sent_and_its_answers(dialog: Page) -> None:
         1,
     ]
     dialog.evaluate(
-        "() => { window.sent = []; window.answer = [400, { detail: '同じフラグがあります：selection' }]; window.selectionDialog.open(); }"
+        "() => { window.sent = []; window.answer = [400, { detail: 'The same flag already exists: selection' }]; window.selectionDialog.open(); }"
     )
     dialog.get_by_role("textbox", name="Name").fill("sel")
     label.fill(" B ")
     dialog.get_by_role("button", name="Merge").click()
-    expect(dialog.locator("#selection-flag-under-test .flag-error")).to_have_text("同じフラグがあります：selection")
+    expect(dialog.locator("#selection-flag-under-test .flag-error")).to_have_text("The same flag already exists: selection")
     assert _state(dialog)["open"]
     assert dialog.evaluate("() => window.sent") == [["/api/flags/selection", {"label": " B ", "base": None, "name": "sel"}]]
     dialog.evaluate("() => { window.answer = [200, { name: 'sel', merged: true }]; }")
@@ -137,17 +137,17 @@ def test_the_body_sent_and_its_answers(dialog: Page) -> None:
 @pytest.mark.parametrize(
     ("state", "reason"),
     [
-        ({"selected": False, "gathering": False, "rows": 0}, "範囲選択がありません"),
-        ({"selected": True, "gathering": True, "rows": 0}, "選んだ行を集約中"),
-        ({"selected": True, "gathering": False, "rows": 0}, "選んだ行がありません"),
+        ({"selected": False, "gathering": False, "rows": 0}, "No selection"),
+        ({"selected": True, "gathering": True, "rows": 0}, "Aggregating selected rows"),
+        ({"selected": True, "gathering": False, "rows": 0}, "No selected rows"),
         ({"selected": True, "gathering": False, "rows": 3}, ""),
-        ({"selected": True, "gathering": False, "rows": 3, "plotting": True}, "描画中"),
-        ({"selected": False, "gathering": False, "rows": 0, "plotting": True, "converting": True}, "範囲選択がありません、描画中、変換中"),
+        ({"selected": True, "gathering": False, "rows": 3, "plotting": True}, "Plotting"),
+        ({"selected": False, "gathering": False, "rows": 0, "plotting": True, "converting": True}, "No selection, Plotting, Converting"),
     ],
     ids=["no-selection", "gathering", "no-rows", "ready", "plotting", "several"],
 )
 def test_why_a_flag_of_the_selected_rows_cannot_be_made(js_page: Page, state: dict, reason: str) -> None:
-    """No selection, its layer asked for, no row, a plot and a conversion each tell their reason, joined by 、."""
+    """No selection, its layer asked for, no row, a plot and a conversion each tell their reason, joined by , ."""
     found = js_page.evaluate(
         """async (state) => {
           const m = await import("/static/js/selectionflagdialog.js");

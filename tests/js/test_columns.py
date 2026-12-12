@@ -171,8 +171,8 @@ def test_a_flag_column_has_the_flag_icon_of_the_tab_and_the_others_keep_their_le
     assert len(tab) == 1
     flag = {"kind": "flag", "text": "", "paths": tab, "svgs": 1}
     assert page.evaluate(MARKS) == [
-        [{**flag, "title": "フラグ：label mine"}],
-        [{**flag, "title": "範囲選択（1 回）"}],
+        [{**flag, "title": "Flag: label mine"}],
+        [{**flag, "title": "Selection (1 step)"}],
         [{"kind": "joined", "text": "J", "title": "Joined: ", "paths": [], "svgs": 0}],
         [{"kind": "transformed", "text": "T", "title": 'Transform: pl.col("scaled") * 2', "paths": [], "svgs": 0}],
     ]

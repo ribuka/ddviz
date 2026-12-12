@@ -8,12 +8,12 @@ import { readNumber } from "./axisdialog.js";
 import { integerForm, menuHeading, menuItem, Popup } from "./popup.js";
 
 export const METHODS = [
-  ["gcv", "GCV 平滑化スプライン"],
+  ["gcv", "GCV smoothing spline"],
   ["csaps", "csaps"],
   ["lowess", "lowess"],
-  ["ols", "直線（最小二乗）"],
-  ["ols_fixed", "直線（最小二乗・切片を固定）"],
-  ["tls", "直線（直交回帰）"],
+  ["ols", "Line (least squares)"],
+  ["ols_fixed", "Line (least squares, fixed intercept)"],
+  ["tls", "Line (orthogonal regression)"],
 ];
 // The methods of a straight line (`ddviz.shared.scatter.LINE_METHODS`), and
 // those of them with bands.
@@ -26,9 +26,9 @@ export const COEFS = [
 ];
 // The bands of a least-squares line (smooth.js).
 export const BANDS = [
-  ["none", "なし"],
-  ["prediction", "予測帯 95%"],
-  ["confidence", "信頼帯 95%"],
+  ["none", "None"],
+  ["prediction", "Prediction band 95%"],
+  ["confidence", "Confidence band 95%"],
 ];
 // csaps' p offered, with x scaled to [0, 1] (`ddviz.shared.scatter.Smoothing`);
 // null picks it from the data.
@@ -38,7 +38,7 @@ const FRACS = [0.1, 0.2, 0.3, 0.5, 2 / 3];
 // The settings of a straight line stay with every method, so that one
 // picked again has its last coefficient, band and intercept.
 export const DEFAULT_SMOOTHING = { method: "gcv", intercept: 0, coef: "pearson", band: "none" };
-export const INTERCEPT_ERROR = "数値を入れてください";
+export const INTERCEPT_ERROR = "Enter a number";
 
 // The parameters last picked, kept while another method is drawn.
 const picked = { p: null, frac: 2 / 3 };
@@ -48,17 +48,17 @@ const popup = new Popup();
 const label = (pairs, key) => pairs.find(([k]) => k === key)[1];
 
 // Returns the text of a smoothing ({method, p, frac, intercept, coef,
-// band}), as the icon's title shows it: "直線（最小二乗）、Pearson r、予測帯
-// 95%".
+// band}), as the icon's title shows it: "Line (least squares), Pearson r,
+// Prediction band 95%".
 export function smoothingText(smoothing) {
   const { method } = smoothing;
-  if (method === "csaps") return `csaps、p = ${smoothing.p ?? "自動"}`;
-  if (method === "lowess") return `lowess、frac = ${fracText(smoothing.frac)}`;
+  if (method === "csaps") return `csaps, p = ${smoothing.p ?? "auto"}`;
+  if (method === "lowess") return `lowess, frac = ${fracText(smoothing.frac)}`;
   if (!LINE_METHODS.includes(method)) return label(METHODS, method);
-  const name = method === "ols_fixed" ? `直線（最小二乗・切片 = ${smoothing.intercept}）` : label(METHODS, method);
+  const name = method === "ols_fixed" ? `Line (least squares, intercept = ${smoothing.intercept})` : label(METHODS, method);
   const parts = [name, label(COEFS, smoothing.coef)];
   if (BAND_METHODS.includes(method) && smoothing.band !== "none") parts.push(label(BANDS, smoothing.band));
-  return parts.join("、");
+  return parts.join(", ");
 }
 
 function fracText(frac) {
@@ -104,19 +104,19 @@ export function openSmoothMenu(event, smoothing, onPick) {
     menu.append(menuItem(text, pick, { checked }));
   };
   const heading = (text) => menu.append(menuHeading(text));
-  heading("平滑線の方式");
+  heading("Smoothing method");
   for (const [method, text] of METHODS) {
     item(text, smoothing.method === method, () => onPick(of(smoothing, method)));
   }
-  heading("csaps の p（x を 0〜1 にそろえて）");
+  heading("csaps p (x scaled to 0–1)");
   for (const p of PS) {
     const on = smoothing.method === "csaps" && (smoothing.p ?? null) === p;
-    item(p === null ? "自動" : String(p), on, () => {
+    item(p === null ? "Auto" : String(p), on, () => {
       picked.p = p;
       onPick(of(smoothing, "csaps"));
     });
   }
-  heading("lowess の frac（使う行の割合）");
+  heading("lowess frac (share of rows used)");
   for (const frac of FRACS) {
     const on = smoothing.method === "lowess" && Math.abs(smoothing.frac - frac) < 1e-9;
     item(fracText(frac), on, () => {
@@ -131,22 +131,22 @@ export function openSmoothMenu(event, smoothing, onPick) {
 // Adds the sections of a straight line to the menu: its coefficient, the
 // band of a least-squares line and the intercept of one through a fixed one.
 function lineSections(menu, smoothing, item, heading, onPick) {
-  heading("相関係数");
+  heading("Correlation coefficient");
   for (const [coef, text] of COEFS) {
     item(text, smoothing.coef === coef, () => onPick({ ...smoothing, coef }));
   }
   if (BAND_METHODS.includes(smoothing.method)) {
-    heading("帯");
+    heading("Band");
     for (const [band, text] of BANDS) {
       item(text, smoothing.band === band, () => onPick({ ...smoothing, band }));
     }
   }
   if (smoothing.method === "ols_fixed") {
-    heading("切片");
+    heading("Intercept");
     menu.append(
       integerForm({
         id: "smooth-intercept-input",
-        label: "切片",
+        label: "Intercept",
         value: smoothing.intercept,
         parse: parseIntercept,
         error: INTERCEPT_ERROR,

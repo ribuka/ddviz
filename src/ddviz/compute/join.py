@@ -34,6 +34,7 @@ from ddviz.compute.scan import scan_columns
 from ddviz.shared.joined import BOTH, MAP_COLUMN
 from ddviz.shared.manifest import write_manifest
 from ddviz.shared.names import INDICATOR
+from ddviz.shared.plural import counted
 from ddviz.shared.tasks import JoinConvertTask, JoinEqualTask, JoinTask
 
 # The rows of the joined table a map holds fit 32 bits below this.
@@ -122,7 +123,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
         except ValueError:
             _refuse(
                 out,
-                f"キーの型が合いません：{pair['left']}（{a}）と {pair['right']}（{b}）",
+                f"Key types do not match: {pair['left']} ({a}) and {pair['right']} ({b})",
             )
             return
         lefts.append(pl.col(pair["left"]).cast(common, strict=False).alias(f"l{i}"))
@@ -136,7 +137,7 @@ def run_join(task: JoinTask, out: Path, emit: Emit) -> None:
     if count:
         _refuse(
             out,
-            f"結合する表でキーが重複しています：{count:,} 組（例：{'、'.join(examples)}）",
+            f"Keys repeat in the table to join: {counted(count, 'set')} (e.g. {', '.join(examples)})",
         )
         return
     merged = plh.merge_on_disk(

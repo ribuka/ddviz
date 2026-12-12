@@ -58,7 +58,7 @@ def test_a_flag_by_expression_is_made_and_colors_the_graph(app_page: Page) -> No
     errors = watch_errors(page)
     x_and_y(page)
     make(page)
-    expect(listed(page).last.locator(".flag")).to_have_attribute("title", f"式：{EXPR}")
+    expect(listed(page).last.locator(".flag")).to_have_attribute("title", f"Expression: {EXPR}")
     expect(page.locator(LEGEND_NAMES)).to_have_text(["other", "pos-a"])
     assert errors == []
 

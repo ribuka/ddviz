@@ -456,6 +456,6 @@ def test_too_little_free_space_refuses_the_file(
     run_plot_data(task, out, lambda _: None)
     assert read_manifest(out) == {
         "kind": "plot_data",
-        "refused": "ディスクの空きが足りません（一時ファイルに 1200.0 GB 要り、空きは 12.3 GB）",
+        "refused": "Not enough free disk space (the temporary files need 1200.0 GB, 12.3 GB free)",
     }
     assert sorted(p.name for p in out.iterdir()) == ["manifest.json"]

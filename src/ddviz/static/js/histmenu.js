@@ -9,6 +9,7 @@
 // count. The axis, the bins and the kind are counted by the server
 // (`ddviz.server.plotoptions.parse_histogram`); the front, the way the bars
 // are put together and the height are the page's alone (hist.js).
+import { counted } from "./plural.js";
 import { integerForm, menuHeading, menuItem, Popup } from "./popup.js";
 
 // The fewest and the most bins (`ddviz.shared.scatter.HIST_BINS_MIN`,
@@ -29,21 +30,21 @@ export const STATS = [
 // The kinds a figure of X alone draws (`ddviz.shared.scatter.HIST_KINDS`)
 // and their names.
 export const KINDS = [
-  ["hist", "ヒストグラム"],
+  ["hist", "Histogram"],
   ["ecdf", "ECDF"],
 ];
 // The ways a figure of X alone puts the levels' bars of a bin together
 // (`histBars`, hist.js) and their names.
 export const MULTIPLES = [
-  ["layer", "重ねる"],
-  ["stack", "積む"],
-  ["dodge", "横に並べる"],
-  ["fill", "割合"],
+  ["layer", "Layered"],
+  ["stack", "Stacked"],
+  ["dodge", "Side by side"],
+  ["fill", "Proportion"],
 ];
 // What lies in front, the points or the bars, and their names.
 export const FRONTS = [
-  ["points", "点"],
-  ["hist", "ヒストグラム"],
+  ["points", "Points"],
+  ["hist", "Histogram"],
 ];
 export const DEFAULT_HISTOGRAM = {
   axis: "x",
@@ -53,7 +54,7 @@ export const DEFAULT_HISTOGRAM = {
   kind: "hist",
   multiple: "layer",
 };
-export const BINS_ERROR = `${HIST_BINS_MIN} 以上 ${HIST_BINS_MAX} 以下の整数を入力してください`;
+export const BINS_ERROR = `Enter an integer from ${HIST_BINS_MIN} to ${HIST_BINS_MAX}`;
 
 const popup = new Popup();
 
@@ -63,24 +64,24 @@ function nameOf(items, key) {
 }
 
 // Returns the text of a histogram's settings ({axis, bins, stat, front,
-// kind, multiple}), as the icon's title shows them: "X、10 ビン、ratio",
-// ending in "、前面" with the bars in front. A figure of X alone
+// kind, multiple}), as the icon's title shows them: "X, 10 bins, ratio",
+// ending in ", bars in front" with the bars in front. A figure of X alone
 // (`histOnly`), which counts X and draws no point whatever is set, shows no
 // axis nor front, but the way its bars are put together but layered, and no
-// height for bars filled to 100 %: "10 ビン、積む、ratio (panel)",
-// "10 ビン、割合"; its ECDF shows no bins: "ECDF、count".
+// height for bars filled to 100 %: "10 bins, Stacked, ratio (panel)",
+// "10 bins, Proportion"; its ECDF shows no bins: "ECDF, count".
 export function histogramText(histogram, histOnly = false) {
   const stat = nameOf(STATS, histogram.stat);
   if (!histOnly) {
-    const front = histogram.front === "hist" ? "、前面" : "";
-    return `${nameOf(AXES, histogram.axis)}、${histogram.bins} ビン、${stat}${front}`;
+    const front = histogram.front === "hist" ? ", bars in front" : "";
+    return `${nameOf(AXES, histogram.axis)}, ${counted(histogram.bins, "bin")}, ${stat}${front}`;
   }
-  if (histogram.kind === "ecdf") return `ECDF、${stat}`;
+  if (histogram.kind === "ecdf") return `ECDF, ${stat}`;
   const { multiple } = histogram;
-  const parts = [`${histogram.bins} ビン`];
+  const parts = [counted(histogram.bins, "bin")];
   if (multiple !== "layer") parts.push(nameOf(MULTIPLES, multiple));
   if (multiple !== "fill") parts.push(stat);
-  return parts.join("、");
+  return parts.join(", ");
 }
 
 // Returns the number of bins of a text, or null when it is not an integer
@@ -98,7 +99,7 @@ export function parseHistBins(text) {
 function binsForm(histogram, pick) {
   return integerForm({
     id: "hist-bins-input",
-    label: "ビン",
+    label: "Bins",
     value: histogram.bins,
     parse: parseHistBins,
     error: BINS_ERROR,
@@ -133,16 +134,16 @@ export function openHistMenu(event, histogram, onPick, histOnly = false, numeric
   };
   const ecdf = histOnly && numericX && histogram.kind === "ecdf";
   if (histOnly) {
-    items("図の種類", KINDS, "kind", (kind) => kind === "ecdf" && !numericX);
-    if (!ecdf) items("重ね方", MULTIPLES, "multiple");
+    items("Plot kind", KINDS, "kind", (kind) => kind === "ecdf" && !numericX);
+    if (!ecdf) items("Bars of the levels", MULTIPLES, "multiple");
   } else {
-    items("ヒストグラムの軸", AXES, "axis");
-    items("前面", FRONTS, "front");
+    items("Histogram axis", AXES, "axis");
+    items("In front", FRONTS, "front");
   }
   if (!ecdf) {
-    heading("ビンの数");
+    heading("Number of bins");
     menu.append(binsForm(histogram, pick));
   }
-  if (ecdf || !histOnly || histogram.multiple !== "fill") items("高さ", STATS, "stat");
+  if (ecdf || !histOnly || histogram.multiple !== "fill") items("Height", STATS, "stat");
   popup.open(menu, event);
 }

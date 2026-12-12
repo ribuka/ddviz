@@ -58,7 +58,7 @@ def test_a_made_flag_closes_the_dialog_and_calls_created_with_the_value_made_rea
 
 @pytest.mark.parametrize(
     ("answer", "text"),
-    [([400, '{"detail": "同じフラグがあります：f"}'], "同じフラグがあります：f"), ([500, ""], "HTTP 500")],
+    [([400, '{"detail": "The same flag already exists: f"}'], "The same flag already exists: f"), ([500, ""], "HTTP 500")],
 )
 def test_a_refusal_goes_to_the_error_and_keeps_the_dialog_open(js_page: Page, answer: list, text: str) -> None:
     """A refusal shows the text of `errorText` (the detail, or the status when empty); the dialog stays open and `created` is not called."""

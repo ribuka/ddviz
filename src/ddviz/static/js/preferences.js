@@ -18,13 +18,13 @@
 // them; it closes on success. Escape, Cancel and a press outside the dialog
 // close it and drop the edits. Nothing is previewed while typing.
 (() => {
-  const TITLE = "設定";
+  const TITLE = "Preferences";
   const APPLY = "Apply";
   const CANCEL = "Cancel";
-  const SAVE_FAILED = "設定を保存できませんでした：";
+  const SAVE_FAILED = "Could not save the settings: ";
   // After a save whose redraw failed: the file is saved, the page is not.
-  const APPLIED_PARTLY = "設定は保存しました。ただし表示を更新できませんでした：";
-  const RETRY = "もう一度「Apply」を押すと、表示の更新をやり直します。";
+  const APPLIED_PARTLY = "Saved the settings, but could not update the view: ";
+  const RETRY = 'Press "Apply" again to update the view again.';
   const INTEGER = /^\d+$/;
   const DECIMAL = /^(\d+(\.\d*)?|\.\d+)$/;
 
@@ -46,23 +46,23 @@
     const t = text.trim();
     const n = Number(t);
     if (item.input === "choice") {
-      if (!INTEGER.test(t) || !item.choices.includes(n)) return { error: `${item.choices.join(" か ")} を選んでください` };
+      if (!INTEGER.test(t) || !item.choices.includes(n)) return { error: `Pick ${item.choices.join(" or ")}` };
       return { value: n };
     }
     if (item.input === "percent") {
-      if (!INTEGER.test(t) || n > 100) return { error: "0 以上 100 以下の整数（%）を入力してください" };
+      if (!INTEGER.test(t) || n > 100) return { error: "Enter an integer from 0 to 100 (%)" };
       return { value: n / 100 };
     }
     if (item.input === "integer") {
       if (!INTEGER.test(t) || n < item.minimum || !Number.isSafeInteger(n)) {
-        return { error: `${item.minimum} 以上の整数を入力してください` };
+        return { error: `Enter an integer of ${item.minimum} or more` };
       }
       return { value: n };
     }
     const low = item.minimum;
     const wrong = !DECIMAL.test(t) || !Number.isFinite(n) || (item.above_minimum ? n <= low : n < low);
     if (wrong) {
-      return { error: item.above_minimum ? `${low} より大きい数値を入力してください` : `${low} 以上の数値を入力してください` };
+      return { error: item.above_minimum ? `Enter a number greater than ${low}` : `Enter a number of ${low} or more` };
     }
     return { value: n };
   }
@@ -103,7 +103,7 @@
       slider.max = "100";
       slider.step = "1";
       slider.value = text.value;
-      slider.setAttribute("aria-label", `${item.label}（スライダー）`);
+      slider.setAttribute("aria-label", `${item.label} (slider)`);
       slider.addEventListener("input", () => {
         text.value = slider.value;
       });
@@ -241,7 +241,7 @@
           await apply?.(values, toApply);
         } catch (error) {
           unapplied = toApply;
-          message.textContent = `${APPLIED_PARTLY}${error?.message ?? error}　${RETRY}`;
+          message.textContent = `${APPLIED_PARTLY}${error?.message ?? error} ${RETRY}`;
           setSaving(false);
           applyButton.focus();
           return;

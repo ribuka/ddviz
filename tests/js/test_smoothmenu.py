@@ -30,12 +30,12 @@ def test_the_text_of_the_settings(js_page: Page) -> None:
         LINE,
     )
     assert texts == [
-        "GCV 平滑化スプライン",
-        "csaps、p = 自動",
-        "lowess、frac = 2/3",
-        "直線（最小二乗）、Pearson r、予測帯 95%",
-        "直線（最小二乗・切片 = 2.5）、Spearman ρ",
-        "直線（直交回帰）、Pearson r",
+        "GCV smoothing spline",
+        "csaps, p = auto",
+        "lowess, frac = 2/3",
+        "Line (least squares), Pearson r, Prediction band 95%",
+        "Line (least squares, intercept = 2.5), Spearman ρ",
+        "Line (orthogonal regression), Pearson r",
     ]
 
 
@@ -97,9 +97,9 @@ def _open(page: Page, smoothing: dict) -> None:
     [
         ("gcv", []),
         ("lowess", []),
-        ("ols", ["相関係数", "帯"]),
-        ("ols_fixed", ["相関係数", "帯", "切片"]),
-        ("tls", ["相関係数"]),
+        ("ols", ["Correlation coefficient", "Band"]),
+        ("ols_fixed", ["Correlation coefficient", "Band", "Intercept"]),
+        ("tls", ["Correlation coefficient"]),
     ],
 )
 def test_the_sections_of_a_straight_line_show_only_for_it(js_page: Page, method: str, headings: list[str]) -> None:
@@ -107,12 +107,12 @@ def test_the_sections_of_a_straight_line_show_only_for_it(js_page: Page, method:
     _open(js_page, {"method": method, "p": None, "frac": 2 / 3, **LINE})
     menu = js_page.locator(".scale-menu")
     expect(menu.locator(".scale-menu-heading")).to_have_text(
-        ["平滑線の方式", "csaps の p（x を 0〜1 にそろえて）", "lowess の frac（使う行の割合）", *headings]
+        ["Smoothing method", "csaps p (x scaled to 0–1)", "lowess frac (share of rows used)", *headings]
     )
     if headings:
         expect(menu.locator(".scale-menu-item.checked")).to_have_text(
-            [{"ols": "直線（最小二乗）", "ols_fixed": "直線（最小二乗・切片を固定）", "tls": "直線（直交回帰）"}[method], "Pearson r"]
-            + (["なし"] if "帯" in headings else [])
+            [{"ols": "Line (least squares)", "ols_fixed": "Line (least squares, fixed intercept)", "tls": "Line (orthogonal regression)"}[method], "Pearson r"]
+            + (["None"] if "Band" in headings else [])
         )
 
 
@@ -121,11 +121,11 @@ def test_a_method_keeps_the_line_settings_and_the_items_pick_them(js_page: Page)
     settings = {**LINE, "coef": "spearman", "band": "confidence", "intercept": 4}
     # The checked band picks nothing.
     _open(js_page, {"method": "ols", **settings})
-    js_page.locator(".scale-menu").get_by_text("信頼帯 95%", exact=True).click()
+    js_page.locator(".scale-menu").get_by_text("Confidence band 95%", exact=True).click()
     assert js_page.evaluate("window.picked") == []
     # Each `_open` starts a new list: gather the picks one by one.
     picks = []
-    for text, method in [("直線（最小二乗・切片を固定）", "gcv"), ("Pearson r", "ols"), ("予測帯 95%", "ols")]:
+    for text, method in [("Line (least squares, fixed intercept)", "gcv"), ("Pearson r", "ols"), ("Prediction band 95%", "ols")]:
         _open(js_page, {"method": method, **settings})
         js_page.locator(".scale-menu").get_by_text(text, exact=True).click()
         picks += js_page.evaluate("window.picked")
@@ -140,7 +140,7 @@ def test_the_intercept_is_applied_by_enter_or_the_button(js_page: Page) -> None:
     """Enter (not the one of a conversion) or Apply picks the intercept typed; the same one picks nothing."""
     smoothing = {"method": "ols_fixed", **LINE}
     _open(js_page, smoothing)
-    field = js_page.get_by_label("切片", exact=True)
+    field = js_page.get_by_label("Intercept", exact=True)
     expect(field).to_have_value("0")
     field.fill("-2.5")
     press_conversion_enters(field)
@@ -158,9 +158,9 @@ def test_the_intercept_is_applied_by_enter_or_the_button(js_page: Page) -> None:
 def test_a_wrong_intercept_shows_the_reason_and_picks_nothing(js_page: Page, text: str) -> None:
     """A text that is no finite number keeps the menu open with the reason beside the field; Escape then drops the draft."""
     _open(js_page, {"method": "ols_fixed", **LINE})
-    js_page.get_by_label("切片", exact=True).fill(text)
+    js_page.get_by_label("Intercept", exact=True).fill(text)
     js_page.get_by_role("button", name="Apply").click()
-    expect(js_page.locator(".scale-menu-count-error")).to_have_text("数値を入れてください")
+    expect(js_page.locator(".scale-menu-count-error")).to_have_text("Enter a number")
     js_page.keyboard.press("Escape")
     expect(js_page.locator(".scale-menu")).to_have_count(0)
     assert js_page.evaluate("window.picked") == []

@@ -1,4 +1,4 @@
-"""JS: joindialog.js, the join dialog's parts: the pairs of keys, `結合` enabled, the column of the same name (Issue #344), the columns to add (Issue #358), the dry run, the cancel of a wait and the save of the rows of both tables (Issue #379), the read without `読む`, the columns cast behind a warning, the dry run's table and the save's menu (Issue #451)."""
+"""JS: joindialog.js, the join dialog's parts: the pairs of keys, `Join` enabled, the column of the same name (Issue #344), the columns to add (Issue #358), the dry run, the cancel of a wait and the save of the rows of both tables (Issue #379), the read without `読む`, the columns cast behind a warning, the dry run's table and the save's menu (Issue #451)."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ OPEN = """async () => {
       if (status !== 200) return answer(held, status);
     }
     if (path === "/api/join/check") return answer(window.checked);
-    if (body.keys.some((key) => key.left === "color")) return answer({ detail: "結合する表でキーが重複しています" }, 400);
+    if (body.keys.some((key) => key.left === "color")) return answer({ detail: "Keys repeat in the table to join" }, 400);
     return answer({ added: ["_joined", "score"], rows: 2000, matched: 1500 });
   };
   window.checkBodies = [];
@@ -139,7 +139,7 @@ def window_dialog(js_page: Page) -> Iterator[Page]:
 def _read(page: Page) -> None:
     """Enter two paths and wait for them to be read, once the typing pauses."""
     page.locator("#join-under-test .join-paths").fill(" a.parquet \n\n b.parquet ")
-    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 files, 1,500 rows, 5 columns")
 
 
 def _pick(page: Page, row: int, side: int, typed: str, name: str) -> None:
@@ -175,7 +175,7 @@ def _state(page: Page) -> dict:
 
 
 def test_the_texts_and_when_it_may_join(js_page: Page) -> None:
-    """The paths, the table read, the toast, and `結合` enabled by the kind and the keys."""
+    """The paths, the table read, the toast, and `Join` enabled by the kind and the keys."""
     result = js_page.evaluate(
         """async () => {
           const m = await import("/static/js/joindialog.js");
@@ -224,20 +224,20 @@ def test_the_texts_and_when_it_may_join(js_page: Page) -> None:
     )
     assert result == {
         "paths": ["a.parquet", "b c.parquet"],
-        "source": "2 ファイル・1,234,567 行・1,200 列",
-        "byKey": "3 列を結合しました。元の表の 74.9% の行が結合できました。",
-        "none": "1 列を結合しました。元の表の 0.0% の行が結合できました。",
-        "byRows": "2 列を結合しました。",
-        "skippedByKey": "3 列を結合しました。元の表の 74.9% の行が結合できました。元の表と同じ名前の 2 列は保持しませんでした。",
-        "skippedByRows": "1 列を結合しました。元の表と同じ名前の 1,200 列は保持しませんでした。",
-        "noneSkipped": "1 列を結合しました。",
-        "equalByKey": "2 列を結合しました。元の表の 50.0% の行が結合できました。元の表と名前も中身も同じ 1 列は保持しませんでした。",
-        "equalByRows": "1 列を結合しました。元の表と名前も中身も同じ 1,200 列は保持しませんでした。",
-        "noneEqual": "1 列を結合しました。",
-        "columnsPicked": "1 列を結合しました。",
+        "source": "2 files, 1,234,567 rows, 1,200 columns",
+        "byKey": "Joined 3 columns. 74.9% of the rows of the original table matched.",
+        "none": "Joined 1 column. 0.0% of the rows of the original table matched.",
+        "byRows": "Joined 2 columns.",
+        "skippedByKey": "Joined 3 columns. 74.9% of the rows of the original table matched. Did not keep 2 columns with the same name as in the original table.",
+        "skippedByRows": "Joined 1 column. Did not keep 1,200 columns with the same name as in the original table.",
+        "noneSkipped": "Joined 1 column.",
+        "equalByKey": "Joined 2 columns. 50.0% of the rows of the original table matched. Did not keep 1 column with the same name and values as in the original table.",
+        "equalByRows": "Joined 1 column. Did not keep 1,200 columns with the same name and values as in the original table.",
+        "noneEqual": "Joined 1 column.",
+        "columnsPicked": "Joined 1 column.",
         "comparing": [
-            "同じ名前の列を比べています（1 / 10）：temp",
-            "同じ名前の列を比べています（1200 / 1200）：lot id",
+            "Comparing columns with the same name (1 / 10): temp",
+            "Comparing columns with the same name (1200 / 1200): lot id",
         ],
         "picked": [False, False, True, False, True, False, False],
         "ready": [False, True, True, False, False],
@@ -246,7 +246,7 @@ def test_the_texts_and_when_it_may_join(js_page: Page) -> None:
 
 
 def test_the_keys_wait_for_the_read_and_rows_are_added_and_removed(dialog: Page) -> None:
-    """Before the read the keys are disabled; after it, `+ キーを足す` adds a row and `×` removes one, never the last."""
+    """Before the read the keys are disabled; after it, `+ Add key` adds a row and `×` removes one, never the last."""
     page = dialog
     assert page.locator("#join-under-test .join-paths").evaluate("(e) => e === document.activeElement")
     assert _state(page) == {
@@ -273,7 +273,7 @@ def test_the_keys_wait_for_the_read_and_rows_are_added_and_removed(dialog: Page)
 
 
 def test_picking_a_column_fills_the_same_name_and_enables_the_dry_run(dialog: Page) -> None:
-    """A column picked on the left fills the joined table's empty field of the same name; typed text is not taken; `結合` waits for a dry run."""
+    """A column picked on the left fills the joined table's empty field of the same name; typed text is not taken; `Join` waits for a dry run."""
     page = dialog
     _read(page)
     _pick(page, 0, 0, "lab", "label")
@@ -304,7 +304,7 @@ def test_picking_a_column_fills_the_same_name_and_enables_the_dry_run(dialog: Pa
 
 
 def test_the_kind_by_rows_hides_the_keys(dialog: Page) -> None:
-    """`行の順で並べる` hides the keys and may join once a table is read; the keys come back as they were."""
+    """`Join by row order` hides the keys and may join once a table is read; the keys come back as they were."""
     page = dialog
     page.locator("#join-under-test .join-kinds input[value=rows]").check()
     assert _state(page)["keysHidden"] is True
@@ -323,7 +323,7 @@ def test_a_refused_join_tells_why_and_a_new_key_joins(dialog: Page) -> None:
     _pick(page, 0, 0, "col", "color")
     _check(page)
     page.locator("#join-under-test .join-run").click()
-    expect(page.locator("#join-under-test .join-error")).to_have_text("結合する表でキーが重複しています")
+    expect(page.locator("#join-under-test .join-error")).to_have_text("Keys repeat in the table to join")
     assert page.evaluate("document.getElementById('join-under-test').open")
     assert _state(page)["join"] is False
     _pick(page, 0, 0, "lab", "label")
@@ -384,17 +384,17 @@ def test_the_paths_typed_are_read_once_the_typing_pauses(dialog: Page) -> None:
     expect(page.locator("#join-under-test .join-read")).to_have_count(0)
     assert page.evaluate("async () => (await import('/static/js/joindialog.js')).READ_DELAY_MS") == 500
     paths.press_sequentially("a.parquet\nb.parquet", delay=20)
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     assert page.evaluate("window.reads") == [{"paths": ["a.parquet", "b.parquet"], "recursive": False}]
 
     paths.fill("a.parquet\n  b.parquet  \n\n")
     page.wait_for_timeout(700)
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     assert len(page.evaluate("window.reads")) == 1
 
     page.locator("#join-under-test .join-recursive").check()
     page.wait_for_function("window.reads.length === 2")
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     assert page.evaluate("window.reads[1]") == {"paths": ["a.parquet", "b.parquet"], "recursive": True}
 
     paths.fill("")
@@ -419,10 +419,10 @@ def test_reading_keeps_the_focus_and_the_caret_in_the_field(dialog: Page) -> Non
       return [document.activeElement === e, e.selectionStart, e.selectionEnd, e.disabled, e.value];
     }"""
     typed = [True, 1, 1, False, "a.parquet\nb.parquet"]
-    expect(page.locator("#join-under-test .join-source-result")).to_have_text("読んでいます…")
+    expect(page.locator("#join-under-test .join-source-result")).to_have_text("Reading…")
     assert page.evaluate(field) == typed
     page.evaluate("window.readReleases.shift()()")
-    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 files, 1,500 rows, 5 columns")
     assert page.evaluate(field) == typed
 
 
@@ -439,10 +439,10 @@ def test_editing_what_was_read_takes_it_back_until_the_new_paths_are_read(dialog
     page.evaluate("window.holdReads = true")
     paths.fill("a.parquet\nc.parquet\nd.parquet")
     assert _state(page) == UNREAD_STATE
-    expect(result).to_have_text("読んでいます…")
+    expect(result).to_have_text("Reading…")
     assert _state(page) == UNREAD_STATE
     page.evaluate("window.readReleases.shift()()")
-    expect(result).to_have_text("3 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("3 files, 1,500 rows, 5 columns")
     _pick(page, 0, 0, "label", "label")
     _check(page)
 
@@ -450,7 +450,7 @@ def test_editing_what_was_read_takes_it_back_until_the_new_paths_are_read(dialog
     assert _state(page) == UNREAD_STATE
     page.wait_for_function("window.reads.length === 3")
     page.evaluate("window.readReleases.shift()()")
-    expect(result).to_have_text("3 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("3 files, 1,500 rows, 5 columns")
     assert page.evaluate("window.reads.map((r) => r.recursive)") == [False, False, True]
 
 
@@ -461,15 +461,15 @@ def test_a_read_answered_after_an_edit_is_dropped(dialog: Page) -> None:
     paths = page.locator("#join-under-test .join-paths")
     result = page.locator("#join-under-test .join-source-result")
     paths.fill("a.parquet")
-    expect(result).to_have_text("読んでいます…")
+    expect(result).to_have_text("Reading…")
     page.locator("#join-under-test .join-kinds input[value=rows]").check()
     paths.fill("b.parquet\nc.parquet")
     page.wait_for_function("window.readReleases.length === 2")
     page.evaluate("window.readReleases[1]()")
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     page.evaluate("window.readReleases[0]()")
     page.wait_for_timeout(100)
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     expect(page.locator("#join-under-test .join-run")).to_be_enabled()
     assert [r["paths"] for r in page.evaluate("window.reads")] == [["a.parquet"], ["b.parquet", "c.parquet"]]
 
@@ -486,17 +486,17 @@ def test_the_window_lists_the_paths_picked_and_reads_them(window_dialog: Page) -
     page = window_dialog
     result = page.locator("#join-under-test .join-source-result")
     expect(page.locator("#join-under-test .join-paths")).to_have_count(0)
-    assert _paths_list(page) == ["未選択"]
+    assert _paths_list(page) == ["None selected"]
     page.evaluate("window.chooseAnswers = [['C:/d/a.parquet', 'C:/d/b.parquet'], ['C:/e'], null]")
     page.locator("#join-under-test .join-choose-files").click()
-    expect(result).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     assert _paths_list(page) == ["C:/d/a.parquet", "C:/d/b.parquet"]
     page.locator("#join-under-test .join-choose-folder").click()
-    expect(result).to_have_text("1 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("1 file, 1,500 rows, 5 columns")
     assert _paths_list(page) == ["C:/e"]
     page.locator("#join-under-test .join-recursive").check()
     page.wait_for_function("window.reads.length === 3")
-    expect(result).to_have_text("1 ファイル・1,500 行・5 列")
+    expect(result).to_have_text("1 file, 1,500 rows, 5 columns")
     page.locator("#join-under-test .join-choose-files").click()
     page.wait_for_function("window.chooseCalls.length === 3")
     page.wait_for_timeout(100)
@@ -507,7 +507,7 @@ def test_the_window_lists_the_paths_picked_and_reads_them(window_dialog: Page) -
         {"paths": ["C:/e"], "recursive": True},
     ]
     page.evaluate("window.joinDialog.open()")
-    assert _paths_list(page) == ["未選択"]
+    assert _paths_list(page) == ["None selected"]
 
 
 def test_the_columns_cast_open_behind_a_warning(dialog: Page) -> None:
@@ -521,7 +521,7 @@ def test_the_columns_cast_open_behind_a_warning(dialog: Page) -> None:
     warning = page.locator("#join-under-test .join-casts-warning")
     _read(page)
     expect(warning).to_be_visible()
-    expect(warning).to_have_attribute("title", "型を揃えた列があります")
+    expect(warning).to_have_attribute("title", "Some columns were read as a common type")
     expected = page.evaluate(f"async () => (await import('/static/js/casts.js')).castsText(2, {json.dumps(casts)})")
     expect(page.locator("#join-under-test .casts-text")).to_be_hidden()
     warning.click()
@@ -536,12 +536,12 @@ def test_the_columns_cast_open_behind_a_warning(dialog: Page) -> None:
     page.locator("#join-under-test .join-paths").fill("c.parquet")
     expect(warning).to_be_hidden()
     page.evaluate("window.sourceCasts = []")
-    expect(page.locator("#join-under-test .join-source-result")).to_have_text("1 ファイル・1,500 行・5 列")
+    expect(page.locator("#join-under-test .join-source-result")).to_have_text("1 file, 1,500 rows, 5 columns")
     expect(warning).to_be_hidden()
 
 
 def _added(page: Page) -> dict:
-    """Return the section `保持する列`: its heading, the radios of the mode and of the same names (checked, disabled, the label and the texts of the latter), what is hidden, and the lines of the columns."""
+    """Return the section `Columns to keep`: its heading, the radios of the mode and of the same names (checked, disabled, the label and the texts of the latter), what is hidden, and the lines of the columns."""
     return page.evaluate(
         """() => {
           const section = document.querySelector("#join-under-test .join-added");
@@ -580,7 +580,7 @@ def _pick_added(page: Page, row: int, typed: str, name: str) -> None:
 
 
 def _choose_added(page: Page) -> None:
-    """Choose `保持しない` for the same names, then pick `score` and add an empty line under `選んだ列だけ`."""
+    """Choose `Do not keep` for the same names, then pick `score` and add an empty line under `Picked columns only`."""
     page.locator("#join-under-test .join-same-names input[value=skip]").check()
     page.locator("#join-under-test .join-added input[value=picked]").check()
     _pick_added(page, 0, "sco", "score")
@@ -588,17 +588,17 @@ def _choose_added(page: Page) -> None:
 
 
 # The radios of the same names, in order, with their texts.
-SAME_TEXTS = [["skip_equal", "中身が違えば保持"], ["skip", "保持しない"]]
+SAME_TEXTS = [["skip_equal", "Keep if the values differ"], ["skip", "Do not keep"]]
 # The section as each open and read starts it, once the table is read.
 DEFAULT_ADDED = {
-    "heading": "保持する列",
-    "modesLabel": "結合する表の列：",
+    "heading": "Columns to keep",
+    "modesLabel": "Table to join:",
     "hidden": False,
     "mode": ["all"],
     "radiosOff": [False, False],
-    "same": {"label": "元の表と同じ名前の列：", "texts": SAME_TEXTS, "checked": ["skip_equal"], "off": [False] * 2, "hidden": False},
+    "same": {"label": "Same names:", "texts": SAME_TEXTS, "checked": ["skip_equal"], "off": [False] * 2, "hidden": False},
     "listHidden": True,
-    "fields": [["", False, "結合する表の列"]],
+    "fields": [["", False, "Column of the table to join"]],
     "remove": [True],
     "add": [False, True],
 }
@@ -607,13 +607,13 @@ UNREAD_ADDED = {
     **DEFAULT_ADDED,
     "radiosOff": [True, True],
     "same": {**DEFAULT_ADDED["same"], "off": [True] * 2},
-    "fields": [["", True, "結合する表の列"]],
+    "fields": [["", True, "Column of the table to join"]],
     "add": [True, True],
 }
 
 
 def test_the_columns_to_add_wait_for_the_read_and_switch_by_the_radio(dialog: Page) -> None:
-    """`保持する列` is disabled before `読む`, shown for both kinds; `選んだ列だけ` hides the radios of the same names and lists the lines, added and removed, never the last."""
+    """`Columns to keep` is disabled before `読む`, shown for both kinds; `Picked columns only` hides the radios of the same names and lists the lines, added and removed, never the last."""
     page = dialog
     assert _added(page) == UNREAD_ADDED
     _read(page)
@@ -633,7 +633,7 @@ def test_the_columns_to_add_wait_for_the_read_and_switch_by_the_radio(dialog: Pa
     assert _added(page)["remove"] == [False, False]
     assert _state(page)["join"] is True
     page.locator("#join-under-test .join-remove-column").nth(1).click()
-    assert _added(page)["fields"] == [["score", False, "結合する表の列"]]
+    assert _added(page)["fields"] == [["score", False, "Column of the table to join"]]
     assert _added(page)["remove"] == [True]
     assert _state(page)["join"] is False
     page.locator("#join-under-test .join-added input[value=all]").check()
@@ -642,7 +642,7 @@ def test_the_columns_to_add_wait_for_the_read_and_switch_by_the_radio(dialog: Pa
 
 
 def test_the_radios_of_both_lines_of_the_columns_to_keep_line_up(dialog: Page) -> None:
-    """Each line of radios of `保持する列` has its label at the left, and the first radios of both lines start at the same x (Issue #451)."""
+    """Each line of radios of `Columns to keep` has its label at the left, and the first radios of both lines start at the same x (Issue #451)."""
     page = dialog
     lefts = page.evaluate(
         """() => [".join-added-modes", ".join-same-names"].map((s) =>
@@ -652,7 +652,7 @@ def test_the_radios_of_both_lines_of_the_columns_to_keep_line_up(dialog: Page) -
 
 
 def test_the_join_sends_the_columns_to_add(dialog: Page) -> None:
-    """`すべての列` sends null with the radio of the same names as `same_names`; `選んだ列だけ` sends the lines in their order with null; each open starts again."""
+    """`All columns` sends null with the radio of the same names as `same_names`; `Picked columns only` sends the lines in their order with null; each open starts again."""
     page = dialog
 
     def join() -> dict:
@@ -692,13 +692,13 @@ def test_the_join_sends_the_columns_to_add(dialog: Page) -> None:
 
 
 def test_reading_again_or_editing_the_paths_resets_the_columns_to_add(dialog: Page) -> None:
-    """A read again, and paths changed after the read, bring `保持する列` back to its default."""
+    """A read again, and paths changed after the read, bring `Columns to keep` back to its default."""
     page = dialog
     _read(page)
     _choose_added(page)
     page.locator("#join-under-test .join-recursive").check()
     page.wait_for_function("window.reads.length === 2")
-    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 ファイル・1,500 行・5 列")
+    expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 files, 1,500 rows, 5 columns")
     assert _added(page) == DEFAULT_ADDED
 
     _choose_added(page)
@@ -732,20 +732,20 @@ def test_the_texts_of_a_dry_run(js_page: Page) -> None:
     assert result == {
         "heads": ["", "both", "left_only", "right_only", "total"],
         "rows": [
-            ["left (元の表)", "749 (74.9%)", "251 (25.1%)", "---", "1,000"],
-            ["right (結合する表)", "1,200,000 (80.0%)", "---", "300,000 (20.0%)", "1,500,000"],
+            ["left (original table)", "749 (74.9%)", "251 (25.1%)", "---", "1,000"],
+            ["right (table to join)", "1,200,000 (80.0%)", "---", "300,000 (20.0%)", "1,500,000"],
         ],
         "example": [
-            ["left (元の表)", "1,500 (75.0%)", "500 (25.0%)", "---", "2,000"],
-            ["right (結合する表)", "1,200 (80.0%)", "---", "300 (20.0%)", "1,500"],
+            ["left (original table)", "1,500 (75.0%)", "500 (25.0%)", "---", "2,000"],
+            ["right (table to join)", "1,200 (80.0%)", "---", "300 (20.0%)", "1,500"],
         ],
         "empty": [
-            ["left (元の表)", "0", "0", "---", "0"],
-            ["right (結合する表)", "0", "---", "0", "0"],
+            ["left (original table)", "0", "0", "---", "0"],
+            ["right (table to join)", "0", "---", "0", "0"],
         ],
         "headings": [
-            "元の表で結合できなかったキー（37 組。行の多い順に最大 20 組）",
-            "結合する表で一致しなかったキー（1,234 組。行の多い順に最大 20 組）",
+            "Keys of the original table with no match (37 sets; at most 20, most rows first)",
+            "Keys of the table to join with no match (1,234 sets; at most 20, most rows first)",
         ],
         "cells": [["B", "null", "1,200"], ["null", "x", "31"]],
         "cancelled": [True, False, False, False],
@@ -753,7 +753,7 @@ def test_the_texts_of_a_dry_run(js_page: Page) -> None:
 
 
 def _check_state(page: Page) -> dict:
-    """Return what the dry run shows: its heading, its table of the rows of both tables, the headings and cells of its tables of the keys, whether its section is hidden, and whether `Dry run`, `結合` and the save button are disabled."""
+    """Return what the dry run shows: its heading, its table of the rows of both tables, the headings and cells of its tables of the keys, whether its section is hidden, and whether `Dry run`, `Join` and the save button are disabled."""
     return page.evaluate(
         """() => {
           const dialog = document.getElementById("join-under-test");
@@ -777,19 +777,19 @@ def _check_state(page: Page) -> dict:
 
 SHOWN = {
     "hidden": False,
-    "heading": "Dry run の結果",
+    "heading": "Dry run result",
     "table": [
         ["", "both", "left_only", "right_only", "total"],
-        ["left (元の表)", "1,500 (75.0%)", "500 (25.0%)", "---", "2,000"],
-        ["right (結合する表)", "1,200 (80.0%)", "---", "300 (20.0%)", "1,500"],
+        ["left (original table)", "1,500 (75.0%)", "500 (25.0%)", "---", "2,000"],
+        ["right (table to join)", "1,200 (80.0%)", "---", "300 (20.0%)", "1,500"],
     ],
-    "headings": ["元の表で結合できなかったキー（2 組。行の多い順に最大 20 組）"],
-    "tables": [[["label", "行数"], ["B", "400"], ["null", "100"]]],
+    "headings": ["Keys of the original table with no match (2 sets; at most 20, most rows first)"],
+    "tables": [[["label", "Rows"], ["B", "400"], ["null", "100"]]],
     "check": False,
     "join": False,
     "save": False,
 }
-# Nothing found: the section hidden, `結合` and the save off, `Dry run` on.
+# Nothing found: the section hidden, `Join` and the save off, `Dry run` on.
 DROPPED = {**SHOWN, "hidden": True, "table": [], "headings": [], "tables": [], "join": True, "save": True}
 
 
@@ -801,7 +801,7 @@ def _checked(page: Page) -> None:
 
 
 def test_a_dry_run_shows_what_it_found_and_lets_it_join_and_save(dialog: Page) -> None:
-    """`Dry run` waits for every key; its answer shows the table of both tables and the input's keys (the joined table's has no set), and enables `結合` and the save."""
+    """`Dry run` waits for every key; its answer shows the table of both tables and the input's keys (the joined table's has no set), and enables `Join` and the save."""
     page = dialog
     state = _check_state(page)
     assert (state["hidden"], state["check"], state["join"], state["save"]) == (True, True, True, True)
@@ -816,8 +816,8 @@ def test_a_dry_run_shows_what_it_found_and_lets_it_join_and_save(dialog: Page) -
     )
     _check(page)
     state = _check_state(page)
-    assert state["headings"][1] == "結合する表で一致しなかったキー（21 組。行の多い順に最大 20 組）"
-    assert state["tables"][1] == [["label", "行数"], ["C", "1"]]
+    assert state["headings"][1] == "Keys of the table to join with no match (21 sets; at most 20, most rows first)"
+    assert state["tables"][1] == [["label", "Rows"], ["C", "1"]]
 
 
 @pytest.mark.parametrize(
@@ -846,7 +846,7 @@ def test_changing_the_keys_or_the_table_drops_the_dry_run(dialog: Page, edit: st
     elif edit == "read":
         page.locator("#join-under-test .join-recursive").check()
         page.wait_for_function("window.reads.length === 2")
-        expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 ファイル・1,500 行・5 列")
+        expect(page.locator("#join-under-test .join-source-result")).to_have_text("2 files, 1,500 rows, 5 columns")
     elif edit == "paths":
         page.locator("#join-under-test .join-paths").fill("c.parquet")
     else:
@@ -895,7 +895,7 @@ def _wait_state(page: Page) -> dict:
 
 IDLE = {"spinner": None, "text": None, "abort": [True, False], "cancel": False, "error": ["", False], "open": True}
 # The spinner's name of each wait.
-SPINNERS = {"check": "Dry run 中", "join": "結合中"}
+SPINNERS = {"check": "Running the dry run", "join": "Joining"}
 # Where each wait posts and what starts it.
 WAITS = {"check": ("/api/join/check", "join-check-run"), "join": ("/api/join", "join-run")}
 
@@ -923,7 +923,7 @@ def _abort(page: Page, cancels: int) -> None:
 def test_a_wait_is_cancelled_and_the_dialog_stays(dialog: Page, kind: str) -> None:
     """While a dry run or a join waits, `Abort` sends the cancel and waits for its answer: a cancelled one brings the fields back, told plainly, the dialog open; `Cancel` and Esc do nothing meanwhile.
 
-    A cancelled dry run leaves none, `結合` off; a cancelled join leaves the dry run before, `結合` on.
+    A cancelled dry run leaves none, `Join` off; a cancelled join leaves the dry run before, `Join` on.
     """
     page = dialog
     _checked(page)
@@ -939,13 +939,13 @@ def test_a_wait_is_cancelled_and_the_dialog_stays(dialog: Page, kind: str) -> No
     assert _wait_state(page) == {
         **IDLE,
         "spinner": spinner,
-        "text": "中止しています…",
+        "text": "Aborting…",
         "abort": [False, True],
         "cancel": True,
     }
     _release(page, 409, {"detail": "cancelled"})
-    expect(page.locator("#join-under-test .join-error")).to_have_text("中止しました。")
-    assert _wait_state(page) == {**IDLE, "error": ["中止しました。", True]}
+    expect(page.locator("#join-under-test .join-error")).to_have_text("Aborted.")
+    assert _wait_state(page) == {**IDLE, "error": ["Aborted.", True]}
     state = _check_state(page)
     if kind == "check":
         assert {k: state[k] for k in ("hidden", "join", "save")} == {"hidden": True, "join": True, "save": True}
@@ -980,7 +980,7 @@ def test_a_cancel_the_server_did_not_take_may_be_sent_again(dialog: Page) -> Non
     _hold(page, "check")
     _abort(page, 1)
     expect(page.locator("#join-under-test .join-abort")).to_be_enabled()
-    assert (_wait_state(page)["spinner"], _wait_state(page)["text"]) == ("Dry run 中", None)
+    assert (_wait_state(page)["spinner"], _wait_state(page)["text"]) == ("Running the dry run", None)
     page.evaluate("window.cancelFails = false")
     _abort(page, 2)
     _release(page, 500, {"detail": "メモリが足りません"})
@@ -1011,12 +1011,12 @@ MENU = [
 
 
 def test_the_rows_of_both_tables_are_saved_from_the_menu_of_the_save_button(dialog: Page) -> None:
-    """The save button at the table's top right opens, in front of the dialog, the menu of the columns and the formats; Esc closes it alone; a format sends the columns picked to the save of the plot's data; `Dry run` and `結合` wait until it is written; each open starts at `Key columns` (Issue #451)."""
+    """The save button at the table's top right opens, in front of the dialog, the menu of the columns and the formats; Esc closes it alone; a format sends the columns picked to the save of the plot's data; `Dry run` and `Join` wait until it is written; each open starts at `Key columns` (Issue #451)."""
     page = dialog
     expect(page.locator("#join-under-test .join-rows-label")).to_have_count(0)
     _checked(page)
     save = page.locator("#join-under-test .join-rows-save")
-    expect(save).to_have_attribute("title", "行の一覧を保存（CSV / Parquet）")
+    expect(save).to_have_attribute("title", "Save row list (CSV / Parquet)")
     save.click()
     assert _menu(page) == MENU
     box = page.locator("#join-under-test > .data-menu").bounding_box()
@@ -1068,7 +1068,7 @@ def test_closing_the_dialog_or_dropping_the_dry_run_closes_the_save_menu(dialog:
 
 
 def test_dry_run_is_at_the_left_of_the_buttons_and_hidden_by_rows(dialog: Page) -> None:
-    """`Dry run` is the first of the buttons at the bottom, before `Join` and `Cancel`; `行の順で並べる` hides it (Issue #451)."""
+    """`Dry run` is the first of the buttons at the bottom, before `Join` and `Cancel`; `Join by row order` hides it (Issue #451)."""
     page = dialog
     shown = """() => [...document.querySelectorAll("#join-under-test .join-buttons button")]
       .filter((b) => b.checkVisibility()).map((b) => b.textContent)"""

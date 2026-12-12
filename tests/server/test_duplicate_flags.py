@@ -151,20 +151,20 @@ def test_names_and_values_by_default_and_given(
 
 #: A flag of duplicates refused: the body and the reason, after the flag `FLAG` of ``id`` and ``day`` is made.
 REFUSED = [
-    ({"columns": []}, "列を 1 つ以上選んでください"),
-    ({"columns": ["id", "day", "id"]}, "同じ列が 2 回あります：id"),
-    ({"columns": ["id", "none"]}, "列がありません：none"),
-    ({"columns": ["id", FLAG]}, f"フラグ列は対象外です：{FLAG}"),
-    ({"columns": ["x"], "labels": ["a", " "]}, "値の文字を入れてください"),
-    ({"columns": ["x"], "labels": [" a", "a "]}, "両側の値の文字を変えてください"),
-    ({"columns": ["x"], "labels": ["a"]}, "値の文字は 2 つの文字列にしてください"),
-    ({"columns": ["x"], "labels": "a"}, "値の文字は 2 つの文字列にしてください"),
-    ({"columns": ["x"], "name": "id"}, "既にある列名です：id"),
-    ({"columns": ["x"], "name": FLAG}, f"既にある列名です：{FLAG}"),
-    ({"columns": ["x"], "name": "\0a"}, "使えない列名です：\0a"),
-    ({"columns": ["id", "day"]}, f"同じフラグがあります：{FLAG}"),
-    ({"columns": ["day", "id"], "name": "other"}, f"同じフラグがあります：{FLAG}"),
-    ({"columns": ["day", "id"], "labels": ["duplicated", "unique"]}, f"同じフラグがあります：{FLAG}"),
+    ({"columns": []}, "Pick one or more columns"),
+    ({"columns": ["id", "day", "id"]}, "Column picked twice: id"),
+    ({"columns": ["id", "none"]}, "Column not in the data: none"),
+    ({"columns": ["id", FLAG]}, f"Not for flag columns: {FLAG}"),
+    ({"columns": ["x"], "labels": ["a", " "]}, "Enter the value labels"),
+    ({"columns": ["x"], "labels": [" a", "a "]}, "Make the two value labels different"),
+    ({"columns": ["x"], "labels": ["a"]}, "Make the value labels two strings"),
+    ({"columns": ["x"], "labels": "a"}, "Make the value labels two strings"),
+    ({"columns": ["x"], "name": "id"}, "Column name already exists: id"),
+    ({"columns": ["x"], "name": FLAG}, f"Column name already exists: {FLAG}"),
+    ({"columns": ["x"], "name": "\0a"}, "Not a usable column name: \0a"),
+    ({"columns": ["id", "day"]}, f"The same flag already exists: {FLAG}"),
+    ({"columns": ["day", "id"], "name": "other"}, f"The same flag already exists: {FLAG}"),
+    ({"columns": ["day", "id"], "labels": ["duplicated", "unique"]}, f"The same flag already exists: {FLAG}"),
 ]
 
 
@@ -199,7 +199,7 @@ def test_more_rows_than_the_limit_are_refused(
         monkeypatch.setattr("ddviz.server.flags.MAX_ROWS", ROWS - 1)
         assert _refused(client, "/api/flags/duplicate", {"columns": ["id"]}) == (
             400,
-            "重複のフラグは 10 行までです（11 行）",
+            "A duplicate flag takes at most 10 rows (11 rows)",
         )
         assert _names(client) == COLUMNS
         monkeypatch.setattr("ddviz.server.flags.MAX_ROWS", ROWS)
@@ -310,7 +310,7 @@ def test_an_expression_does_not_read_the_flag_and_a_join_names_around_it(
         assert _create(client, columns=["id"]) == "duplicated"
         check = client.post("/api/flags/check", json={"expr": 'pl.col("duplicated") == "unique"', "name": "e"}).json()
         assert check["ok"] is False
-        assert check["message"] == "フラグ列 duplicated は式で読めません。元の列で書いてください"
+        assert check["message"] == "Flag column duplicated cannot be read in an expression. Write it with the original columns"
         assert client.post("/api/join/source", json={"paths": [str(right)]}).status_code == 200
         answer = client.post("/api/join", json={"kind": "rows"})
         assert answer.status_code == 200, answer.text
@@ -335,7 +335,7 @@ def test_the_flag_is_saved_and_made_again_alike(
         assert flag == {"kind": "duplicate", "columns": ["day", "id"], "labels": ["d", "u"], "name": FLAG}
         assert saved.json()["columns"] == {FLAG: "categorical"}
         body = {k: flag[k] for k in ("columns", "labels", "name")}
-        assert _refused(client, "/api/flags/duplicate", body) == (400, f"同じフラグがあります：{FLAG}")
+        assert _refused(client, "/api/flags/duplicate", body) == (400, f"The same flag already exists: {FLAG}")
         assert client.post("/api/flags/delete", json={"name": FLAG}).status_code == 200
         assert _create(client, **body) == FLAG
         assert _values(client, FLAG) == values
@@ -383,7 +383,7 @@ def test_a_flag_of_duplicates_a_step_read_is_made_again(
         gone = {**flag["steps"][0], "refs": {FLAG: {**flag["steps"][0]["refs"][FLAG], "columns": ["id", "zz"]}}}
         assert _refused(client, "/api/flags/selection/restore", {**restore, "steps": [gone]}) == (
             400,
-            "範囲選択のフラグ selection の元の列がありません：zz",
+            "Selection flag selection lacks its source column: zz",
         )
         assert client.post("/api/flags/selection/restore", json=restore).json() == {"name": "selection"}
         assert _values(client, "selection") == PAINTED
@@ -474,7 +474,7 @@ def test_a_task_that_fails_is_refused_with_the_first_paragraph_of_its_error(tmp_
     source = _source(tmp_path, broker)
     with pytest.raises(HTTPException) as caught:
         asyncio.run(source.create_duplicate_flag(["k"], None, None))
-    assert (caught.value.status_code, caught.value.detail) == (400, "重複のフラグを作れません：TypeError: cannot hash")
+    assert (caught.value.status_code, caught.value.detail) == (400, "Could not make the duplicate flag: TypeError: cannot hash")
     assert source.flags == []
     assert _schema(source) == ["k"]
     assert source.converting is False
@@ -572,4 +572,4 @@ def test_a_flag_whose_column_is_gone_is_refused_when_written_again(tmp_path: Pat
     del source._dtypes["k"]
     with pytest.raises(HTTPException) as caught:
         asyncio.run(source._convert_flags({"duplicated": [0]}, "plot"))
-    assert (caught.value.status_code, caught.value.detail) == (400, "重複のフラグ duplicated の元の列がありません：k")
+    assert (caught.value.status_code, caught.value.detail) == (400, "Duplicate flag duplicated lacks its source column: k")

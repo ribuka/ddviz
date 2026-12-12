@@ -87,7 +87,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
 
     # The icon plots again with the bars of x in 10 bins, under the points.
     expect(icon(page)).to_be_enabled()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"Histogram \(X、10 ビン、ratio\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Histogram \(X, 10 bins, ratio\)"))
     with page.expect_response(PLOT) as answer:
         icon(page).click()
     settle(page)
@@ -101,7 +101,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
 
     # 20 bins plot once more.
     menu = open_menu(page)
-    bins = menu.get_by_label("ビン")
+    bins = menu.get_by_label("Bins")
     bins.fill("20")
     with page.expect_response(PLOT) as answer:
         bins.press("Enter")
@@ -110,12 +110,12 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     assert plots[-1]["hist"] == {"axis": "x", "bins": 20, "kind": "hist"}
     overview = answer.value.json()["meta"]["panels"][0]["hist"]
     assert len(overview["edges"]) == 21
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、ratio"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 20 bins, ratio"))
 
     # The height draws the bars again without a plot.
     ratio = page.evaluate(LOWER_PAINTED)
     open_menu(page).get_by_text("count", exact=True).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、count"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 20 bins, count"))
     page.wait_for_function(f"(ratio) => ({LOWER_PAINTED})() !== ratio", arg=ratio)
     settle(page)
     assert len(plots) == 2
@@ -123,10 +123,10 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
     # A wrong number shows the reason and plots nothing.
     for text in ["0", "1001", "abc"]:
         menu = open_menu(page)
-        menu.get_by_label("ビン").fill(text)
+        menu.get_by_label("Bins").fill(text)
         menu.get_by_role("button", name="Apply").click()
         expect(menu.locator(".scale-menu-count-error")).to_have_text(
-            "2 以上 1000 以下の整数を入力してください"
+            "Enter an integer from 2 to 1000"
         )
         page.keyboard.press("Escape")
         expect(menu).to_have_count(0)
@@ -142,10 +142,10 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
 
     # Undo goes back to the ratio, then to 10 bins.
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、ratio"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 20 bins, ratio"))
     settle(page)
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 10 bins, ratio"))
     settle(page)
     assert plots[-1]["hist"] == {"axis": "x", "bins": 10, "kind": "hist"}
     assert errors == []
@@ -168,21 +168,21 @@ def test_a_height_picked_while_bins_are_plotted_is_a_step_of_its_own(app_page: P
     settle(page)
 
     release = hold(page, "**/api/plot")
-    bins = open_menu(page).get_by_label("ビン")
+    bins = open_menu(page).get_by_label("Bins")
     bins.fill("20")
     with page.expect_request(PLOT):
         bins.press("Enter")
     open_menu(page).get_by_text("count", exact=True).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、20 ビン、count"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 20 bins, count"))
     with page.expect_response(PLOT):
         release()
     settle(page)
 
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、count"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 10 bins, count"))
     settle(page)
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 10 bins, ratio"))
     settle(page)
     expect(page.get_by_role("button", name=UNDO)).to_be_enabled()
     assert errors == []
@@ -230,9 +230,9 @@ def test_the_bars_in_front_show_their_hover_without_a_plot(app_page: Page, scatt
     page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.url))
 
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["ヒストグラムの軸", "前面", "ビンの数", "高さ"])
-    menu.get_by_text("ヒストグラム", exact=True).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio、前面"))
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Histogram axis", "In front", "Number of bins", "Height"])
+    menu.get_by_text("Histogram", exact=True).click()
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 10 bins, ratio, bars in front"))
     settle(page)
     assert plots == []
 
@@ -259,9 +259,9 @@ def test_the_bars_in_front_show_their_hover_without_a_plot(app_page: Page, scatt
     # Undo goes back to the points in front (a step applied is plotted, as
     # one of another height).
     page.get_by_role("button", name=UNDO).click()
-    expect(icon(page)).to_have_attribute("title", re.compile(r"X、10 ビン、ratio\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"X, 10 bins, ratio\)"))
     settle(page)
     open_menu(page)
-    expect(page.locator(".scale-menu .scale-menu-item.checked")).to_have_text(["X", "点", "ratio"])
+    expect(page.locator(".scale-menu .scale-menu-item.checked")).to_have_text(["X", "Points", "ratio"])
     page.keyboard.press("Escape")
     assert errors == []

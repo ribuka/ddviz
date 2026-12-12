@@ -35,7 +35,7 @@ def test_the_numbers_of_a_least_squares_line(js_page: Page) -> None:
     (found,) = texts(js_page, [[FIT, "a", None]])
     assert found == [
         "a",
-        "直線（最小二乗）",
+        "Line (least squares)",
         "Slope: 2.00012",
         "Intercept: 1.50000",
         "r: 0.987654",
@@ -54,7 +54,7 @@ def test_the_lines_follow_the_method_and_the_coefficient(js_page: Page) -> None:
     assert found[0][:2] == ["Line (least squares, intercept = 2.5)", "Slope: 2.00012"]
     assert found[0][3:5] == ["ρ: 0.987654", "R²: 0.975461"]
     assert found[0][5] == "p: < 1e-16"
-    assert found[1] == ["直線（直交回帰）", "Slope: 2.00012", "Intercept: 1.50000", "n: 2"]
+    assert found[1] == ["Line (orthogonal regression)", "Slope: 2.00012", "Intercept: 1.50000", "n: 2"]
     assert found[2][-2] == "p: < 1e-16"
 
 
@@ -66,8 +66,8 @@ def test_a_temporal_x_has_a_slope_per_day_or_second_and_no_intercept(js_page: Pa
     """The slope of a date axis's x (milliseconds) is per day, of a duration's (seconds) per second; the intercept is not shown."""
     per_ms = 0.0123 / 86_400_000 if kind != "duration" else 0.0123
     (found,) = texts(js_page, [[{**FIT, "slope": per_ms}, "a", kind]])
-    assert found[1:3] == ["直線（最小二乗）", slope]
-    assert not any(line.startswith("切片") for line in found)
+    assert found[1:3] == ["Line (least squares)", slope]
+    assert not any(line.startswith("Intercept") for line in found)
 
 
 # A panel at 10..90 CSS px with data = CSS px − 10, two horizontal straight

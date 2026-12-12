@@ -398,7 +398,7 @@ def test_another_filter_orders_the_legend_and_a_zoom_keeps_it(app_page: Page) ->
 
     # A color picked for s2 stays while s2 does, at any place.
     items.nth(1).locator(".legend-marker").click(button="right")
-    page.locator(".shape-menu").get_by_text("色", exact=True).hover()
+    page.locator(".shape-menu").get_by_text("Color", exact=True).hover()
     page.locator('.color-panel .color-cell[title="#000000"]').click()
     expect(items.nth(1).locator(".swatch")).to_have_css(
         "background-color", "rgb(0, 0, 0)"

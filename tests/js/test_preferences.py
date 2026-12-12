@@ -86,9 +86,9 @@ def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
     """The title, the five groups in order, the eleven items with their labels, units, timings and notes, and the values in effect."""
     _open(page, tmp_path)
     dialog = page.locator(".prefs-dialog")
-    expect(dialog.locator(".prefs-title")).to_have_text("設定")
+    expect(dialog.locator(".prefs-title")).to_have_text("Preferences")
     expect(dialog.locator(".prefs-group-title")).to_have_text(
-        ["グラフ表示", "列リスト", "表", "キャッシュ", "ホバー"]
+        ["Graph", "Column list", "Table", "Cache", "Hover"]
     )
     rows = dialog.locator(".prefs-item")
     expect(rows).to_have_count(11)
@@ -97,8 +97,8 @@ def test_the_dialog_shows_every_item_in_its_group_with_its_timing(
     assert rows.locator(".prefs-text").evaluate_all("(es) => es.map((e) => e.value)") == [
         "15", "100", "1000000", "300", "1000", "20", "5", "10", "30", "30", "2"
     ]
-    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "分", "GB", "日", "GB", "GB"])
-    expect(dialog.locator(".prefs-note").first).to_have_text("0% で非表示、100% で通常と同じ濃さ")
+    expect(dialog.locator(".prefs-unit")).to_have_text(["%", "DPI", "min", "GB", "days", "GB", "GB"])
+    expect(dialog.locator(".prefs-note").first).to_have_text("0% hides them, 100% draws them as active ones")
     groups = dialog.locator(".prefs-group")
     expect(groups.nth(0).locator(".prefs-item")).to_have_count(4)
     expect(groups.nth(1).locator(".prefs-item")).to_have_count(2)
@@ -146,7 +146,7 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
     text.fill("12.5")
     page.get_by_role("button", name="Apply").click()
     expect(page.locator(".prefs-item.invalid .prefs-error")).to_have_text(
-        "0 以上 100 以下の整数（%）を入力してください"
+        "Enter an integer from 0 to 100 (%)"
     )
     text.fill("12")
     page.get_by_role("button", name="Apply").click()
@@ -161,49 +161,49 @@ def test_a_fraction_of_a_percent_is_shown_and_kept_unless_changed(
             OPACITY,
             {"0": 0, " 100 ": 1, "1": 0.01},
             ["", "-1", "101", "1.5", "NaN", "Infinity", "true", "1e1", "５"],
-            "0 以上 100 以下の整数（%）を入力してください",
+            "Enter an integer from 0 to 100 (%)",
         ),
         (
             "plot.max_levels",
             {"1": 1, " 25 ": 25, "1000000000": 1_000_000_000},
             ["", "0", "-3", "2.5", "1e3", "NaN", "Infinity", "true", "9007199254740993"],
-            "1 以上の整数を入力してください",
+            "Enter an integer of 1 or more",
         ),
         (
             "table.idle_minutes",
             {"0": 0, "1": 1, " 60 ": 60},
             ["", "-1", "0.5", "1e1", "NaN", "Infinity", "true"],
-            "0 以上の整数を入力してください",
+            "Enter an integer of 0 or more",
         ),
         (
             "plot.image_copy.dpi",
             {"96": 96, "300": 300},
             ["", "0", "72", "96.0", "1e2", "true"],
-            "96 か 300 を選んでください",
+            "Pick 96 or 300",
         ),
         (
             "cache.max_gb",
             {"0": 0, "0.5": 0.5, " 12 ": 12, ".25": 0.25},
             ["", "-0.5", "NaN", "Infinity", "1e3", "true", "abc"],
-            "0 以上の数値を入力してください",
+            "Enter a number of 0 or more",
         ),
         (
             "cache.max_unused_days",
             {"0": 0, "1.5": 1.5},
             ["", "-1", "inf"],
-            "0 以上の数値を入力してください",
+            "Enter a number of 0 or more",
         ),
         (
             "cache.copy_max_gb",
             {"0": 0, "0.5": 0.5, " 30 ": 30},
             ["", "-1", "NaN", "Infinity"],
-            "0 以上の数値を入力してください",
+            "Enter a number of 0 or more",
         ),
         (
             "hover.max_temp_gb",
             {"0.1": 0.1, "3": 3},
             ["", "0", "0.0", "-1", "NaN", "Infinity"],
-            "0 より大きい数値を入力してください",
+            "Enter a number greater than 0",
         ),
     ],
 )
@@ -239,7 +239,7 @@ def test_a_wrong_input_saves_nothing_and_takes_the_focus(
     errors = page.locator(".prefs-item.invalid")
     expect(errors).to_have_count(2)
     expect(errors.locator(".prefs-error")).to_have_text(
-        ["1 以上の整数を入力してください", "1 以上の整数を入力してください"]
+        ["Enter an integer of 1 or more", "Enter an integer of 1 or more"]
     )
     assert page.evaluate("document.activeElement.closest('.prefs-item').dataset.key") == (
         "plot.max_levels"
@@ -350,11 +350,11 @@ def test_a_failed_save_keeps_the_edits_and_tells_why(page: Page, tmp_path: Path)
     """A save that fails shows its error in the dialog, keeps it open with the edits, applies nothing, and can be tried again."""
     _open(page, tmp_path)
     page.evaluate(
-        "window.saveAnswers = [{ error: '設定を保存できませんでした：denied' }]"
+        "window.saveAnswers = [{ error: 'Could not save the settings: denied' }]"
     )
     _text(page, "columns.max_history").fill("5")
     page.get_by_role("button", name="Apply").click()
-    expect(page.locator(".prefs-message")).to_have_text("設定を保存できませんでした：denied")
+    expect(page.locator(".prefs-message")).to_have_text("Could not save the settings: denied")
     expect(_text(page, "columns.max_history")).to_have_value("5")
     expect(page.get_by_role("button", name="Apply")).to_be_enabled()
     assert [c[0] for c in _calls(page)] == ["save"]
@@ -372,9 +372,9 @@ def test_a_failed_redraw_says_the_save_is_done_and_retries(
     _text(page, OPACITY).fill("40")
     page.get_by_role("button", name="Apply").click()
     message = page.locator(".prefs-message")
-    expect(message).to_contain_text("設定は保存しました。ただし表示を更新できませんでした：redraw broke")
-    expect(message).to_contain_text("もう一度「Apply」を押すと、表示の更新をやり直します。")
-    assert "保存できませんでした" not in message.inner_text()
+    expect(message).to_contain_text("Saved the settings, but could not update the view: redraw broke")
+    expect(message).to_contain_text('Press "Apply" again to update the view again.')
+    assert "Could not save" not in message.inner_text()
     page.evaluate("window.applyFails = null")
     page.get_by_role("button", name="Apply").click()
     page.wait_for_function("window.prefsClosed")

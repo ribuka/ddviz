@@ -12,11 +12,11 @@ import { SIZE_HEADING, SIZES } from "./shapemenu.js";
 
 // The fewest intervals (`ddviz.server.plotoptions.COLOR_BINS_MIN`).
 export const COLOR_BINS_MIN = 2;
-export const NO_LIMIT_NOTE = "区間数の上限を取得できません";
-export const LOW_LIMIT_NOTE = "区間に分けるには plot.max_levels を 2 以上にしてください";
+export const NO_LIMIT_NOTE = "Could not get the most intervals allowed";
+export const LOW_LIMIT_NOTE = "Set plot.max_levels to 2 or more to split into intervals";
 const BY = [
-  ["values", "値の幅で等分"],
-  ["rows", "行数で等分"],
+  ["values", "Equal value widths"],
+  ["rows", "Equal row counts"],
 ];
 
 // How to cut, kept while a gradient is drawn so that a count picked later
@@ -32,7 +32,7 @@ function topOf(maxLevels) {
 }
 
 export function colorBinsError(maxLevels) {
-  return `${COLOR_BINS_MIN} 以上 ${topOf(maxLevels)} 以下の整数を入力してください`;
+  return `Enter an integer from ${COLOR_BINS_MIN} to ${topOf(maxLevels)}`;
 }
 
 // The number of intervals of the text, or null when it is not an integer from
@@ -51,7 +51,7 @@ export function parseColorBins(text, maxLevels) {
 function countForm(n, maxLevels, onApply) {
   return integerForm({
     id: "color-bins-input",
-    label: "区間数",
+    label: "Intervals",
     value: n,
     parse: (text) => parseColorBins(text, maxLevels),
     error: colorBinsError(maxLevels),
@@ -79,15 +79,15 @@ export function openScaleMenu(event, bins, onBins, onScale, size, onSize, maxLev
   };
   const heading = (text) => menu.append(menuHeading(text));
   const by = bins?.by ?? preferredBy;
-  item("連続（グラデーション）", bins === null, () => bins !== null && onBins(null));
-  heading("区間に分ける");
+  item("Continuous (gradient)", bins === null, () => bins !== null && onBins(null));
+  heading("Split into intervals");
   menu.append(
     countForm(bins?.n ?? null, maxLevels, (n) => {
       popup.close();
       if (n !== bins?.n || by !== bins?.by) onBins({ n, by });
     }),
   );
-  heading("分け方");
+  heading("Split by");
   for (const [key, text] of BY) {
     item(text, by === key, () => {
       if (by === key) return;
@@ -96,7 +96,7 @@ export function openScaleMenu(event, bins, onBins, onScale, size, onSize, maxLev
       if (bins) onBins({ n: bins.n, by: key });
     });
   }
-  heading("色");
+  heading("Colors");
   for (const [key, set] of Object.entries(COLOR_SETS)) {
     item(set.label, scale.set === key, () => {
       if (scale.set === key) return;
@@ -104,7 +104,7 @@ export function openScaleMenu(event, bins, onBins, onScale, size, onSize, maxLev
       onScale();
     });
   }
-  item("向きを反転", scale.reverse, () => {
+  item("Reverse", scale.reverse, () => {
     scale.reverse = !scale.reverse;
     onScale();
   });

@@ -198,9 +198,9 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     expect(page.locator("#columns .column").filter(has_text="label")).to_be_visible()
     wrap = page.locator('.zone[data-role="wrap"]')
     form = page.locator(".wrap-menu")
-    automatic = form.get_by_role("radio", name=re.compile("^自動"))
-    manual = form.get_by_role("radio", name="指定")
-    field = form.get_by_label("パネル数")
+    automatic = form.get_by_role("radio", name=re.compile("^Auto"))
+    manual = form.get_by_role("radio", name="Custom")
+    field = form.get_by_label("Panels")
     error = form.locator(".wrap-menu-error")
 
     # An empty Wrap opens nothing.
@@ -219,16 +219,16 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     )
     # The zone shows no number to a row.
     expect(wrap.locator("input")).to_have_count(0)
-    expect(wrap).not_to_contain_text("自動")
+    expect(wrap).not_to_contain_text("Auto")
     wrap.locator(".chip-name").click(button="right")
     expect(form).to_be_visible()
-    expect(form.locator(".scale-menu-heading")).to_have_text("1 行のパネル数")
+    expect(form.locator(".scale-menu-heading")).to_have_text("Panels per row")
     # Three levels from here on.
     form.get_by_role("checkbox", name="Show null rows").uncheck()
     expect(page.locator("#plot .annotation-text")).to_have_text(["a", "b", "c"])
     page.wait_for_function(SETTLED)
     label = form.locator(".wrap-menu-choice").first
-    expect(label).to_have_text(re.compile(r"^自動（\d+）$"))
+    expect(label).to_have_text(re.compile(r"^Auto \(\d+\)$"))
     auto = int(re.search(r"\d+", label.inner_text()).group())
     wait_top_row(page, auto)
     expect(automatic).to_be_checked()
@@ -246,7 +246,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     count = len(plots)
     field.fill("0")
     field.press("Enter")
-    expect(error).to_have_text("1 以上 9007199254740991 以下の整数を入力してください")
+    expect(error).to_have_text("Enter an integer from 1 to 9007199254740991")
     expect(form).to_be_visible()
     page.wait_for_timeout(300)
     assert len(plots) == count
@@ -270,7 +270,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     expect(manual).to_be_checked()
     expect(field).to_have_value("1")
     # Still the automatic number of the size, not the one set.
-    expect(label).to_have_text(f"自動（{auto}）")
+    expect(label).to_have_text(f"Auto ({auto})")
 
     # Escape, a click outside and another right click drop the draft.
     automatic.check()
@@ -345,7 +345,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     expect(page.locator("#empty")).to_be_visible()
     count = len(plots)
     wrap.locator(".chip-name").click(button="right")
-    expect(label).to_have_text("自動")
+    expect(label).to_have_text("Auto")
     manual.check()
     field.fill("2")
     field.press("Enter")
@@ -532,11 +532,11 @@ def test_smoothing_lines_draw_alone_and_change_their_method(app_page: Page) -> N
     smooth.click(button="right")
     menu = page.locator(".scale-menu")
     expect(menu.locator(".scale-menu-item.checked").first).to_have_text(
-        "GCV 平滑化スプライン"
+        "GCV smoothing spline"
     )
     menu.get_by_text("lowess", exact=True).click()
     expect(menu).to_have_count(0)
-    expect(smooth).to_have_attribute("title", re.compile("lowess、frac = 2/3"))
+    expect(smooth).to_have_attribute("title", re.compile("lowess, frac = 2/3"))
     new_result(page, task)
     expect(status).to_contain_text("no points drawn")
     page.wait_for_function(PAINTED_PIXEL)
@@ -758,7 +758,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     marker = shapes.nth(1).locator(".legend-marker")
     marker.click(button="right")
     menu = page.locator(".shape-menu")
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     panel = page.locator(".shape-panel")
     expect(panel.locator(".shape-cell.current")).to_have_attribute(
         "data-shape", "square"
@@ -767,7 +767,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     new_result(page, task)
     page.wait_for_function(SETTLED)
     marker.click(button="right")
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     expect(panel.locator(".shape-cell.current")).to_have_attribute("data-shape", "x")
     page.keyboard.press("Escape")
     assert page.evaluate(OPAQUE_COLORS) == one_color
@@ -785,7 +785,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     task = drawn_task(page)
     marker.click(button="right")
     expect(menu.locator(".scale-menu-heading")).to_have_text(
-        re.compile("^形「.+」の大きさ$")
+        re.compile('^Size of shape ".+"$')
     )
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("7 px")
     menu.get_by_text("11 px", exact=True).click()
@@ -802,7 +802,7 @@ def test_symbol_draws_shapes_with_a_legend_of_their_own(app_page: Page) -> None:
     # The points' icon sizes every level, dropping the level's own size.
     task = drawn_task(page)
     points.click(button="right")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("点の大きさ（全系列）")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Point size (all series)")
     # The size of every series is still 7 px; picking it drops the level's 11 px.
     expect(menu.locator(".scale-menu-item.checked")).to_have_count(0)
     menu.get_by_text("7 px", exact=True).click()
@@ -842,9 +842,9 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
 
     task = drawn_task(page)
     marker.click(button="right")
-    expect(menu.locator(".scale-menu-item").first).to_have_text("形")
+    expect(menu.locator(".scale-menu-item").first).to_have_text("Shape")
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("7 px")
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     panel = page.locator(".shape-panel")
     expect(panel).to_be_visible()
     expect(panel.locator(".shape-cell")).to_have_count(12)
@@ -855,7 +855,7 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
     # Away to a size, the panel closes.
     menu.get_by_text("9 px", exact=True).hover()
     expect(panel).to_have_count(0)
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     panel.locator('.shape-cell[data-shape="x"]').click()
     expect(menu).to_have_count(0)
     new_result(page, task)
@@ -864,7 +864,7 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
     assert sample.evaluate("(canvas) => canvas.toDataURL()") != before
 
     marker.click(button="right")
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     expect(panel.locator(".shape-cell.current")).to_have_attribute("data-shape", "x")
     # The size stays as it was.
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("7 px")
@@ -876,7 +876,7 @@ def test_a_symbol_level_takes_a_shape_picked_on_its_marker(app_page: Page) -> No
 
     # The shape stays while the symbol column does, and goes with another.
     marker.click(button="right")
-    menu.get_by_text("形", exact=True).hover()
+    menu.get_by_text("Shape", exact=True).hover()
     panel.locator('.shape-cell[data-shape="x"]').click()
     page.wait_for_function(SETTLED)
     assert sample.evaluate("(canvas) => canvas.toDataURL()") != before
@@ -933,7 +933,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
 
     marker.click(button="right")
     menu = page.locator(".shape-menu")
-    menu.get_by_text("色", exact=True).hover()
+    menu.get_by_text("Color", exact=True).hover()
     panel = page.locator(".color-panel")
     expect(panel).to_be_visible()
     # Hues in columns, five shades under them and a row of grays.
@@ -943,7 +943,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     # Away to a size, the panel closes; back on the color, it opens again.
     menu.get_by_text("9 px", exact=True).hover()
     expect(panel).to_have_count(0)
-    menu.get_by_text("色", exact=True).hover()
+    menu.get_by_text("Color", exact=True).hover()
     asked = len(plots)
     panel.locator('.color-cell[title="#000000"]').click()
     expect(menu).to_have_count(0)
@@ -952,7 +952,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     assert len(plots) == asked
 
     marker.click(button="right")
-    menu.get_by_text("色", exact=True).hover()
+    menu.get_by_text("Color", exact=True).hover()
     expect(panel.locator(".color-cell.current")).to_have_attribute("title", "#000000")
     panel.get_by_text("Reset to default color").click()
     expect(swatch).to_have_css("background-color", "rgb(31, 119, 180)")
@@ -962,7 +962,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     # The code field is in HEX from the start: a bad code is marked, a good
     # one (with or without "#", 3 or 6 digits) is picked with Enter.
     marker.click(button="right")
-    menu.get_by_text("色", exact=True).hover()
+    menu.get_by_text("Color", exact=True).hover()
     code = panel.locator(".color-hex-input")
     expect(code).to_have_value("#1f77b4")
     code.fill("#12345")
@@ -978,7 +978,7 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
 
     # The color stays while the color column does, and goes with another.
     marker.click(button="right")
-    menu.get_by_text("色", exact=True).hover()
+    menu.get_by_text("Color", exact=True).hover()
     panel.locator('.color-cell[title="#000000"]').click()
     expect(swatch).to_have_css("background-color", "rgb(0, 0, 0)")
     place(page, "facet", "color")
@@ -997,9 +997,9 @@ def test_a_color_level_takes_a_color_picked_on_its_marker(app_page: Page) -> Non
     expect(marker).to_have_attribute("title", "Right-click to change the coloring")
     marker.click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.get_by_label("区間数")).to_have_value("3")
-    expect(menu.get_by_text("点の大きさ（全系列）")).to_be_visible()
-    expect(menu.get_by_text("色", exact=True)).to_be_visible()
+    expect(menu.get_by_label("Intervals")).to_have_value("3")
+    expect(menu.get_by_text("Point size (all series)")).to_be_visible()
+    expect(menu.get_by_text("Colors", exact=True)).to_be_visible()
     expect(page.locator(".color-panel")).to_have_count(0)
 
 
@@ -1028,14 +1028,14 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
     expect(bar).to_be_visible()
     asked = watch_color_bins(page)
     menu = page.locator(".scale-menu")
-    number = menu.get_by_label("区間数")
+    number = menu.get_by_label("Intervals")
     # The legend counts the intervals and the missing level (x has a null).
 
     bar.click(button="right")
     expect(number).to_have_value("")
     expect(menu.get_by_text(re.compile(r"^\d+ 個$"))).to_have_count(0)
     # The way to cut picked on a gradient plots nothing and is kept.
-    menu.get_by_text("行数で等分", exact=True).click()
+    menu.get_by_text("Equal row counts", exact=True).click()
     expect(menu).to_have_count(0)
     apply_color_bins(page, bar, "7")
     page.wait_for_function(SETTLED)
@@ -1047,7 +1047,7 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
     title = legend.locator(".legend-title")
     title.click(button="right")
     expect(number).to_have_value("7")
-    expect(menu.get_by_text("行数で等分", exact=True)).to_have_class(
+    expect(menu.get_by_text("Equal row counts", exact=True)).to_have_class(
         "scale-menu-item checked"
     )
     number.fill("4")
@@ -1080,7 +1080,7 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
     number.fill("101")
     menu.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_have_text(
-        "2 以上 100 以下の整数を入力してください"
+        "Enter an integer from 2 to 100"
     )
     expect(number).to_be_focused()
     number.fill("5")
@@ -1091,7 +1091,7 @@ def test_the_number_of_intervals_is_typed_applied_and_dropped(app_page: Page) ->
 
     # Back to the gradient.
     title.click(button="right")
-    menu.get_by_text("連続（グラデーション）", exact=True).click()
+    menu.get_by_text("Continuous (gradient)", exact=True).click()
     page.wait_for_function(SETTLED)
     expect(bar).to_be_visible()
     assert asked[-1] is None
@@ -1110,10 +1110,10 @@ def _number_is_off(page: Page, note: str) -> None:
     expect(bar).to_be_visible()
     bar.click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.get_by_label("区間数")).to_be_disabled()
+    expect(menu.get_by_label("Intervals")).to_be_disabled()
     expect(menu.get_by_role("button", name="Apply")).to_be_disabled()
     expect(menu.locator(".scale-menu-count-note")).to_have_text(note)
-    expect(menu.get_by_text("連続（グラデーション）", exact=True)).to_be_enabled()
+    expect(menu.get_by_text("Continuous (gradient)", exact=True)).to_be_enabled()
     page.keyboard.press("Escape")
 
 
@@ -1145,7 +1145,7 @@ def _open_until_number_on(page: Page, opener: Locator) -> Locator:
     while True:
         opener.click(button="right")
         expect(menu).to_be_visible()
-        if menu.get_by_label("区間数").is_enabled():
+        if menu.get_by_label("Intervals").is_enabled():
             return menu
         if time.monotonic() > deadline:
             pytest.fail(f"The number of intervals stays off {NUMBER_ON_TIMEOUT} s after the settings answer")
@@ -1160,13 +1160,13 @@ def test_the_number_waits_for_the_settings(bare_page: Page, app_url: str) -> Non
     bare_page.goto(f"{app_url}/?token={TOKEN}")
     close_start_table(bare_page)
     expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    _number_is_off(bare_page, "区間数の上限を取得できません")
+    _number_is_off(bare_page, "Could not get the most intervals allowed")
     assert len(held) == 1
     with bare_page.expect_response("**/api/settings"):
         held[0].continue_()
     bar = bare_page.locator("#legend .colorbar")
     menu = _open_until_number_on(bare_page, bar)
-    menu.get_by_label("区間数").fill("3")
+    menu.get_by_label("Intervals").fill("3")
     menu.get_by_role("button", name="Apply").click()
     expect(menu).to_have_count(0)
     bare_page.wait_for_function(SETTLED)
@@ -1179,7 +1179,7 @@ def test_the_number_is_off_when_the_settings_fail(bare_page: Page, app_url: str)
     bare_page.goto(f"{app_url}/?token={TOKEN}")
     close_start_table(bare_page)
     expect(bare_page.locator("#columns .column").filter(has_text="label")).to_be_visible()
-    _number_is_off(bare_page, "区間数の上限を取得できません")
+    _number_is_off(bare_page, "Could not get the most intervals allowed")
 
 
 # Holds the decoding of images until `window.releaseImages()`.
@@ -1211,7 +1211,7 @@ def test_a_color_picked_while_the_images_decode_draws_them(app_page: Page) -> No
         page.evaluate("Plotly.relayout('plot', {'xaxis.range': [-0.5, 0.5]})")
     legend = page.locator("#legend")
     legend.locator(".legend-marker").first.click(button="right")
-    page.locator(".shape-menu").get_by_text("色", exact=True).hover()
+    page.locator(".shape-menu").get_by_text("Color", exact=True).hover()
     page.locator('.color-panel .color-cell[title="#000000"]').click()
     expect(legend.locator(".legend-item .swatch").first).to_have_css(
         "background-color", "rgb(0, 0, 0)"
@@ -1250,7 +1250,7 @@ def test_points_are_circles_sized_by_the_legend_and_the_color_bar(
     )
     points.click(button="right")
     menu = page.locator(".shape-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("点の大きさ（全系列）")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Point size (all series)")
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("5 px")
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
@@ -1275,7 +1275,7 @@ def test_points_are_circles_sized_by_the_legend_and_the_color_bar(
     task = drawn_task(page)
     bar.click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.get_by_text("点の大きさ（全系列）")).to_be_visible()
+    expect(menu.get_by_text("Point size (all series)")).to_be_visible()
     expect(menu.locator(".scale-menu-item.checked").last).to_have_text("9 px")
     menu.get_by_text("3 px", exact=True).click()
     expect(menu).to_have_count(0)
@@ -1290,7 +1290,7 @@ def test_points_are_circles_sized_by_the_legend_and_the_color_bar(
     box = menu.bounding_box()
     assert box["y"] >= 0 and box["y"] + box["height"] <= 240
     expect(menu.get_by_text("15 px", exact=True)).not_to_be_in_viewport()
-    for item in (menu.get_by_label("区間数"), menu.get_by_role("button", name="Apply")):
+    for item in (menu.get_by_label("Intervals"), menu.get_by_role("button", name="Apply")):
         item.scroll_into_view_if_needed()
         expect(item).to_be_in_viewport()
 
@@ -1903,7 +1903,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_be_visible()
     expect(dialog.locator(".axis-dialog-error").nth(1)).to_have_text(
-        "最小値より大きくしてください"
+        "Make it greater than the minimum"
     )
     assert views == []
 
@@ -1912,7 +1912,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     dialog.locator("input[name=dtick]").fill("0.5")
     dialog.locator("input[name=minor]").fill("5")
     dialog.locator("input[name=line]").fill("0.25")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     expect(dialog.locator(".axis-dialog-line")).to_have_count(1)
     dialog.get_by_role("button", name="Apply").click()
     expect(page.locator("#status")).to_contain_text("In view:")
@@ -1965,7 +1965,7 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
     page.mouse.dblclick(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2)
     dialog.locator("input[name=dtick]").fill("")
     dialog.locator("input[name=minor]").fill("")
-    dialog.get_by_role("button", name="削除").click()
+    dialog.get_by_role("button", name="Delete").click()
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
     assert page.evaluate(f"[{full}.yaxis.tickmode, {full}.shapes.length]") == ["auto", 0]
@@ -2029,7 +2029,7 @@ def apply_color_bins(page: Page, opener: Locator, text: str) -> None:
     """Open the color scale's menu by a right click on `opener`, type the number of intervals and apply it."""
     opener.click(button="right")
     menu = page.locator(".scale-menu")
-    menu.get_by_label("区間数").fill(text)
+    menu.get_by_label("Intervals").fill(text)
     menu.get_by_role("button", name="Apply").click()
     expect(menu).to_have_count(0)
 
@@ -2273,8 +2273,8 @@ def test_the_margin_of_an_axis_without_a_dialog_opens_none(app_page: Page) -> No
     point = (margins["zone"] + 1, (row["top"] + row["bottom"]) / 2)
     page.mouse.click(*point, button="right")
     menu = page.locator(".axis-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: y")
-    menu.get_by_role("button", name="対数表示").click()
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: y")
+    menu.get_by_role("button", name="Log scale").click()
     page.wait_for_function(
         "() => document.getElementById('plot')._fullLayout.yaxis.type === 'log'"
     )
@@ -2282,7 +2282,7 @@ def test_the_margin_of_an_axis_without_a_dialog_opens_none(app_page: Page) -> No
     page.wait_for_function(SETTLED)
     assert dialog_at(page, *point) is None
     page.mouse.click(*point, button="right")
-    expect(menu.get_by_role("button", name="対数表示")).to_have_class(
+    expect(menu.get_by_role("button", name="Log scale")).to_have_class(
         "scale-menu-item checked"
     )
     page.keyboard.press("Escape")
@@ -2550,7 +2550,7 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
                 continue
             column = ["y", "x"][i % 2]
             x, y = xs[checked % len(xs)], (seen[0] + seen[1]) / 2
-            assert menu_at(page, x, y) == f"Y 軸: {column}", (x, y, size)
+            assert menu_at(page, x, y) == f"Y axis: {column}", (x, y, size)
             assert dialog_at(page, x, y) == f"Y axis: {column}", (x, y, size)
             checked += 1
         # The x strip at the bottom left is not y's.

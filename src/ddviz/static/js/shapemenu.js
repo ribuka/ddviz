@@ -13,11 +13,11 @@ import { menuHeading, menuItem, menuSeparator, Popup } from "./popup.js";
 import { shapeCanvas, shapePanel } from "./shapepanel.js";
 
 export const SIZES = [3, 5, 7, 9, 11, 15];
-export const SIZE_HEADING = "点の大きさ（全系列）";
+export const SIZE_HEADING = "Point size (all series)";
 // Widths of the lines joining the points (`ddviz.server.plotoptions.LINE_WIDTHS`),
 // in the menu of the lines' element icon, which this menu also is.
 export const LINE_WIDTHS = [1, 2, 3, 4, 5];
-export const LINE_HEADING = "線の太さ（全系列）";
+export const LINE_HEADING = "Line width (all series)";
 // How the lines treat the rows of one X (`ddviz.shared.scatter.LINE_AGGREGATIONS`),
 // below their widths in the same menu.
 export const LINE_AGGREGATIONS = [
@@ -25,11 +25,11 @@ export const LINE_AGGREGATIONS = [
   { value: "mean", label: "Mean" },
   { value: "median", label: "Median" },
 ];
-export const AGGREGATION_HEADING = "同じ X の扱い";
+export const AGGREGATION_HEADING = "Rows of the same X";
 
 // Heading of the menu of a symbol level's shapes.
 export function levelHeading(level) {
-  return `形「${level}」の大きさ`;
+  return `Size of shape "${level}"`;
 }
 
 // The panel open beside the menu (of the color or the shape), or null.
@@ -89,7 +89,7 @@ function colorItem({ current, onPick }) {
   const swatch = document.createElement("span");
   swatch.className = "color-item-swatch";
   swatch.style.background = current;
-  return subItem("color-item", swatch, "色", (pick) => colorPanel(current, pick), onPick);
+  return subItem("color-item", swatch, "Color", (pick) => colorPanel(current, pick), onPick);
 }
 
 // The item that opens the shape panel beside it, on hover or on a click.
@@ -98,7 +98,7 @@ function shapeItem({ current, choices, onPick }) {
   swatch.className = "shape-item-swatch";
   const now = choices.find((choice) => choice.name === current);
   if (now) swatch.append(shapeCanvas(now.kernel));
-  return subItem("shape-item", swatch, "形", (pick) => shapePanel(current, choices, pick), onPick);
+  return subItem("shape-item", swatch, "Shape", (pick) => shapePanel(current, choices, pick), onPick);
 }
 
 // An item that opens a panel (`panel(pick)`, where `pick` closes the menu

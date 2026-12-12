@@ -16,10 +16,10 @@ from ddviz.server.settings import IMAGE_COPY_DPIS, values_of
 from ddviz.server.settings_store import SettingsStore
 
 #: The groups of the dialog, in their order.
-GROUPS = ("グラフ表示", "列リスト", "表", "キャッシュ", "ホバー")
+GROUPS = ("Graph", "Column list", "Table", "Cache", "Hover")
 
 #: The message of a save that failed, before its reason.
-SAVE_FAILED = "設定を保存できませんでした："
+SAVE_FAILED = "Could not save the settings: "
 
 
 @dataclass(frozen=True)
@@ -69,96 +69,96 @@ class PreferenceItem:
 ITEMS = (
     PreferenceItem(
         "plot.legend.inactive_opacity",
-        "グラフ表示",
-        "非アクティブ系列の濃さ",
+        "Graph",
+        "Opacity of inactive series",
         "percent",
-        "適用後すぐに反映",
+        "Takes effect on Apply",
         unit="%",
-        note="0% で非表示、100% で通常と同じ濃さ",
+        note="0% hides them, 100% draws them as active ones",
     ),
     PreferenceItem(
         "plot.max_levels",
-        "グラフ表示",
-        "色・形・グループの水準上限",
+        "Graph",
+        "Most levels of color, symbol, and groups",
         "integer",
-        "次のグラフ作成・フィルタの変更から反映。Colorの区間数の入力上限は適用後すぐ",
-        note="Color / Symbol / Facet column / Facet row / Wrap に適用",
+        "Takes effect from the next plot or filter change; the most Color intervals, on Apply",
+        note="Applies to Color / Symbol / Facet column / Facet row / Wrap",
         minimum=1,
     ),
     PreferenceItem(
         "plot.max_axis_levels",
-        "グラフ表示",
-        "X・Yカテゴリ軸の水準上限",
+        "Graph",
+        "Most levels of a categorical X or Y axis",
         "integer",
-        "次のグラフ作成から反映",
+        "Takes effect from the next plot",
         minimum=1,
     ),
     PreferenceItem(
         "plot.image_copy.dpi",
-        "グラフ表示",
-        "グラフ画像のコピーの解像度",
+        "Graph",
+        "Resolution of Copy graph image",
         "choice",
-        "次の画像コピーから反映",
+        "Takes effect from the next image copy",
         unit="DPI",
-        note="96 は画面と同じ大きさ、300 は印刷向け",
+        note="96 is the size on the screen, 300 is for printing",
         choices=tuple(sorted(IMAGE_COPY_DPIS)),
     ),
     PreferenceItem(
         "columns.max_listed",
-        "列リスト",
-        "一覧に表示する列数の上限",
+        "Column list",
+        "Most columns listed",
         "integer",
-        "適用後すぐに一覧を更新",
+        "Updates the list on Apply",
         minimum=1,
     ),
     PreferenceItem(
         "columns.max_history",
-        "列リスト",
-        "検索履歴の件数",
+        "Column list",
+        "Search history entries",
         "integer",
-        "次の履歴表示・追加から反映",
+        "Takes effect from the next time the history is shown or added to",
         minimum=1,
     ),
     PreferenceItem(
         "table.idle_minutes",
-        "表",
-        "表の処理を止めるまでの時間",
+        "Table",
+        "Time before the table stops its work",
         "integer",
-        "次の表の読み出しから反映",
-        unit="分",
-        note="表の読み出しが無い時間。0 なら表を隠したときだけ止める",
+        "Takes effect from the next read of the table",
+        unit="min",
+        note="Time without a read of the table. 0 stops it only when the table is hidden",
     ),
     PreferenceItem(
         "cache.max_gb",
-        "キャッシュ",
-        "列キャッシュ容量の上限",
+        "Cache",
+        "Most size of the column cache",
         "number",
-        "次のキャッシュ整理から反映",
+        "Takes effect from the next cache cleanup",
         unit="GB",
     ),
     PreferenceItem(
         "cache.max_unused_days",
-        "キャッシュ",
-        "未使用キャッシュの保持日数",
+        "Cache",
+        "Days to keep an unused cache",
         "number",
-        "次のキャッシュ整理から反映",
-        unit="日",
+        "Takes effect from the next cache cleanup",
+        unit="days",
     ),
     PreferenceItem(
         "cache.copy_max_gb",
-        "キャッシュ",
-        "表の写しを作るデータの大きさの上限",
+        "Cache",
+        "Most size of data to copy for the table",
         "number",
-        "次の表の読み出しから反映",
+        "Takes effect from the next read of the table",
         unit="GB",
-        note="データの元のファイルの合計がこれより大きければ写しを作らない。0 なら作らない",
+        note="No copy when the source files of the data total more than this. 0 makes none",
     ),
     PreferenceItem(
         "hover.max_temp_gb",
-        "ホバー",
-        "ホバー用一時ファイルの容量上限",
+        "Hover",
+        "Most size of the hover's temporary files",
         "number",
-        "次の描画計算から反映。作成済みのファイルは保持",
+        "Takes effect from the next plot; files already made are kept",
         unit="GB",
         above_minimum=True,
     ),
@@ -167,8 +167,8 @@ ITEMS = (
 #: Settings the dialog does not edit, with the reason.
 EXCLUDED: dict[str, str] = {
     "workers.max_memory_ratio": (
-        "共有サーバーの管理者が settings.toml で決める値で、"
-        "利用者が画面から上げてほかのセッションのメモリを圧迫しないため"
+        "Set by the administrator of a shared server in settings.toml, so that a user"
+        " cannot raise it from the screen and squeeze the memory of other sessions"
     ),
     **dict.fromkeys(
         (
@@ -178,8 +178,8 @@ EXCLUDED: dict[str, str] = {
             "server.low_memory_action",
             "server.low_memory_wait_seconds",
         ),
-        "共有サーバーの管理者が settings.toml で決める値で、"
-        "利用者が画面から変えてほかの利用者の使い方を変えないため",
+        "Set by the administrator of a shared server in settings.toml, so that a user"
+        " cannot change from the screen how other users work",
     ),
 }
 
@@ -229,7 +229,7 @@ class Preferences:
             return {"error": f"{SAVE_FAILED}{changes!r}"}
         unknown = sorted(set(changes) - {item.key for item in ITEMS})
         if unknown:
-            return {"error": f"{SAVE_FAILED}編集できない項目です：{unknown}"}
+            return {"error": f"{SAVE_FAILED}not editable: {unknown}"}
         try:
             self.store.save(changes)
         except (OSError, ValueError) as error:

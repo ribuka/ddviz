@@ -116,6 +116,6 @@ def test_the_transformations_of_a_file_are_made_in_order(js_page: Page) -> None:
         ["/api/transforms", {"column": "n", "expr": "B"}],
     ]
     assert found["refused"] == [{"name": "n", "detail": "列 n はありません", "transform": True}]
-    assert found["text"] == "描画設定の置き換えを作れませんでした（n：列 n はありません）"
+    assert found["text"] == "Could not make the transform of the drawing settings (n: 列 n はありません)"
     assert found["again"] == []
     assert found["asked"] == [["/api/flags/expression", {"expr": "E", "name": "e"}]]

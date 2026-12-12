@@ -14,20 +14,20 @@ import { plainEnter } from "./keys.js";
 export const SELECTION_LABELS = ["selected", "unselected"];
 export const SELECTION_NAME = "selection";
 const [LABEL, BASE] = SELECTION_LABELS;
-const BLANK_LABEL = "値の文字を入れてください";
+const BLANK_LABEL = "Enter the value labels";
 
 // Returns why a flag of the selected rows cannot be made now, the reasons
-// joined by `、`, or "" when it can: no selection; its layer being asked
+// joined by `, `, or "" when it can: no selection; its layer being asked
 // for, or not held by the server for the result drawn; no row selected (the
 // save button's reason); a plot in flight; a conversion's overlay shown.
 export function selectionFlagBlocked({ selected, gathering, rows, plotting, converting }) {
   const reasons = [];
-  if (!selected) reasons.push("範囲選択がありません");
-  else if (gathering) reasons.push("選んだ行を集約中");
-  else if (rows === 0) reasons.push("選んだ行がありません");
-  if (plotting) reasons.push("描画中");
-  if (converting) reasons.push("変換中");
-  return reasons.join("、");
+  if (!selected) reasons.push("No selection");
+  else if (gathering) reasons.push("Aggregating selected rows");
+  else if (rows === 0) reasons.push("No selected rows");
+  if (plotting) reasons.push("Plotting");
+  if (converting) reasons.push("Converting");
+  return reasons.join(", ");
 }
 
 // The dialog of a flag of the selected rows: the value of the selected rows,
@@ -82,8 +82,8 @@ export class SelectionFlagDialog {
       row.append(input);
       return [input, row];
     };
-    const [label, labelRow] = field("selection-flag-label", "選んだ行");
-    const [base, baseRow] = field("selection-flag-base", "選ばなかった行");
+    const [label, labelRow] = field("selection-flag-label", "Selected rows");
+    const [base, baseRow] = field("selection-flag-base", "Other rows");
     const [name, nameRow] = field("selection-flag-name", "Name", SELECTION_NAME);
     Object.assign(this, { label, base, name });
     this.notice = make("div", "selection-flag-merge");
@@ -143,7 +143,7 @@ export class SelectionFlagDialog {
     const painted = this.painted();
     this.base.disabled = this.sending || painted !== null;
     this.base.value = painted ? painted.base : this.typedBase;
-    this.notice.textContent = painted ? `${this.name.value} に塗り重ねます` : "";
+    this.notice.textContent = painted ? `Paints over ${this.name.value}` : "";
     this.button.textContent = painted ? "Merge" : "Create";
     const error = this.valuesError(painted);
     this.labelError.textContent = error ?? "";

@@ -74,11 +74,11 @@ def make_from_menu(page: Page) -> int:
     entry.click()
     root = page.locator("#selection-flag")
     expect(root).to_be_visible()
-    root.get_by_role("textbox", name="選んだ行").press("Enter")
+    root.get_by_role("textbox", name="Selected rows").press("Enter")
     dialog_done(page, "Created flag column: selection")
     row = page.locator("#columns .column").last
     expect(row).to_have_attribute("data-name", "selection")
-    expect(row.locator(".flag")).to_have_attribute("title", "範囲選択（1 回）")
+    expect(row.locator(".flag")).to_have_attribute("title", "Selection (1 step)")
     return rows
 
 
@@ -108,9 +108,9 @@ def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) ->
     menu_entry(page).click()
     expect(root).to_be_visible()
     root.get_by_role("textbox", name="Name").fill("selection")
-    expect(root.locator(".selection-flag-merge")).to_have_text("selection に塗り重ねます")
-    expect(root.get_by_role("textbox", name="選ばなかった行")).to_be_disabled()
-    root.get_by_role("textbox", name="選んだ行").fill("B")
+    expect(root.locator(".selection-flag-merge")).to_have_text("Paints over selection")
+    expect(root.get_by_role("textbox", name="Other rows")).to_be_disabled()
+    root.get_by_role("textbox", name="Selected rows").fill("B")
     sent = plots(page)
     with page.expect_response("**/api/plot"):
         root.get_by_role("button", name="Merge").click()
@@ -121,7 +121,7 @@ def test_a_flag_of_a_box_colors_and_painting_over_plots_again(app_page: Page) ->
     assert sent[0]["encoding"]["color"] == "selection"
     assert [undo.is_disabled(), redo.is_disabled()] == before
     assert summary(page, "selection") == {"B": second, "selected": first, "unselected": SIDE**2 - first - second}
-    expect(row.locator(".flag")).to_have_attribute("title", "範囲選択（2 回）")
+    expect(row.locator(".flag")).to_have_attribute("title", "Selection (2 steps)")
     # The plot dropped the selection, and the table with it.
     expect(page.locator("#table")).to_be_hidden()
     assert errors == []

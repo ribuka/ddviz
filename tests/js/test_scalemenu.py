@@ -46,8 +46,8 @@ def test_the_number_of_intervals_follows_the_limit(js_page: Page) -> None:
         }"""
     )
     assert errors == [
-        "2 以上 100 以下の整数を入力してください",
-        "2 以上 12 以下の整数を入力してください",
+        "Enter an integer from 2 to 100",
+        "Enter an integer from 2 to 12",
     ]
 
 
@@ -68,11 +68,11 @@ def test_the_menu_has_no_fixed_counts_and_shows_the_number_applied(js_page: Page
     """The fixed counts are gone; the number is blank on a gradient and the number applied on intervals."""
     _open(js_page, None, 100)
     menu = js_page.locator(".scale-menu")
-    expect(menu.get_by_label("区間数")).to_have_value("")
+    expect(menu.get_by_label("Intervals")).to_have_value("")
     for gone in ("2 個", "3 個", "5 個", "10 個"):
         expect(menu.get_by_text(gone, exact=True)).to_have_count(0)
     _open(js_page, {"n": 7, "by": "rows"}, 100)
-    expect(js_page.locator(".scale-menu").get_by_label("区間数")).to_have_value("7")
+    expect(js_page.locator(".scale-menu").get_by_label("Intervals")).to_have_value("7")
 
 
 def test_apply_and_enter_cut_only_into_a_new_number(js_page: Page) -> None:
@@ -82,7 +82,7 @@ def test_apply_and_enter_cut_only_into_a_new_number(js_page: Page) -> None:
     expect(js_page.locator(".scale-menu")).to_have_count(0)
     assert js_page.evaluate("window.picked") == []
     _open(js_page, {"n": 7, "by": "rows"}, 100)
-    number = js_page.get_by_label("区間数")
+    number = js_page.get_by_label("Intervals")
     number.fill(" 04 ")
     press_conversion_enters(number)
     assert js_page.evaluate("window.picked") == []
@@ -94,11 +94,11 @@ def test_apply_and_enter_cut_only_into_a_new_number(js_page: Page) -> None:
 def test_a_wrong_number_shows_the_error_and_cuts_nothing(js_page: Page) -> None:
     """A wrong number keeps the menu open with the error and the focus on the field; typing again hides the error."""
     _open(js_page, None, 12)
-    number = js_page.get_by_label("区間数")
+    number = js_page.get_by_label("Intervals")
     number.fill("13")
     js_page.get_by_role("button", name="Apply").click()
     error = js_page.locator(".scale-menu-count-error")
-    expect(error).to_have_text("2 以上 12 以下の整数を入力してください")
+    expect(error).to_have_text("Enter an integer from 2 to 12")
     expect(number).to_be_focused()
     assert js_page.evaluate("window.picked") == []
     number.fill("12")
@@ -110,19 +110,19 @@ def test_a_wrong_number_shows_the_error_and_cuts_nothing(js_page: Page) -> None:
 def test_escape_drops_the_draft(js_page: Page) -> None:
     """Escape closes the menu without cutting; it opens again on the number applied."""
     _open(js_page, {"n": 7, "by": "values"}, 100)
-    js_page.get_by_label("区間数").fill("4")
+    js_page.get_by_label("Intervals").fill("4")
     js_page.keyboard.press("Escape")
     expect(js_page.locator(".scale-menu")).to_have_count(0)
     assert js_page.evaluate("window.picked") == []
     _open(js_page, {"n": 7, "by": "values"}, 100)
-    expect(js_page.get_by_label("区間数")).to_have_value("7")
+    expect(js_page.get_by_label("Intervals")).to_have_value("7")
 
 
 @pytest.mark.parametrize(
     ("limit", "note"),
     [
-        (None, "区間数の上限を取得できません"),
-        (1, "区間に分けるには plot.max_levels を 2 以上にしてください"),
+        (None, "Could not get the most intervals allowed"),
+        (1, "Set plot.max_levels to 2 or more to split into intervals"),
     ],
 )
 def test_without_a_limit_of_2_or_more_the_number_is_off(
@@ -131,10 +131,10 @@ def test_without_a_limit_of_2_or_more_the_number_is_off(
     """Without the limit, or under a limit of 1, the number and its apply are off with a note; the gradient stays."""
     _open(js_page, {"n": 7, "by": "values"}, limit)
     menu = js_page.locator(".scale-menu")
-    expect(menu.get_by_label("区間数")).to_be_disabled()
+    expect(menu.get_by_label("Intervals")).to_be_disabled()
     expect(menu.get_by_role("button", name="Apply")).to_be_disabled()
     expect(menu.locator(".scale-menu-count-note")).to_have_text(note)
-    menu.get_by_text("連続（グラデーション）").click()
+    menu.get_by_text("Continuous (gradient)").click()
     assert js_page.evaluate("window.picked") == [None]
 
 
@@ -149,7 +149,7 @@ def test_the_error_keeps_the_menu_in_the_window(js_page: Page) -> None:
         }"""
     )
     menu = js_page.locator(".scale-menu")
-    js_page.get_by_label("区間数").fill("101")
+    js_page.get_by_label("Intervals").fill("101")
     js_page.get_by_role("button", name="Apply").click()
     expect(menu.locator(".scale-menu-count-error")).to_be_visible()
     box = menu.bounding_box()

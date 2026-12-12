@@ -1,4 +1,4 @@
-// The favorites of the drawing settings (docs/spec.md, "お気に入り"): up to
+// The favorites of the drawing settings (docs/spec.md, "Favorites"): up to
 // three settings saved by hand with a thumbnail, recalled from the pull-down
 // of a star button right of redo in the window's title bar (a browser has
 // none). The page alone keeps them: a new graph or a reload drops them.
@@ -67,9 +67,9 @@ function item(settings, thumbnail, time) {
 const STAR =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.8l1.85 3.95 4.3.5-3.18 2.95.85 4.25L8 11.3l-3.82 2.15.85-4.25L1.85 6.25l4.3-.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
 
-export const SAVE_TEXT = "現在の描画を保存";
-export const CHOOSE_TEXT = "上書きするものを選んでください";
-export const EMPTY_TEXT = "保存済みの描画はありません";
+export const SAVE_TEXT = "Save current drawing";
+export const CHOOSE_TEXT = "Pick one to overwrite";
+export const EMPTY_TEXT = "No saved drawings";
 
 // The star button and its pull-down. The page gives:
 // - `shown()`: the settings of the step shown (the committed drawing
@@ -94,8 +94,8 @@ export class FavoritesMenu {
     this.button.type = "button";
     this.button.className = "favorites-button";
     this.button.innerHTML = STAR;
-    this.button.title = "お気に入り";
-    this.button.setAttribute("aria-label", "お気に入り");
+    this.button.title = "Favorites";
+    this.button.setAttribute("aria-label", "Favorites");
     this.button.setAttribute("aria-haspopup", "menu");
     this.button.setAttribute("aria-expanded", "false");
     this.button.addEventListener("click", () => (this.#popup.element ? this.#popup.close() : this.open()));
@@ -143,7 +143,7 @@ export class FavoritesMenu {
     const menu = document.createElement("div");
     menu.className = "scale-menu favorites-menu";
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "お気に入り");
+    menu.setAttribute("aria-label", "Favorites");
     menu.addEventListener("keydown", (event) => this.#key(event));
     this.#popup.openUnder(menu, this.button);
     this.button.setAttribute("aria-expanded", "true");
@@ -243,7 +243,7 @@ export class FavoritesMenu {
     if (isShown) {
       const mark = document.createElement("span");
       mark.className = "favorites-shown";
-      mark.textContent = "表示中";
+      mark.textContent = "Showing";
       text.append(mark);
     }
     const remove = document.createElement("button");
@@ -251,8 +251,8 @@ export class FavoritesMenu {
     remove.className = "favorites-remove";
     remove.tabIndex = -1;
     remove.textContent = "×";
-    remove.title = "削除";
-    remove.setAttribute("aria-label", "削除");
+    remove.title = "Delete";
+    remove.setAttribute("aria-label", "Delete");
     remove.addEventListener("click", (event) => {
       event.stopPropagation();
       this.#remove(index);

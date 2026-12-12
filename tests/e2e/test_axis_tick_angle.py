@@ -30,7 +30,7 @@ FULL = "document.getElementById('plot')._fullLayout"
 AGGREGATING = re.compile(r"/api/(plot|view|overview)\b")
 # Longer than an axis relayout takes before it measures the margin again.
 SETTLE_MS = 200
-ANGLE_ERROR = "−90〜90 の整数にしてください"
+ANGLE_ERROR = "Enter an integer from −90 to 90"
 
 # The tick labels of an axis role shown: plotly's of a grid that fits (the
 # text of each ``<role><n>tick`` group), or the strip's of one that scrolls,

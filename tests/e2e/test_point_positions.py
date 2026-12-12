@@ -163,9 +163,9 @@ def test_points_lie_on_linear_axes_reversed_and_zoomed(app_page: Page) -> None:
     place(page, "y", "y")
     assert_on_axes(page, list(POINTS))
 
-    _reverse(page, "x", "X 軸: x")
+    _reverse(page, "x", "X axis: x")
     page.wait_for_function(f"() => {FULL}.xaxis.range[0] > {FULL}.xaxis.range[1]")
-    _reverse(page, "y", "Y 軸: y")
+    _reverse(page, "y", "Y axis: y")
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] > {FULL}.yaxis.range[1]")
     assert_on_axes(page, list(POINTS))
 
@@ -183,7 +183,7 @@ def test_points_lie_on_a_log_axis(app_page: Page) -> None:
     place(page, "x", "x")
     place(page, "y", "y")
     _right_click_tick(page, "x")
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(f"() => {FULL}.xaxis.type === 'log'")
     settle(page)
     assert_on_axes(page, list(POINTS))

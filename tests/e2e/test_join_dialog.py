@@ -23,8 +23,8 @@ pytestmark = pytest.mark.e2e
 # The columns the join by `label` adds, in the column list's order.
 ADDED = ["_joined", "color_joined", "score", "source_joined", "filename_joined"]
 # 1,500 of the 2,003 rows of the input match.
-JOINED_TOAST = "5 列を結合しました。元の表の 74.9% の行が結合できました。"
-ONCE_TOAST = "結合は 1 回だけです。やり直すには File → New で開き直してください。"
+JOINED_TOAST = "Joined 5 columns. 74.9% of the rows of the original table matched."
+ONCE_TOAST = "You can join only once. To join again, reopen the data with File → New."
 # Records whether the page took the last Ctrl+J (its default prevented),
 # after the page's listeners.
 WATCH_J = """window.addEventListener("keydown", (event) => {
@@ -59,14 +59,14 @@ def pick(page: Page, row: int, side: int, typed: str, name: str) -> None:
 
 
 def pick_added(page: Page, row: int, typed: str, name: str) -> None:
-    """Type `typed` in a line of `選んだ列だけ` and pick `name` among the candidates."""
+    """Type `typed` in a line of `Picked columns only` and pick `name` among the candidates."""
     field = join_dialog(page).locator(".join-added-column").nth(row).locator(".join-key-input")
     field.fill(typed)
     join_dialog(page).locator(".join-candidate").filter(has_text=name).first.click()
     expect(field).to_have_value(name)
 
 
-def read_source(page: Page, paths: list[Path], found: str = "2 ファイル・1,500 行・5 列") -> None:
+def read_source(page: Page, paths: list[Path], found: str = "2 files, 1,500 rows, 5 columns") -> None:
     """Enter `paths` in the dialog and wait for the table read once the typing pauses, `found`."""
     dialog = join_dialog(page)
     dialog.locator(".join-paths").fill("\n".join(str(p) for p in paths))
@@ -74,7 +74,7 @@ def read_source(page: Page, paths: list[Path], found: str = "2 ファイル・1,
 
 
 def check_keys(page: Page) -> None:
-    """Press `Dry run`, `結合` off until then, and wait for what the dry run found."""
+    """Press `Dry run`, `Join` off until then, and wait for what the dry run found."""
     dialog = join_dialog(page)
     expect(dialog.get_by_role("button", name="Join", exact=True)).to_be_disabled()
     dialog.get_by_role("button", name="Dry run").click()
@@ -82,7 +82,7 @@ def check_keys(page: Page) -> None:
 
 
 def run_join(page: Page, toast: str = JOINED_TOAST) -> None:
-    """Press `Dry run`, then `結合`, and wait for the dialog to close, the toast `toast`, and the mark of the join in the column list.
+    """Press `Dry run`, then `Join`, and wait for the dialog to close, the toast `toast`, and the mark of the join in the column list.
 
     The column list may update after the toast. It redraws all its items at
     once (`replaceChildren` in columns.js), so once one mark shows the whole
@@ -192,7 +192,7 @@ def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(
         dialog.get_by_role("button", name="Dry run").click()
     detail = answered.value.json()["detail"]
     assert answered.value.status == 400
-    assert detail.startswith("結合する表でキーが重複しています：3 組")
+    assert detail.startswith("Keys repeat in the table to join: 3 sets")
     expect(dialog.locator(".join-error")).to_have_text(detail)
     expect(dialog).to_be_visible()
     expect(key_field(page, 0, 0)).to_be_enabled()
@@ -226,18 +226,18 @@ def _found(
     right_matched = right.height - right.join(left, on="label", how="anti").height
     both = [
         ["", "both", "left_only", "right_only", "total"],
-        ["left (元の表)", _share(matched, rows), _share(rows - matched, rows), "---", f"{rows:,}"],
+        ["left (original table)", _share(matched, rows), _share(rows - matched, rows), "---", f"{rows:,}"],
         [
-            "right (結合する表)",
+            "right (table to join)",
             _share(right_matched, right.height),
             "---",
             _share(right.height - right_matched, right.height),
             f"{right.height:,}",
         ],
     ]
-    heading = f"元の表で結合できなかったキー（{unmatched.height:,} 組。行の多い順に最大 20 組）"
+    heading = f"Keys of the original table with no match ({unmatched.height:,} sets; at most 20, most rows first)"
     first = unmatched.group_by("label").len().sort(["len", "label"], descending=[True, False], nulls_last=True)
-    table = [["label", "行数"], *([v if v is not None else "null", f"{n:,}"] for v, n in first.head(20).rows())]
+    table = [["label", "Rows"], *([v if v is not None else "null", f"{n:,}"] for v, n in first.head(20).rows())]
     mine = left.with_row_index("index")
     theirs = right.with_row_index("index_joined").with_columns(
         filename_joined=pl.concat([pl.repeat(p.stem, pl.read_parquet(p).height, eager=True) for p in join_paths])
@@ -275,10 +275,10 @@ def _save_held_over_the_dialog(page: Page) -> None:
     dialog = join_dialog(page)
     held: list[Route] = []
     page.route("**/api/plot-data/join-rows", lambda route: held.append(route))
-    dialog.get_by_role("button", name="行の一覧を保存").click()
+    dialog.get_by_role("button", name="Save row list").click()
     dialog.locator(".data-menu").get_by_role("button", name="Parquet").click()
     toast = page.locator("#toasts .toast-save").filter(has=page.locator(".save-badge", has_text="Parquet"))
-    expect(toast.locator(".save-name")).to_have_text("Parquet を書き出しています")
+    expect(toast.locator(".save-name")).to_have_text("Exporting Parquet")
     box = toast.bounding_box()
     on_top = page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y)?.closest('.toast-save') !== null",
@@ -288,7 +288,7 @@ def _save_held_over_the_dialog(page: Page) -> None:
     with page.expect_request("**/api/plot-data/cancel"):
         toast.get_by_role("button", name="Abort").click()
     _held(page, held).fulfill(status=409, content_type="application/json", body='{"cancelled": true}')
-    expect(toast.locator(".save-status")).to_have_text("保存を中止しました")
+    expect(toast.locator(".save-status")).to_have_text("Aborted the save")
     page.unroute("**/api/plot-data/join-rows")
 
 
@@ -298,12 +298,12 @@ def _cancel_a_held_dry_run(page: Page) -> None:
     checks: list[Route] = []
     page.route("**/api/join/check", lambda route: checks.append(route))
     dialog.get_by_role("button", name="Dry run").click()
-    expect(dialog.locator(".join-spinner")).to_have_attribute("aria-label", "Dry run 中")
+    expect(dialog.locator(".join-spinner")).to_have_attribute("aria-label", "Running the dry run")
     with page.expect_response("**/api/join/cancel") as cancelled:
         dialog.get_by_role("button", name="Abort").click()
     assert cancelled.value.status == 204
     _held(page, checks).fulfill(status=409, content_type="application/json", body='{"detail": "cancelled"}')
-    expect(dialog.locator(".join-error")).to_have_text("中止しました。")
+    expect(dialog.locator(".join-error")).to_have_text("Aborted.")
     expect(dialog).to_be_visible()
     expect(dialog.locator(".join-check-result")).to_be_hidden()
     page.unroute("**/api/join/check")
@@ -326,7 +326,7 @@ def test_a_dry_run_tells_what_matches_saves_the_rows_and_is_cancelled_before_the
     assert dialog.locator(".join-unmatched table").evaluate(cells) == table
 
     # The rows of both tables, by the keys, as a CSV.
-    dialog.get_by_role("button", name="行の一覧を保存").click()
+    dialog.get_by_role("button", name="Save row list").click()
     with page.expect_download() as downloaded:
         dialog.locator(".data-menu").get_by_role("button", name="CSV").click()
     assert re.fullmatch(r"scatter_join_rows_\d{8}-\d{6}\.csv", downloaded.value.suggested_filename)

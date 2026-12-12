@@ -236,4 +236,4 @@ def test_a_box_of_no_rows_turns_the_menu_items_off(app_page: Page) -> None:
     expect(items).to_have_count(3)
     for i in range(3):
         expect(items.nth(i)).to_be_disabled()
-        expect(items.nth(i)).to_have_attribute("title", re.compile(r"^選んだ行がありません"))
+        expect(items.nth(i)).to_have_attribute("title", re.compile(r"^No selected rows"))

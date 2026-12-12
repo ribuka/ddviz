@@ -141,7 +141,7 @@ def test_an_excluded_setting_passes_and_an_excluded_item_fails() -> None:
 
 def test_every_item_has_a_group_a_label_and_a_timing() -> None:
     """Each item is in one of the five groups, in the order of the groups, with a label and when it takes effect."""
-    assert GROUPS == ("グラフ表示", "列リスト", "表", "キャッシュ", "ホバー")
+    assert GROUPS == ("Graph", "Column list", "Table", "Cache", "Hover")
     order = [GROUPS.index(i.group) for i in ITEMS]
     assert order == sorted(order)
     for item in ITEMS:

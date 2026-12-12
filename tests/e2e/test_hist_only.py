@@ -92,7 +92,7 @@ def test_x_alone_draws_the_bars_and_switches_their_height_without_a_plot(app_pag
     plots: list[str] = []
     page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.url))
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["図の種類", "重ね方", "ビンの数", "高さ"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Plot kind", "Bars of the levels", "Number of bins", "Height"])
     menu.get_by_text("count", exact=True).click()
     page.wait_for_function(
         f"(top) => Math.abs({FULL}.yaxis.range[1] - top) < 1e-6", arg=meta["hist_max"]["count"] * 1.05
@@ -282,21 +282,21 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
     plots: list[str] = []
     page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.url))
 
-    open_menu(page).get_by_text("積む", exact=True).click()
+    open_menu(page).get_by_text("Stacked", exact=True).click()
     wait_y_top(page, max(sum(rows / rows.sum() * 100 for rows in counts.values())) * 1.05)
     expect(y_zone(page)).to_have_text("Ratio (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 bins, Stacked, ratio\)"))
     open_menu(page).get_by_text("ratio (panel)", exact=True).click()
     wait_y_top(page, bins.max() / N * 100 * 1.05)
     expect(y_zone(page)).to_have_text("Ratio of panel (%)")
 
-    open_menu(page).get_by_text("割合", exact=True).click()
+    open_menu(page).get_by_text("Proportion", exact=True).click()
     wait_y_top(page, 100)
     assert y_range(page) == [0, 100]
     expect(y_zone(page)).to_have_text("Share (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、割合\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 bins, Proportion\)"))
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["図の種類", "重ね方", "ビンの数"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Plot kind", "Bars of the levels", "Number of bins"])
     page.keyboard.press("Escape")
 
     # The middle of the fullest bin, half way up: some level's share.
@@ -319,7 +319,7 @@ def test_the_bars_are_put_together_another_way_without_a_plot(app_page: Page) ->
 
     page.get_by_role("button", name=UNDO).click()
     expect(y_zone(page)).to_have_text("Ratio of panel (%)")
-    expect(icon(page)).to_have_attribute("title", re.compile(r"10 ビン、積む、ratio \(panel\)\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"10 bins, Stacked, ratio \(panel\)\)"))
     assert errors == []
 
 
@@ -344,9 +344,9 @@ def test_the_ecdf_is_counted_in_1000_bins_and_hovers_its_lines(app_page: Page) -
     assert len(hist["edges"]) == 1001
     expect(y_zone(page)).to_have_text("Cumulative ratio (%)")
     wait_y_top(page, 105)
-    expect(icon(page)).to_have_attribute("title", re.compile(r"ECDF、ratio\)"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"ECDF, ratio\)"))
     menu = open_menu(page)
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["図の種類", "高さ"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Plot kind", "Height"])
     page.keyboard.press("Escape")
 
     # On level a's line over bin 500, where it runs at the rows up to bin
@@ -384,5 +384,5 @@ def test_a_categorical_x_cannot_draw_the_ecdf(app_page: Page) -> None:
         place(page, "k", "x")
     menu = open_menu(page)
     expect(menu.get_by_text("ECDF", exact=True)).to_be_disabled()
-    expect(menu.get_by_text("ヒストグラム", exact=True)).to_be_enabled()
+    expect(menu.get_by_text("Histogram", exact=True)).to_be_enabled()
     page.keyboard.press("Escape")

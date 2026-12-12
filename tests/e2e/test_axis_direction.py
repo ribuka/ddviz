@@ -65,11 +65,11 @@ def _right_click_shown_tick(page: Page, side: str) -> None:
 
 
 def _reverse(page: Page, side: str, heading: str, checked: bool = False) -> None:
-    """Pick 向きを反転 in the menu of the middle tick of `side`'s first axis."""
+    """Pick Reverse in the menu of the middle tick of `side`'s first axis."""
     _right_click_shown_tick(page, side)
     menu = page.locator(".axis-menu")
     expect(menu.locator(".scale-menu-heading")).to_have_text(heading)
-    item = menu.get_by_role("button", name="向きを反転")
+    item = menu.get_by_role("button", name="Reverse")
     expect(item).to_be_enabled()
     if checked:
         expect(item).to_have_class("scale-menu-item checked")
@@ -109,7 +109,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     before = saved()
     urls = _record(page)
 
-    _reverse(page, "x", "X 軸: x")
+    _reverse(page, "x", "X axis: x")
     page.wait_for_function(f"() => {FULL}.xaxis.range[0] > {FULL}.xaxis.range[1]")
     assert _range(page, "xaxis") == [pytest.approx(1.5), pytest.approx(-1)]
     assert not page.evaluate(AXES, "y")["yaxis"]["reversed"]
@@ -143,17 +143,17 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     assert abs(float(lines["y"]) - at["y"]) <= 21 * at["dy"]
     page.mouse.move(0, 0)
 
-    _reverse(page, "y", "Y 軸: y")
+    _reverse(page, "y", "Y axis: y")
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] > {FULL}.yaxis.range[1]")
     assert page.evaluate(AXES, "x")["xaxis"]["reversed"]
     # The rows saved do not change with the direction.
     assert saved() == before
 
     # Back: the same ranges, ascending.
-    _reverse(page, "x", "X 軸: x", checked=True)
+    _reverse(page, "x", "X axis: x", checked=True)
     page.wait_for_function(f"() => {FULL}.xaxis.range[0] < {FULL}.xaxis.range[1]")
     assert _range(page, "xaxis") == [pytest.approx(-1), pytest.approx(1.5)]
-    _reverse(page, "y", "Y 軸: y", checked=True)
+    _reverse(page, "y", "Y axis: y", checked=True)
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] < {FULL}.yaxis.range[1]")
     page.wait_for_timeout(300)
     # The CSV is fetched from the result kept (`/api/plot-data`), not aggregated.
@@ -169,8 +169,8 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
     errors = watch_errors(page)
     place(page, "x", "x")
     place(page, "y", "y")
-    _reverse(page, "x", "X 軸: x")
-    _reverse(page, "y", "Y 軸: y")
+    _reverse(page, "x", "X axis: x")
+    _reverse(page, "y", "Y axis: y")
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] > {FULL}.yaxis.range[1]")
 
     # A zoom of plotly's (descending, as plotly keeps it) sends ascending values.
@@ -213,12 +213,12 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
 
     # A reversal back keeps the selection and its table, with no request.
     urls = _record(page)
-    _reverse(page, "y", "Y 軸: y", checked=True)
+    _reverse(page, "y", "Y axis: y", checked=True)
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] < {FULL}.yaxis.range[1]")
     page.wait_for_timeout(300)
     expect(table).to_be_visible()
     assert urls == []
-    _reverse(page, "y", "Y 軸: y")
+    _reverse(page, "y", "Y axis: y")
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] > {FULL}.yaxis.range[1]")
 
     # Reset axes goes back to the overview, still reversed, and drops the selection.
@@ -258,7 +258,7 @@ def test_a_categorical_axis_and_the_strips_of_a_scrolled_grid_turn(
     page.locator("#scroller").evaluate(SCROLL_AND_SETTLE, 10_000)
     urls = _record(page)
     menu = page.locator(".axis-menu")
-    for side, title in [("x", "X 軸: color"), ("y", "Y 軸: y")]:
+    for side, title in [("x", "X axis: color"), ("y", "Y axis: y")]:
         before = page.locator(f".sticky-strip .tick.{side}").evaluate_all(BOXES)
         texts = page.locator(f".sticky-strip .tick.{side}").all_inner_texts()
         tick = before[-1]
@@ -269,7 +269,7 @@ def test_a_categorical_axis_and_the_strips_of_a_scrolled_grid_turn(
         )
         expect(menu.locator(".scale-menu-heading")).to_have_text(title)
         expect(page.locator(".plot-menu")).to_have_count(0)
-        menu.get_by_role("button", name="向きを反転").click()
+        menu.get_by_role("button", name="Reverse").click()
         page.wait_for_function(
             f"() => {FULL}.{side}axis.range[0] > {FULL}.{side}axis.range[1]"
         )

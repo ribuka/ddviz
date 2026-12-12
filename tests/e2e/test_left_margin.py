@@ -184,7 +184,7 @@ def test_long_y_labels_of_two_rows_show_whole(app_page: Page) -> None:
     page.mouse.click(
         box["x"] + box["width"] - 6, box["y"] + box["height"] / 2, button="right"
     )
-    page.locator(".axis-menu").get_by_role("button", name="対数表示").click()
+    page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
     page.wait_for_function(f"() => {FULL}.yaxis.type === 'log'")
     settle(page)
     shown = y_labels(page)
@@ -274,7 +274,7 @@ def test_a_scrolled_grid_keeps_the_labels_in_its_strip(app_page: Page) -> None:
         button="right",
     )
     menu = page.locator(".axis-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text("Y 軸: fine")
+    expect(menu.locator(".scale-menu-heading")).to_have_text("Y axis: fine")
     page.keyboard.press("Escape")
     assert not errors
 

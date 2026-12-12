@@ -1,6 +1,6 @@
 // The form of the wrapped panels to a row, opened by a right click on the
 // Wrap zone (its chip or the room around it) while it holds a column:
-// "自動（n）" lays them out closest to square (`wrap_cols: null`), "指定"
+// "Auto (n)" lays them out closest to square (`wrap_cols: null`), "Custom"
 // sets a positive integer. The choice and the number are a draft until Enter
 // or the apply button; Escape, a click outside the form or another right
 // click drop the draft. The form closes and stays in the window as the
@@ -23,9 +23,9 @@ import { checkedItem, STASH_TEXT } from "./zonemenu.js";
 
 // The largest number taken: JavaScript's integers are exact up to it.
 export const WRAP_COLS_MAX = Number.MAX_SAFE_INTEGER;
-export const WRAP_COLS_ERROR = `1 以上 ${WRAP_COLS_MAX} 以下の整数を入力してください`;
+export const WRAP_COLS_ERROR = `Enter an integer from 1 to ${WRAP_COLS_MAX}`;
 
-// The label of "自動（n）" and the checkbox "Show null rows" in the open
+// The label of "Auto (n)" and the checkbox "Show null rows" in the open
 // form, or null when closed.
 let autoLabel = null;
 let nullRowsBox = null;
@@ -51,7 +51,7 @@ export function parseWrapCols(text) {
 }
 
 function autoText(auto) {
-  return auto === null ? "自動" : `自動（${auto}）`;
+  return auto === null ? "Auto" : `Auto (${auto})`;
 }
 
 // Shows `auto`, the number to a row of the latest result (null without one
@@ -88,7 +88,7 @@ export function openWrapMenu(event, cols, auto, onApply, { stashed, onStash, sho
     return { label, radio, span };
   };
   const automatic = choice(autoText(auto));
-  const manual = choice("指定");
+  const manual = choice("Custom");
   const input = document.createElement("input");
   input.type = "text";
   input.inputMode = "numeric";
@@ -98,7 +98,7 @@ export function openWrapMenu(event, cols, auto, onApply, { stashed, onStash, sho
   const inputLabel = document.createElement("label");
   inputLabel.htmlFor = input.id;
   inputLabel.className = "wrap-menu-input-label";
-  inputLabel.textContent = "パネル数";
+  inputLabel.textContent = "Panels";
   const field = document.createElement("div");
   field.className = "wrap-menu-field";
   field.append(inputLabel, input);
@@ -123,7 +123,7 @@ export function openWrapMenu(event, cols, auto, onApply, { stashed, onStash, sho
   stash.classList.add("wrap-menu-stash");
   const separator = menuSeparator();
   separator.classList.add("wrap-menu-separator");
-  form.append(nullRows, menuHeading("1 行のパネル数"), automatic.label, manual.label, field, error, apply, separator, stash);
+  form.append(nullRows, menuHeading("Panels per row"), automatic.label, manual.label, field, error, apply, separator, stash);
 
   const showMode = (isManual) => {
     input.disabled = !isManual;

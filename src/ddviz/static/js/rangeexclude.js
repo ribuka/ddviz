@@ -18,7 +18,7 @@ export const RANGE_INCLUDED_LABEL = "included";
 // The items of the ⋮ menu.
 export const EXCLUDE_ITEM = "Exclude selection from auto range";
 export const INCLUDE_ITEM = "Include selection in auto range";
-const NOTHING_EXCLUDED = "自動範囲から除外した行がありません";
+const NOTHING_EXCLUDED = "No rows are excluded from the automatic ranges";
 
 // Returns the body of `POST /api/flags/selection` that paints the selected
 // rows out of the automatic ranges (`include` false), making the flag when
@@ -36,18 +36,18 @@ export function hasExclusion(flags) {
 }
 
 // Returns why Exclude (`include` false) or Include cannot be pressed now,
-// the reasons joined by `、`, or "" when it can: those of a flag of the
+// the reasons joined by `, `, or "" when it can: those of a flag of the
 // selected rows (`selectionFlagBlocked` of `state`), and for Include no
 // flag of the rows left out among `flags()` (`/api/columns`' last `flags`).
 export function exclusionBlocked(include, state, flags) {
   const reasons = [selectionFlagBlocked(state)];
   if (include && !hasExclusion(flags())) reasons.push(NOTHING_EXCLUDED);
-  return reasons.filter((reason) => reason !== "").join("、");
+  return reasons.filter((reason) => reason !== "").join(", ");
 }
 
 // Returns the toast told once Exclude (`include` false) or Include is done.
 export function exclusionToast(include) {
-  return include ? "選んだ行を自動範囲に戻しました" : "選んだ行を自動範囲から除外しました";
+  return include ? "Returned the selected rows to the automatic ranges" : "Excluded the selected rows from the automatic ranges";
 }
 
 // Sends Exclude (`include` false) or Include (`exclusionBody`). Returns null

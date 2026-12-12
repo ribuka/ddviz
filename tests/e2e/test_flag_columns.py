@@ -83,7 +83,7 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     root = dialog(page)
     expect(root.locator(".flag-op")).to_have_value("ge")
     root.locator(".flag-value").fill("abc")
-    expect(root.locator(".flag-value-error")).to_have_text("数値を入れてください")
+    expect(root.locator(".flag-value-error")).to_have_text("Enter a number")
     expect(root.locator(".flag-create")).to_be_disabled()
     root.locator(".flag-value").fill("10")
     expect(root.locator(".flag-name")).to_have_value(FLAG)
@@ -102,7 +102,7 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
         " const v = getComputedStyle(e).color; e.remove(); return v; }",
         faint,
     ))
-    expect(mark).to_have_attribute("title", "フラグ：Temperature >= 10")
+    expect(mark).to_have_attribute("title", "Flag: Temperature >= 10")
     page.locator("#columns [data-kind]").filter(has_text="Categorical").click()
     expect(listed(page).filter(has=page.get_by_text("x", exact=True))).to_have_count(0)
     expect(listed(page).filter(has_text=FLAG)).to_have_count(1)
@@ -120,7 +120,7 @@ def test_a_flag_is_made_listed_and_colors_the_graph(app_page: Page) -> None:
     expect(page.locator(LEGEND_NAMES)).to_have_text(["< 10", ">= 10"])
 
     create(page, "Temperature", "10.0", enter=False)
-    expect(root.locator(".flag-error")).to_have_text(f"同じフラグがあります：{FLAG}")
+    expect(root.locator(".flag-error")).to_have_text(f"The same flag already exists: {FLAG}")
     expect(root).to_be_visible()
     page.keyboard.press("Escape")
     expect(root).not_to_be_visible()
@@ -150,7 +150,7 @@ def test_a_flag_in_use_is_removed_once_confirmed(app_page: Page) -> None:
     open_menu(page, FLAG)
     item(page, "Delete flag").click()
     expect(confirm.locator(".flag-delete-text")).to_have_text(
-        f"{FLAG} を削除します。使っている次の設定から外します：Color、Local filter"
+        f"Deleting {FLAG} also removes it from these settings that use it: Color, Local filter"
     )
     confirm.locator(".flag-delete-cancel").click()
     expect(confirm).not_to_be_visible()
@@ -196,7 +196,7 @@ def test_steps_and_favorites_with_a_flag_removed_go_without_it(app_page: Page) -
     with page.expect_response("**/api/plot"):
         page.locator("#flag-delete .flag-delete").click()
     wait_idle(page)
-    told = page.locator("#toasts .toast").filter(has_text=f"削除したフラグ列を外しました：{FLAG}")
+    told = page.locator("#toasts .toast").filter(has_text=f"Removed the deleted flag columns: {FLAG}")
     bodies = plots(page)
 
     # Both draw what is shown: x and y without Color, with nothing to plot again.
@@ -327,7 +327,7 @@ def test_a_date_range_by_text_and_slider_and_a_label_by_its_candidate(app_page: 
     root.locator(".flag-name").fill("is_mine")
     root.locator(".flag-name").press("Enter")
     made(page, "is_mine")
-    expect(listed(page).last.locator(".flag")).to_have_attribute("title", "フラグ：label mine")
+    expect(listed(page).last.locator(".flag")).to_have_attribute("title", "Flag: label mine")
     color_by(page, "is_mine")
     expect(page.locator(LEGEND_NAMES)).to_have_text(["mine", "others"])
     assert errors == []

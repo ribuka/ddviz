@@ -10,9 +10,9 @@ import { formatTemporal, isDateKind, parseTemporal } from "./temporal.js";
 import { RANGE_OP } from "./flagtexts.js";
 import { RangeSlider } from "./rangeslider.js";
 
-const NOT_A_NUMBER = "数値を入れてください";
-const NOT_A_DATE = "日時を入れてください";
-const BAD_RANGE = "範囲は [下限, 上限] にしてください";
+const NOT_A_NUMBER = "Enter a number";
+const NOT_A_DATE = "Enter a date and time";
+const BAD_RANGE = "Make the range [lower, upper]";
 const SUMMARY_RETRY_MS = 300;
 const SEARCH_WAIT_MS = 200;
 // Most candidates shown under the text.
@@ -118,7 +118,7 @@ export class FlagValues {
     const count = op === RANGE_OP ? 2 : 1;
     this.inputs = Array.from({ length: count }, (_, i) => this.field(i, kept[i] ?? ""));
     const parts = this.inputs.map((input) => this.withPicker(input));
-    if (count === 2) parts.splice(1, 0, document.createTextNode("〜"));
+    if (count === 2) parts.splice(1, 0, document.createTextNode("–"));
     this.fields.replaceChildren(...parts);
     this.candidates.replaceChildren();
     this.showSlider();
@@ -130,8 +130,8 @@ export class FlagValues {
     input.type = "text";
     input.className = "flag-value";
     input.value = text;
-    let label = "値";
-    if (this.op === RANGE_OP) label = i === 0 ? "下限" : "上限";
+    let label = "Value";
+    if (this.op === RANGE_OP) label = i === 0 ? "Lower end" : "Upper end";
     input.setAttribute("aria-label", label);
     input.addEventListener("input", () => {
       this.typed();
@@ -161,7 +161,7 @@ export class FlagValues {
     button.type = "button";
     button.className = "flag-picker";
     button.textContent = "📅";
-    button.title = "カレンダーから選ぶ";
+    button.title = "Pick from the calendar";
     button.addEventListener("click", () => {
       const found = readBound(input.value, this.temporal);
       hidden.value = found.value === undefined ? "" : pickerValue(this.temporal, found.value);

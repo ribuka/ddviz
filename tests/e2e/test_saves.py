@@ -81,8 +81,8 @@ def test_a_save_shows_its_progress_and_is_cancelled_from_its_toast(app_page: Pag
     toast = page.locator("#toasts .toast-save")
     expect(toast).to_have_count(1)
     expect(toast).to_have_attribute("role", "status")
-    expect(toast.locator(".save-name")).to_have_text("CSV を書き出しています")
-    expect(toast.locator(".save-status")).to_have_text("書く行を選んでいます…")
+    expect(toast.locator(".save-name")).to_have_text("Exporting CSV")
+    expect(toast.locator(".save-status")).to_have_text("Choosing the rows to write…")
     assert toast.locator("progress").get_attribute("value") is None
     token = started.value.post_data_json["export"]
     route = held_one(page, held)
@@ -106,10 +106,10 @@ def test_a_save_shows_its_progress_and_is_cancelled_from_its_toast(app_page: Pag
     with page.expect_request("**/api/plot-data/cancel") as cancelled:
         toast.get_by_role("button", name="Abort").click()
     assert cancelled.value.post_data_json == {"export": token}
-    expect(toast.locator(".save-status")).to_have_text("中止しています…")
+    expect(toast.locator(".save-status")).to_have_text("Aborting…")
     expect(toast.get_by_role("button", name="Abort")).to_be_disabled()
     route.fulfill(status=409, content_type="application/json", body='{"cancelled": true}')
-    expect(toast.locator(".save-status")).to_have_text("保存を中止しました")
+    expect(toast.locator(".save-status")).to_have_text("Aborted the save")
     expect(toast.locator("progress")).to_be_hidden()
     expect(toast).to_have_class(re.compile(r"\btoast-success\b"))
     page.unroute(PLOT_DATA)
@@ -124,7 +124,7 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
     with page.expect_download() as info:
         open_menu(page).get_by_role("button", name="CSV").click()
     name = info.value.suggested_filename
-    started = page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
+    started = page.locator("#toasts .toast-save").filter(has_text=f"Started the download ({name})")
     expect(started).to_have_count(1)
     expect(started.locator(".save-open")).to_be_hidden()
     expect(started.locator(".save-reveal")).to_be_hidden()
@@ -136,7 +136,7 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
         ),
     )
     open_menu(page).get_by_role("button", name="CSV").click()
-    failed = page.locator("#toasts .toast-save").filter(has_text="保存できませんでした：壊れた")
+    failed = page.locator("#toasts .toast-save").filter(has_text="Could not save: 壊れた")
     expect(failed).to_have_count(1)
     expect(failed).to_have_class(re.compile(r"\bnotice-error\b"))
     expect(failed).to_have_attribute("role", "alert")
@@ -144,7 +144,7 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
 
     held = hold(page)
     open_menu(page).get_by_role("button", name="Parquet").click()
-    running = page.locator("#toasts .toast-save").filter(has_text="Parquet を書き出しています")
+    running = page.locator("#toasts .toast-save").filter(has_text="Exporting Parquet")
     expect(running).to_have_count(1)
     running.get_by_role("button", name="Close").click()
     expect(running).to_have_count(0)
@@ -153,7 +153,7 @@ def test_a_save_ends_in_its_toast(app_page: Page) -> None:
         route.continue_()
     name = info.value.suggested_filename
     expect(
-        page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
+        page.locator("#toasts .toast-save").filter(has_text=f"Started the download ({name})")
     ).to_have_count(1)
     page.unroute(PLOT_DATA)
 
@@ -198,12 +198,12 @@ def test_the_history_in_a_browser(app_page: Page) -> None:
 
     open_menu(page).get_by_role("button", name="Save history…").click()
     expect(page.locator(".data-menu")).to_have_count(0)
-    panel = page.get_by_role("dialog", name="保存の履歴")
+    panel = page.get_by_role("dialog", name="Save history")
     expect(panel).to_be_visible()
     rows = panel.locator(".save-row")
     expect(rows.locator(".save-name")).to_have_text(names[::-1])
     for status in rows.locator(".save-status").all_text_contents():
-        assert re.fullmatch(r"ブラウザーのダウンロード · \d\d:\d\d", status)
+        assert re.fullmatch(r"Browser download · \d\d:\d\d", status)
     expect(rows.locator(".save-open")).to_have_count(2)
     expect(rows.locator(".save-open").first).to_be_hidden()
     page.keyboard.press("Escape")
@@ -252,11 +252,11 @@ def test_the_windows_saves(app_page: Page) -> None:
     assert gaps == [pytest.approx(8, abs=0.5), pytest.approx(4, abs=0.5)]
 
     toast = page.locator("#toasts .toast-save").first
-    expect(toast.locator(".save-status")).to_have_text("保存しています…")
+    expect(toast.locator(".save-status")).to_have_text("Saving…")
     page.evaluate(
         "(file) => window.ddvizSaveProgress({file, received: 500000, total: 1400000})", file
     )
-    expect(toast.locator(".save-status")).to_have_text("保存しています（0.5 / 1.4 MB）")
+    expect(toast.locator(".save-status")).to_have_text("Saving (0.5 / 1.4 MB)")
     value = float(toast.locator("progress").get_attribute("value"))
     assert 90 < value < 100
     expect(button).to_have_attribute("data-percent", str(round(value)))
@@ -270,12 +270,12 @@ def test_the_windows_saves(app_page: Page) -> None:
     with page.expect_request("**/api/saves/*/cancel"):
         toast.get_by_role("button", name="Abort").click()
     page.evaluate("(file) => window.ddvizSaved({file, saved: 'a.csv', size: 1234})", file)
-    expect(toast.locator(".save-status")).to_have_text("ダウンロードに保存しました（a.csv）")
+    expect(toast.locator(".save-status")).to_have_text("Saved to Downloads (a.csv)")
     expect(toast.locator("progress")).to_be_hidden()
     with page.expect_request("**/api/saves/*/open"):
-        toast.get_by_role("button", name="ファイルを開く").click()
+        toast.get_by_role("button", name="Open file").click()
     with page.expect_request("**/api/saves/*/reveal"):
-        toast.get_by_role("button", name="フォルダーに表示").click()
+        toast.get_by_role("button", name="Show in folder").click()
     assert acted == [f"{file}/cancel", f"{file}/open", f"{file}/reveal"]
 
     page.unroute("**/api/saves/**")
@@ -285,10 +285,10 @@ def test_the_windows_saves(app_page: Page) -> None:
             status=404, content_type="application/json", body='{"detail": "missing"}'
         ),
     )
-    toast.get_by_role("button", name="ファイルを開く").click()
+    toast.get_by_role("button", name="Open file").click()
     expect(
         page.locator("#toasts .toast").filter(
-            has_text="ファイルが見つかりません。移動または削除されました（a.csv）"
+            has_text="File not found. It was moved or deleted (a.csv)"
         )
     ).to_have_count(1)
     expect(toast.locator(".save-open")).to_be_hidden()
@@ -299,9 +299,9 @@ def test_the_windows_saves(app_page: Page) -> None:
     page.evaluate("(file) => window.ddvizSaved({file, cancelled: true})", third)
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
-    panel = page.get_by_role("dialog", name="保存の履歴")
+    panel = page.get_by_role("dialog", name="Save history")
     expect(panel.locator(".save-row .save-status")).to_have_text(
-        ["中止しました", "失敗：x", "移動または削除されました"]
+        ["Aborted", "Failed: x", "Moved or deleted"]
     )
     button.click()
     expect(panel).to_have_count(0)
@@ -411,7 +411,7 @@ def test_the_plot_bars_save_saves_the_selected_rows_during_a_selection(
     assert shown <= set(saved["index"].to_list())
     assert saved.columns == ["index", *pl.read_parquet_schema(scatter_path)]
     expect(
-        page.locator("#toasts .toast-save").filter(has_text=f"ダウンロードを開始しました（{name}）")
+        page.locator("#toasts .toast-save").filter(has_text=f"Started the download ({name})")
     ).to_have_count(1)
 
     end_selection(page)
@@ -440,7 +440,7 @@ def test_a_selection_of_no_rows_cannot_be_saved(app_page: Page) -> None:
     expect(menu.locator(".scale-menu-heading, .scale-menu-item")).to_have_text(SELECTED_MENU)
     expect(menu.get_by_role("button", name="CSV")).to_be_disabled()
     expect(menu.get_by_role("button", name="Parquet")).to_be_disabled()
-    expect(menu.locator(".data-menu-note")).to_have_text("選んだ行がありません")
+    expect(menu.locator(".data-menu-note")).to_have_text("No selected rows")
 
 
 def test_the_save_of_the_selected_rows_waits_for_an_export_and_says_a_lost_selection(
@@ -474,7 +474,7 @@ def test_the_save_of_the_selected_rows_waits_for_an_export_and_says_a_lost_selec
     )
     page.locator(".data-menu").get_by_role("button", name="CSV").click()
     lost = page.locator("#toasts .toast-save").filter(
-        has_text="保存できませんでした：範囲選択が解除されました"
+        has_text="Could not save: The selection was cleared"
     )
     expect(lost).to_have_count(1)
     expect(lost).to_have_class(re.compile(r"\bnotice-error\b"))

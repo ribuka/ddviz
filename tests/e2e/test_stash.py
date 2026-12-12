@@ -190,7 +190,7 @@ def test_stash_in_the_wrap_form_keeps_the_number_to_a_row(app_page: Page) -> Non
     # Stash is the form's last item, under a separator, below the apply button.
     expect(form.locator(".scale-menu-item").last).to_have_text("Stash")
     expect(form.locator(".wrap-menu-separator + .wrap-menu-stash")).to_have_count(1)
-    form.get_by_label("指定").check()
+    form.get_by_label("Custom").check()
     page.locator("#wrap-cols-input").fill("1")
     with page.expect_request("**/api/plot") as request:
         form.get_by_role("button", name="Apply").click()
@@ -233,7 +233,7 @@ def test_a_number_applied_while_stashed_survives_a_failed_plot(app_page: Page) -
     # Applied while stashed: saved, not plotted.
     form = page.locator(".wrap-menu")
     chip(page, "wrap").click(button="right")
-    form.get_by_label("指定").check()
+    form.get_by_label("Custom").check()
     page.locator("#wrap-cols-input").fill("1")
     form.get_by_role("button", name="Apply").click()
     expect(form).to_have_count(0)
@@ -256,7 +256,7 @@ def test_a_number_applied_while_stashed_survives_a_failed_plot(app_page: Page) -
     page.unroute("**/api/plot")
 
     chip(page, "wrap").click(button="right")
-    expect(form.get_by_label("指定")).to_be_checked()
+    expect(form.get_by_label("Custom")).to_be_checked()
     expect(page.locator("#wrap-cols-input")).to_have_value("1")
     with page.expect_request("**/api/plot") as request:
         form.locator('[data-item="stash"]').click()

@@ -292,7 +292,7 @@ def _refusal(task: PlotDataTask, plan: BatchPlan, rows: int, out: Path) -> str |
     free = shutil.disk_usage(out).free
     if need <= free:
         return None
-    return f"ディスクの空きが足りません（一時ファイルに {need / 1e9:.1f} GB 要り、空きは {free / 1e9:.1f} GB）"
+    return f"Not enough free disk space (the temporary files need {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free)"
 
 
 def write_in_batches(

@@ -72,7 +72,7 @@ def add(dialog: Locator, kind: str, text: str) -> None:
     """Add a reference line of a kind in the dialog."""
     dialog.locator("select[name=line-type]").select_option(kind)
     dialog.locator("input[name=line]").fill(text)
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
 
 
 @pytest.mark.parametrize("desktop", [True])
@@ -97,7 +97,7 @@ def test_lines_of_each_panels_statistics(app_page: Page, scatter_frame: pl.DataF
 
     # Another n is drawn from the statistics the result has: μ ± 2.5σ of
     # both panels lies within the range of the data (μ − 3σ of g1 does not).
-    dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").click()
+    dialog.locator(".axis-dialog-line").get_by_role("button", name="Delete").click()
     add(dialog, "sigma", "2.5")
     dialog.get_by_role("button", name="Apply").click()
     page.wait_for_function(f"() => ({SHAPES})().some((s) => s[2] === '+2.5σ')")
@@ -213,7 +213,7 @@ def test_a_band_paints_its_range_under_the_points(app_page: Page) -> None:
     dialog.locator("select[name=line-type]").select_option("range")
     dialog.locator("input[name=line]").fill("-5")
     dialog.locator("input[name=line-upper]").fill("5")
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     dialog.locator(".axis-dialog-line input[type=color]").evaluate(
         "(e) => { e.value = '#ff0000'; e.dispatchEvent(new Event('input')); }"
     )
@@ -265,7 +265,7 @@ def shown_auto(frame: pl.DataFrame, auto: list[float], n: float) -> list[float]:
 
 def apply_sigma(dialog: Locator, n: str) -> None:
     """Put the one line of μ ± nσ in place of the dialog's lines, and apply it."""
-    for remove in dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").all():
+    for remove in dialog.locator(".axis-dialog-line").get_by_role("button", name="Delete").all():
         remove.click()
     add(dialog, "sigma", n)
     dialog.get_by_role("button", name="Apply").click()

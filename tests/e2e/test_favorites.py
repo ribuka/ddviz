@@ -25,10 +25,10 @@ from tests.e2e.test_undo import (
 
 pytestmark = pytest.mark.e2e
 
-FAVORITES = "お気に入り"
-SAVE = "現在の描画を保存"
-CHOOSE = "上書きするものを選んでください"
-EMPTY = "保存済みの描画はありません"
+FAVORITES = "Favorites"
+SAVE = "Save current drawing"
+CHOOSE = "Pick one to overwrite"
+EMPTY = "No saved drawings"
 TIME = re.compile(r"^\d\d:\d\d$")
 # The places of the reference lines on y drawn.
 LINES = "() => (document.getElementById('plot').layout.shapes ?? []).filter((s) => s.yref?.startsWith('y') && s.y0 === s.y1).map((s) => s.y0)"
@@ -254,7 +254,7 @@ def test_delete_moves_the_rows_up(app_page: Page) -> None:
     three_saved(page)
     open_menu(page)
     tag_thumbnails(page)
-    rows(page).first.get_by_role("button", name="削除").click()
+    rows(page).first.get_by_role("button", name="Delete").click()
     expect(rows(page)).to_have_count(2)
     assert thumbnail_tags(page) == ["1", "2"]
     close_menu(page)
@@ -286,7 +286,7 @@ def test_the_pull_down_stays_in_a_small_window(app_page: Page, height: int) -> N
     box = pulled.bounding_box()
     assert box["y"] >= 0
     assert box["y"] + box["height"] <= height
-    remove = rows(page).nth(2).get_by_role("button", name="削除")
+    remove = rows(page).nth(2).get_by_role("button", name="Delete")
     remove.scroll_into_view_if_needed()
     target = remove.bounding_box()
     assert target["y"] >= 0 and target["y"] + target["height"] <= height
@@ -332,11 +332,11 @@ def test_a_recall_while_plotting_replaces_the_plot(app_page: Page) -> None:
 def set_line(page: Page, value: str) -> None:
     """Set the y axis' fixed reference lines to one at `value` in the dialog, without a plot."""
     dialog = open_dialog(page, "y")
-    for remove in dialog.locator(".axis-dialog-line").get_by_role("button", name="削除").all():
+    for remove in dialog.locator(".axis-dialog-line").get_by_role("button", name="Delete").all():
         remove.click()
     dialog.locator("select[name=line-type]").select_option("value")
     dialog.locator("input[name=line]").fill(value)
-    dialog.get_by_role("button", name="追加").click()
+    dialog.get_by_role("button", name="Add").click()
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
     page.wait_for_function(f"(v) => ({LINES})().includes(v)", arg=float(value))

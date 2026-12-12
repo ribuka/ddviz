@@ -1,10 +1,10 @@
 // The menu of an axis column, opened by a right click on the tick labels of
 // its axis (plotly's, or those of the strips of a grid that scrolls,
-// `sticky.js`): "対数表示" toggles its log10 axis, "向きを反転" its direction
-// (`axisdirection.js`), and "フィルタで除外された水準も軸に残す" whether a
+// `sticky.js`): "Log scale" toggles its log10 axis, "Reverse" its direction
+// (`axisdirection.js`), and "Keep levels filtered out on the axis" whether a
 // categorical column keeps the levels of every row as its bands
 // (`axislevels.js`). A column that is not a number or a duration shows
-// "対数表示" grayed out, one that is not categorical the levels' item; the
+// "Log scale" grayed out, one that is not categorical the levels' item; the
 // band of an empty X, which has no column, shows them all grayed out.
 import { menuHeading, menuItem, Popup } from "./popup.js";
 
@@ -34,10 +34,10 @@ export function openAxisMenu(
   menu.className = "scale-menu axis-menu";
   const hasColumn = column !== undefined && column !== null;
   menu.append(
-    menuHeading(`${axis.toUpperCase()} 軸: ${column ?? ""}`),
-    item("対数表示", log, loggable && hasColumn, onLog),
-    item("向きを反転", reversed, hasColumn, onReverse),
-    item("フィルタで除外された水準も軸に残す", keepLevels, categorical && hasColumn, onKeepLevels),
+    menuHeading(`${axis.toUpperCase()} axis: ${column ?? ""}`),
+    item("Log scale", log, loggable && hasColumn, onLog),
+    item("Reverse", reversed, hasColumn, onReverse),
+    item("Keep levels filtered out on the axis", keepLevels, categorical && hasColumn, onKeepLevels),
   );
   popup.open(menu, event);
 }
