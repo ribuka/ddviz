@@ -164,7 +164,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
 def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: PLR0915
     app_page: Page,
 ) -> None:
-    """On reversed axes, a zoom and a box send ascending ranges; the selection stays through a reversal; Reset axes keeps it."""
+    """On reversed axes, a zoom and a box send ascending ranges; the selection stays through a reversal; Reset axes drops it."""
     page = app_page
     errors = watch_errors(page)
     place(page, "x", "x")
@@ -221,13 +221,14 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
     _reverse(page, "y", "Y 軸: y")
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] > {FULL}.yaxis.range[1]")
 
-    # Reset axes goes back to the overview, still reversed.
+    # Reset axes goes back to the overview, still reversed, and drops the selection.
     page.evaluate("Plotly.relayout('plot', {dragmode: 'zoom'})")
     plot = page.locator("#plot .nsewdrag").first.bounding_box()
     page.mouse.click(
         plot["x"] + plot["width"] / 2, plot["y"] + plot["height"] / 2, button="right"
     )
     page.locator(".plot-menu").get_by_role("button", name="Reset axes").click()
+    expect(table).to_be_hidden()
     _settled(page)
     page.wait_for_timeout(300)
     x_axis = page.evaluate(AXES, "x")["xaxis"]

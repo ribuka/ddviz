@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable
 
 import numpy as np
 import polars as pl
@@ -2398,6 +2399,87 @@ def table_top(page: Page) -> float:
         return box["y"]
     stage = page.locator("#stage").bounding_box()
     return stage["y"] + stage["height"]
+
+
+# plotly's box of the selection: its entries in the layout and its paths drawn.
+BOX_DRAWN = """() => {
+  const gd = document.getElementById("plot");
+  return [gd.layout.selections?.length ?? 0, gd.querySelectorAll(".selectionlayer path").length];
+}"""
+
+
+def _click_beside(page: Page) -> None:
+    """Click beside the box in Box Select, at the plot's top left: the open table lies over its bottom."""
+    plot = page.locator("#plot .nsewdrag").first.bounding_box()
+    page.mouse.click(plot["x"] + 10, plot["y"] + 10)
+
+
+def _reset_axes(page: Page) -> None:
+    """Press Reset axes of the plot bar."""
+    page.locator("#plot-bar").get_by_role("button", name="Reset axes").click()
+
+
+def _pan_double_click_on_the_box(page: Page) -> None:
+    """Double click on the box in Pan: plotly takes the first press to edit the box."""
+    page.evaluate("Plotly.relayout('plot', {dragmode: 'pan'})")
+    box = page.locator("#plot .selectionlayer path").first.bounding_box()
+    page.mouse.dblclick(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+
+
+def _pan_double_click_beside(page: Page) -> None:
+    """Double click beside the box in Pan, at the plot's top left."""
+    page.evaluate("Plotly.relayout('plot', {dragmode: 'pan'})")
+    plot = page.locator("#plot .nsewdrag").first.bounding_box()
+    page.mouse.dblclick(plot["x"] + 10, plot["y"] + 10)
+
+
+@pytest.mark.parametrize(
+    "drop",
+    [_click_beside, _reset_axes, _pan_double_click_on_the_box, _pan_double_click_beside],
+    ids=["click-beside", "reset-axes", "pan-double-click-on-the-box", "pan-double-click-beside"],
+)
+def test_a_dropped_selection_drops_plotlys_box(app_page: Page, drop: Callable[[Page], None]) -> None:
+    """A click beside the box, Reset axes, and a double click on or beside the box in Pan drop the selection: the table hides, the server is told, and plotly's box goes, also through a zoom that moves only the axes (Issue #675)."""
+    page = app_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    page.evaluate("Plotly.relayout('plot', {dragmode: 'select'})")
+    plot = page.locator("#plot .nsewdrag").first.bounding_box()
+    cx, cy = plot["x"] + plot["width"] / 2, plot["y"] + plot["height"] / 2
+    with page.expect_request("**/api/selection"):
+        page.mouse.move(cx - 40, cy - 40)
+        page.mouse.down()
+        page.mouse.move(cx + 40, cy + 40, steps=5)
+        page.mouse.up()
+    table = page.locator("#table")
+    expect(table).to_be_visible()
+    wait_idle(page)
+    selections, paths = page.evaluate(BOX_DRAWN)
+    assert selections == 1
+    assert paths > 0
+
+    # The first press of a double click would be counted with the drag's.
+    wait_apart(page)
+    with page.expect_request(lambda r: "/api/selection" in r.url and r.method == "DELETE"):
+        drop(page)
+    expect(table).to_be_hidden()
+    assert page.evaluate(BOX_DRAWN)[0] == 0
+
+    # A zoom draws the same figure again with new ranges alone.
+    task = drawn_task(page)
+    page.evaluate(
+        """() => {
+          const [a, b] = document.getElementById("plot")._fullLayout.xaxis.range;
+          Plotly.relayout("plot", { "xaxis.range": [a + (b - a) / 4, b - (b - a) / 4] });
+        }"""
+    )
+    new_result(page, task)
+    wait_idle(page)
+    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    assert page.evaluate(BOX_DRAWN) == [0, 0]
+    expect(table).to_be_hidden()
+    assert errors == []
 
 
 # Scrolls a grid to a point and waits for the strips to follow.

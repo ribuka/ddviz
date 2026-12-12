@@ -94,6 +94,34 @@ def test_a_clear_without_the_server_does_not_fetch(js_page: Page) -> None:
     assert result == {"state": None, "setSelection": [None], "fetched": []}
 
 
+def test_a_clear_drops_plotlys_box_and_a_clear_without_the_server_leaves_it(
+    js_page: Page,
+) -> None:
+    """`clear()` drops plotly's box (`selections: []`), which a click beside it leaves; `clear(false)`, before a new plot draws, and a figure without a box relayout nothing."""
+    result = _call(
+        js_page,
+        """const relayouts = [];
+        const plotlyBefore = window.Plotly;
+        window.Plotly = { relayout: (gd, update) => relayouts.push([gd.id, update]) };
+        try {
+          s.gd = { id: "plot", layout: { selections: [{ type: "rect" }] } };
+          s.restore(box);
+          s.clear(false);
+          const kept = relayouts.length;
+          s.restore(box);
+          s.clear();
+          const dropped = [...relayouts];
+          s.gd.layout.selections = [];
+          s.restore(box);
+          s.clear();
+          return { kept, dropped, none: relayouts.length - dropped.length };
+        } finally {
+          window.Plotly = plotlyBefore;
+        }""",
+    )
+    assert result == {"kept": 0, "dropped": [["plot", {"selections": []}]], "none": 0}
+
+
 def test_a_restored_box_draws_on_its_panel(js_page: Page) -> None:
     """After `restore(box)`, `withBox` adds one dotted box on the panel of `box.at`; without the panel, the layout stays."""
     result = _call(
