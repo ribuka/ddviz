@@ -774,7 +774,7 @@ awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の写�
 
 - 表を読む読み手（`ddviz.compute.tasks.largetable`）は `copy_mode="never"` で作る。写しの無い並べ替えた読み出しは表そのものを読む。ddviz の表の写し（写しを作るためだけの読み手が `copy_mode="background"` で作った）は 2026-12-13 にやめた（「表の写し」。Issue #669）。
 - それまで（2026-12-10 から 12-11）は、写しを作り始める部品の `_start_copy` を何もしないものに置き換えた子クラス（`ddcommon.compute.largetable.reader_without_copy`）で止めていた（作った後すぐ `close()` を呼ぶやり方は、小さな表では `close()` より前に写しを書き終えることがあり、CI でまれに落ちたのでやめた：Issue #623）。v0.2.2 で部品の引数で止められるようになったので、子クラスとそのモジュールは消した（Issue #631）。理由：部品の中の名前（`_start_copy`）に頼らずに済む。
-- 確かめ方： `tests/compute/test_large_table_task.py` の `test_a_read_without_a_copy_writes_none`。`"never"` の読み手は裏のスレッドを始めないので、前の子クラスのときのように裏のスレッドの終わりを待つ必要は無い。
+- 確かめ方： `tests/server/test_table_resident.py` の `test_the_tables_read_the_input_and_make_no_copy_of_it`（全行の表と範囲選択の表を読み、列のキャッシュに `*.copy.parquet` が無いことを見る。2026-12-13 に、写しをやめて消した `tests/compute/test_large_table_task.py` の `test_a_read_without_a_copy_writes_none` から替えた。Issue #669）。`"never"` の読み手は裏のスレッドを始めないので、前の子クラスのときのように裏のスレッドの終わりを待つ必要は無い。
 
 ##### 共有部分のパッケージ（2026-12-06 ユーザー判断・決定。Issue #533。移動は #532 の 5-1。2026-12-12 に Viewer を消した：Issue #636。2026-12-12 に ddviz にまとめ直した：Issue #649）
 
