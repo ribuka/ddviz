@@ -2476,7 +2476,7 @@ def test_a_dropped_selection_drops_plotlys_box(app_page: Page, drop: Callable[[P
     )
     new_result(page, task)
     wait_idle(page)
-    expect(page.locator("#status")).to_contain_text("表示範囲に")
+    expect(page.locator("#status")).to_contain_text("In view:")
     assert page.evaluate(BOX_DRAWN) == [0, 0]
     expect(table).to_be_hidden()
     assert errors == []
