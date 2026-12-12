@@ -180,3 +180,15 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 | `ddkit` | `https://pypi.org/pypi/ddkit/json` | 404 | `https://registry.npmjs.org/ddkit` | 200 | 使わない（npm で使われている） |
 
 - 予備の名前（2026-12-06 決定）：PR を作る日に `ddcommon` の URL が 404 でなければ、共有パッケージを `ddbase` に替える決まりだった。その日は 404 だったので、予備は使っていない。
+
+## release.md
+
+### リリースの exe（2026-11-02 決定。Issue #71。計測は「CI での exe のビルド」）
+
+- 起動の処理の一部（同梱 DLL の解除、メッセージボックス、スプラッシュ、ログ、WebView2 の確認）が `ddcommon.desktop` に移ったので、`src/ddcommon/desktop/**` を足し、`src/ddviz/desktop/**` も残した（2026-12-07。Issue #549）。`ddcommon.desktop` を `ddviz.desktop` に戻したので、`src/ddcommon/desktop/**` を外した（2026-12-12。Issue #649）。Viewer の exe の入口（2026-12-07 に足した。Issue #552）は Viewer と一緒に外した（2026-12-12。Issue #636）。
+
+- 2026-12-07 から 12-12 までは、Viewer の exe が隣にあることと、その子がタスクに答えることも確かめていた。
+
+- それまでの案は、初回起動時の同意画面で同意を取ることだった（通知だけでは「同意させる」として弱い）が、同梱をやめたので要らない。
+
+- 2026-12-07 から 12-12 までは Viewer の exe と 2 つで、1 つの `_internal` を共有していた：Issue #552。
