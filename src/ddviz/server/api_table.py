@@ -174,6 +174,18 @@ def _bad_request(error: ValueError | str) -> JSONResponse:
     return JSONResponse({"error": str(error)}, status_code=400)
 
 
+def _encoded(answer: dict | JSONResponse) -> JSONResponse:
+    """Return a read's or a summary's answer as the response FastAPI gives a dict, without its `jsonable_encoder`.
+
+    FastAPI passes a dict a route returns through `jsonable_encoder`, which
+    walks every cell: 55 to 181 ms for a read of 2,100 rows and 60 to 150
+    columns, against 5 to 9 ms for `json.dumps` (Issue #668). The answer is
+    read from the worker's JSON manifest, so it holds JSON's types only,
+    which `jsonable_encoder` returns as they are: the bytes are the same.
+    """
+    return answer if isinstance(answer, JSONResponse) else JSONResponse(answer)
+
+
 def _cancelled(seq: int) -> dict:
     """Return the answer of a cancelled read or summary (``CancelledResponse``)."""
     return {"seq": seq, "cancelled": True}
@@ -461,10 +473,10 @@ class TableAnswers:
             raise HTTPException(409, "cancelled")
         return answer["total_rows"]
 
-    async def read(self, request: Request) -> dict | JSONResponse:
-        """Return a range of cells of the rows shown (``ReadResponse``), or ``{"seq", "cancelled": true}``."""
+    async def read(self, request: Request) -> JSONResponse:
+        """Return a range of cells of the rows shown (``ReadResponse``), or ``{"seq", "cancelled": true}`` (`_encoded`)."""
         with self.idle.using():
-            return await self._read(request)
+            return _encoded(await self._read(request))
 
     async def _read(self, request: Request) -> dict | JSONResponse:
         """Return the answer of `read`."""
@@ -487,10 +499,10 @@ class TableAnswers:
         key = (_table_id(request), asked.seq)
         return await self.run(lambda: self.task("read", table, sent, shown, read, len(order)), "tableread", key, table)
 
-    async def stats(self, request: Request) -> dict | JSONResponse:
-        """Return the summary of a column over the rows shown (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}``."""
+    async def stats(self, request: Request) -> JSONResponse:
+        """Return the summary of a column over the rows shown (``ColumnStatsResponse``), or ``{"seq", "cancelled": true}`` (`_encoded`)."""
         with self.idle.using():
-            return await self._stats(request)
+            return _encoded(await self._stats(request))
 
     async def _stats(self, request: Request) -> dict | JSONResponse:
         """Return the answer of `stats`."""

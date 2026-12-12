@@ -6,11 +6,15 @@ import asyncio
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import fastapi.routing
 import polars as pl
 import pytest
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from ddviz.server.broker import TaskBroker, TaskEnd
@@ -102,6 +106,7 @@ def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
     ):
         assert refused.status_code == 400, refused.text
         assert refused.json()["error"]
+        assert refused.content.startswith(b'{"error":"')
     assert _read(client).status_code == 200
 
 
@@ -142,7 +147,7 @@ def test_a_cancel_kills_the_read_and_answers_it_cancelled(
         release.set()
         thread.join(30)
     assert answer[0].status_code == 200, answer[0].text
-    assert answer[0].json() == {"seq": 7, "cancelled": True}
+    assert answer[0].content == b'{"seq":7,"cancelled":true}'
     assert _cancel(client, "p-2", 7) == {"cancelled": False}
 
 
@@ -403,7 +408,7 @@ def test_the_table_of_every_row_refuses_an_old_or_missing_registration(client: T
         client.get("/api/table/position", params={"column": "x", **first}),
     ):
         assert refused.status_code == 409
-        assert refused.json() == {"detail": "stale"}
+        assert refused.content == b'{"detail":"stale"}'
     for filters in ([{"column": "nowhere", "levels": ["a"]}], [{"column": "x", "levels": ["a"]}]):
         assert client.post("/api/table/all", json={"filters": filters}).status_code == 400
     assert client.post("/api/table/read", params=second, json=request).status_code == 200
@@ -439,3 +444,45 @@ def test_registrations_that_overlap_answer_their_own_numbers(client: TestClient,
     assert first < second
     stale = client.get("/api/table/info", params={"mode": "all", "generation": first})
     assert stale.json() == {"detail": "stale"}
+
+
+def test_reads_and_summaries_answer_the_bytes_of_fastapis_encoding_without_walking_the_cells(
+    serve: Callable[..., AbstractContextManager[TestClient]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read and a summary answer the worker's answer in the same bytes as when FastAPI passed it through `jsonable_encoder` (nulls, NaN, inf, non-ASCII text, dates), but without passing it there: it walks every cell (Issue #668)."""
+    path = tmp_path / "cells.parquet"
+    pl.DataFrame(
+        {
+            "text": ["é", "日本語", "😀", "עברית", None, ""],
+            "number": [0.5, float("nan"), float("inf"), float("-inf"), None, -0.0],
+            "count": [1, None, -3, 0, 2**40, 7],
+            "when": [date(2026, 1, 2), None, date(1970, 1, 1), date(2000, 2, 29), None, date(2026, 12, 13)],
+            "flag": [True, False, None, True, False, None],
+        }
+    ).write_parquet(path, row_group_size=4)
+    with serve([path]) as client:
+        every = _register(client, [])
+        taken: list[dict] = []
+        take = TaskEnd.take
+
+        def recorded(self: TaskEnd) -> dict:
+            taken.append(take(self))
+            return taken[-1]
+
+        walked: list[object] = []
+
+        def encoder(obj: object, *args: object, **kwargs: object) -> object:
+            walked.append(obj)
+            return jsonable_encoder(obj, *args, **kwargs)
+
+        monkeypatch.setattr(TaskEnd, "take", recorded)
+        monkeypatch.setattr(fastapi.routing, "jsonable_encoder", encoder)
+        read = client.post("/api/table/read", params={"table": "t", **every}, json={"seq": 1, "rows": [0, 6], "columns": [0, 5]})
+        stats = client.post("/api/table/stats", params=every, json={"seq": 2, "column": 1})
+    assert (read.status_code, stats.status_code) == (200, 200), (read.text, stats.text)
+    assert read.json()["cells"][0] == ["é", "日本語", "😀", "עברית", None, ""]
+    assert [response.content for response in (read, stats)] == [
+        JSONResponse(jsonable_encoder(answer["response"])).body for answer in taken if "response" in answer
+    ]
+    assert walked == []
+
