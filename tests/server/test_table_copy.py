@@ -18,6 +18,7 @@ from ddviz.compute.readmarks import ReadMark
 from ddviz.compute.tablecopy import READS_DIR
 from ddviz.server.settings import CacheSettings, Settings
 from ddviz.server.tablecache import COPY_DIR, TABLE_DIR, UNFINISHED_SUFFIX, copy_dir
+from ddviz.shared.cache import default_cache_root
 
 if TYPE_CHECKING:
     from httpx2 import Response
@@ -172,6 +173,46 @@ def test_reading_the_input_as_the_table_to_join_keeps_its_copy(
         assert _copy_files(cache) == made
         assert _read(client, _register(client, -1), 2) == _passing(scatter_frame, -1)
         assert _copy_files(cache) == made
+
+
+def _table_files(cache: Path) -> dict[str, int]:
+    """Return the files in the directories of the table's caches of sorts and filters under the column cache, with their modification times."""
+    return {p.name: p.stat().st_mtime_ns for p in cache.glob(f"*/{TABLE_DIR}/*") if p.is_file()}
+
+
+def test_a_server_of_another_user_ending_leaves_the_copy_and_the_table_caches(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two users (``server.max_users``) on the same data each have their own column cache, so the server of one ending leaves the other's copy and caches of the table, which still reads the right rows from its copy (Issue #647).
+
+    Each server's column cache is the per-user one (`default_cache_root`)
+    of its user's ``LOCALAPPDATA``, as the window's server has; the copy
+    and the table's caches moved to a place both users share would go with
+    the first server.
+    """
+    roots = []
+    for user in ("first", "second"):
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / user))
+        roots.append(default_cache_root())
+    first, second = roots
+    with serve([scatter_path], cache=second) as staying:
+        params = _register(staying, 0)
+        with serve([scatter_path], cache=first) as ending:
+            assert _read(ending, _register(ending, -1), 1) == _passing(scatter_frame, -1)
+            assert _read(staying, params, 1) == _passing(scatter_frame, 0)
+            _made(first)
+            made = _made(second)
+            tables = _table_files(second)
+            assert tables
+        assert _copy_files(first) == {}
+        assert _copy_files(second) == made
+        assert _table_files(second) == tables
+        assert _read(staying, params, 2) == _passing(scatter_frame, 0)
+        assert _copy_files(second) == made
 
 
 def _labels(client: TestClient, params: dict, seq: int) -> list[str]:

@@ -29,8 +29,8 @@ def serve(
 
     Each call writes the task output under its own folder: ``run`` for the
     first, then ``run2``, ``run3`` and so on. All calls share the column
-    cache ``cache`` and the history ``history``, so a server started after
-    another one finds what that one kept.
+    cache ``cache`` (unless given another) and the history ``history``, so a
+    server started after another one finds what that one kept.
     """
     calls = count(1)
 
@@ -41,6 +41,7 @@ def serve(
         settings: Settings | SettingsStore | None = None,
         recursive: bool = False,
         visit: bool = True,
+        cache: Path | None = None,
         **options: object,
     ) -> Generator[TestClient]:
         """Serve `paths` until the block ends.
@@ -56,6 +57,8 @@ def serve(
         visit : bool
             Whether to open the page with the token first, so the client
             sends it in a cookie; when False the client has never used it.
+        cache : Path | None
+            The root of the column cache; ``cache`` under `tmp_path` when None.
         **options : object
             The keyword arguments of `create_app` after the token.
 
@@ -75,7 +78,7 @@ def serve(
             [str(p) for p in paths],
             recursive,
             root,
-            tmp_path / "cache",
+            tmp_path / "cache" if cache is None else cache,
             tmp_path / "history",
             store,
             token,
