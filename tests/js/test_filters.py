@@ -1968,3 +1968,30 @@ def test_a_stash_that_sends_nothing_is_committed_into_the_settings(js_page: Page
             "ticks": [],
         },
     }
+
+
+def test_a_stash_that_sends_nothing_reaches_a_result_waited_for(js_page: Page) -> None:
+    """A request waiting for its result keeps the state sent (`RestorePoint.propose(pane.sent)`): a stash that sends nothing, made meanwhile, is in it, so the settings its result commits and the state it goes back to hold the stash."""
+    page = js_page
+    page.evaluate(STASH)
+    result = page.evaluate(
+        """async () => {
+          const { RestorePoint } = await import("/static/js/filters.js");
+          const point = new RestorePoint();
+          const waiting = point.propose(window.pane.sent);
+          window.stash("h");
+          point.confirm(waiting);
+          const saved = JSON.parse(JSON.stringify(window.filterSettings(waiting.state)));
+          const back = point.point().find((s) => s.card.name === "h").stashed;
+          window.stash("h");
+          window.pane.applySettings(saved);
+          return {
+            committed: saved.find((e) => e.name === "h").stashed,
+            back,
+            applied: window.shown("h"),
+            sends: window.sent.length,
+          };
+        }"""
+    )
+    shown = {"stashed": True, "marked": True, "item": True}
+    assert result == {"committed": True, "back": True, "applied": shown, "sends": 0}

@@ -920,14 +920,19 @@ export class FilterPane {
   // changed while the conditions stayed the same (a card without a
   // condition stashed, or a stashed card whose condition a change cleared):
   // nothing is sent or drawn, so the change is committed at once (`onCards`),
-  // as a card added is, with the card as it is now.
+  // as a card added is, with the card as it is now. The states of `sent` are
+  // changed in place: a request waiting for its result keeps them
+  // (`RestorePoint.propose`), and commits them and goes back to them as they
+  // are now.
   keepStashes() {
     const changed = this.cards.filter((card) => {
       const state = this.sent.find((s) => s.card === card);
       return state !== undefined && state.stashed !== card.stashed;
     });
     if (changed.length === 0) return;
-    this.sent = this.sent.map((s) => (changed.includes(s.card) ? cardState(s.card) : s));
+    for (const state of this.sent) {
+      if (changed.includes(state.card)) Object.assign(state, cardState(state.card));
+    }
     const now = new Map(filterSettings(changed.map(cardState)).map((entry) => [keyOf(entry), entry]));
     this.onCards((entries) => entries.map((entry) => now.get(keyOf(entry)) ?? entry));
   }
