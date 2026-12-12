@@ -584,24 +584,24 @@ class TableCopyTask:
 
 @dataclass(frozen=True)
 class SummaryTask:
-    """Summarize a column for the filter pane (`ddviz.compute.summary`).
+    """Summarize columns for the filter pane (`ddviz.compute.summary`), one after another in one task.
 
     Parameters
     ----------
-    parts : list of str
-        The parts of the column in the column cache.
-    column : str
-        The column.
+    parts : list of list of str
+        The parts of each column in the column cache, in the order of `columns`.
+    columns : list of str
+        The columns.
     """
 
     KIND: ClassVar[str] = "summary"
-    parts: list[str]
-    column: str
+    parts: list[list[str]]
+    columns: list[str]
 
 
 @dataclass(frozen=True)
 class LevelIndexTask:
-    """Write the index of a column's levels for the filter card's search (`ddviz.compute.levelindex`).
+    """Write the index of a column's levels for the filter card's search (`ddviz.compute.levelindex`), then search it.
 
     Parameters
     ----------
@@ -611,12 +611,18 @@ class LevelIndexTask:
         The column.
     index : str
         Where the index goes.
+    query : str
+        The first search of the index.
+    order : str
+        Its order, ``"name"`` or ``"count"``.
     """
 
     KIND: ClassVar[str] = "level_index"
     parts: list[str]
     column: str
     index: str
+    query: str
+    order: str
 
 
 @dataclass(frozen=True)

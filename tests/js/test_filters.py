@@ -1055,8 +1055,11 @@ def test_snapshot_and_filters_key_hold_the_null_ticks(js_page: Page) -> None:
 
 # A filter pane without cards whose `fetch` is a stub: the summaries of n
 # (numeric), g (3 levels) and id (too many levels to list, its candidates
-# searched), each answered with `window.failing[column]` (200 by default).
-# Every request is kept in `window.requests` as its path and parameters.
+# searched), each answered with `window.failing[column]` (200 by default):
+# a status, or a list of statuses whose first each request takes (200 once
+# empty). `POST /api/summaries` answers each column as `GET /api/summary`
+# would, in its `summaries` or its `errors`. Every request is kept in
+# `window.requests` as its path and parameters (the body of a POST).
 PREPARE = """async () => {
   const summaries = {
     n: { numeric: true, min: 0, max: 10, nulls: 0, integer: true, temporal: null },
@@ -1065,12 +1068,27 @@ PREPARE = """async () => {
   };
   window.failing = {};
   window.requests = [];
-  window.fetch = async (url) => {
+  const status = (column) => {
+    const failing = window.failing[column] ?? 200;
+    return Array.isArray(failing) ? (failing.shift() ?? 200) : failing;
+  };
+  window.fetch = async (url, init) => {
     const u = new URL(url, location.href);
+    if (u.pathname === "/api/summaries") {
+      const { columns } = JSON.parse(init.body);
+      window.requests.push([u.pathname, { columns }]);
+      const answer = { summaries: {}, errors: {} };
+      for (const column of columns) {
+        const code = status(column);
+        if (code === 200) answer.summaries[column] = summaries[column];
+        else answer.errors[column] = { status: code, detail: "broken" };
+      }
+      return new Response(JSON.stringify(answer));
+    }
     const params = Object.fromEntries(u.searchParams);
     window.requests.push([u.pathname, params]);
-    const status = window.failing[params.column] ?? 200;
-    if (status !== 200) return new Response(JSON.stringify({ detail: "broken" }), { status });
+    const code = status(params.column);
+    if (code !== 200) return new Response(JSON.stringify({ detail: "broken" }), { status: code });
     if (u.pathname === "/api/summary") return new Response(JSON.stringify(summaries[params.column]));
     return new Response(JSON.stringify({ levels: [["v1", 2], ["v2", 1]], truncated: false, n_levels: 5000 }));
   };
@@ -1123,17 +1141,48 @@ def test_prepared_settings_give_their_conditions_at_once(js_page: Page) -> None:
         {"column": "n", "range": [2, 5]},
     ]
     assert result["sent"] == []
-    assert sorted(result["requests"], key=str) == sorted(
-        [
-            ["/api/summary", {"column": "n"}],
-            ["/api/summary", {"column": "g"}],
-            ["/api/summary", {"column": "id"}],
-            ["/api/filter-levels", {"column": "id", "q": "v", "order": "count"}],
-        ],
-        key=str,
-    )
+    assert result["requests"] == [
+        ["/api/summaries", {"columns": ["n", "g", "id"]}],
+        ["/api/filter-levels", {"column": "id", "q": "v", "order": "count"}],
+    ]
     assert result["fetchedAfter"] == 0
     assert result["summary"] == "（3）n: 2〜5、g: 1/3、id: 1/5000"
+
+
+def test_prepare_asks_again_for_the_columns_cancelled_only(clock_page: Page) -> None:
+    """A column whose summary a newer task cancelled (409) is asked for again alone, after `SUMMARY_RETRY_MS`; then the conditions are those of the settings."""
+    page = clock_page
+    page.clock.install()
+    page.evaluate(PREPARE)
+    page.evaluate(
+        """() => {
+          window.failing.g = [409];
+          window.done = window.pane.prepare(window.settings).then(() => "ok", (error) => error.message);
+        }"""
+    )
+    page.wait_for_function("window.requests.length === 2")
+    first = page.evaluate("window.requests.slice()")
+    page.clock.run_for(300)
+    result = page.evaluate(
+        """async () => {
+          const outcome = await window.done;
+          window.pane.applySettings(window.settings);
+          return { outcome, requests: window.requests.slice(2), conditions: window.pane.conditions() };
+        }"""
+    )
+    assert first == [
+        ["/api/summaries", {"columns": ["n", "g", "id"]}],
+        ["/api/filter-levels", {"column": "id", "q": "v", "order": "count"}],
+    ]
+    assert result == {
+        "outcome": "ok",
+        "requests": [["/api/summaries", {"columns": ["g"]}]],
+        "conditions": [
+            {"column": "g", "levels": ["a"]},
+            {"column": "id", "levels": ["v1"]},
+            {"column": "n", "range": [2, 5]},
+        ],
+    }
 
 
 def test_prepare_skips_the_cards_the_pane_knows(js_page: Page) -> None:
@@ -1162,18 +1211,19 @@ def test_prepare_skips_the_cards_the_pane_knows(js_page: Page) -> None:
     ("column", "message"),
     [
         ("g", "フィルタの列 g の要約を読めませんでした：broken"),
+        ("n", "フィルタの列 n の要約を読めませんでした：broken"),
         ("id", "フィルタの列 id の候補を読めませんでした：broken"),
     ],
 )
 def test_prepare_fails_when_a_summary_or_candidates_fail(js_page: Page, column: str, message: str) -> None:
-    """A summary or a first search that fails rejects `prepare` with its reason: the settings would be drawn without that card's condition."""
+    """A summary (400 for g, 500 for n) or a first search that fails rejects `prepare` with its reason: the settings would be drawn without that card's condition."""
     page = js_page
     page.evaluate(PREPARE)
     result = page.evaluate(
         """async (column) => {
-          if (column === "id") window.fetch = ((fetch) => (url) =>
-            url.includes("filter-levels") ? Promise.resolve(new Response(JSON.stringify({ detail: "broken" }), { status: 500 })) : fetch(url))(window.fetch);
-          else window.failing[column] = 500;
+          if (column === "id") window.fetch = ((fetch) => (url, init) =>
+            url.includes("filter-levels") ? Promise.resolve(new Response(JSON.stringify({ detail: "broken" }), { status: 500 })) : fetch(url, init))(window.fetch);
+          else window.failing[column] = column === "g" ? 400 : 500;
           try {
             await window.pane.prepare(window.settings);
             return null;

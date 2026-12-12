@@ -10,9 +10,12 @@ from ddviz.shared.manifest import write_manifest
 
 
 def run_level_index(
-    parts: list[str], column: str, index: str, out: Path, emit: Emit
+    parts: list[str], column: str, index: str, query: str, order: str, out: Path, emit: Emit
 ) -> None:
-    """Write the index of a column's levels (`ddviz.compute.levelindex.build_index`).
+    """Write the index of a column's levels (`ddviz.compute.levelindex.build_index`), then search it.
+
+    The first search is answered here, so that it does not wait for a
+    second task's worker to start.
 
     Parameters
     ----------
@@ -22,15 +25,22 @@ def run_level_index(
         The column.
     index : str
         Where the index goes.
+    query : str
+        The first search of the index.
+    order : str
+        Its order, ``"name"`` or ``"count"``.
     out : pathlib.Path
         Directory to write the result into: the manifest, with ``index``
-        (None for a column with too many levels) and ``n_levels``.
+        (None for a column with too many levels) and ``n_levels``; with an
+        index, also the search's ``levels`` and ``truncated``
+        (`ddviz.compute.levelindex.search_index`).
     emit : callable
         Receives progress messages.
     """
     emit({"type": "progress", "stage": "level_index"})
     built = build_index(parts, column, Path(index))
-    write_manifest(out, {"kind": "level_index", "column": column, **built})
+    found = {} if built["index"] is None else search_index(Path(index), query, order)
+    write_manifest(out, {"kind": "level_index", "column": column, **found, **built})
 
 
 def run_level_search(index: str, query: str, order: str, out: Path, emit: Emit) -> None:

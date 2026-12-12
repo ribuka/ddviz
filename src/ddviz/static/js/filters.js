@@ -3,7 +3,8 @@
 // two thumbs and two boxes), a categorical column its levels with their counts
 // to tick, or, with too many levels to list (an ID), a box of text the kept
 // values contain. The server summarizes a column over every row, once
-// (`GET /api/summary`). A row is drawn when it meets every card's condition
+// (`GET /api/summary`); the cards of drawing settings ask for theirs in one
+// request (`POST /api/summaries`). A row is drawn when it meets every card's condition
 // (`ddviz.compute.rowfilter`); a card that keeps every row has no condition.
 //
 // A condition goes to the plot when a slider is let go, a box (or the text
@@ -304,6 +305,32 @@ function newCard(name, numeric) {
     loading: false,
     failure: null,
   };
+}
+
+// Gives a card its summary, and a numeric column's card the whole range of
+// its values.
+function takeSummary(card, summary) {
+  card.summary = summary;
+  if (summary.numeric && summary.min !== null) card.range = [summary.min, summary.max];
+}
+
+// Returns the answer of `POST /api/summaries` for each of `cards`: its
+// `summary`, or its `error` with the `status` and the `text` that
+// `GET /api/summary` would have answered. A request that failed as a whole
+// fails every card with its answer.
+async function summaryAnswers(response, cards) {
+  if (!response.ok) {
+    const error = { status: response.status, text: await response.text() };
+    return new Map(cards.map((card) => [card, { error }]));
+  }
+  const { summaries, errors } = await response.json();
+  return new Map(
+    cards.map((card) => {
+      if (!Object.hasOwn(errors, card.name)) return [card, { summary: summaries[card.name] }];
+      const error = errors[card.name];
+      return [card, { error: { status: error.status, text: JSON.stringify({ detail: error.detail }) } }];
+    }),
+  );
 }
 
 // Returns a new random id of a card of an expression (`crypto.randomUUID`
@@ -608,16 +635,43 @@ export class FilterPane {
         await new Promise((resolve) => setTimeout(resolve, SUMMARY_RETRY_MS));
         continue;
       }
-      if (!response.ok) {
-        card.error = await response.text();
-      } else {
-        card.summary = await response.json();
-        if (card.summary.numeric && card.summary.min !== null) card.range = [card.summary.min, card.summary.max];
-      }
+      if (!response.ok) card.error = await response.text();
+      else takeSummary(card, await response.json());
       this.render();
       if (this.searches(card)) await this.loadCandidates(card);
       return;
     }
+  }
+
+  // Loads the summaries of cards in one request (`POST /api/summaries`), so
+  // that the server summarizes them in one task, then the first candidates
+  // of each card that searches them (`searches`). The columns a newer task
+  // cancelled (409) are asked for again, together.
+  async loadSummaries(cards) {
+    const candidates = [];
+    let asked = cards;
+    for (;;) {
+      const response = await fetch("/api/summaries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ columns: asked.map((card) => card.name) }),
+      });
+      const answers = await summaryAnswers(response, asked);
+      const again = [];
+      for (const card of asked) {
+        const { summary, error } = answers.get(card);
+        if (!this.holds(card)) continue;
+        if (error?.status === 409) again.push(card);
+        else if (error) card.error = error.text;
+        else takeSummary(card, summary);
+        if (this.searches(card)) candidates.push(this.loadCandidates(card));
+      }
+      this.render();
+      if (again.length === 0) break;
+      await new Promise((resolve) => setTimeout(resolve, SUMMARY_RETRY_MS));
+      asked = again;
+    }
+    await Promise.all(candidates);
   }
 
   // Whether a card searches the candidates of its levels: a categorical
@@ -863,7 +917,7 @@ export class FilterPane {
     const cards = settings.filter((e) => !isExpression(e) && !this.known.has(keyOf(e))).map((entry) => this.knownCard(entry));
     for (const card of cards) this.preparing.add(card);
     try {
-      await Promise.all(cards.map((card) => this.loadSummary(card)));
+      if (cards.length > 0) await this.loadSummaries(cards);
     } finally {
       for (const card of cards) this.preparing.delete(card);
     }
