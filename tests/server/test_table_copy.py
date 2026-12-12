@@ -1,17 +1,26 @@
-"""Tests of the table's copy of the input (`ddviz.compute.tablecopy`) through the server, with real worker processes: where it is made, its limit, and when it goes."""
+"""Tests of the table's copy of the input (`ddviz.compute.tablecopy`, `ddviz.server.tablecopier`) through the server, with real worker processes: where it is made, its limit, what does not stop it, and when it goes."""
 
 from __future__ import annotations
 
+import threading
 import time
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
+import pytest
 from fastapi.testclient import TestClient
 
+from ddcommon.workers import runner
+from ddviz.compute.readmarks import ReadMark
+from ddviz.compute.tablecopy import READS_DIR
 from ddviz.server.settings import CacheSettings, Settings
-from ddviz.server.tablecache import COPY_DIR, TABLE_DIR
+from ddviz.server.tablecache import COPY_DIR, TABLE_DIR, UNFINISHED_SUFFIX, copy_dir
+
+if TYPE_CHECKING:
+    from httpx2 import Response
 
 PLOT = {
     "encoding": {"x": ["x"], "y": ["y"], "color": "color", "col": "facet"},
@@ -50,8 +59,8 @@ def _passing(frame: pl.DataFrame, low: float) -> list[int]:
 
 
 def _copy_files(cache: Path) -> dict[str, int]:
-    """Return the files in the directories of the table's copy under the column cache, with their modification times."""
-    return {p.name: p.stat().st_mtime_ns for p in cache.glob(f"*/{COPY_DIR}/*")}
+    """Return the files in the directories of the table's copy under the column cache (not the marks of the reads), with their modification times."""
+    return {p.name: p.stat().st_mtime_ns for p in cache.glob(f"*/{COPY_DIR}/*") if p.is_file()}
 
 
 def _made(cache: Path) -> dict[str, int]:
@@ -197,3 +206,96 @@ def test_a_column_transformed_with_the_copy_made_reads_its_values_transformed(
         assert client.post("/api/transforms/restore", json={"column": "label"}).status_code == 200
         assert _labels(client, _register(client, 0), 3) == labels
         assert _copy_files(cache) == made
+
+
+@contextmanager
+def _held(mark: Path) -> Generator[None]:
+    """Hold the mark of the reads at `mark` (a read of the table running there) while the ``with`` block runs."""
+    held = ReadMark(mark)
+    try:
+        with held.held():
+            yield
+    finally:
+        held.close()
+
+
+def _unfinished(copies: Path) -> list[str]:
+    """Wait for the copy's process to start writing the copy in `copies`, and return its unfinished files."""
+    deadline = time.monotonic() + TIMEOUT
+    while not (found := sorted(p.name for p in copies.glob(f"*{UNFINISHED_SUFFIX}"))):
+        assert time.monotonic() < deadline, "the copy was not started"
+        time.sleep(0.05)
+    return found
+
+
+@pytest.fixture
+def handed(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Return an event set once a read of the table of ``seq`` 2 is handed to its worker."""
+    event = threading.Event()
+    submit = runner.WorkerPool.submit
+
+    def watched(self: runner.WorkerPool, task: dict) -> int:
+        task_id = submit(self, task)
+        if task["kind"] == "large_table" and task["op"] == "read" and task["request"]["seq"] == 2:
+            event.set()
+        return task_id
+
+    monkeypatch.setattr(runner.WorkerPool, "submit", watched)
+    return event
+
+
+def _cancelled_read(client: TestClient, params: dict, worker: Path, handed: threading.Event) -> tuple[Response, Response]:
+    """Send a read of ``seq`` 2 that waits for the mark of its worker (held here), cancel it once it runs, and return the read's answer and the cancel's."""
+    answer: list[Response] = []
+    with _held(worker):
+        read = threading.Thread(
+            target=lambda: answer.append(
+                client.post("/api/table/read", params={**params, "table": "t"}, json={"seq": 2, "rows": [0, 5], "columns": [0, COLUMNS]})
+            )
+        )
+        read.start()
+        try:
+            assert handed.wait(TIMEOUT)
+            cancel = client.post("/api/table/cancel", params={**params, "table": "t"}, json={"seq": 2})
+        finally:
+            read.join(TIMEOUT)
+    return answer[0], cancel
+
+
+@pytest.mark.parametrize("stop", ["cancel", "hide"])
+def test_the_copy_being_made_goes_on_while_the_worker_of_the_reads_is_killed(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    scatter_frame: pl.DataFrame,
+    tmp_path: Path,
+    handed: threading.Event,
+    stop: str,
+) -> None:
+    """While the copy is written, a read cancelled (its worker killed) or the table hidden, then a new read, leave the copy's process alone: its unfinished file is not removed, and the copy is made from it in the end (Issue #646).
+
+    A mark of a read held here keeps the copy waiting at its start, so that
+    it is being written while the worker of the reads is killed. The read
+    cancelled waits for the mark of its worker, held here too, so that the
+    cancel kills it while it runs.
+    """
+    cache = tmp_path / "cache"
+    with serve([scatter_path]) as client:
+        params = _register(client, -1)
+        [folder] = [p for p in cache.iterdir() if p.is_dir()]
+        reads = copy_dir(folder) / READS_DIR
+        reads.mkdir(parents=True)
+        with _held(reads / "test"):
+            assert _read(client, params, 1) == _passing(scatter_frame, -1)
+            unfinished = _unfinished(copy_dir(folder))
+            if stop == "cancel":
+                [worker] = [p for p in reads.iterdir() if p.name != "test"]
+                answer, cancel = _cancelled_read(client, params, worker, handed)
+                assert answer.json() == {"seq": 2, "cancelled": True}
+                assert cancel.json() == {"cancelled": True}
+            else:
+                assert client.post("/api/table/hide").json() == {}
+            assert _read(client, params, 3) == _passing(scatter_frame, -1)
+            assert _unfinished(copy_dir(folder)) == unfinished
+            assert _copy_files(cache).keys() == set(unfinished)
+        made = _made(cache)
+        assert [name.removesuffix(".copy.parquet") for name in made] == [unfinished[0].split(".copy.")[0]]

@@ -13,11 +13,14 @@ The copy of the input the table reads its rows from once it is made
 (`ddviz.compute.tablecopy`) is in ``tablecopy`` beside it: one copy serves
 every selection and local filter, so it is kept when they change, and goes
 on Load and when the server stops (a Load of another data is a new
-server: the one before stops).
+server: the one before stops). The unfinished file of a copy stopped
+before its end goes before the copy is made again, and once it is stopped
+(`remove_unfinished`, `ddviz.server.tablecopier`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 from pathlib import Path
 
@@ -25,6 +28,8 @@ from pathlib import Path
 # caches of sorts and filters, and the copy of the input.
 TABLE_DIR = "table"
 COPY_DIR = "tablecopy"
+#: Last part of the name of the component's temporary file of a copy.
+UNFINISHED_SUFFIX = ".tmp"
 
 
 def table_dir(cache_dir: Path) -> Path:
@@ -82,3 +87,25 @@ def clear_table_dir(directory: Path) -> None:
             path.unlink()
         except (FileNotFoundError, PermissionError):
             continue
+
+
+def remove_unfinished(directory: Path) -> None:
+    """Remove the component's temporary files of copies that a killed worker left in the directory of the table's copy.
+
+    The component writes a copy to ``<name of the copy without
+    .parquet>.<16 hex digits>.tmp`` and renames it when it is whole
+    (``LargeTableReader.copy_path``); a worker killed meanwhile leaves the
+    file. A file still open (in a process being killed) is left for the
+    next time.
+
+    Parameters
+    ----------
+    directory : pathlib.Path
+        The directory of the copy (`copy_dir`); nothing when it does not
+        exist.
+    """
+    if not directory.is_dir():
+        return
+    for path in directory.glob(f"*{UNFINISHED_SUFFIX}"):
+        with contextlib.suppress(OSError):
+            path.unlink()

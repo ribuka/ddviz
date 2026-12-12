@@ -1,10 +1,12 @@
 """Runs tasks in the server's worker pools and awaits their ends from the event loop.
 
-The server has seven pools, so that one kind of task never kills another:
+The server has eight pools, so that one kind of task never kills another:
 ``"plot"`` (schema, conversion, plots and selections), ``"table"`` (the
 conversions of the columns the table reads, and the plot's data to save),
 ``"tableread"`` (the columns and the reads of the table of the selected rows
-and of every row), ``"tablestats"`` (the summaries of the table's columns,
+and of every row), ``"tablecopy"`` (the table's copy of the input, which
+runs on while the table's reads are killed: `ddviz.server.tablecopier`),
+``"tablestats"`` (the summaries of the table's columns,
 which the page asks for while it reads), ``"summary"`` (the filter pane's
 summaries and the share of non-null values), ``"levels"`` (the index and the
 searches of a filter card's levels) and ``"check"`` (the check of the types
@@ -41,7 +43,7 @@ from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.worker import REUSE
 
-Pool = Literal["plot", "table", "tableread", "tablestats", "summary", "levels", "check"]
+Pool = Literal["plot", "table", "tableread", "tablecopy", "tablestats", "summary", "levels", "check"]
 # The workers' entry point, run with ``-m`` outside the exe (`worker_command`).
 WORKER_MODULE = "ddviz.workers.worker"
 # Directory of each pool's task outputs under the server's root.
@@ -49,6 +51,7 @@ DIRS: dict[Pool, str] = {
     "plot": "tasks",
     "table": "table",
     "tableread": "tableread",
+    "tablecopy": "tablecopy",
     "tablestats": "tablestats",
     "summary": "summary",
     "levels": "levels",
@@ -204,7 +207,7 @@ class TaskBroker:
         ----------
         task : Task
             The task (`ddviz.shared.tasks`).
-        pool : {"plot", "table", "tableread", "tablestats", "summary", "levels", "check"}
+        pool : {"plot", "table", "tableread", "tablecopy", "tablestats", "summary", "levels", "check"}
             The pool to run it in.
 
         Returns

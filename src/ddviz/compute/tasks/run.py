@@ -36,6 +36,7 @@ from ddviz.shared.tasks import (
     SelectionFlagTask,
     SelectionTask,
     SummaryTask,
+    TableCopyTask,
     Task,
     task_from_dict,
 )
@@ -90,6 +91,13 @@ def _large_table() -> dict[type, Runner]:
     from ddviz.compute.tasks.largetable import run_large_table
 
     return {LargeTableTask: run_large_table}
+
+
+def _table_copy() -> dict[type, Runner]:
+    """Import the making of the large table's copy of the input."""
+    from ddviz.compute.tablecopy import run_table_copy
+
+    return {TableCopyTask: run_table_copy}
 
 
 def _plot_data() -> dict[type, Runner]:
@@ -160,6 +168,7 @@ RUNNERS: dict[type, Loader] = {
     LevelIndexTask: _levels,
     LevelSearchTask: _levels,
     LargeTableTask: _large_table,
+    TableCopyTask: _table_copy,
     PlotDataTask: _plot_data,
     FlagTask: _flags,
     FlagCheckTask: _flag_expressions,

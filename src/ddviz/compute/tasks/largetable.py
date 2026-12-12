@@ -20,11 +20,12 @@ another key makes a new reader, which replaces it. Scrolling down reads the same
 columns, so it reuses the reader; scrolling across a table wider than the
 columns read at once makes a new one, as before the reader was kept.
 
-The columns and the reads start the copy of the input
-(`ddviz.compute.tablecopy`) in the same process; once it is made, the
-frames read the columns of the source files from it, and the reader of
-the next read is made again over it (the copy is part of the key). The
-readers here make no copy of their own (``copy_mode="never"``).
+The copy of the input (`ddviz.compute.tablecopy`) is made by a task of its
+own; once it is made, the frames of the reads read the columns of the
+source files from it, and the reader of the next read is made again over
+it (the copy is part of the key). While it is made, it waits while a read
+runs (`ddviz.compute.tablecopy.reading`). The readers here make no copy of
+their own (``copy_mode="never"``).
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from awesome_datatable_large import (
 from awesome_datatable_large.reader import LargeTableReader
 
 from ddviz.compute.progress import Emit
-from ddviz.compute.tablecopy import reading, ready_copy
+from ddviz.compute.tablecopy import made_copy, reading
 from ddviz.compute.tableframe import (
     cache_key,
     parse_dtype,
@@ -120,7 +121,7 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str], copy: str | 
         filters by, without the hidden column.
     copy : str or None
         The copy of the input the frame reads the columns of the source
-        files from (`ddviz.compute.tablecopy.ready_copy`); None for the
+        files from (`ddviz.compute.tablecopy.made_copy`); None for the
         files.
 
     Returns
@@ -145,8 +146,8 @@ def read_reader(task: LargeTableTask, key: str, columns: list[str], copy: str | 
 
 def _read(task: LargeTableTask, key: str) -> dict:
     """Return the cells of the request, through the cache of the view's row numbers (made first when missing), from the copy once it is made."""
-    copy = ready_copy(task.copy)
-    with reading():
+    copy = made_copy(task.copy)
+    with reading(None if copy else task.copy):
         return _read_from(task, key, copy)
 
 
@@ -215,7 +216,6 @@ def run_large_table(task: LargeTableTask, out: Path, emit: Emit) -> None:
     """
     emit({"type": "progress", "stage": task.op})
     if task.op == "info":
-        ready_copy(task.copy)
         answer = {"response": _info(task, cache_key(task, task.spec))}
     elif task.op == "read":
         answer = _read(task, cache_key(task, task.spec))
