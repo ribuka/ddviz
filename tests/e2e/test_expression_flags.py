@@ -19,7 +19,7 @@ from tests.e2e.test_undo import x_and_y
 
 pytestmark = pytest.mark.e2e
 
-UNGROUPED = '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)'
+UNGROUPED = 'When you join comparisons with & or |, put each comparison in ( ). Example: (pl.col("a") >= 1) & (pl.col("b") >= 1)'
 EXPR = 'pl.when((pl.col("x") > 0) & (pl.col("color") == "a"))\n  .then(pl.lit("pos-a"))\n  .otherwise(pl.lit("other"))'
 
 
@@ -38,12 +38,12 @@ def make(page: Page) -> None:
     field = dialog.locator(".flag-expression-text")
     dialog.locator(".flag-expression-name").fill("xa")
     field.fill('pl.col("x")\n  .mean()')
-    expect(dialog.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：.mean は使えません（ほかの行を読むため）")
+    expect(dialog.locator(".flag-expression-problem")).to_have_text("Line 2, column 4: .mean is not allowed (it reads other rows)")
     expect(dialog.locator(".flag-create")).to_be_disabled()
     dialog.locator(".flag-expression-problem").click()
     assert field.evaluate("(f) => f.value.slice(f.selectionStart, f.selectionEnd)") == "mean"
     field.fill('(pl.col("x") > 0 & pl.col("color") == "a")')
-    expect(dialog.locator(".flag-expression-problem")).to_have_text(f"1 行 2 文字目：{UNGROUPED}")
+    expect(dialog.locator(".flag-expression-problem")).to_have_text(f"Line 1, column 2: {UNGROUPED}")
     field.fill(EXPR)
     expect(dialog.locator(".flag-expression-ok")).to_be_visible()
     expect(dialog.locator(".flag-create")).to_be_enabled()
@@ -71,7 +71,7 @@ def test_the_list_shows_a_method_that_makes_a_flag(app_page: Page) -> None:
     dialog = open_dialog(page)
     dialog.locator(".flag-help-button").click()
     item = dialog.locator(".flag-help-item").filter(has=page.get_by_text(".ge", exact=True))
-    expect(item).to_contain_text("以上（>= と同じ）")
+    expect(item).to_contain_text("Greater than or equal to (same as >=)")
     dialog.locator(".flag-expression-name").fill("x_ge")
     dialog.locator(".flag-expression-text").fill('pl.col("x").ge(0)')
     expect(dialog.locator(".flag-expression-ok")).to_be_visible()
@@ -88,7 +88,7 @@ def test_a_flag_by_a_piece_of_a_split(app_page: Page) -> None:
     dialog = open_dialog(page)
     dialog.locator(".flag-help-button").click()
     item = dialog.locator(".flag-help-item").filter(has=page.get_by_text(".list.get", exact=True))
-    expect(item).to_contain_text("n 番目の要素")
+    expect(item).to_contain_text("The nth element")
     dialog.locator(".flag-expression-name").fill("tail")
     dialog.locator(".flag-expression-text").fill('pl.col("label").str.split("-").list.get(1).fill_null(pl.lit("none"))')
     expect(dialog.locator(".flag-expression-ok")).to_be_visible()

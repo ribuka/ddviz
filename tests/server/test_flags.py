@@ -407,7 +407,7 @@ CHECKED = [
         "m",
         {
             "ok": False,
-            "message": ".mean は使えません（ほかの行を読むため）",
+            "message": ".mean is not allowed (it reads other rows)",
             "start": {"line": 1, "column": 12},
             "end": {"line": 1, "column": 16},
         },
@@ -415,7 +415,7 @@ CHECKED = [
     (
         '(pl.col("t") > 1).alias("x")',
         "x",
-        {"ok": False, "message": "列名は Name の欄に書いてください", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
+        {"ok": False, "message": "Write the column name in Name", "start": {"line": 1, "column": 18}, "end": {"line": 1, "column": 23}},
     ),
     ('(pl.col("t") > 1)', "x", {"ok": False, "message": "Column name x already exists. Write another name in Name", "start": None, "end": None}),
     ('(pl.col("t") > 1)', " ", {"ok": False, "message": "Write a column name in Name", "start": None, "end": None}),
@@ -462,11 +462,11 @@ def test_an_expression_is_checked_with_its_place(
 def test_the_types_of_an_expression_are_checked_in_the_child(
     serve: Callable[..., AbstractContextManager[TestClient]], data: Path
 ) -> None:
-    """An expression of the wrong types is told with polars' message after ``型が合いません（polars）：``, without a place; a date compares with ``pl.date``."""
+    """An expression of the wrong types is told with polars' message after ``Types do not match (polars): ``, without a place; a date compares with ``pl.date``."""
     with serve([data]) as client:
         found = _check(client, '(pl.col("day") >= "2026-01-02")')
         assert found["ok"] is False
-        assert found["message"].startswith("型が合いません（polars）：")
+        assert found["message"].startswith("Types do not match (polars): ")
         assert "cannot compare" in found["message"]
         assert (found["start"], found["end"]) == (None, None)
         assert _check(client, '(pl.col("day") >= pl.date(2026, 1, 2))') == {"ok": True, "name": "f"}
@@ -510,7 +510,7 @@ def test_a_flag_by_expression_is_made_used_saved_and_removed(
     ("expr", "detail"),
     [
         ('(pl.col("t_ge_10").cast(pl.Int64) > 0)', "conversion from `str` to `i64` failed"),
-        ('pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
+        ('pl.col("t").mean()', ".mean is not allowed (it reads other rows)"),
         ('(pl.col("day") >= "x")', "cannot compare"),
     ],
     ids=["value", "allow-list", "types"],
@@ -541,20 +541,20 @@ def test_the_allow_list_is_listed_as_it_is_checked(
     """``GET /api/flags/allowed`` lists the allow list by kind, each item with what it does, and what may not be written; the names listed are those the check lets through (Issue #414)."""
     with serve([data]) as client:
         found = client.get("/api/flags/allowed").json()
-    titles = ["pl の関数", "型", "演算子", "メソッド", ".str のメソッド", ".list のメソッド", ".struct のメソッド", ".dt のメソッド", "キーワード引数"]
+    titles = ["pl functions", "Types", "Operators", "Methods", ".str methods", ".list methods", ".struct methods", ".dt methods", "Keyword arguments"]
     assert [group["title"] for group in found["groups"]] == titles
     listed = {group["title"]: [item["name"] for item in group["items"]] for group in found["groups"]}
     assert all(item["text"] for group in found["groups"] for item in group["items"])
-    functions = {n.removeprefix("pl.") for n in listed["pl の関数"]}
-    assert (functions, {n.removeprefix("pl.") for n in listed["型"]}) == (PL_FUNCTIONS, PL_TYPES)
-    assert {n.removeprefix(".") for n in listed["メソッド"]} == METHODS
-    assert {n.removeprefix(".str.") for n in listed[".str のメソッド"]} == NAMESPACES["str"]
-    assert {n.removeprefix(".list.") for n in listed[".list のメソッド"]} == NAMESPACES["list"] == {"get", "first", "last", "len"}
-    assert {n.removeprefix(".struct.") for n in listed[".struct のメソッド"]} == NAMESPACES["struct"] == {"field"}
+    functions = {n.removeprefix("pl.") for n in listed["pl functions"]}
+    assert (functions, {n.removeprefix("pl.") for n in listed["Types"]}) == (PL_FUNCTIONS, PL_TYPES)
+    assert {n.removeprefix(".") for n in listed["Methods"]} == METHODS
+    assert {n.removeprefix(".str.") for n in listed[".str methods"]} == NAMESPACES["str"]
+    assert {n.removeprefix(".list.") for n in listed[".list methods"]} == NAMESPACES["list"] == {"get", "first", "last", "len"}
+    assert {n.removeprefix(".struct.") for n in listed[".struct methods"]} == NAMESPACES["struct"] == {"field"}
     assert {"split", "splitn"} <= NAMESPACES["str"]
-    assert {n.removeprefix(".dt.") for n in listed[".dt のメソッド"]} == NAMESPACES["dt"]
-    assert {n.removesuffix("=") for n in listed["キーワード引数"]} == KEYWORDS
-    assert set(listed["演算子"]) == {"==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "~", "+", "-", "*", "/", "//", "%", "**"}
+    assert {n.removeprefix(".dt.") for n in listed[".dt methods"]} == NAMESPACES["dt"]
+    assert {n.removesuffix("=") for n in listed["Keyword arguments"]} == KEYWORDS
+    assert set(listed["Operators"]) == {"==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "~", "+", "-", "*", "/", "//", "%", "**"}
     assert len(found["refused"]) == 10
     assert all(set(row) == {"names", "reason", "instead"} and all(row.values()) for row in found["refused"])
     assert "mean" in found["refused"][0]["names"]

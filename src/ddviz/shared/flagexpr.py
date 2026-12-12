@@ -98,7 +98,7 @@ _FORMATS = {"strptime": 1, "to_date": 0, "to_datetime": 0}
 # its pieces taking one of them, and those only right after it (Issue #444).
 _SPLITS = {"split": "list", "splitn": "struct"}
 _PIECES = {namespace: split for split, namespace in _SPLITS.items()}
-_AFTER = {"split": ".list.get(n)・.list.first()・.list.last()・.list.len()", "splitn": '.struct.field("field_k")'}
+_AFTER = {"split": ".list.get(n), .list.first(), .list.last() or .list.len()", "splitn": '.struct.field("field_k")'}
 # The name of a field ``str.splitn`` gives, ``field_<k>`` from 0, read
 # without listing the fields: the count is not bounded.
 _FIELD = re.compile(r"field_(0|[1-9][0-9]*)")
@@ -106,28 +106,21 @@ _FIELD = re.compile(r"field_(0|[1-9][0-9]*)")
 CLOSE_CUTOFF = 0.75
 # What is told of a part of the syntax the allow list lacks, by its node.
 _SYNTAX = {
-    "Subscript": "[ ] の添字は使えません",
-    "Dict": "{ } は使えません",
-    "Set": "{ } は使えません",
-    "DictComp": "{ } は使えません",
-    "SetComp": "{ } は使えません",
-    "Lambda": "lambda は使えません",
-    "IfExp": "a if 条件 else b は使えません。pl.when(条件).then(a).otherwise(b) と書いてください",
-    "JoinedStr": "f 文字列は使えません",
+    "Subscript": "Subscripts [ ] are not allowed",
+    "Dict": "{ } is not allowed",
+    "Set": "{ } is not allowed",
+    "DictComp": "{ } is not allowed",
+    "SetComp": "{ } is not allowed",
+    "Lambda": "lambda is not allowed",
+    "IfExp": "a if condition else b is not allowed. Write pl.when(condition).then(a).otherwise(b)",
+    "JoinedStr": "f-strings are not allowed",
 }
-# Python's syntax errors told in Japanese: a pattern of the message, and what
-# is told (with the groups it caught).
-_SYNTAX_ERRORS = (
-    (re.compile(r"'(.)' was never closed"), "{0} が閉じていません"),
-    (re.compile(r"unmatched '(.)'"), "{0} に対応する開き括弧がありません"),
-    (
-        re.compile(r"closing parenthesis '(.)' does not match opening parenthesis '(.)'"),
-        "括弧の種類が合いません（{1} と {0}）",
-    ),
-    (re.compile(r"invalid syntax\. Perhaps you forgot a comma\?"), "カンマが抜けていませんか？"),
-    (re.compile(r"unterminated (?:triple-quoted )?(?:f-)?string literal"), "文字列の引用符が閉じていません"),
-)
 _OPENING = {"(": ")", "[": "]", "{": "}"}
+# What the text is read after: on its first line, so that the lines Python
+# tells (in a node's place and in a syntax error's message, which is told as
+# it is) are those of the text as written; the closing parenthesis is on a
+# line of its own, after a comment the last line may end with.
+_OPEN = "("
 _CLOSING = {v: k for k, v in _OPENING.items()}
 
 
@@ -183,8 +176,10 @@ class _Text:
         self.lines = text.split("\n")
 
     def place(self, line: int, offset: int) -> Position:
-        """Return the place of a node's UTF-8 byte `offset` in `line` of the text read (wrapped: its line 1 is the opening parenthesis)."""
-        number = min(max(line - 1, 1), len(self.lines))
+        """Return the place of a node's UTF-8 byte `offset` in `line` of the text read (wrapped: its line 1 starts with the opening parenthesis)."""
+        number = min(max(line, 1), len(self.lines))
+        if line == 1:
+            offset -= len(_OPEN)
         written = self.lines[number - 1].encode("utf-8")
         column = len(written[: max(offset, 0)].decode("utf-8", errors="ignore"))
         return Position(number, column)
@@ -200,15 +195,6 @@ class _Text:
         """Return where an attribute's name (after its dot) is written."""
         end = self.place(node.end_lineno, node.end_col_offset)
         return Position(end.line, max(end.column - len(node.attr), 0)), end
-
-
-def syntax_message(message: str) -> str:
-    """Return Python's syntax error `message` told in Japanese: those often met by name, any other with its text."""
-    for pattern, told in _SYNTAX_ERRORS:
-        found = pattern.match(message)
-        if found:
-            return told.format(*found.groups())
-    return f"書き方が正しくありません（{message}）"
 
 
 def _skip_string(text: str, at: int) -> int:
@@ -261,18 +247,22 @@ def _position(text: str, offset: int) -> Position:
 
 
 def _syntax_span(lines: list[str], error: SyntaxError) -> tuple[Position, Position]:
-    """Return where Python's syntax error is, in the text as written (wrapped: its line 1 is the opening parenthesis).
+    """Return where Python's syntax error is, in the text as written (wrapped: its line 1 starts with the opening parenthesis).
 
     An error at a wrapping parenthesis (the text ends unfinished, as ``pl.``
     while it is typed) is told at the end of the text.
     """
-    if not 2 <= (error.lineno or 2) <= len(lines) + 1:
+    line = error.lineno or 1
+    # Offsets count from 1; the opening parenthesis is the first character of line 1.
+    shift = len(_OPEN) if line == 1 else 0
+    column = (error.offset or 1) - 1 - shift
+    if not 1 <= line <= len(lines) or column < 0:
         last = Position(len(lines), len(lines[-1]))
         return last, last
-    line = (error.lineno or 2) - 1
-    column = min(max((error.offset or 1) - 1, 0), len(lines[line - 1]))
-    end_line = min(max((error.end_lineno or error.lineno or 2) - 1, line), len(lines))
-    end = error.end_offset - 1 if error.end_offset else column + 1
+    column = min(column, len(lines[line - 1]))
+    end_line = min(max(error.end_lineno or line, line), len(lines))
+    end_shift = len(_OPEN) if end_line == 1 else 0
+    end = error.end_offset - 1 - end_shift if error.end_offset else column + 1
     if end_line == line:
         end = max(end, column + 1)
     end_column = min(max(end, 0), len(lines[end_line - 1]))
@@ -286,9 +276,9 @@ def _parse(text: str) -> ast.expr:
     the text: Python tells it at a wrapping parenthesis.
     """
     try:
-        return ast.parse(f"(\n{text}\n)", mode="eval").body
+        return ast.parse(f"{_OPEN}{text}\n)", mode="eval").body
     except SyntaxError as error:
-        message = syntax_message(error.msg)
+        message = error.msg
         lone = error.msg.endswith("was never closed") or error.msg.startswith("unmatched")
         bracket = _lone_bracket(text) if lone else None
         if bracket is None:
@@ -339,8 +329,8 @@ def _split_call(node: ast.expr, method: str) -> bool:
 def _misplaced(namespace: str, method: str) -> str:
     """Return what is told of `method` of ``str`` giving pieces, or of their `namespace`, written where it may not be (Issue #444)."""
     if namespace == "str":
-        return f".str.{method} の直後に {_AFTER[method]} を書いてください"
-    return f".{namespace}.{method} は .str.{_PIECES[namespace]}(…) の直後にだけ書けます"
+        return f"Write {_AFTER[method]} right after .str.{method}"
+    return f".{namespace}.{method} can only be written right after .str.{_PIECES[namespace]}(…)"
 
 
 def _constant(node: ast.expr) -> bool:
@@ -367,12 +357,12 @@ class _Checker:
         kind = type(node).__name__
         visit = getattr(self, f"_{kind}", None)
         if visit is None:
-            raise self.refuse(_SYNTAX.get(kind, "この書き方は使えません"), node)
+            raise self.refuse(_SYNTAX.get(kind, "This syntax is not allowed"), node)
         visit(node)
 
     def _Constant(self, node: ast.Constant) -> None:
         if not isinstance(node.value, _CONSTANTS):
-            raise self.refuse("この値は使えません。文字・数・True・False・None を書いてください", node)
+            raise self.refuse("This value is not allowed. Write a string, a number, True, False or None", node)
 
     def _List(self, node: ast.List) -> None:
         for item in node.elts:
@@ -382,36 +372,36 @@ class _Checker:
 
     def _BinOp(self, node: ast.BinOp) -> None:
         if not isinstance(node.op, _OPERATORS):
-            raise self.refuse(f"演算子 {_SYMBOLS[type(node.op)]} は使えません", node)
+            raise self.refuse(f"The operator {_SYMBOLS[type(node.op)]} is not allowed", node)
         self.check(node.left)
         self.check(node.right)
 
     def _UnaryOp(self, node: ast.UnaryOp) -> None:
         if not isinstance(node.op, _UNARY):
-            raise self.refuse("not は使えません。条件を反転するときは ~(条件) と書いてください", node)
+            raise self.refuse("not is not allowed. To negate a condition, write ~(condition)", node)
         self.check(node.operand)
 
     def _Compare(self, node: ast.Compare) -> None:
         if len(node.ops) > 1:
             raise self.refuse(_chained(node), node)
         if isinstance(node.ops[0], ast.In | ast.NotIn):
-            raise self.refuse("in は使えません。.is_in([...]) と書いてください", node)
+            raise self.refuse("in is not allowed. Write .is_in([...])", node)
         if isinstance(node.ops[0], ast.Is | ast.IsNot):
-            raise self.refuse("is は使えません。.is_null()・.is_not_null() か == を書いてください", node)
+            raise self.refuse("is is not allowed. Write .is_null(), .is_not_null() or ==", node)
         self.check(node.left)
         self.check(node.comparators[0])
 
     def _BoolOp(self, node: ast.BoolOp) -> None:
-        raise self.refuse("and・or は使えません。( ) で囲んだ条件を &（かつ）・|（または）でつないでください", node)
+        raise self.refuse("and and or are not allowed. Join the conditions, each in ( ), with & (and) or | (or)", node)
 
     def _Name(self, node: ast.Name) -> None:
-        raise self.refuse(f'{node.id} は使えません。列は pl.col("{node.id}") と書いてください', node)
+        raise self.refuse(f'{node.id} is not allowed. Write a column as pl.col("{node.id}")', node)
 
     def _Attribute(self, node: ast.Attribute) -> None:
         owner = node.value
         if isinstance(owner, ast.Name):
             if owner.id != "pl" or node.attr not in PL_FUNCTIONS | PL_TYPES:
-                raise self.refuse(f"{ast.unparse(node)} は使えません", node)
+                raise self.refuse(f"{ast.unparse(node)} is not allowed", node)
             return
         if isinstance(owner, ast.Attribute) and owner.attr in NAMESPACES and not isinstance(owner.value, ast.Name):
             if node.attr not in NAMESPACES[owner.attr]:
@@ -422,7 +412,7 @@ class _Checker:
             self.check(owner.value)
             return
         if node.attr == "alias":
-            raise self.refuse("列名は Name の欄に書いてください", node)
+            raise self.refuse("Write the column name in Name", node)
         if node.attr not in METHODS | set(NAMESPACES):
             raise self.refuse(_method_refusal(node.attr, METHODS | set(NAMESPACES), "."), node)
         self.check(owner)
@@ -430,7 +420,7 @@ class _Checker:
     def _Call(self, node: ast.Call) -> None:
         func = node.func
         if not isinstance(func, ast.Attribute):
-            raise self.refuse("pl. の付かない関数は呼べません", node)
+            raise self.refuse("Only the functions of pl. can be called", node)
         if isinstance(func.value, ast.Name) and func.value.id == "pl" and func.attr == "col":
             self._col(node)
             return
@@ -440,12 +430,12 @@ class _Checker:
         self._arguments(node)
         for keyword in node.keywords:
             if keyword.arg not in KEYWORDS:
-                told = f"引数 {keyword.arg}= は使えません" if keyword.arg else "**{...} は使えません"
+                told = f"The argument {keyword.arg}= is not allowed" if keyword.arg else "**{...} is not allowed"
                 raise self.refuse(told, keyword)
             self.check(keyword.value)
         for arg in node.args:
             if isinstance(arg, ast.Starred):
-                raise self.refuse("*[...] の展開は使えません", arg)
+                raise self.refuse("Unpacking with *[...] is not allowed", arg)
             # A dictionary of constants `_replace` let through.
             if not (isinstance(arg, ast.Dict) and _namespace(func) is None and func.attr in _MAPPINGS):
                 self.check(arg)
@@ -471,9 +461,9 @@ class _Checker:
             self._field(node, count)
         elif func.attr == "get":
             if node.keywords or len(node.args) != 1 or _integer(node.args[0]) is None:
-                raise self.refuse("list.get には 2 や -1 のように位置の整数を 1 つ書いてください", node)
+                raise self.refuse("Write one integer position in list.get, such as 2 or -1", node)
         elif node.args or node.keywords:
-            raise self.refuse(f"list.{func.attr} には引数を書きません", node)
+            raise self.refuse(f"list.{func.attr} takes no arguments", node)
         self.check(split.func.value.value)
 
     def _split(self, node: ast.Call) -> int:
@@ -481,11 +471,11 @@ class _Checker:
         args = node.args
         if node.func.attr == "split":
             if node.keywords or len(args) != 1 or not _text_constant(args[0]):
-                raise self.refuse('split には "/" のように区切りの文字を 1 つ書いてください', node)
+                raise self.refuse('Write one separator in split, such as "/"', node)
             return 0
         count = _integer(args[1]) if len(args) == 2 else None
         if node.keywords or count is None or count < 1 or not _text_constant(args[0]):
-            raise self.refuse('splitn には "/", 3 のように区切りの文字と個数（1 以上の整数）を書いてください', node)
+            raise self.refuse('Write a separator and a count (an integer from 1) in splitn, such as "/", 3', node)
         return count
 
     def _field(self, node: ast.Call, count: int) -> None:
@@ -496,8 +486,8 @@ class _Checker:
         # integer (Python refuses over 4,300 digits).
         k = found.group(1) if found else ""
         if node.keywords or found is None or len(k) > len(str(count)) or int(k) >= count:
-            told = '"field_0"' if count == 1 else f'"field_0"〜"field_{count - 1}"'
-            raise self.refuse(f"struct.field には {told} のどれかを 1 つ書いてください", node)
+            told = '"field_0"' if count == 1 else f'one of "field_0" – "field_{count - 1}"'
+            raise self.refuse(f"Write {told} in struct.field", node)
 
     def _arguments(self, node: ast.Call) -> None:
         """Refuse the arguments of a method that would read other rows or differ by file (PR #406 review, Issue #414), or a column not meant (Issue #418).
@@ -523,39 +513,39 @@ class _Checker:
 
     def _is_in(self, node: ast.Call) -> None:
         if len(node.args) != 1 or not _constant_list(node.args[0]):
-            raise self.refuse("is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください", node)
+            raise self.refuse("Write one list of constants in is_in, such as [1, 2, 3]", node)
 
     def _fill_null(self, node: ast.Call) -> None:
         if len(node.args) != 1:
-            raise self.refuse("fill_null には 0 のように埋める値を 1 つ書いてください", node)
+            raise self.refuse("Write one value to fill with in fill_null, such as 0", node)
 
     def _text_values(self, node: ast.Call) -> None:
         for arg in node.args:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 text = json.dumps(arg.value, ensure_ascii=False)
-                raise self.refuse(f"文字の値は pl.lit({text}) と書いてください（そのままでは列名として読まれます）", arg)
+                raise self.refuse(f"Write a text value as pl.lit({text}) (written as it is, it is read as a column name)", arg)
 
     def _replace(self, node: ast.Call) -> None:
         args = node.args
         mapping = len(args) == 1 and _constant_dict(args[0])
         if not mapping and not (1 <= len(args) <= 2 and all(_constant(a) or _constant_list(a) for a in args)):
-            told = f'{node.func.attr} には {{"a": "b"}} のように、定数か、定数のリスト・辞書を書いてください'
+            told = f'Write a constant, or a list or dictionary of constants, in {node.func.attr}, such as {{"a": "b"}}'
             raise self.refuse(told, node)
 
     def _format(self, node: ast.Call, at: int) -> None:
         """Refuse ``str.strptime``, ``str.to_date`` or ``str.to_datetime`` without its format, a string constant at the positional argument `at` or ``format=``."""
         written = [*node.args[at : at + 1], *(k.value for k in node.keywords if k.arg == "format")]
         if not any(isinstance(f, ast.Constant) and isinstance(f.value, str) for f in written):
-            raise self.refuse(f'{node.func.attr} には "%Y-%m-%d" のように書式（format）を書いてください', node)
+            raise self.refuse(f'Write a format in {node.func.attr}, such as "%Y-%m-%d"', node)
 
     def _col(self, node: ast.Call) -> None:
         """Check ``pl.col("<column>")`` and keep the column."""
         args = node.args
         if node.keywords or len(args) != 1 or not isinstance(args[0], ast.Constant) or not isinstance(args[0].value, str):
-            raise self.refuse('pl.col には pl.col("温度") のように列名を 1 つ書いてください', node)
+            raise self.refuse('Write one column name in pl.col, such as pl.col("temperature")', node)
         column = args[0].value
         if column.startswith("^") and column.endswith("$"):
-            raise self.refuse('pl.col に正規表現は書けません。列を 1 つずつ pl.col("…") で書いてください', node)
+            raise self.refuse('pl.col does not take a regular expression. Write each column as pl.col("…")', node)
         span = self.text.span(node)
         known = self.columns.get(column)
         # Calls are walked from the last: keep the place written first.
@@ -572,8 +562,8 @@ def _chained(node: ast.Compare) -> str:
     """
     joined = any(isinstance(t, ast.BinOp) and isinstance(t.op, ast.BitAnd | ast.BitOr) for t in node.comparators[:-1])
     if joined:
-        return '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)'
-    return "a < b < c とは書けません。(a < b) & (b < c) か .is_between(a, c) と書いてください"
+        return 'When you join comparisons with & or |, put each comparison in ( ). Example: (pl.col("a") >= 1) & (pl.col("b") >= 1)'
+    return "a < b < c is not allowed. Write (a < b) & (b < c) or .is_between(a, c)"
 
 
 def close_name(name: str, names: Iterable[str]) -> str | None:
@@ -589,11 +579,11 @@ def _method_refusal(name: str, allowed: Iterable[str], prefix: str) -> str:
     told as what was meant.
     """
     if name in ROW_METHODS or name.startswith(ROW_PREFIXES):
-        return f"{prefix}{name} は使えません（ほかの行を読むため）"
+        return f"{prefix}{name} is not allowed (it reads other rows)"
     meant = close_name(name, allowed)
     if meant is not None:
-        return f"{prefix}{name} は使えません。{prefix}{meant} のことですか？"
-    return f"{prefix}{name} は使えません"
+        return f"{prefix}{name} is not allowed. Did you mean {prefix}{meant}?"
+    return f"{prefix}{name} is not allowed"
 
 
 def check_expression(text: str) -> Checked:
@@ -617,14 +607,14 @@ def check_expression(text: str) -> Checked:
         anything but one column's name, and no ``pl.col`` at all.
     """
     if not text.strip():
-        raise ExpressionError("式を書いてください")
+        raise ExpressionError("Write an expression")
     if len(text) > MAX_LENGTH:
-        raise ExpressionError(f"式は {MAX_LENGTH:,} 文字までにしてください")
+        raise ExpressionError(f"Write the expression in {MAX_LENGTH:,} characters or fewer")
     body = _parse(text)
     checker = _Checker(_Text(text))
     checker.check(body)
     if not checker.columns:
         # A part is as long as the file it is of: some column must be read.
-        raise ExpressionError('pl.col("…") で列を 1 つ以上読んでください（列を読まない式はフラグにできません）')
+        raise ExpressionError('Read at least one column with pl.col("…") (an expression that reads no column cannot make a flag)')
     columns = sorted(checker.columns, key=lambda c: (checker.columns[c][0].line, checker.columns[c][0].column))
     return Checked(body, columns, {c: checker.columns[c] for c in columns})
