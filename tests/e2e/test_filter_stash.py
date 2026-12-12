@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +13,7 @@ from playwright.sync_api import Page, expect
 
 from tests.e2e.test_color_levels import card
 from tests.e2e.test_filter_cards import add_cards
-from tests.e2e.test_scatter import SETTLED, drawn_task, new_result, place
+from tests.e2e.test_scatter import SETTLED, drawn_task, new_result, place, wait_idle
 
 pytestmark = pytest.mark.e2e
 
@@ -99,3 +101,53 @@ def test_stash_draws_every_row_and_undo_goes_back_to_it(app_page: Page, scatter_
     expect(g).to_have_class("filter-card stashed")
     expect(g.locator(".filter-level input:checked")).to_have_count(1)
     expect(g.locator(".filter-level").filter(has=page.locator("input:checked"))).to_contain_text("g1")
+
+
+def _saved_stash(page: Page) -> bool:
+    """Return the stash of g's card in the file of the drawing settings the window would save."""
+    content = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    return next(card["stashed"] for card in content["settings"]["filters"] if card.get("name") == "g")
+
+
+def test_a_stash_that_sends_nothing_while_a_plot_runs_is_saved(app_page: Page) -> None:
+    """The card of g, without a condition, stashed while a plot (g put on Color) waits for its answer, sends nothing; once drawn, the drawing settings saved hold the stash; undo takes the plot off, then the stash."""
+    page = app_page
+    expect(page.locator("#columns .column").filter(has_text="g")).to_be_visible()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    add_cards(page, "g")
+    wait_idle(page)
+    assert _saved_stash(page) is False
+    # The plot's answer comes 1.5s late: the stash is made while it waits.
+    page.evaluate(
+        """() => {
+          const fetch = window.fetch;
+          window.fetch = async (url, init) => {
+            if (String(url).endsWith("/api/plot")) await new Promise((r) => setTimeout(r, 1500));
+            return fetch(url, init);
+          };
+        }"""
+    )
+    plots: list[str] = []
+    page.on("request", lambda r: plots.append(r.url) if r.url.endswith("/api/plot") else None)
+    source = page.locator("#columns .column").filter(has=page.get_by_text("g", exact=True))
+    source.drag_to(page.locator('.zone[data-role="color"]'))
+    expect(page.locator("#plot")).to_have_class(re.compile(r"\bbusy\b"))
+    _stash(page)
+    expect(card(page, "g")).to_have_class("filter-card stashed")
+    wait_idle(page)
+    assert len(plots) == 1
+    assert _saved_stash(page) is True
+    # The stash is a step of its own, before the plot's: undo takes g off
+    # Color, the card still stashed, then takes the stash off.
+    color = page.locator('.zone[data-role="color"] .chip-name')
+    page.evaluate("document.activeElement?.blur()")
+    page.keyboard.press("Control+z")
+    expect(color).to_have_count(0)
+    wait_idle(page)
+    expect(card(page, "g")).to_have_class("filter-card stashed")
+    assert _saved_stash(page) is True
+    page.keyboard.press("Control+z")
+    expect(card(page, "g")).to_have_class("filter-card")
+    wait_idle(page)
+    assert _saved_stash(page) is False
