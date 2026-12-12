@@ -920,3 +920,75 @@ def test_what_only_shows_keeps_the_stash(tall: Page) -> None:
         "changes": 0,
         "errors": [],
     }
+
+
+# Gives the pane "Create flag…" (Issue #680) over a stub of the page: the flag
+# column ``f`` (a numeric card of `extra`), the overlay of a conversion
+# while `window.converting`, and each dialog opened recorded in
+# `window.opened`; then ticks 2 levels of ``g`` (sent 0.4s later: the menu
+# reads them at once) and makes a card of an expression reading ``f``.
+CARD_FLAG = """async () => {
+  const { filterFlagBlocked } = await import("/static/js/filterflagdialog.js");
+  window.converting = false;
+  window.opened = [];
+  window.pane.cardFlag = {
+    blocked: (card) => filterFlagBlocked({ ...card, flags: { f: { kind: "condition" } }, converting: window.converting }),
+    open: (condition, temporal) => window.opened.push([condition, temporal]),
+  };
+  const boxes = window.card("g").element.querySelectorAll(".filter-level input");
+  boxes[1].click();
+  boxes[0].click();
+  window.pane.takeExpression({ card: null, expr: 'pl.col("f") > 1', columns: ["f"] });
+  window.flagItem = (card) => {
+    card.element.querySelector(".filter-card-menu").click();
+    const menu = document.querySelector(".filter-card-actions");
+    const items = [...menu.children].map((e) => (e.classList.contains("scale-menu-separator") ? "|" : e.textContent));
+    const item = menu.querySelector('[data-item="create-flag"]');
+    const out = { items, off: item.disabled, title: item.title };
+    card.element.querySelector(".filter-card-menu").click();
+    return out;
+  };
+}"""
+
+
+def test_create_flag_is_on_only_for_a_card_that_can_make_one(page: Page) -> None:
+    """"Create flag…" comes before "Stash" (after the separator of "Sort by"); it is off with its reasons, joined by ``, ``, on a card without a condition, a card of a flag column, an expression reading one, and while converting."""
+    page.evaluate(CARDS, [600, ["f"]])
+    page.evaluate(CARD_FLAG)
+    found = page.evaluate(
+        """() => {
+          const seen = {};
+          for (const name of ["g", "s", "n", "f"]) seen[name] = window.flagItem(window.card(name));
+          seen.expr = window.flagItem(window.pane.cards.at(-1));
+          window.converting = true;
+          seen.converting = window.flagItem(window.card("g"));
+          return seen;
+        }"""
+    )
+    assert found["g"] == {"items": ["Sort by", "Name", "Count", "|", "Create flag…", "Stash"], "off": False, "title": ""}
+    assert found["n"]["items"] == ["Create flag…", "Stash"]
+    assert {k: (v["off"], v["title"]) for k, v in found.items()} == {
+        "g": (False, ""),
+        "s": (True, "No condition"),
+        "n": (True, "No condition"),
+        "f": (True, "Not for flag columns, No condition"),
+        "expr": (True, "Not for expressions reading flag columns"),
+        "converting": (True, "Converting"),
+    }
+
+
+def test_create_flag_opens_the_dialog_of_the_card_s_condition_as_it_shows(page: Page) -> None:
+    """Picking it on the card with 2 levels ticked, its ticks not sent yet and the card stashed, opens the dialog of the card's condition (the levels sorted, as sent), and closes the menu."""
+    page.evaluate(CARDS, [600, []])
+    page.evaluate(CARD_FLAG)
+    found = page.evaluate(
+        """() => {
+          const card = window.card("g");
+          card.element.querySelector(".filter-card-menu").click();
+          document.querySelector('.filter-card-actions [data-item="stash"]').click();
+          card.element.querySelector(".filter-card-menu").click();
+          document.querySelector('.filter-card-actions [data-item="create-flag"]').click();
+          return { opened: window.opened, closed: document.querySelector(".filter-card-actions") === null, stashed: card.stashed };
+        }"""
+    )
+    assert found == {"opened": [[{"column": "g", "levels": ["g0", "g1"]}, None]], "closed": True, "stashed": True}

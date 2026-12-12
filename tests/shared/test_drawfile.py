@@ -708,6 +708,39 @@ def test_a_flag_of_duplicates_of_the_wrong_form_is_refused(flag: dict) -> None:
         parse(_text(source=_source(None, [flag])))
 
 
+#: A flag of a card of the local filter, as the file's `build` is given it and keeps it (Issue #680).
+FILTER_FLAG = {"kind": "filter", "filter": {"column": "g", "levels": ["a", "b"]}, "labels": ["True", "False"], "name": "g_in_a_b"}
+
+
+def test_flags_of_cards_are_written_and_read() -> None:
+    """A flag of a card keeps its 4 keys among the other flags, in their order, and a step of a flag of the selected rows may read one."""
+    content = build(SETTINGS, COLUMNS, [r"D:\data.parquet"], False, None, "0", flags=[FLAG, {**FILTER_FLAG, "x": 1}])
+    assert content["source"]["flags"] == [FLAG, FILTER_FLAG]
+    read = _read({"g_in_a_b": {k: v for k, v in FILTER_FLAG.items() if k != "name"}})
+    draw = parse(_text(source=_source(None, [FILTER_FLAG, read, FLAG])))
+    assert draw.content["source"]["flags"] == [FILTER_FLAG, read, FLAG]
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        {**FILTER_FLAG, "filter": "g"},
+        {**FILTER_FLAG, "filter": None},
+        {**FILTER_FLAG, "labels": ["True"]},
+        {**FILTER_FLAG, "labels": ["True", ""]},
+        {**FILTER_FLAG, "name": ""},
+        {k: v for k, v in FILTER_FLAG.items() if k != "labels"},
+        {**FILTER_FLAG, "expr": "x"},
+        _read({"f": {"kind": "filter", "filter": [], "labels": ["a", "b"]}}),
+    ],
+    ids=["filter-text", "filter-null", "labels-one", "label-empty", "name-empty", "labels-missing", "extra-key", "read-filter-list"],
+)
+def test_a_flag_of_a_card_of_the_wrong_form_is_refused(flag: dict) -> None:
+    """A flag of a card is its 4 keys alone: filter an object, labels two strings not empty, name a string not empty; what the filter holds is checked by the server."""
+    with pytest.raises(ValueError, match="key source.flags has a value of the wrong shape"):
+        parse(_text(source=_source(None, [flag])))
+
+
 #: A card of a filter by an expression (Issue #633), as `filterSettings` of ``static/js/filters.js`` keeps it.
 EXPRESSION_CARD = {"id": "c1", "expr": 'pl.col("amount") > pl.col("tax")', "columns": ["amount", "tax"], "stashed": True}
 

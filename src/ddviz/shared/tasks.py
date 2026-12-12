@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import ClassVar
 
-from ddviz.shared.scatter import LocalFilter, ScatterSpec
+from ddviz.shared.scatter import LocalFilter, ScatterSpec, filter_from_dict
 
 
 @dataclass(frozen=True)
@@ -397,6 +397,33 @@ class DuplicateFlagTask:
 
 
 @dataclass(frozen=True)
+class FilterFlagTask:
+    """Write the parts of a flag of a card of the local filter: one value for the rows its condition keeps, another for the others (`ddviz.compute.filterflags`, Issue #680).
+
+    Parameters
+    ----------
+    condition : LocalFilter
+        The card's condition (`ddviz.compute.rowfilter.filter_conditions`).
+    files : dict of str to list of str
+        The parts of each column of a scan the condition reads
+        (`ddviz.shared.scatter.filter_reads`), one per source file to write.
+    name : str
+        The flag column, as named in its parts.
+    labels : list of str
+        The value of the rows the condition keeps, then that of the others.
+    parts : list of str
+        The part to write of each of those source files.
+    """
+
+    KIND: ClassVar[str] = "filter-flag"
+    condition: LocalFilter
+    files: dict[str, list[str]]
+    name: str
+    labels: list[str]
+    parts: list[str]
+
+
+@dataclass(frozen=True)
 class JoinEqualTask:
     """Find the columns of the joined table named like the input's that hold the same values in the rows joined (`ddviz.compute.join`).
 
@@ -707,6 +734,7 @@ Task = (
     | FlagExpressionTask
     | SelectionFlagTask
     | DuplicateFlagTask
+    | FilterFlagTask
     | PlotTask
     | SelectionTask
     | LargeTableTask
@@ -731,6 +759,7 @@ TASKS: dict[str, type[Task]] = {
         FlagExpressionTask,
         SelectionFlagTask,
         DuplicateFlagTask,
+        FilterFlagTask,
         PlotTask,
         SelectionTask,
         LargeTableTask,
@@ -786,4 +815,6 @@ def task_from_dict(data: dict) -> Task:
     for key in ("source", "left_files", "right_files"):
         if key in values:
             values[key] = SourceFiles.from_dict(values[key])
+    if values.get("condition") is not None:
+        values["condition"] = filter_from_dict(values["condition"])
     return cls(**values)

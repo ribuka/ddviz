@@ -324,7 +324,8 @@ export function confirmDelete(dialog, name, places, toasts = null) {
 
 // Returns the request that makes the flag `flag` of a file of the drawing
 // settings: `[url, body]`, one by expression its expression and name, one
-// of duplicates its columns, values and name, another its condition,
+// of duplicates its columns, values and name, one of a card of the local
+// filter its card's condition, values and name, another its condition,
 // values and name; a transformation of a column its column and expression.
 function flagRequest(flag) {
   if (flag.kind === "transform") return ["/api/transforms", JSON.stringify({ column: flag.column, expr: flag.expr })];
@@ -332,6 +333,10 @@ function flagRequest(flag) {
   if (flag.kind === "duplicate") {
     const { columns, labels, name } = flag;
     return ["/api/flags/duplicate", JSON.stringify({ columns, labels, name })];
+  }
+  if (flag.kind === "filter") {
+    const { filter, labels, name } = flag;
+    return ["/api/flags/filter", JSON.stringify({ filter, labels, name })];
   }
   if (flag.kind === "selection") {
     const { name, base, steps } = flag;
@@ -343,12 +348,13 @@ function flagRequest(flag) {
 
 // Makes the flag columns of a file of the drawing settings (`source.flags`,
 // `[{kind, column, op, value, labels, name}]`, `[{kind, expr, name}]` by
-// expression, `[{kind, name, base, steps}]` of the selected rows and
-// `[{kind, columns, labels, name}]` of duplicates) and its transformations
+// expression, `[{kind, name, base, steps}]` of the selected rows,
+// `[{kind, columns, labels, name}]` of duplicates and `[{kind, filter,
+// labels, name}]` of a card of the local filter) and its transformations
 // of columns (`{kind: "transform", column, expr}`, made when `transforms`)
 // in their order (`POST /api/flags`, `POST /api/flags/expression`, `POST
 // /api/flags/selection/restore`, `POST /api/flags/duplicate`, `POST
-// /api/transforms`), flags under their names, and returns those refused,
+// /api/flags/filter`, `POST /api/transforms`), flags under their names, and returns those refused,
 // `[{name, detail, transform}]` (a transformation's `name` its column): a
 // flag the server has already (the page loaded again) is not refused.
 export async function createFlags(flags, transforms = true) {

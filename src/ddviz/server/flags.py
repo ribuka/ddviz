@@ -1,4 +1,4 @@
-"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403, #404, #464, #538).
+"""The flag columns of the input: what defines one, the checks of a new one and its name (Issue #387, #403, #404, #464, #538, #680).
 
 A flag column cuts a column of the input (or one a join added) by one
 condition (`ddviz.shared.flags`): a numeric or temporal column by a
@@ -15,7 +15,8 @@ step keeps the flags it read as they were then, so that its rows are
 picked again alike once they changed or were removed (Issue #464). A flag
 of duplicates holds a value for the rows whose values of the columns chosen
 another row of the whole input holds, and another for the others (Issue
-#538).
+#538). A flag of a card of the local filter holds a value for the rows the
+card's condition keeps, and another for the others (Issue #680).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from dataclasses import dataclass, replace
 
 from fastapi import HTTPException
 
+from ddviz.server.plan import parse_filters
 from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
 from ddviz.shared.flags import (
     NUMBER_OPS,
@@ -33,12 +35,20 @@ from ddviz.shared.flags import (
     RANGE_OP,
     TEXT_OPS,
     definition_text,
+    filter_flag_name,
+    filter_text,
     flag_name,
     flag_texts,
 )
 from ddviz.shared.keywords import keywords
 from ddviz.shared.names import free_name
-from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec
+from ddviz.shared.scatter import (
+    PSEUDO_COLUMNS,
+    ExpressionFilter,
+    Filter,
+    LocalFilter,
+    ScatterSpec,
+)
 
 # The start of the refusal of a flag whose definition another has, by
 # condition and by expression: the page takes a flag of a file of the
@@ -53,6 +63,9 @@ SELECTION_LABELS = ("selected", "unselected")
 # of the rows duplicated, and of the others (Issue #538).
 DUPLICATE_NAME = "duplicated"
 DUPLICATE_LABELS = ("duplicated", "unique")
+# The default values of a flag of a card of the local filter: those of the
+# rows its condition keeps, and of the others (Issue #680).
+FILTER_LABELS = ("True", "False")
 # The most rows a flag of duplicates is made over: polars numbers the rows
 # in 32 bits (`polars-runtime-32`), and may panic beyond.
 MAX_ROWS = 2**32 - 1
@@ -88,7 +101,7 @@ class Flag:
         """Return the columns it reads: the one it cuts."""
         return (self.column,)
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
+    def same(self, other: AnyFlag) -> bool:
         """Return whether `other` has its definition: the column, the condition as written (`definition_text`) and the values."""
         return isinstance(other, Flag) and (self.column, definition_text(self.op, self.value), self.labels) == (
             other.column,
@@ -128,7 +141,7 @@ class ExpressionFlag:
     numeric: bool = False
     temporal: str | None = None
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
+    def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of the same expression, white space at either end aside."""
         return isinstance(other, ExpressionFlag) and other.expr.strip() == self.expr.strip()
 
@@ -167,7 +180,7 @@ class SelectionStep:
     label: str
     spec: dict
     keys: dict[str, str]
-    refs: dict[str, Flag | ExpressionFlag | SelectionFlag | DuplicateFlag]
+    refs: dict[str, AnyFlag]
 
     @property
     def columns(self) -> list[str]:
@@ -194,7 +207,7 @@ class SelectionFlag:
     base: str
     steps: tuple[SelectionStep, ...]
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
+    def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of the selected rows of the same base value and steps (values, specs and the keys of the columns read)."""
         return isinstance(other, SelectionFlag) and (self.base, self._painted()) == (other.base, other._painted())
 
@@ -241,7 +254,7 @@ class DuplicateFlag:
     labels: tuple[str, str]
     name: str
 
-    def same(self, other: Flag | ExpressionFlag | SelectionFlag | DuplicateFlag) -> bool:
+    def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of duplicates of the same columns, in any order, and the same values."""
         return isinstance(other, DuplicateFlag) and (set(self.columns), self.labels) == (
             set(other.columns),
@@ -251,6 +264,80 @@ class DuplicateFlag:
     def definition(self) -> dict:
         """Return ``{"kind": "duplicate", "columns", "labels"}``."""
         return {"kind": "duplicate", "columns": list(self.columns), "labels": list(self.labels)}
+
+
+def filter_body(condition: LocalFilter) -> dict:
+    """Return a condition of the local filter as the page sends it (`ddviz.server.plan.parse_filters`).
+
+    ``{"expr"}``; ``{"column", "range" | "contains" | "levels"}`` with
+    ``"nulls": true`` when the missing rows pass too; ``{"column", "nulls"}``
+    without a condition on the values.
+    """
+    if isinstance(condition, ExpressionFilter):
+        return {"expr": condition.expr}
+    body: dict = {"column": condition.column}
+    if condition.range is not None:
+        body["range"] = list(condition.range)
+    elif condition.contains is not None:
+        body["contains"] = condition.contains
+    elif condition.levels:
+        body["levels"] = list(condition.levels)
+    else:
+        return {**body, "nulls": condition.nulls}
+    return {**body, "nulls": True} if condition.nulls else body
+
+
+@dataclass(frozen=True)
+class FilterFlag:
+    """A flag of a card of the local filter, as ``POST /api/flags/filter`` made it (Issue #680).
+
+    Attributes
+    ----------
+    name : str
+        Its name.
+    condition : Filter or ExpressionFilter
+        The card's condition when it was made: the flag does not follow
+        the card.
+    labels : tuple of str
+        The value of the rows the condition keeps, then that of the others.
+    temporal : str or None
+        The kind of the column of a condition on a temporal column, which
+        writes the ends of its range (`ddviz.shared.flags.filter_flag_name`);
+        None for another.
+    """
+
+    name: str
+    condition: Filter | ExpressionFilter
+    labels: tuple[str, str]
+    temporal: str | None = None
+
+    @property
+    def columns(self) -> tuple[str, ...]:
+        """Return the columns of the data its condition reads."""
+        return tuple(self.condition.columns)
+
+    def body(self) -> dict:
+        """Return its condition as the page sends it (`filter_body`)."""
+        return filter_body(self.condition)
+
+    def same(self, other: AnyFlag) -> bool:
+        """Return whether `other` is a flag of a card of the same condition (the levels as a set, `filter_text`) and values."""
+        return isinstance(other, FilterFlag) and (filter_text(self.body()), self.labels) == (
+            filter_text(other.body()),
+            other.labels,
+        )
+
+    def definition(self) -> dict:
+        """Return ``{"kind": "filter", "filter", "labels"}``."""
+        return {"kind": "filter", "filter": self.body(), "labels": list(self.labels)}
+
+    def listed(self) -> dict:
+        """Return what ``/api/columns`` tells of it: its definition and ``temporal``, which the title of its mark writes a range with."""
+        return {**self.definition(), "temporal": self.temporal}
+
+
+#: A flag column of any kind.
+type AnyFlag = Flag | ExpressionFlag | SelectionFlag | DuplicateFlag | FilterFlag
 
 
 def step_spec(spec: ScatterSpec) -> dict:
@@ -279,19 +366,22 @@ def read_step_spec(raw: dict) -> dict:
     return step_spec(spec)
 
 
-def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Flag | ExpressionFlag | DuplicateFlag:
-    """Return the flag by condition, by expression or of duplicates `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`, `DuplicateFlag.definition`).
+def read_definition(
+    name: str, definition: dict, schema: dict[str, dict]
+) -> Flag | ExpressionFlag | DuplicateFlag | FilterFlag:
+    """Return the flag by condition, by expression, of duplicates or of a card of the local filter `name` of a definition a step of a flag of the selected rows holds (`Flag.definition`, `ExpressionFlag.definition`, `DuplicateFlag.definition`, `FilterFlag.definition`).
 
     Its column (by condition) is checked as a new flag's; the columns and the
-    types of an expression, and the columns of a flag of duplicates, by
-    `ddviz.server.source.Source._restored_read`, which gives an expression
-    the type of its values.
+    types of an expression, and the columns of a flag of duplicates or of a
+    card, by `ddviz.server.source.Source._restored_read`, which gives an
+    expression the type of its values.
 
     Raises
     ------
     fastapi.HTTPException
-        400 as `check_condition` and `check_labels` refuse, and for an
-        expression `ddviz.shared.flagexpr.check_expression` refuses.
+        400 as `check_condition`, `check_labels` and
+        `ddviz.server.plan.parse_filters` refuse, and for an expression
+        `ddviz.shared.flagexpr.check_expression` refuses.
     KeyError, TypeError
         For a definition of the wrong shape.
     """
@@ -303,6 +393,8 @@ def read_definition(name: str, definition: dict, schema: dict[str, dict]) -> Fla
         return ExpressionFlag(definition["expr"], tuple(checked.columns), name)
     if definition["kind"] == "duplicate":
         return _read_duplicate(name, definition)
+    if definition["kind"] == "filter":
+        return _read_filter(name, definition, schema)
     if definition["kind"] != "condition":
         raise TypeError(f"unknown kind: {definition['kind']}")
     column, op = definition["column"], definition["op"]
@@ -332,6 +424,98 @@ def _read_duplicate(name: str, definition: dict) -> DuplicateFlag:
     return DuplicateFlag(tuple(columns), check_labels(definition["labels"], ("", "")), name)
 
 
+def _read_filter(name: str, definition: dict, schema: dict[str, dict]) -> FilterFlag:
+    """Return the flag of a card of the local filter `name` of a definition (`FilterFlag.definition`), its condition and values checked as a new flag's; the flag columns it reads are refused by `ddviz.server.source.Source._restored_read`.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 as `ddviz.server.plan.parse_filters` and `check_labels` refuse.
+    TypeError
+        For labels that are null.
+    """
+    if definition["labels"] is None:
+        raise TypeError("labels must be two strings")
+    condition = read_filter(definition["filter"], schema)
+    labels = check_labels(definition["labels"], ("", ""))
+    return FilterFlag(name, condition, labels, _filter_temporal(condition, schema))
+
+
+def read_filter(raw: object, schema: dict[str, dict]) -> Filter | ExpressionFilter:
+    """Return the condition of a card of the local filter as the page sent it, checked (`ddviz.server.plan.parse_filters`).
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 with what `parse_filters` refuses.
+    """
+    numeric = {c: found["numeric"] for c, found in schema.items()}
+    try:
+        [condition] = parse_filters([raw], numeric)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    return condition
+
+
+def _filter_temporal(condition: Filter | ExpressionFilter, schema: dict[str, dict]) -> str | None:
+    """Return the temporal kind of the column of a condition on one column, None for another or an expression."""
+    return schema[condition.column]["temporal"] if isinstance(condition, Filter) else None
+
+
+def flag_read_text(column: str) -> str:
+    """Return what is told of an expression that reads the flag column `column`."""
+    return f"Flag column {column} cannot be read in an expression. Write it with the original columns"
+
+
+def new_filter_flag(
+    condition: Filter | ExpressionFilter,
+    labels: object,
+    name: str | None,
+    schema: dict[str, dict],
+    flags: list[AnyFlag],
+) -> FilterFlag:
+    """Return a new flag of a card of the local filter named apart from every column, refusing one that cannot be made (Issue #680).
+
+    Parameters
+    ----------
+    condition : Filter or ExpressionFilter
+        The card's condition, checked (`read_filter`).
+    labels : object
+        The values as sent (`check_labels`); None for `FILTER_LABELS`.
+    name : str or None
+        The name as sent, kept white space included; None or blank for the
+        first free one of its default (`ddviz.shared.flags.filter_flag_name`).
+    schema : dict of str to dict
+        Every column of the input by name, those of a join and the flags
+        included (`ddviz.server.source.Source.schema`).
+    flags : list
+        The flags already made.
+
+    Returns
+    -------
+    FilterFlag
+        The flag.
+
+    Raises
+    ------
+    fastapi.HTTPException
+        400 for a condition on a flag column, an expression that reads one,
+        as `check_labels` and the name refuse, and when a flag of a card of
+        the same condition and values is there (`SAME_FLAG`).
+    """
+    for column in condition.columns:
+        if schema[column]["flag"]:
+            if isinstance(condition, ExpressionFilter):
+                raise HTTPException(400, flag_read_text(column))
+            raise HTTPException(400, f"Not for flag columns: {column}")
+    temporal = _filter_temporal(condition, schema)
+    flag = FilterFlag("", condition, check_labels(labels, FILTER_LABELS), temporal)
+    for other in flags:
+        if other.same(flag):
+            raise HTTPException(400, f"{SAME_FLAG}{other.name}")
+    return replace(flag, name=_column_name(name, filter_flag_name(flag.body(), temporal), set(schema)))
+
+
 def check_label(label: str) -> str:
     """Return the value a step paints, without white space at either end.
 
@@ -347,7 +531,7 @@ def check_label(label: str) -> str:
 
 
 def selection_flag_name(
-    name: str | None, flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], taken: list[str]
+    name: str | None, flags: list[AnyFlag], taken: list[str]
 ) -> tuple[str, SelectionFlag | None]:
     """Return the name of a flag of the selected rows to make or paint over, and the flag of that name to paint over.
 
@@ -577,7 +761,7 @@ def new_duplicate_flag(
     labels: object,
     name: str | None,
     schema: dict[str, dict],
-    flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag],
+    flags: list[AnyFlag],
 ) -> DuplicateFlag:
     """Return a new flag of duplicates named apart from every column, refusing one that cannot be made (Issue #538).
 
@@ -629,7 +813,7 @@ def check_duplicate_rows(rows: int) -> None:
 
 
 def read_expression_flag(
-    expr: str, name: str, schema: dict[str, dict], flags: list[Flag | ExpressionFlag | SelectionFlag | DuplicateFlag], taken: list[str]
+    expr: str, name: str, schema: dict[str, dict], flags: list[AnyFlag], taken: list[str]
 ) -> ExpressionFlag:
     """Return a new flag by expression, refusing an expression or a name that cannot make one; its types are not checked here.
 
@@ -665,7 +849,7 @@ def read_expression_flag(
         if found is None:
             raise ExpressionError(_missing(column, schema), *checked.places[column])
         if found["flag"]:
-            raise ExpressionError(f"Flag column {column} cannot be read in an expression. Write it with the original columns", *checked.places[column])
+            raise ExpressionError(flag_read_text(column), *checked.places[column])
     flag = ExpressionFlag(expr, tuple(checked.columns), name)
     for other in flags:
         if other.same(flag):

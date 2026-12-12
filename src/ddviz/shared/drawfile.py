@@ -186,8 +186,11 @@ def build(
     flags : list of dict, optional
         The flag columns in the order made, ``{"kind", "column", "op",
         "value", "labels", "name"}`` each, ``{"kind", "expr", "name"}``
-        for one by expression, or ``{"kind", "name", "base", "steps"}`` for
-        one of the selected rows (Issue #387, #403, #404, #464), and the
+        for one by expression, ``{"kind", "name", "base", "steps"}`` for
+        one of the selected rows, ``{"kind", "columns", "labels", "name"}``
+        for one of duplicates, or ``{"kind", "filter", "labels", "name"}``
+        for one of a card of the local filter (Issue #387, #403, #404,
+        #464, #538, #680), and the
         transformations of columns among them, ``{"kind": "transform",
         "column", "expr"}`` (Issue #632); None, by default, for none.
 
@@ -470,17 +473,19 @@ def _join_shaped(join: object) -> bool:
     return pairs and bool(keys) == (join["kind"] == "key")
 
 
-#: The keys of an item of ``source.flags``: a flag of one condition, one by expression, one of the selected rows, and one of duplicates.
+#: The keys of an item of ``source.flags``: a flag of one condition, one by expression, one of the selected rows, one of duplicates, and one of a card of the local filter.
 _FLAG_KEYS = ("kind", "column", "op", "value", "labels", "name")
 _EXPRESSION_KEYS = ("kind", "expr", "name")
 _SELECTION_KEYS = ("kind", "name", "base", "steps")
 _DUPLICATE_KEYS = ("kind", "columns", "labels", "name")
+_FILTER_KEYS = ("kind", "filter", "labels", "name")
 _TRANSFORM_KEYS = ("kind", "column", "expr")
 _KIND_KEYS = {
     "condition": _FLAG_KEYS,
     "expression": _EXPRESSION_KEYS,
     "selection": _SELECTION_KEYS,
     "duplicate": _DUPLICATE_KEYS,
+    "filter": _FILTER_KEYS,
     "transform": _TRANSFORM_KEYS,
 }
 
@@ -521,6 +526,18 @@ def _duplicate_shaped(flag: dict) -> bool:
     if not (isinstance(columns, list) and columns and all(isinstance(c, str) and c for c in columns)):
         return False
     return len(set(columns)) == len(columns) and _labels_shaped(flag["labels"]) and isinstance(name, str) and bool(name)
+
+
+def _filter_shaped(flag: dict) -> bool:
+    """Return whether `flag` has the shape of a flag of a card of the local filter (Issue #680): the keys `_FILTER_KEYS` alone, ``filter`` an object, ``labels`` two strings not empty, ``name`` a string not empty.
+
+    What the condition holds is checked when the server makes the flag
+    again (``POST /api/flags/filter``).
+    """
+    if set(flag) != set(_FILTER_KEYS):
+        return False
+    name = flag["name"]
+    return isinstance(flag["filter"], dict) and _labels_shaped(flag["labels"]) and isinstance(name, str) and bool(name)
 
 
 def _read_shaped(read: object) -> bool:
@@ -570,7 +587,8 @@ def _flag_shaped(flag: object) -> bool:
     A flag by expression (`_expression_shaped`, ``kind``
     ``"expression"``), one of the selected rows (`_selection_shaped`,
     ``kind`` ``"selection"``), one of duplicates (`_duplicate_shaped`,
-    ``kind`` ``"duplicate"``), or an object of the keys `_FLAG_KEYS` alone:
+    ``kind`` ``"duplicate"``), one of a card of the local filter
+    (`_filter_shaped`, ``kind`` ``"filter"``), or an object of the keys `_FLAG_KEYS` alone:
     ``kind`` ``"condition"``, ``column`` and ``name`` strings not empty,
     ``op`` one of `ddviz.shared.flags.OPS` with a value of its shape
     (`_condition_value_shaped`), ``labels`` two strings not empty.
@@ -583,6 +601,8 @@ def _flag_shaped(flag: object) -> bool:
         return _selection_shaped(flag)
     if flag.get("kind") == "duplicate":
         return _duplicate_shaped(flag)
+    if flag.get("kind") == "filter":
+        return _filter_shaped(flag)
     if set(flag) != set(_FLAG_KEYS) or flag["kind"] != "condition":
         return False
     column, name, labels = flag["column"], flag["name"], flag["labels"]

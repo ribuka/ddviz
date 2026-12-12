@@ -1,4 +1,4 @@
-"""The names and values of the flag columns, and the keys of their parts (`ddviz.shared.flags`, Issue #387, #403, #534)."""
+"""The names and values of the flag columns, and the keys of their parts (`ddviz.shared.flags`, Issue #387, #403, #534, #680)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import pytest
 from ddviz.shared.flags import (
     bound_text,
     expression_part_key,
+    filter_flag_name,
+    filter_part_key,
     flag_name,
     flag_part_key,
     flag_texts,
@@ -129,4 +131,46 @@ def test_the_part_key_of_an_expression_follows_the_type_of_its_values() -> None:
     assert expression_part_key(f"  {expr}\n", "String", sources) == string
     others = [expression_part_key(expr, t, sources) for t in ("Int64", "Float64", "Datetime(time_unit='us', time_zone=None)")]
     assert string not in others
+    assert len(set(others)) == len(others)
+
+
+#: Conditions of a card of the local filter as the page sends them, the kind of the column of a range, and the default name of their flag (Issue #680); `tests/js/test_flagdialog.py` checks the page's copy against it.
+FILTER_NAMES = [
+    ({"column": "city", "levels": ["Tokyo"]}, None, "city_in_Tokyo"),
+    ({"column": "city", "levels": ["Osaka", "Tokyo"]}, None, "city_in_Osaka_Tokyo"),
+    ({"column": "city", "levels": ["Kobe", "Osaka", "Tokyo"]}, None, "city_in_Kobe_Osaka_Tokyo"),
+    ({"column": "city", "levels": ["Kobe", "Kyoto", "Osaka", "Tokyo"]}, None, "city_in_4_levels"),
+    ({"column": "city", "levels": ["Osaka", "Tokyo"], "nulls": True}, None, "city_in_Osaka_Tokyo_or_null"),
+    ({"column": "x", "range": [0, 10]}, None, "x_between_0_10"),
+    ({"column": "x", "range": [-0.5, 1e-05]}, None, "x_between_-0.5_1e-05"),
+    ({"column": "x", "range": [0, 10], "nulls": True}, None, "x_between_0_10_or_null"),
+    ({"column": "at", "range": [AT - CLOCK, AT]}, "datetime", "at_between_2026-10-31_2026-10-31 15:00"),
+    ({"column": "id", "contains": "abc"}, None, "id_contains_abc"),
+    ({"column": "id", "contains": "ab cd", "nulls": True}, None, "id_contains_ab cd_or_null"),
+    ({"column": "city", "nulls": True}, None, "city_is_null"),
+    ({"column": "x", "nulls": False}, None, "x_not_null"),
+    ({"expr": 'pl.col("x") > 1'}, None, "expr_filter"),
+]
+
+
+@pytest.mark.parametrize(("condition", "temporal", "name"), FILTER_NAMES)
+def test_the_default_name_of_a_flag_of_a_card(condition: dict, temporal: str | None, name: str) -> None:
+    """The name writes the condition: the levels (counted past 3), the range's ends as a flag's, the text, ``_or_null`` with the missing rows, ``_is_null`` and ``_not_null`` alone; ``expr_filter`` for an expression."""
+    assert filter_flag_name(condition, temporal) == name
+
+
+def test_the_part_key_of_a_flag_of_a_card_follows_its_definition() -> None:
+    """The same condition, its levels in another order, names the same parts; another condition, values or source key others."""
+    labels = ("True", "False")
+    key = filter_part_key({"column": "c", "levels": ["a", "b"]}, labels, ["k"])
+    assert filter_part_key({"levels": ["b", "a"], "column": "c"}, labels, ["k"]) == key
+    others = [
+        filter_part_key({"column": "c", "levels": ["a"]}, labels, ["k"]),
+        filter_part_key({"column": "c", "levels": ["a", "b"], "nulls": True}, labels, ["k"]),
+        filter_part_key({"column": "d", "levels": ["a", "b"]}, labels, ["k"]),
+        filter_part_key({"column": "c", "levels": ["a", "b"]}, ("yes", "no"), ["k"]),
+        filter_part_key({"column": "c", "levels": ["a", "b"]}, labels, ["k2"]),
+        filter_part_key({"column": "c", "contains": "a"}, labels, ["k"]),
+    ]
+    assert key not in others
     assert len(set(others)) == len(others)

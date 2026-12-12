@@ -7,7 +7,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 
 from ddviz.server.columns import search_columns
-from ddviz.server.flags import SelectionFlag
+from ddviz.server.flags import FilterFlag, SelectionFlag
 from ddviz.server.models import FilterCheckRequest, SummariesRequest
 from ddviz.server.source import Source
 
@@ -92,7 +92,7 @@ def source_router(source: Source, max_listed: Callable[[], int]) -> APIRouter:
             )
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        flags = {f.name: f.listed() if isinstance(f, SelectionFlag) else f.definition() for f in source.flags}
+        flags = {f.name: f.listed() if isinstance(f, SelectionFlag | FilterFlag) else f.definition() for f in source.flags}
         return {**found, "shares": source.shares_state, "flags": flags, "transforms": source.transforms_listed()}
 
 

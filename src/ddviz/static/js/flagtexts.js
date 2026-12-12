@@ -107,6 +107,34 @@ export function flagName(column, op, value, temporal = null) {
   return `${column}_${op}_${shownValue(op, value, temporal)}`;
 }
 
+// A flag of a card of the local filter names its levels while they are at
+// most this many, else counts them (`ddviz.shared.flags.NAMED_LEVELS`).
+const NAMED_LEVELS = 3;
+
+// Returns the default name of the flag of a card of the local filter
+// before a clash moves it (`ddviz.shared.flags.filter_flag_name`; Issue
+// #680): `condition` is the card's condition as the page sends it
+// (`FilterPane.cardCondition`), `temporal` the kind of the column of a
+// range (null for a number). `city_in_Osaka_Tokyo` (the levels in the order
+// given, at most 3), `city_in_12_levels`, `x_between_0_10`,
+// `id_contains_abc`, each with `_or_null` when the missing rows pass too;
+// `city_is_null`, `x_not_null`; `expr_filter` for an expression.
+export function filterFlagName(condition, temporal = null) {
+  if (condition.expr !== undefined) return "expr_filter";
+  const { column, range, contains, levels, nulls = false } = condition;
+  let shown;
+  if (range !== undefined && range !== null) {
+    shown = `${column}_${RANGE_OP}_${boundText(range[0], temporal)}_${boundText(range[1], temporal)}`;
+  } else if (contains !== undefined && contains !== null) {
+    shown = `${column}_contains_${contains}`;
+  } else if (levels?.length) {
+    shown = `${column}_in_${levels.length <= NAMED_LEVELS ? levels.join("_") : `${levels.length}_levels`}`;
+  } else {
+    return nulls ? `${column}_is_null` : `${column}_not_null`;
+  }
+  return nulls ? `${shown}_or_null` : shown;
+}
+
 // Returns a number as JSON: -0 as `-0.0`, which `JSON.stringify` would
 // write as 0.
 function numberJson(value) {
@@ -123,9 +151,15 @@ export function flagBody({ column, op, value, labels = null, name = null }) {
 
 // Returns the title of the mark of a flag column defined by `flag` (of
 // `/api/columns`' `flags`): `Flag: <column> <held>`, `Expression: <expr>` for
-// one by expression, `Selection (<n> steps)` for one of the selected rows, or
-// `Duplicates: <column>, <column>, …` for one of duplicates.
+// one by expression, `Selection (<n> steps)` for one of the selected rows,
+// `Duplicates: <column>, <column>, …` for one of duplicates, or `Filter:
+// <name>` for one of a card of the local filter, its default name
+// (`filterFlagName`), `Filter: <expr>` on one line for an expression.
 export function flagTitle(flag) {
+  if (flag.kind === "filter") {
+    const { expr } = flag.filter;
+    return `Filter: ${expr !== undefined ? expr.trim().replace(/\s+/g, " ") : filterFlagName(flag.filter, flag.temporal)}`;
+  }
   if (flag.kind === "expression") return `Expression: ${flag.expr}`;
   if (flag.kind === "selection") return `Selection (${counted(flag.labels.length, "step")})`;
   if (flag.kind === "duplicate") return `Duplicates: ${flag.columns.join(", ")}`;
