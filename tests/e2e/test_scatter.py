@@ -610,9 +610,9 @@ def test_a_column_with_too_many_levels_filters_by_contained_text(
     new_result(page, task)
     page.wait_for_function(SETTLED)
     expect(status).to_have_text(f"{scatter_frame.height:,} rows")
-    # Its "…" menu has "Stash" alone: no "Sort by" (Issue #679).
+    # Its "…" menu has "Create flag…" and "Stash" alone: no "Sort by" (Issue #679, #680).
     card.get_by_role("button", name="Card actions").click()
-    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Stash"])
+    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Create flag…", "Stash"])
     page.keyboard.press("Escape")
 
 
@@ -639,7 +639,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     every = card.locator(".filter-level-name")
     expect(names).to_have_text(["a", "b", "c"])
     cards.nth(0).get_by_role("button", name="Card actions").click()
-    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Stash"])
+    expect(page.locator(".filter-card-actions .scale-menu-item")).to_have_text(["Create flag…", "Stash"])
     page.keyboard.press("Escape")
     status = page.locator("#status")
     task = drawn_task(page)
@@ -673,7 +673,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     button.click()
     menu = page.locator(".filter-card-actions")
     expect(menu.locator(".scale-menu-heading")).to_have_text("Sort by")
-    expect(menu.locator(".scale-menu-item")).to_have_text(["Name", "Count", "Stash"])
+    expect(menu.locator(".scale-menu-item")).to_have_text(["Name", "Count", "Create flag…", "Stash"])
     expect(menu.locator(".scale-menu-item.checked")).to_have_text("Name")
     menu.get_by_text("Count", exact=True).click()
     expect(menu).to_have_count(0)
