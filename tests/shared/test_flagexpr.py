@@ -17,11 +17,11 @@ from ddviz.shared.flagexpr import (
     check_expression,
 )
 
-IS_IN = "is_in には [1, 2, 3] のように定数のリストを 1 つ書いてください"
-FILL_NULL = "fill_null には 0 のように埋める値を 1 つ書いてください"
-SPLIT = 'split には "/" のように区切りの文字を 1 つ書いてください'
-SPLITN = 'splitn には "/", 3 のように区切りの文字と個数（1 以上の整数）を書いてください'
-GET = "list.get には 2 や -1 のように位置の整数を 1 つ書いてください"
+IS_IN = "Write one list of constants in is_in, such as [1, 2, 3]"
+FILL_NULL = "Write one value to fill with in fill_null, such as 0"
+SPLIT = 'Write one separator in split, such as "/"'
+SPLITN = 'Write a separator and a count (an integer from 1) in splitn, such as "/", 3'
+GET = "Write one integer position in list.get, such as 2 or -1"
 
 #: Expressions written as polars code is, with the columns they read.
 ALLOWED = [
@@ -133,74 +133,74 @@ def test_every_name_added_is_written_and_allowed() -> None:
 
 #: Expressions refused, with the message and where it is told.
 REFUSED = [
-    ("", "式を書いてください", None, None),
-    ("   \n ", "式を書いてください", None, None),
-    ('pl.col("a").alias("x")', "列名は Name の欄に書いてください", (1, 12), (1, 17)),
-    ('(pl.col("a") > 1)\n  .alias("x")', "列名は Name の欄に書いてください", (2, 3), (2, 8)),
-    ('pl.col("a").alias("x").is_null()', "列名は Name の欄に書いてください", (1, 12), (1, 17)),
-    ('pl.col("a").mean()', ".mean は使えません（ほかの行を読むため）", (1, 12), (1, 16)),
-    ('pl.col("a").over("b")', ".over は使えません（ほかの行を読むため）", (1, 12), (1, 16)),
-    ('pl.col("a").shift()', ".shift は使えません（ほかの行を読むため）", (1, 12), (1, 17)),
-    ('pl.col("a").cum_sum()', ".cum_sum は使えません（ほかの行を読むため）", (1, 12), (1, 19)),
-    ('pl.col("a").rolling_mean(3)', ".rolling_mean は使えません（ほかの行を読むため）", (1, 12), (1, 24)),
-    ('pl.col("a").is_nul()', ".is_nul は使えません。.is_null のことですか？", (1, 12), (1, 18)),
-    ('pl.col("a").str.contans("x")', ".str.contans は使えません。.str.contains のことですか？", (1, 16), (1, 23)),
-    ('pl.col("a").str.to_lower()', ".str.to_lower は使えません。.str.to_lowercase のことですか？", (1, 16), (1, 24)),
-    ('pl.col("a").__class__', ".__class__ は使えません", (1, 12), (1, 21)),
-    ('__import__("os").system("x")', ".system は使えません", (1, 17), (1, 23)),
-    ('os.system("x")', "os.system は使えません", (1, 3), (1, 9)),
-    ('pl.col(os)', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 10)),
-    ('pl.read_csv("x")', "pl.read_csv は使えません", (1, 3), (1, 11)),
-    ('(pl.col("a") + x)', 'x は使えません。列は pl.col("x") と書いてください', (1, 15), (1, 16)),
-    ('pl.col("a", "b")', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 16)),
-    ('pl.col("^a.*$")', 'pl.col に正規表現は書けません。列を 1 つずつ pl.col("…") で書いてください', (1, 0), (1, 15)),
-    ('pl.col(pl.Float64)', 'pl.col には pl.col("温度") のように列名を 1 つ書いてください', (1, 0), (1, 18)),
+    ("", "Write an expression", None, None),
+    ("   \n ", "Write an expression", None, None),
+    ('pl.col("a").alias("x")', "Write the column name in Name", (1, 12), (1, 17)),
+    ('(pl.col("a") > 1)\n  .alias("x")', "Write the column name in Name", (2, 3), (2, 8)),
+    ('pl.col("a").alias("x").is_null()', "Write the column name in Name", (1, 12), (1, 17)),
+    ('pl.col("a").mean()', ".mean is not allowed (it reads other rows)", (1, 12), (1, 16)),
+    ('pl.col("a").over("b")', ".over is not allowed (it reads other rows)", (1, 12), (1, 16)),
+    ('pl.col("a").shift()', ".shift is not allowed (it reads other rows)", (1, 12), (1, 17)),
+    ('pl.col("a").cum_sum()', ".cum_sum is not allowed (it reads other rows)", (1, 12), (1, 19)),
+    ('pl.col("a").rolling_mean(3)', ".rolling_mean is not allowed (it reads other rows)", (1, 12), (1, 24)),
+    ('pl.col("a").is_nul()', ".is_nul is not allowed. Did you mean .is_null?", (1, 12), (1, 18)),
+    ('pl.col("a").str.contans("x")', ".str.contans is not allowed. Did you mean .str.contains?", (1, 16), (1, 23)),
+    ('pl.col("a").str.to_lower()', ".str.to_lower is not allowed. Did you mean .str.to_lowercase?", (1, 16), (1, 24)),
+    ('pl.col("a").__class__', ".__class__ is not allowed", (1, 12), (1, 21)),
+    ('__import__("os").system("x")', ".system is not allowed", (1, 17), (1, 23)),
+    ('os.system("x")', "os.system is not allowed", (1, 3), (1, 9)),
+    ('pl.col(os)', 'Write one column name in pl.col, such as pl.col("temperature")', (1, 0), (1, 10)),
+    ('pl.read_csv("x")', "pl.read_csv is not allowed", (1, 3), (1, 11)),
+    ('(pl.col("a") + x)', 'x is not allowed. Write a column as pl.col("x")', (1, 15), (1, 16)),
+    ('pl.col("a", "b")', 'Write one column name in pl.col, such as pl.col("temperature")', (1, 0), (1, 16)),
+    ('pl.col("^a.*$")', 'pl.col does not take a regular expression. Write each column as pl.col("…")', (1, 0), (1, 15)),
+    ('pl.col(pl.Float64)', 'Write one column name in pl.col, such as pl.col("temperature")', (1, 0), (1, 18)),
     (
         '((pl.col("a") > 1) and (pl.col("b") > 1))',
-        "and・or は使えません。( ) で囲んだ条件を &（かつ）・|（または）でつないでください",
+        "and and or are not allowed. Join the conditions, each in ( ), with & (and) or | (or)",
         (1, 1),
         (1, 40),
     ),
-    ('(not pl.col("a"))', "not は使えません。条件を反転するときは ~(条件) と書いてください", (1, 1), (1, 16)),
+    ('(not pl.col("a"))', "not is not allowed. To negate a condition, write ~(condition)", (1, 1), (1, 16)),
     (
         '(pl.col("hoge")>=300 & pl.col("hage")>=300)',
-        '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)',
+        'When you join comparisons with & or |, put each comparison in ( ). Example: (pl.col("a") >= 1) & (pl.col("b") >= 1)',
         (1, 1),
         (1, 42),
     ),
     (
         '(pl.col("a") > 1 | pl.col("b") > 1)',
-        '比較を & や | でつなぐときは、比較をそれぞれ ( ) で囲んでください。例：(pl.col("a") >= 1) & (pl.col("b") >= 1)',
+        'When you join comparisons with & or |, put each comparison in ( ). Example: (pl.col("a") >= 1) & (pl.col("b") >= 1)',
         (1, 1),
         (1, 34),
     ),
     (
         '(1 < pl.col("a") < 3)',
-        "a < b < c とは書けません。(a < b) & (b < c) か .is_between(a, c) と書いてください",
+        "a < b < c is not allowed. Write (a < b) & (b < c) or .is_between(a, c)",
         (1, 1),
         (1, 20),
     ),
-    ('(pl.col("a") in [1])', "in は使えません。.is_in([...]) と書いてください", (1, 1), (1, 19)),
-    ('(pl.col("a") not in [1])', "in は使えません。.is_in([...]) と書いてください", (1, 1), (1, 23)),
-    ('(pl.col("a") is None)', "is は使えません。.is_null()・.is_not_null() か == を書いてください", (1, 1), (1, 20)),
-    ('pl.col("a").is_in([1, 2])[0]', "[ ] の添字は使えません", (1, 0), (1, 28)),
-    ('(pl.col("a") + {1})', "{ } は使えません", (1, 15), (1, 18)),
-    ('(pl.col("a") + {"x": 1})', "{ } は使えません", (1, 15), (1, 23)),
-    ('(pl.col("a") + (lambda: 1))', "lambda は使えません", (1, 16), (1, 25)),
+    ('(pl.col("a") in [1])', "in is not allowed. Write .is_in([...])", (1, 1), (1, 19)),
+    ('(pl.col("a") not in [1])', "in is not allowed. Write .is_in([...])", (1, 1), (1, 23)),
+    ('(pl.col("a") is None)', "is is not allowed. Write .is_null(), .is_not_null() or ==", (1, 1), (1, 20)),
+    ('pl.col("a").is_in([1, 2])[0]', "Subscripts [ ] are not allowed", (1, 0), (1, 28)),
+    ('(pl.col("a") + {1})', "{ } is not allowed", (1, 15), (1, 18)),
+    ('(pl.col("a") + {"x": 1})', "{ } is not allowed", (1, 15), (1, 23)),
+    ('(pl.col("a") + (lambda: 1))', "lambda is not allowed", (1, 16), (1, 25)),
     (
         '(pl.col("a") if True else 1)',
-        "a if 条件 else b は使えません。pl.when(条件).then(a).otherwise(b) と書いてください",
+        "a if condition else b is not allowed. Write pl.when(condition).then(a).otherwise(b)",
         (1, 1),
         (1, 27),
     ),
-    ('pl.col("a").str.contains(f"x")', "f 文字列は使えません", (1, 25), (1, 29)),
-    ('(pl.col("a") + [x for x in [1]])', "この書き方は使えません", (1, 15), (1, 31)),
-    ('(pl.col("a") + ...)', "この値は使えません。文字・数・True・False・None を書いてください", (1, 15), (1, 18)),
-    ('pl.lit(1)', 'pl.col("…") で列を 1 つ以上読んでください（列を読まない式はフラグにできません）', None, None),
-    ('pl.col("a").round(**{"decimals": 1})', "**{...} は使えません", (1, 18), (1, 35)),
-    ('pl.col("a").cast(pl.Int64, wrap=True)', "引数 wrap= は使えません", (1, 27), (1, 36)),
-    ('(lambda: 1)()', "pl. の付かない関数は呼べません", (1, 0), (1, 13)),
-    ('pl.col("a").round(*[1])', "*[...] の展開は使えません", (1, 18), (1, 22)),
+    ('pl.col("a").str.contains(f"x")', "f-strings are not allowed", (1, 25), (1, 29)),
+    ('(pl.col("a") + [x for x in [1]])', "This syntax is not allowed", (1, 15), (1, 31)),
+    ('(pl.col("a") + ...)', "This value is not allowed. Write a string, a number, True, False or None", (1, 15), (1, 18)),
+    ('pl.lit(1)', 'Read at least one column with pl.col("…") (an expression that reads no column cannot make a flag)', None, None),
+    ('pl.col("a").round(**{"decimals": 1})', "**{...} is not allowed", (1, 18), (1, 35)),
+    ('pl.col("a").cast(pl.Int64, wrap=True)', "The argument wrap= is not allowed", (1, 27), (1, 36)),
+    ('(lambda: 1)()', "Only the functions of pl. can be called", (1, 0), (1, 13)),
+    ('pl.col("a").round(*[1])', "Unpacking with *[...] is not allowed", (1, 18), (1, 22)),
     ('pl.col("a").is_in(pl.col("b"))', IS_IN, (1, 0), (1, 30)),
     ('pl.col("a").is_in([pl.col("b")])', IS_IN, (1, 0), (1, 32)),
     ('pl.col("a").is_in([1], True)', IS_IN, (1, 0), (1, 28)),
@@ -210,67 +210,67 @@ REFUSED = [
     ('pl.col("a").fill_null()', FILL_NULL, (1, 0), (1, 23)),
     (
         'pl.when(pl.col("a") > 1).then("aaa").otherwise(pl.lit("b"))',
-        '文字の値は pl.lit("aaa") と書いてください（そのままでは列名として読まれます）',
+        'Write a text value as pl.lit("aaa") (written as it is, it is read as a column name)',
         (1, 30),
         (1, 35),
     ),
     (
         'pl.when(pl.col("a") > 1)\n  .then(pl.lit("aaa"))\n  .otherwise("b\\"c")',
-        '文字の値は pl.lit("b\\"c") と書いてください（そのままでは列名として読まれます）',
+        'Write a text value as pl.lit("b\\"c") (written as it is, it is read as a column name)',
         (3, 13),
         (3, 19),
     ),
-    ('(pl.col("a") @ pl.col("b"))', "演算子 @ は使えません", (1, 1), (1, 26)),
-    ('(pl.col("a") << 1)', "演算子 << は使えません", (1, 1), (1, 17)),
-    ('(pl.col("a") >> 1)', "演算子 >> は使えません", (1, 1), (1, 17)),
+    ('(pl.col("a") @ pl.col("b"))', "The operator @ is not allowed", (1, 1), (1, 26)),
+    ('(pl.col("a") << 1)', "The operator << is not allowed", (1, 1), (1, 17)),
+    ('(pl.col("a") >> 1)', "The operator >> is not allowed", (1, 1), (1, 17)),
     # Issue #414: what reads other rows or differs by file.
-    ('pl.col("a").replace(pl.col("b"), 1)', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 35)),
-    ('pl.col("a").replace([1], [pl.col("b")])', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
-    ('pl.col("a").replace({"a": pl.col("b")})', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
-    ('pl.col("a").replace({**{"a": 1}})', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 33)),
-    ('pl.col("a").replace(1, 2, 3)', 'replace には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 28)),
-    ('pl.col("a").replace_strict(pl.col("b"))', 'replace_strict には {"a": "b"} のように、定数か、定数のリスト・辞書を書いてください', (1, 0), (1, 39)),
-    ('pl.lit({"a": 1}) + pl.col("a")', "{ } は使えません", (1, 7), (1, 15)),
-    ('pl.col("s").str.strptime(pl.Date)', 'strptime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 33)),
-    ('pl.col("s").str.strptime(pl.Date, strict=False)', 'strptime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 47)),
-    ('pl.col("s").str.to_date()', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 25)),
-    ('pl.col("s").str.to_datetime(strict=False)', 'to_datetime には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 41)),
-    ('pl.col("s").str.to_date(pl.col("f"))', 'to_date には "%Y-%m-%d" のように書式（format）を書いてください', (1, 0), (1, 36)),
+    ('pl.col("a").replace(pl.col("b"), 1)', 'Write a constant, or a list or dictionary of constants, in replace, such as {"a": "b"}', (1, 0), (1, 35)),
+    ('pl.col("a").replace([1], [pl.col("b")])', 'Write a constant, or a list or dictionary of constants, in replace, such as {"a": "b"}', (1, 0), (1, 39)),
+    ('pl.col("a").replace({"a": pl.col("b")})', 'Write a constant, or a list or dictionary of constants, in replace, such as {"a": "b"}', (1, 0), (1, 39)),
+    ('pl.col("a").replace({**{"a": 1}})', 'Write a constant, or a list or dictionary of constants, in replace, such as {"a": "b"}', (1, 0), (1, 33)),
+    ('pl.col("a").replace(1, 2, 3)', 'Write a constant, or a list or dictionary of constants, in replace, such as {"a": "b"}', (1, 0), (1, 28)),
+    ('pl.col("a").replace_strict(pl.col("b"))', 'Write a constant, or a list or dictionary of constants, in replace_strict, such as {"a": "b"}', (1, 0), (1, 39)),
+    ('pl.lit({"a": 1}) + pl.col("a")', "{ } is not allowed", (1, 7), (1, 15)),
+    ('pl.col("s").str.strptime(pl.Date)', 'Write a format in strptime, such as "%Y-%m-%d"', (1, 0), (1, 33)),
+    ('pl.col("s").str.strptime(pl.Date, strict=False)', 'Write a format in strptime, such as "%Y-%m-%d"', (1, 0), (1, 47)),
+    ('pl.col("s").str.to_date()', 'Write a format in to_date, such as "%Y-%m-%d"', (1, 0), (1, 25)),
+    ('pl.col("s").str.to_datetime(strict=False)', 'Write a format in to_datetime, such as "%Y-%m-%d"', (1, 0), (1, 41)),
+    ('pl.col("s").str.to_date(pl.col("f"))', 'Write a format in to_date, such as "%Y-%m-%d"', (1, 0), (1, 36)),
     # Issue #444: the pieces of str.split and str.splitn only as one of them, right after.
     (
         'pl.col("s").str.split(",")',
-        ".str.split の直後に .list.get(n)・.list.first()・.list.last()・.list.len() を書いてください",
+        "Write .list.get(n), .list.first(), .list.last() or .list.len() right after .str.split",
         (1, 16),
         (1, 21),
     ),
-    ('pl.col("s").str.splitn("/", 3)', '.str.splitn の直後に .struct.field("field_k") を書いてください', (1, 16), (1, 22)),
+    ('pl.col("s").str.splitn("/", 3)', 'Write .struct.field("field_k") right after .str.splitn', (1, 16), (1, 22)),
     (
         'pl.col("s").str.split(",").is_null()',
-        ".str.split の直後に .list.get(n)・.list.first()・.list.last()・.list.len() を書いてください",
+        "Write .list.get(n), .list.first(), .list.last() or .list.len() right after .str.split",
         (1, 16),
         (1, 21),
     ),
-    ('pl.col("s").list.get(0)', ".list.get は .str.split(…) の直後にだけ書けます", (1, 17), (1, 20)),
+    ('pl.col("s").list.get(0)', ".list.get can only be written right after .str.split(…)", (1, 17), (1, 20)),
     (
         'pl.col("s").str.splitn("/", 2).list.get(0)',
-        ".list.get は .str.split(…) の直後にだけ書けます",
+        ".list.get can only be written right after .str.split(…)",
         (1, 36),
         (1, 39),
     ),
     (
         'pl.col("s").str.split("/").struct.field("field_0")',
-        ".struct.field は .str.splitn(…) の直後にだけ書けます",
+        ".struct.field can only be written right after .str.splitn(…)",
         (1, 34),
         (1, 39),
     ),
-    ('pl.col("s").str.split("/").list.join("-")', ".list.join は使えません", (1, 32), (1, 36)),
-    ('pl.col("s").str.splitn("/", 2).struct.unnest()', ".struct.unnest は使えません", (1, 38), (1, 44)),
-    ('pl.col("s").str.split_exact("/", 2)', ".str.split_exact は使えません", (1, 16), (1, 27)),
+    ('pl.col("s").str.split("/").list.join("-")', ".list.join is not allowed", (1, 32), (1, 36)),
+    ('pl.col("s").str.splitn("/", 2).struct.unnest()', ".struct.unnest is not allowed", (1, 38), (1, 44)),
+    ('pl.col("s").str.split_exact("/", 2)', ".str.split_exact is not allowed", (1, 16), (1, 27)),
     ('pl.col("s").str.split("/").list.get(pl.col("a"))', GET, (1, 0), (1, 48)),
     ('pl.col("s").str.split("/").list.get(1.0)', GET, (1, 0), (1, 40)),
     ('pl.col("s").str.split("/").list.get(True)', GET, (1, 0), (1, 41)),
     ('pl.col("s").str.split("/").list.get(1, null_on_oob=False)', GET, (1, 0), (1, 57)),
-    ('pl.col("s").str.split("/").list.first(1)', "list.first には引数を書きません", (1, 0), (1, 40)),
+    ('pl.col("s").str.split("/").list.first(1)', "list.first takes no arguments", (1, 0), (1, 40)),
     ('pl.col("s").str.split(pl.col("a")).list.get(1)', SPLIT, (1, 0), (1, 34)),
     ('pl.col("s").str.split("/", inclusive=True).list.get(1)', SPLIT, (1, 0), (1, 42)),
     ('pl.col("s").str.splitn("/", 0).struct.field("field_0")', SPLITN, (1, 0), (1, 30)),
@@ -278,24 +278,24 @@ REFUSED = [
     ('pl.col("s").str.splitn("/", n=2).struct.field("field_0")', SPLITN, (1, 0), (1, 32)),
     (
         'pl.col("s").str.splitn("/", 3).struct.field("field_3")',
-        'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください',
+        'Write one of "field_0" – "field_2" in struct.field',
         (1, 0),
         (1, 54),
     ),
     (
         'pl.col("s").str.splitn("/", 3).struct.field("field_02")',
-        'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください',
+        'Write one of "field_0" – "field_2" in struct.field',
         (1, 0),
         (1, 55),
     ),
     (
         'pl.col("s").str.splitn("/", 1).struct.field(0)',
-        'struct.field には "field_0" のどれかを 1 つ書いてください',
+        'Write "field_0" in struct.field',
         (1, 0),
         (1, 46),
     ),
-    ('pl.col("a").sin()', ".sin は使えません。.sign のことですか？", (1, 12), (1, 15)),
-    ('pl.col("a").map_elements(1)', ".map_elements は使えません", (1, 12), (1, 24)),
+    ('pl.col("a").sin()', ".sin is not allowed. Did you mean .sign?", (1, 12), (1, 15)),
+    ('pl.col("a").map_elements(1)', ".map_elements is not allowed", (1, 12), (1, 24)),
 ]
 
 
@@ -315,7 +315,7 @@ def test_a_syntax_error_is_told_where_it_is_written() -> None:
     """A syntax error is told at its line and column of the text as written, not of the text read in parentheses."""
     with pytest.raises(ExpressionError) as caught:
         check_expression('pl.when(pl.col("a") > 1)\n  .then(pl.lit("x"))\n  .otherwise(pl.lit(1x))')
-    assert caught.value.message == "書き方が正しくありません（invalid decimal literal）"
+    assert caught.value.message == "invalid decimal literal"
     assert caught.value.start.line == 3
     assert caught.value.start.column >= 20
     assert caught.value.end.column > caught.value.start.column
@@ -324,8 +324,8 @@ def test_a_syntax_error_is_told_where_it_is_written() -> None:
 @pytest.mark.parametrize(
     ("text", "message", "end"),
     [
-        ("pl.", "書き方が正しくありません（invalid syntax）", (1, 3)),
-        ('pl.col("a")\n  .', "書き方が正しくありません（invalid syntax）", (2, 3)),
+        ("pl.", "invalid syntax", (1, 3)),
+        ('pl.col("a")\n  .', "invalid syntax", (2, 3)),
     ],
 )
 def test_an_unfinished_expression_is_told_at_its_end(text: str, message: str, end: tuple[int, int]) -> None:
@@ -339,28 +339,53 @@ def test_an_unfinished_expression_is_told_at_its_end(text: str, message: str, en
 @pytest.mark.parametrize(
     ("text", "message", "start", "end"),
     [
-        ("pl.col(", "( が閉じていません", (1, 6), (1, 7)),
-        ('pl.col("a"', "( が閉じていません", (1, 6), (1, 7)),
-        ('pl.when(pl.col("a(") > 1', "( が閉じていません", (1, 7), (1, 8)),
-        ('pl.when(pl.col("a") == """x\\"""(y"""', "( が閉じていません", (1, 7), (1, 8)),
-        ('pl.when(\n  pl.col("a") > 1\n  .then(pl.lit(1))', "( が閉じていません", (1, 7), (1, 8)),
-        ('pl.col("a"))', ") に対応する開き括弧がありません", (1, 11), (1, 12)),
-        ('pl.col("a") # (\n)', ") に対応する開き括弧がありません", (2, 0), (2, 1)),
-        ('pl.col("a"].is_null()', "括弧の種類が合いません（( と ]）", (1, 10), (1, 11)),
-        ('pl.col("a" 1)', "カンマが抜けていませんか？", (1, 7), (1, 12)),
-        ('pl.col("a)', "文字列の引用符が閉じていません", (1, 7), (1, 8)),
-        ('(pl.col("a") >>> 1)', "書き方が正しくありません（invalid syntax）", (1, 15), (1, 16)),
+        ("pl.col(", "'(' was never closed", (1, 6), (1, 7)),
+        ('pl.col("a"', "'(' was never closed", (1, 6), (1, 7)),
+        ('pl.when(pl.col("a(") > 1', "'(' was never closed", (1, 7), (1, 8)),
+        ('pl.when(pl.col("a") == """x\\"""(y"""', "'(' was never closed", (1, 7), (1, 8)),
+        ('pl.when(\n  pl.col("a") > 1\n  .then(pl.lit(1))', "'(' was never closed", (1, 7), (1, 8)),
+        ('pl.col("a"))', "unmatched ')'", (1, 11), (1, 12)),
+        ('pl.col("a") # (\n)', "unmatched ')'", (2, 0), (2, 1)),
+        ('pl.col("a"].is_null()', "closing parenthesis ']' does not match opening parenthesis '('", (1, 10), (1, 11)),
+        ('pl.col("a" 1)', "invalid syntax. Perhaps you forgot a comma?", (1, 7), (1, 12)),
+        ('pl.col("a)', "unterminated string literal (detected at line 1)", (1, 7), (1, 8)),
+        ('pl.col("a")\n  .then(pl.lit("x))', "unterminated string literal (detected at line 2)", (2, 15), (2, 16)),
+        (
+            'pl.col("a").is_in([1,\n  2)',
+            "closing parenthesis ')' does not match opening parenthesis '[' on line 1",
+            (2, 3),
+            (2, 4),
+        ),
+        ('(pl.col("a") >>> 1)', "invalid syntax", (1, 15), (1, 16)),
     ],
 )
-def test_a_syntax_error_is_told_in_japanese_at_its_bracket(
+def test_a_syntax_error_is_told_in_pythons_words_at_its_bracket(
     text: str, message: str, start: tuple[int, int], end: tuple[int, int]
 ) -> None:
-    """Syntax errors often met are told in Japanese; a bracket left open or closing none is told at that bracket of the text (one character), strings and comments not counted."""
+    """A syntax error is told with Python's message as it is; a bracket left open or closing none is told at that bracket of the text (one character), strings and comments not counted."""
     with pytest.raises(ExpressionError) as caught:
         check_expression(text)
     assert caught.value.message == message
     assert caught.value.start == Position(*start)
     assert caught.value.end == Position(*end)
+
+
+@pytest.mark.parametrize(
+    ("text", "start"),
+    [
+        ('# the flag\npl.col("a") > 1', (2, 0)),
+        ('pl.col("a") > 1  # the flag', (1, 0)),
+        ('pl.col("a") > \\\n  1', (1, 0)),
+        ('pl.col("a") > 1 \\', (1, 0)),
+        ('\n  pl.col("a") > 1\n', (2, 2)),
+        ('  pl.col("a") > 1', (1, 2)),
+    ],
+)
+def test_comments_line_breaks_and_spaces_read_as_written(text: str, start: tuple[int, int]) -> None:
+    """A comment first or last, a line continued with a backslash (the last one too: the closing parenthesis is on a line of its own), blank lines and spaces read, and a column is placed where it is written (the opening parenthesis read before the text is not counted, Issue #665)."""
+    checked = check_expression(text)
+    assert checked.columns == ["a"]
+    assert checked.places["a"][0] == Position(*start)
 
 
 def test_a_place_is_counted_in_characters() -> None:
@@ -383,7 +408,7 @@ def test_the_places_of_the_columns() -> None:
 def test_the_length_is_bounded() -> None:
     """An expression longer than the limit is refused before it is read."""
     text = 'pl.col("a")' + " " * MAX_LENGTH
-    with pytest.raises(ExpressionError, match="10,000 文字まで"):
+    with pytest.raises(ExpressionError, match="in 10,000 characters or fewer"):
         check_expression(text)
 
 
@@ -400,4 +425,4 @@ def test_a_field_of_too_many_digits_is_refused() -> None:
     """A field written with more digits than Python reads as an integer is refused as out of range, not raised."""
     with pytest.raises(ExpressionError) as caught:
         check_expression(f'pl.col("s").str.splitn("/", 3).struct.field("field_{'9' * 5000}")')
-    assert caught.value.message == 'struct.field には "field_0"〜"field_2" のどれかを 1 つ書いてください'
+    assert caught.value.message == 'Write one of "field_0" – "field_2" in struct.field'

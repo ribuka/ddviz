@@ -18,17 +18,17 @@ import { keyTaken } from "./undo.js";
 
 // How long typing pauses before the expression is checked.
 const CHECK_WAIT_MS = 300;
-const CHECKING = "確かめています…";
+const CHECKING = "Checking…";
 const SVG = "http://www.w3.org/2000/svg";
 
 // Returns the mark of an expression with nothing wrong: a white check in a
-// green circle, read as `問題ありません`.
+// green circle, read as `No problems`.
 function okMark() {
   const mark = document.createElementNS(SVG, "svg");
   mark.setAttribute("class", "flag-expression-ok");
   mark.setAttribute("viewBox", "0 0 16 16");
   mark.setAttribute("role", "img");
-  mark.setAttribute("aria-label", "問題ありません");
+  mark.setAttribute("aria-label", "No problems");
   const circle = document.createElementNS(SVG, "circle");
   Object.entries({ cx: 8, cy: 8, r: 8 }).forEach(([key, value]) => circle.setAttribute(key, value));
   const check = document.createElementNS(SVG, "path");
@@ -38,10 +38,10 @@ function okMark() {
 }
 
 // Returns the text of what is wrong with an expression, `found` of
-// `/api/flags/check` (`{message, start}`): `<line> 行 <column + 1>
-// 文字目：<message>`, or the message alone without a place.
+// `/api/flags/check` (`{message, start}`): `Line <line>, column <column + 1>:
+// <message>`, or the message alone without a place.
 export function problemText({ message, start }) {
-  return start ? `${start.line} 行 ${start.column + 1} 文字目：${message}` : message;
+  return start ? `Line ${start.line}, column ${start.column + 1}: ${message}` : message;
 }
 
 // Returns the offset in `text` of a place `{line, column}` (the line from 1,
@@ -180,12 +180,12 @@ export class FlagExpressionDialog {
     head.append(title, this.help.button);
     this.name = make("input", "flag-expression-name");
     Object.assign(this.name, { type: "text", spellcheck: false, placeholder: "heat" });
-    this.name.setAttribute("aria-label", "列名");
+    this.name.setAttribute("aria-label", "Column name");
     const nameRow = make("label", "flag-row", "Name");
     nameRow.append(this.name);
     this.field = make("textarea", "flag-expression-text");
     Object.assign(this.field, { rows: 6, wrap: "off", spellcheck: false });
-    this.field.setAttribute("aria-label", "式");
+    this.field.setAttribute("aria-label", "Expression");
     this.field.placeholder = this.mode.placeholder;
     attachIndent(this.field);
     this.brackets = new BracketLayer(this.field);
@@ -264,7 +264,7 @@ export class FlagExpressionDialog {
     this.cancelButton.disabled = this.sending;
   }
 
-  // Asks whether the expression and the name can make a flag (`確かめています…` in the
+  // Asks whether the expression and the name can make a flag (`Checking…` in the
   // hint's color meanwhile); shows what is wrong, its place kept for
   // `select`.
   async check(generation) {
@@ -305,7 +305,7 @@ export class FlagExpressionDialog {
   showPlace(place) {
     this.place = place;
     this.problem.classList.toggle("placed", place !== null);
-    this.problem.title = place ? "クリックで式の該当箇所を選択" : "";
+    this.problem.title = place ? "Click to select the place in the expression" : "";
   }
 
   // Selects where the expression is wrong in the field, focused.

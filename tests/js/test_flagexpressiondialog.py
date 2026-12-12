@@ -33,7 +33,7 @@ def test_the_problem_and_its_place(js_page: Page) -> None:
           };
         }"""
     )
-    assert found["texts"] == ["2 行 2 文字目：x", "y"]
+    assert found["texts"] == ["Line 2, column 2: x", "y"]
     assert found["offsets"] == [0, 4, 8, 8, 6]
 
 
@@ -53,8 +53,8 @@ OPEN = """async () => {
   window.createAnswer = [200, { name: "heat" }];
   window.allowedAsked = 0;
   window.allowedAnswer ??= [200, {
-    groups: [{ title: "メソッド", items: [{ name: ".ge", text: "以上（>= と同じ）" }] }],
-    refused: [{ names: "and・or・not", reason: "Python の真偽で、式の値にならない", instead: "&・|・~" }],
+    groups: [{ title: "Methods", items: [{ name: ".ge", text: "Greater than or equal to (same as >=)" }] }],
+    refused: [{ names: "and, or, not", reason: "Python's booleans, not values of the expression", instead: "&, |, ~" }],
   }];
   window.fetch = async (url, init) => {
     if (url === "/api/flags/allowed") {
@@ -133,13 +133,13 @@ def test_a_name_changed_is_checked_and_its_enter_makes_the_flag(dialog: Page) ->
 def test_a_problem_is_told_and_selected_when_clicked(dialog: Page) -> None:
     """What is wrong is told at its line and column, the caret kept; a click on it selects its place in the field; Create stays off."""
     dialog.evaluate(
-        "window.checkAnswer = { ok: false, message: '使えないメソッドです：mean', "
+        "window.checkAnswer = { ok: false, message: 'Not an allowed method: mean', "
         "start: { line: 2, column: 3 }, end: { line: 2, column: 7 } }"
     )
     root = dialog.locator("#expr-under-test")
     field = root.locator(".flag-expression-text")
     field.fill('pl.col("a")\n  .mean()')
-    expect(root.locator(".flag-expression-problem")).to_have_text("2 行 4 文字目：使えないメソッドです：mean")
+    expect(root.locator(".flag-expression-problem")).to_have_text("Line 2, column 4: Not an allowed method: mean")
     expect(root.locator(".flag-create")).to_be_disabled()
     assert field.evaluate("(f) => [f.selectionStart, f.selectionEnd, f.value.length]") == [21, 21, 21]
     root.locator(".flag-expression-problem").click()
@@ -161,7 +161,7 @@ def test_typing_goes_on_after_a_problem(dialog: Page) -> None:
     root = dialog.locator("#expr-under-test")
     field = root.locator(".flag-expression-text")
     field.press_sequentially("pl.")
-    expect(root.locator(".flag-expression-problem")).to_have_text("1 行 1 文字目：invalid syntax")
+    expect(root.locator(".flag-expression-problem")).to_have_text("Line 1, column 1: invalid syntax")
     field.press_sequentially('col("a")')
     assert field.input_value() == 'pl.col("a")'
     dialog.wait_for_function("window.checked.at(-1) === 'pl.col(\"a\")'")
@@ -254,7 +254,7 @@ def test_the_dialog_stays_open_while_create_waits(dialog: Page) -> None:
 
 
 def test_a_check_marks_an_expression_with_nothing_wrong(dialog: Page) -> None:
-    """Only an answer with nothing wrong shows the green check, without text and read as 問題ありません; typing, checking, a problem and a blank field show none (Issue #418)."""
+    """Only an answer with nothing wrong shows the green check, without text and read as No problems; typing, checking, a problem and a blank field show none (Issue #418)."""
     root = dialog.locator("#expr-under-test")
     problem = root.locator(".flag-expression-problem")
     mark = problem.locator("svg.flag-expression-ok")
@@ -263,7 +263,7 @@ def test_a_check_marks_an_expression_with_nothing_wrong(dialog: Page) -> None:
     field.fill('(pl.col("a") > 1)')
     expect(mark).to_have_count(1)
     expect(mark).to_have_attribute("role", "img")
-    expect(mark).to_have_attribute("aria-label", "問題ありません")
+    expect(mark).to_have_attribute("aria-label", "No problems")
     expect(problem).to_have_text("")
     field.press("End")
     field.press_sequentially(" ")
@@ -310,7 +310,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
     found = js_page.evaluate(
         """async () => {
           const { createFlags } = await import("/static/js/flagdialog.js");
-          const details = ["The same flag already exists: c", "A flag column of the same expression already exists: e", "列 t はありません"];
+          const details = ["The same flag already exists: c", "A flag column of the same expression already exists: e", "Column t does not exist"];
           window.fetch = async () => new Response(JSON.stringify({ detail: details.shift() }), { status: 400 });
           return createFlags([
             { kind: "condition", column: "t", op: "ge", value: 1, labels: ["a", "b"], name: "c" },
@@ -319,7 +319,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
           ]);
         }"""
     )
-    assert found == [{"name": "f", "detail": "列 t はありません", "transform": False}]
+    assert found == [{"name": "f", "detail": "Column t does not exist", "transform": False}]
 
 
 def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Page) -> None:
@@ -333,14 +333,14 @@ def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Pa
     button.click()
     expect(button).to_have_attribute("aria-expanded", "true")
     expect(panel).to_be_visible()
-    expect(panel.locator(".flag-help-title")).to_have_text(["メソッド", "使えないもの"])
+    expect(panel.locator(".flag-help-title")).to_have_text(["Methods", "Not allowed"])
     # The note of the type of the result comes first, before every heading (Issue #534).
     expect(panel.locator(":scope > *").first).to_have_class("flag-help-note")
     expect(panel.locator(".flag-help-note")).to_have_text(
-        "結果が数か日時なら数値・日時の列、それ以外は文字（カテゴリ）の列になります。カテゴリにするときは最後に .cast(pl.String) を書きます。"
+        "A result of numbers or datetimes makes a numeric or datetime column; any other result makes a text (category) column. To make a category, write .cast(pl.String) at the end."
     )
-    expect(panel.locator(".flag-help-item").first).to_have_text(".ge以上（>= と同じ）")
-    expect(panel.locator(".flag-help-refused")).to_have_text("and・or・notPython の真偽で、式の値にならない。代わり：&・|・~")
+    expect(panel.locator(".flag-help-item").first).to_have_text(".geGreater than or equal to (same as >=)")
+    expect(panel.locator(".flag-help-refused")).to_have_text("and, or, notPython's booleans, not values of the expression. Instead: &, |, ~")
     assert root.evaluate("(d) => [...d.children].map((c) => c.className).slice(-2)") == ["flag-help", "join-buttons"]
     button.click()
     expect(panel).to_be_hidden()
@@ -357,11 +357,11 @@ def test_a_list_not_read_is_told_and_read_again(js_page: Page) -> None:
     js_page.evaluate(OPEN)
     root = js_page.locator("#expr-under-test")
     root.locator(".flag-help-button").click()
-    expect(root.locator(".flag-help")).to_have_text("一覧を読めませんでした：boom")
+    expect(root.locator(".flag-help")).to_have_text("Could not read the list: boom")
     js_page.evaluate("window.allowedAnswer = [200, { groups: [], refused: [] }]")
     js_page.evaluate("window.exprDialog.dialog.close(); window.exprDialog.open()")
     root.locator(".flag-help-button").click()
-    expect(root.locator(".flag-help-title")).to_have_text(["使えないもの"])
+    expect(root.locator(".flag-help-title")).to_have_text(["Not allowed"])
     assert js_page.evaluate("window.allowedAsked") == 2
     js_page.evaluate("delete window.allowedAnswer; document.getElementById('expr-under-test').remove()")
 

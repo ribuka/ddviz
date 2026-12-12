@@ -151,7 +151,7 @@ def test_restore_goes_back_one_transformation_at_a_time(
         assert client.get("/api/columns").json()["transforms"] == {}
         refused = client.post("/api/transforms/restore", json={"column": "t"})
         assert refused.status_code == 400
-        assert refused.json()["detail"] == "置き換えた列ではありません：t"
+        assert refused.json()["detail"] == "Not a transformed column: t"
 
 
 def test_the_same_transformation_twice_is_restored_once(
@@ -174,27 +174,27 @@ def test_what_reads_a_column_keeps_it_as_it_is(
     with serve([data]) as client:
         _transform(client, "t", 'pl.col("t") * 2')
         _transform(client, "x", 'pl.col("t") + 1')
-        reading = "x の置き換えが t を読んでいます。先に x を Restore column で戻してください"
+        reading = "The transform of x reads t. Restore x with Restore column first"
         refused = client.post("/api/transforms/restore", json={"column": "t"})
-        assert refused.json()["detail"] == f"t は戻せません：{reading}"
+        assert refused.json()["detail"] == f"t cannot be restored: {reading}"
         again = client.post("/api/transforms/check", json={"column": "t", "expr": 'pl.col("t") + 1'}).json()
-        assert again == {"ok": False, "message": f"t は置き換えられません：{reading}", "start": None, "end": None}
+        assert again == {"ok": False, "message": f"t cannot be transformed: {reading}", "start": None, "end": None}
         assert client.post("/api/transforms/restore", json={"column": "x"}).status_code == 200
         made = client.post("/api/flags", json={"column": "t", "op": "ge", "value": 3})
         assert made.status_code == 200, made.text
         refused = client.post("/api/transforms/restore", json={"column": "t"})
         flag = made.json()["name"]
-        assert refused.json()["detail"] == f"t は戻せません：フラグ列 {flag} が t を読んでいます。先にフラグ列を消してください"
+        assert refused.json()["detail"] == f"t cannot be restored: Flag column {flag} reads t. Delete the flag column first"
         assert client.post("/api/flags/delete", json={"name": flag}).status_code == 200
         assert client.post("/api/transforms/restore", json={"column": "t"}).status_code == 200
 
 
 #: A transformation refused: the column, the expression and what the check tells.
 REFUSED = [
-    ("none", 'pl.col("none")', "列 none はありません"),
-    ("t", 'pl.col("lable")', '列 lable はありません（"label" のことですか？）'),
-    ("t", 'pl.col("t").mean()', ".mean は使えません（ほかの行を読むため）"),
-    ("t", 'pl.col("label") > pl.col("t")', "型が合いません（polars）："),
+    ("none", 'pl.col("none")', "Column none does not exist"),
+    ("t", 'pl.col("lable")', 'Column lable does not exist (did you mean "label"?)'),
+    ("t", 'pl.col("t").mean()', ".mean is not allowed (it reads other rows)"),
+    ("t", 'pl.col("label") > pl.col("t")', "Types do not match (polars): "),
 ]
 
 
@@ -217,9 +217,9 @@ def test_a_flag_column_is_not_transformed(serve: Callable[..., AbstractContextMa
     with serve([data]) as client:
         flag = client.post("/api/flags", json={"column": "t", "op": "ge", "value": 3}).json()["name"]
         own = client.post("/api/transforms/check", json={"column": flag, "expr": f'pl.col("{flag}")'}).json()
-        assert own["message"] == f"フラグ列 {flag} は置き換えられません"
+        assert own["message"] == f"Flag column {flag} cannot be transformed"
         read = client.post("/api/transforms/check", json={"column": "x", "expr": f'pl.col("{flag}")'}).json()
-        assert read["message"] == f"フラグ列 {flag} は式で読めません。元の列で書いてください"
+        assert read["message"] == f"Flag column {flag} cannot be read in an expression. Write it with the original columns"
 
 
 def test_a_value_the_expression_fails_on_transforms_nothing(

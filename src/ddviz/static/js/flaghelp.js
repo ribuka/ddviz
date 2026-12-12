@@ -10,7 +10,7 @@ let panels = 0;
 
 // What type the column made takes (Issue #534), above the list.
 const RESULT_TYPE_NOTE =
-  "結果が数か日時なら数値・日時の列、それ以外は文字（カテゴリ）の列になります。カテゴリにするときは最後に .cast(pl.String) を書きます。";
+  "A result of numbers or datetimes makes a numeric or datetime column; any other result makes a text (category) column. To make a category, write .cast(pl.String) at the end.";
 
 // Returns an element `tag` of class `className` holding `text`.
 function make(tag, className, text = "") {
@@ -30,10 +30,10 @@ function listRows({ groups, refused }) {
       rows.push(row);
     }
   }
-  rows.push(make("h3", "flag-help-title", "使えないもの"));
+  rows.push(make("h3", "flag-help-title", "Not allowed"));
   for (const { names, reason, instead } of refused) {
     const row = make("div", "flag-help-item flag-help-refused");
-    row.append(make("code", "", names), make("span", "", `${reason}。代わり：${instead}`));
+    row.append(make("code", "", names), make("span", "", `${reason}. Instead: ${instead}`));
     rows.push(row);
   }
   return rows;
@@ -44,8 +44,8 @@ export class FlagHelp {
   constructor() {
     this.button = make("button", "flag-help-button", "?");
     this.button.type = "button";
-    this.button.title = "使える書き方の一覧";
-    this.button.setAttribute("aria-label", "使える書き方");
+    this.button.title = "List of what can be written";
+    this.button.setAttribute("aria-label", "What can be written");
     this.panel = make("div", "flag-help");
     this.panel.id = `flag-help-${++panels}`;
     this.button.setAttribute("aria-controls", this.panel.id);
@@ -78,7 +78,7 @@ export class FlagHelp {
       this.found = await response.json();
       this.panel.replaceChildren(...listRows(this.found));
     } catch (error) {
-      this.panel.replaceChildren(make("div", "flag-help-error", `一覧を読めませんでした：${error.message}`));
+      this.panel.replaceChildren(make("div", "flag-help-error", `Could not read the list: ${error.message}`));
     }
   }
 }

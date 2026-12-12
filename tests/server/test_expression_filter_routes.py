@@ -93,7 +93,7 @@ def test_a_boolean_expression_is_taken_with_the_columns_it_reads(
     [
         ('pl.col("n") + 1', "The result of the expression is not Boolean (Int64). Write an expression that gives true or false"),
         ('pl.col("label")', "The result of the expression is not Boolean (String). Write an expression that gives true or false"),
-        ("", "式を書いてください"),
+        ("", "Write an expression"),
     ],
     ids=["number", "text", "blank"],
 )
@@ -112,7 +112,7 @@ def test_a_column_the_data_lacks_is_refused_at_its_place(
     with serve([data]) as client:
         found = _check(client, 'pl.col("x") > pl.col("lable")')
         alias = _check(client, 'pl.col("n").alias("m") > 1')
-    assert found["message"] == '列 lable はありません（"label" のことですか？）'
+    assert found["message"] == 'Column lable does not exist (did you mean "label"?)'
     assert (found["start"], found["end"]) == ({"line": 1, "column": 14}, {"line": 1, "column": 29})
     assert alias["ok"] is False
 
@@ -122,7 +122,7 @@ def test_a_type_polars_refuses_is_told(serve: Callable[..., AbstractContextManag
     with serve([data]) as client:
         found = _check(client, 'pl.col("label").str.contains("p") & pl.col("t").str.contains("1")')
     assert found["ok"] is False
-    assert found["message"].startswith("型が合いません（polars）：")
+    assert found["message"].startswith("Types do not match (polars): ")
 
 
 def test_flag_joined_and_transformed_columns_are_read(

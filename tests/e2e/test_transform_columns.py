@@ -147,7 +147,7 @@ def test_restore_is_refused_while_a_flag_reads_the_column(app_page: Page) -> Non
     expect(listed(page, "big")).to_be_visible()
     open_menu(page, "n")
     item(page, "Restore column").click()
-    expect(page.locator("#status")).to_contain_text("n は戻せません：フラグ列 big が n を読んでいます。先にフラグ列を消してください")
+    expect(page.locator("#status")).to_contain_text("n cannot be restored: Flag column big reads n. Delete the flag column first")
     expect(listed(page, "n").locator(".transformed")).to_have_count(1)
 
 

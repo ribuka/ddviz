@@ -83,8 +83,8 @@ def reads(item: Made) -> set[str]:
 def _reader_text(item: Made, column: str) -> str:
     """Return what is told of a flag column or a transformation of another column that reads `column`."""
     if isinstance(item, Transform):
-        return f"{item.column} の置き換えが {column} を読んでいます。先に {item.column} を Restore column で戻してください"
-    return f"フラグ列 {item.name} が {column} を読んでいます。先にフラグ列を消してください"
+        return f"The transform of {item.column} reads {column}. Restore {item.column} with Restore column first"
+    return f"Flag column {item.name} reads {column}. Delete the flag column first"
 
 
 def readers_refusal(column: str, made: list[Made]) -> str | None:
@@ -141,21 +141,21 @@ def read_transform(column: str, expr: str, schema: dict[str, dict], made: list[M
     """
     found = schema.get(column)
     if found is None:
-        raise ExpressionError(f"列 {column} はありません")
+        raise ExpressionError(f"Column {column} does not exist")
     if found["flag"]:
-        raise ExpressionError(f"フラグ列 {column} は置き換えられません")
+        raise ExpressionError(f"Flag column {column} cannot be transformed")
     refusal = readers_refusal(column, made)
     if refusal is not None:
-        raise ExpressionError(f"{column} は置き換えられません：{refusal}")
+        raise ExpressionError(f"{column} cannot be transformed: {refusal}")
     checked = check_expression(expr)
     for read in checked.columns:
         held = schema.get(read)
         if held is None:
             meant = close_name(read, (c for c, f in schema.items() if not f["flag"]))
-            hint = f"（\"{meant}\" のことですか？）" if meant else ""
-            raise ExpressionError(f"列 {read} はありません{hint}", *checked.places[read])
+            hint = f' (did you mean "{meant}"?)' if meant else ""
+            raise ExpressionError(f"Column {read} does not exist{hint}", *checked.places[read])
         if held["flag"]:
-            raise ExpressionError(f"フラグ列 {read} は式で読めません。元の列で書いてください", *checked.places[read])
+            raise ExpressionError(f"Flag column {read} cannot be read in an expression. Write it with the original columns", *checked.places[read])
     return Transform(column, expr, tuple(checked.columns))
 
 
@@ -165,15 +165,15 @@ def check_restore(column: str, made: list[Made]) -> Transform:
     Raises
     ------
     fastapi.HTTPException
-        400 ``置き換えた列ではありません：<column>`` for a column not
-        transformed, and ``<column> は戻せません：<what reads it>`` while a
+        400 ``Not a transformed column: <column>`` for a column not
+        transformed, and ``<column> cannot be restored: <what reads it>`` while a
         flag column or a transformation of another column reads it
         (`readers_refusal`).
     """
     last = next((t for t in reversed(made) if isinstance(t, Transform) and t.column == column), None)
     if last is None:
-        raise HTTPException(400, f"置き換えた列ではありません：{column}")
+        raise HTTPException(400, f"Not a transformed column: {column}")
     refusal = readers_refusal(column, made)
     if refusal is not None:
-        raise HTTPException(400, f"{column} は戻せません：{refusal}")
+        raise HTTPException(400, f"{column} cannot be restored: {refusal}")
     return last

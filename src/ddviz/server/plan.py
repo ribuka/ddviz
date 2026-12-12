@@ -371,8 +371,8 @@ def expression_filter(item: dict, columns: Collection[str]) -> ExpressionFilter:
     for column in checked.columns:
         if column not in columns:
             meant = close_name(column, columns)
-            hint = f"（\"{meant}\" のことですか？）" if meant else ""
-            raise ExpressionError(f"列 {column} はありません{hint}", *checked.places[column])
+            hint = f' (did you mean "{meant}"?)' if meant else ""
+            raise ExpressionError(f"Column {column} does not exist{hint}", *checked.places[column])
     return ExpressionFilter(expr, checked.columns)
 
 
