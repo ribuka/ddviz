@@ -148,10 +148,21 @@ def check_levels(exe: Path, tmp: Path) -> None:
     values = ["ID10", "ID2", "abc", "ABC-1", "ID2", None, "ID10", "ID10"]
     pq.write_table(pa.table({"g": values}), data)
     index = tmp / "index.parquet"
-    task = {"kind": "level_index", "parts": [str(data)], "column": "g", "index": str(index)}
+    # The card's first search: no keywords, in the card's first order (Name).
+    task = {
+        "kind": "level_index",
+        "parts": [str(data)],
+        "column": "g",
+        "index": str(index),
+        "query": "",
+        "order": "name",
+    }
     built = run_task(exe, task, tmp / "index")
     if built["index"] != str(index) or built["n_levels"] != 4 or not index.is_file():
         raise RuntimeError(f"unexpected index: {built}")
+    first = [["abc", 1], ["ABC-1", 1], ["ID2", 2], ["ID10", 3]]
+    if built["levels"] != first or built["truncated"]:
+        raise RuntimeError(f"unexpected first search: {built}")
     task = {"kind": "level_search", "index": str(index), "query": "id", "order": "count"}
     found = run_task(exe, task, tmp / "search")
     expected = {"levels": [["ID10", 3], ["ID2", 2]], "truncated": False, "n_levels": 4}
