@@ -32,6 +32,12 @@ export function panelKey(panel) {
   return JSON.stringify([panel.facet, panel.x, panel.y]);
 }
 
+// Whether two boxes lie on the same panel over the same ranges.
+export function sameBox(a, b) {
+  const same = (u, v) => u[0] === v[0] && u[1] === v[1];
+  return a.at === b.at && same(a.x_range, b.x_range) && same(a.y_range, b.y_range);
+}
+
 // Whether two results draw the same panels in the same order.
 export function samePanels(a, b) {
   return a.panels.length === b.panels.length && a.panels.every((p, i) => panelKey(p) === panelKey(b.panels[i]));

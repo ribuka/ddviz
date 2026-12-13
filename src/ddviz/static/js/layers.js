@@ -3,7 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
-import { drawBars } from "./barchart.js";
+import { drawBars, selectedBars } from "./barchart.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
@@ -79,8 +79,8 @@ export class ImageLayers {
     this.meta = null;
     this.bitmaps = null;
     // The selection: `{box}` (the box drawn on a panel of `meta`) until its
-    // layer comes, then `{meta, bitmaps}` (the layer and the result it was
-    // aggregated for), or null.
+    // layer comes, then `{box, meta, bitmaps}` (with the layer and the
+    // result it was aggregated for), or null.
     this.selection = null;
     // The composites of the layers drawn last, which a pan step draws again.
     this.composites = new Composites();
@@ -155,7 +155,9 @@ export class ImageLayers {
 // the smoothing lines, which lie over the points. The bar charts
 // (barchart.js) lie over the histograms behind the points and under the
 // lines joining the points; like the boxes they stay at full opacity over a
-// selection. The canvas is left with `base` and full opacity.
+// selection, but for a box on a panel of bars alone, which fades every bar
+// it does not select by `SELECTION_DIM` (`paintBars`). The canvas is left
+// with `base` and full opacity.
 export function paintLayers(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
@@ -170,7 +172,7 @@ export function paintLayers(ctx, full, base, state) {
   if (!front) paintHists(ctx, full, state);
   reset();
   const order = legend.order(meta.grid.n_series).reverse();
-  drawBars(ctx, full, meta, seriesColors(meta), alpha, order);
+  paintBars(ctx, full, state, alpha, order);
   reset();
   paintLines(ctx, full, base, state);
   paintPoints(ctx, full, base, state);
@@ -186,6 +188,17 @@ export function paintLayers(ctx, full, base, state) {
   reset();
   drawSmooths(ctx, full, meta, seriesColors(meta), alpha, order, state.smoothBand(), legend.inactive);
   reset();
+}
+
+// Paints the bar charts. A box on a panel of bars alone selects bars
+// (`selectedBars`): the others fade by `SELECTION_DIM`, as the points and the
+// bars of a figure of X alone do; over any other box, no bar fades.
+function paintBars(ctx, full, { meta, selection }, alpha, order) {
+  const chosen = selectedBars(meta, selection?.box);
+  const dim = chosen
+    ? (p, bar) => (p === chosen.panel && chosen.bars.has(bar) ? 1 : SELECTION_DIM)
+    : undefined;
+  drawBars(ctx, full, meta, seriesColors(meta), alpha, order, dim);
 }
 
 // Whether the bars lie in front of the points (`histogram().front` "hist"):

@@ -1,4 +1,4 @@
-"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653)."""
+"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653), a box and a click selecting bars alone (Issue #654)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from playwright.sync_api import Page, expect
 from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
+from tests.e2e.test_selection_table import selected_rows
 
 pytestmark = pytest.mark.e2e
 
 PLOT = re.compile(r"/api/plot$")
+SELECTION = re.compile(r"/api/selection$")
 UNDO = "Undo (Ctrl+Z)"
 FULL = "document.getElementById('plot')._fullLayout"
 
@@ -276,4 +278,130 @@ def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None
     expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked"])
     expect(menu.get_by_text("Proportion", exact=True)).to_be_disabled()
     page.keyboard.press("Escape")
+    assert errors == []
+
+
+# The opacity of the image layers' pixel at each position [x, y] of the
+# first panel.
+ALPHAS = """(points) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  return points.map(([x, y]) => {
+    const px = Math.floor((full.xaxis._offset + full.xaxis.l2p(x)) * dpr);
+    const py = Math.floor((full.yaxis._offset + full.yaxis.l2p(y)) * dpr);
+    return data[(py * canvas.width + px) * 4 + 3] / 255;
+  });
+}"""
+
+
+def bars_alone(page: Page) -> list:
+    """Place g on X, y on Y and c on Color, draw the bars of the means without the points, and return the bars of the panel."""
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT) as answer:
+        icon(page, "points").click()
+    settle(page)
+    panel = answer.value.json()["meta"]["panels"][0]
+    assert panel["points"] is False
+    return panel["bars"]
+
+
+def middle(bar: list) -> list[float]:
+    """Return the middle of a bar of two series side by side: its slot's middle, half its value."""
+    level, series, _, value = bar
+    return [level - 0.2 + 0.4 * series, value / 2]
+
+
+def drag_mode(page: Page, name: str, mode: str) -> None:
+    """Press the drag mode `name` of the plot bar and wait until plotly takes `mode`."""
+    page.locator("#plot-bar").get_by_role("button", name=name).click()
+    page.wait_for_function(f"(mode) => {FULL}.dragmode === mode", arg=mode)
+
+
+def click(page: Page, at: list[float]) -> None:
+    """Click the position `at` of the first panel, past plotly's double click of the click before."""
+    page.wait_for_timeout(page.evaluate("document.getElementById('plot')._context.doubleClickDelay") + 100)
+    page.mouse.click(*page.evaluate(AT, at))
+
+
+def test_a_box_on_bars_alone_selects_the_rows_of_one_bar(app_page: Page) -> None:
+    """A Box Select drag inside one bar selects that bar's rows, as many as it counts, and fades the other bars (Issue #654)."""
+    page = app_page
+    errors = watch_errors(page)
+    bars = bars_alone(page)
+    chosen = next(bar for bar in bars if bar[:2] == [1, 0])
+    other = next(bar for bar in bars if bar[:2] == [0, 1])
+    points = [middle(chosen), middle(other)]
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.6], abs=0.02)
+
+    drag_mode(page, "Box Select", "select")
+    level, _, n, value = chosen
+    start = page.evaluate(AT, [level - 0.3, value * 0.6])
+    end = page.evaluate(AT, [level - 0.1, value * 0.3])
+    with page.expect_response(SELECTION) as answer:
+        page.mouse.move(*start)
+        page.mouse.down()
+        page.mouse.move(*end, steps=5)
+        page.mouse.up()
+    assert answer.value.json()["rows"] == n
+    expect(page.locator("#table")).to_be_visible()
+    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"\d+ rows? selected"))
+    assert selected_rows(page) == n
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.15], abs=0.02)
+    assert errors == []
+
+
+def test_a_click_on_a_bar_selects_its_rows_and_beside_it_drops_them(app_page: Page) -> None:
+    """In Box Select a click on a bar selects its rows as its box does, a click on it again keeps them, a click beside every bar drops them; in Pan a click selects nothing (Issue #654)."""
+    page = app_page
+    errors = watch_errors(page)
+    bars = bars_alone(page)
+    chosen = next(bar for bar in bars if bar[:2] == [2, 1])
+    other = next(bar for bar in bars if bar[:2] == [0, 0])
+    points = [middle(chosen), middle(other)]
+    selections: list[str] = []
+    page.on("request", lambda r: SELECTION.search(r.url) and selections.append(r.method))
+
+    # Pan: a click on the bar selects nothing.
+    click(page, middle(chosen))
+    settle(page)
+    assert selections == []
+    expect(page.locator("#table")).to_be_hidden()
+
+    drag_mode(page, "Box Select", "select")
+    with page.expect_response(SELECTION) as answer:
+        click(page, middle(chosen))
+    layer = answer.value.json()
+    assert layer["rows"] == chosen[2]
+    level, series, _, value = chosen
+    lo, hi = layer["selection"]["x_range"]
+    assert [lo, hi] == pytest.approx([level - 0.2 + 0.4 * series - 0.16, level - 0.2 + 0.4 * series + 0.16])
+    assert layer["selection"]["y_range"] == pytest.approx(sorted([0, value]))
+    expect(page.locator("#table")).to_be_visible()
+    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"\d+ rows? selected"))
+    assert selected_rows(page) == chosen[2]
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.15], abs=0.02)
+    settle(page)
+    assert selections == ["POST"]
+
+    # The bar selected again: the selection stays.
+    click(page, middle(chosen))
+    settle(page)
+    assert selections == ["POST"]
+    expect(page.locator("#table")).to_be_visible()
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.15], abs=0.02)
+
+    # Between the bands, beside every bar: the selection drops.
+    with page.expect_request(lambda r: SELECTION.search(r.url) and r.method == "DELETE"):
+        click(page, [0.5, chosen[3] / 2])
+    expect(page.locator("#table")).to_be_hidden()
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.6], abs=0.02)
     assert errors == []

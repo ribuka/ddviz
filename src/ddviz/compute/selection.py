@@ -13,6 +13,7 @@ import polars as pl
 
 from ddviz.compute.axisposition import position, within
 from ddviz.compute.bands import band_center, level_index
+from ddviz.compute.boxes import BOX, slot_center
 from ddviz.compute.cuts import in_level
 from ddviz.compute.missing import drawn_conditions, is_missing, role_index
 from ddviz.compute.rowfilter import filter_conditions
@@ -65,6 +66,9 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
     cell = _cell_conditions(spec)
     if selection.y == HIST_AXIS:
         return [_hist_x(spec), *cell]
+    if _bars_alone(spec):
+        y = pl.col(selection.y).cast(pl.Float64)
+        return [_bars(spec), y.is_finite(), *cell]
     if spec.points or (selection.x, selection.y) not in spec.box_pairs():
         # Positions on the axes: the log10 of a value on a log axis.
         x = position(
@@ -102,6 +106,46 @@ def selection_filter(spec: ScatterSpec, index: str) -> list[pl.Expr]:
 def _overlapping(level: pl.Expr, lo: float, hi: float) -> pl.Expr:
     """Return whether the bands of the levels at `level` (center ± `BAND`) overlap the range from `lo` to `hi`."""
     return level.is_between(math.ceil(lo - BAND), math.floor(hi + BAND))
+
+
+def _bars_alone(spec: ScatterSpec) -> bool:
+    """Return whether the box's panel draws bar charts without the points and box plots."""
+    pair = (spec.selection.x, spec.selection.y)
+    return not spec.points and pair in spec.bar_pairs() and pair not in spec.box_pairs()
+
+
+def _bars(spec: ScatterSpec) -> pl.Expr:
+    """Return the condition of the rows whose bars the box's x range overlaps in a panel of bar charts alone.
+
+    A bar of a level and series spans, side by side (`BarSpec.position`
+    ``"dodge"``), its series' slot of the level's band, `BOX` of it, as the
+    box plots do (`ddviz.compute.boxes.slot_center`); stacked (``"stack"``
+    and ``"fill"``), the whole stack of the level at the middle of its band,
+    `BOX` of the band. A row is of the bar of its x level and series
+    (`ddviz.compute.aggregate._Drawn.group`), whatever the bar's height.
+    """
+    selection, view = spec.selection, spec.view
+    lo, hi = selection.x_range
+    n_levels = len(view.axis_levels[selection.x])
+    n_symbols = len(view.levels["symbol"])
+    n_series = len(view.levels["color"]) * n_symbols
+    stacked = spec.bar.position != "dodge"
+    keys = []
+    for level in range(max(math.ceil(lo - BAND), 0), min(math.floor(hi + BAND), n_levels - 1) + 1):
+        for series in range(n_series):
+            if stacked:
+                middle, half = level, BAND * BOX
+            else:
+                middle = level + slot_center(series, n_series)
+                half = BAND / n_series * BOX
+            if lo <= middle + half and middle - half <= hi:
+                keys.append(level * n_series + series)
+    color = role_index(
+        spec, "color", view.levels["color"], cuts=view.cuts.get("color")
+    )
+    series = color * n_symbols + _symbol_index(spec)
+    level = level_index(selection.x, view.axis_levels[selection.x])
+    return (level * n_series + series).is_in(keys)
 
 
 def _hist_x(spec: ScatterSpec) -> pl.Expr:

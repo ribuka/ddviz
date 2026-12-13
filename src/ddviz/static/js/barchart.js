@@ -6,10 +6,13 @@
 // (boxes.js) and runs from 0 to its value, down for a negative one. Stacked
 // ("stack") or stacked to 100 % ("fill"), the bars of a level stand in one
 // bar of the level's band (`barSegments`). The y axis of a bar chart is
-// never a log axis (`hasBarPair`, graph.js).
+// never a log axis (`hasBarPair`, graph.js). A box on a panel of bars alone
+// (`barsAlone`) selects the rows of the bars its x range overlaps
+// (`barsInBox`); a click on a bar, those of the bar's box (`barBox`).
 import { axisKey } from "./axiskey.js";
 import { BAND, BOX, span } from "./boxes.js";
 import { GRADIENT_BAR } from "./hist.js";
+import { panelKey } from "./selectionbox.js";
 
 // Opacity of a bar, times its series' opacity in the legend.
 export const BAR_OPACITY = 0.6;
@@ -66,22 +69,78 @@ function levelSegments(bars, fill) {
 export function placedBars(meta, p) {
   const panel = meta.panels[p];
   const nSeries = meta.grid.n_series;
-  if (meta.bar_position === "stack" || meta.bar_position === "fill") {
+  if (stacked(meta)) {
     const order = [...Array(nSeries).keys()];
     return barSegments(panel, meta.bar_position, order).map((segment) => ({
       ...segment,
-      middle: segment.bar[0],
-      half: BAND * BOX,
+      ...barSpan(meta, segment.bar),
     }));
   }
   return (panel?.bars ?? []).map((bar) => ({
     bar,
-    ...span(bar, nSeries),
+    ...barSpan(meta, bar),
     from: 0,
     to: bar[3],
     total: null,
     share: null,
   }));
+}
+
+// Whether the bars of `meta` stand stacked in one bar of each level.
+function stacked(meta) {
+  return meta.bar_position === "stack" || meta.bar_position === "fill";
+}
+
+// Returns where a bar of `meta` lies along the x axis, `{middle, half}`:
+// side by side, its series' slot of its level's band (`span`); stacked, the
+// level's whole bar, the band's 0.8 times `BOX`
+// (`ddviz.compute.selection._bars` places them alike).
+function barSpan(meta, bar) {
+  return stacked(meta) ? { middle: bar[0], half: BAND * BOX } : span(bar, meta.grid.n_series);
+}
+
+// Whether a panel draws bar charts without the points and box plots: a box
+// on it selects the bars' rows (`barsInBox`).
+export function barsAlone(panel) {
+  return Boolean(panel && !panel.points && !panel.boxes?.length && panel.bars?.length);
+}
+
+// Returns the bars of panel `p` of `meta` (of its `bars`) that the range
+// `xRange` of the x axis overlaps (`barSpan`), whatever their heights, of
+// every series; the rows of those bars are the ones a box of that range
+// selects (`ddviz.compute.selection._bars`).
+export function barsInBox(meta, p, xRange) {
+  const [lo, hi] = [Math.min(...xRange), Math.max(...xRange)];
+  return (meta.panels[p]?.bars ?? []).filter((bar) => {
+    const { middle, half } = barSpan(meta, bar);
+    return lo <= middle + half && middle - half <= hi;
+  });
+}
+
+// Returns the bars of `meta` a selection's `box` ({at, x_range}) selects
+// (`barsInBox`) as `{panel, bars}`, the panel's index and a Set of its
+// bars, or null when the box's panel is not one of bars alone (or not
+// drawn): there the bars do not fade.
+export function selectedBars(meta, box) {
+  if (!box) return null;
+  const p = meta.panels.findIndex((panel) => panelKey(panel) === box.at);
+  if (!barsAlone(meta.panels[p])) return null;
+  return { panel: p, bars: new Set(barsInBox(meta, p, box.x_range)) };
+}
+
+// Returns the box a click on `bar` of panel `p` of `meta` selects with,
+// `{x_range, y_range}` ascending: along x the bar's span (`barSpan`); along
+// y from 0 to its value side by side, and stacked the whole stack of its
+// level, from the lowest end of its negative values to the highest of its
+// positive ones (`placedBars`).
+export function barBox(meta, p, bar) {
+  const { middle, half } = barSpan(meta, bar);
+  let ends = [0, bar[3]];
+  if (stacked(meta)) {
+    const level = placedBars(meta, p).filter((placed) => placed.bar[0] === bar[0]);
+    ends = [0, ...level.map((placed) => placed.to)];
+  }
+  return { x_range: [middle - half, middle + half], y_range: [Math.min(...ends), Math.max(...ends)] };
 }
 
 // Returns the bar of panel `p` of `meta` at data position (x, y) as
@@ -98,9 +157,11 @@ export function barStatAt(meta, p, x, y, hidden = new Set()) {
 
 // Draws the bar charts of every panel of `meta`, each clipped to its panel;
 // `colors` holds the series' colors (a gradient's own series has none and
-// takes `GRADIENT_BAR`) and `alpha(s)` the opacity of series `s`. Earlier
-// series in `order` are drawn first; stacked bars do not overlap.
-export function drawBars(ctx, full, meta, colors, alpha, order) {
+// takes `GRADIENT_BAR`), `alpha(s)` the opacity of series `s` and
+// `dim(p, bar)` a factor of it for each bar of panel `p` (a selection fades
+// the bars it does not select). Earlier series in `order` are drawn first;
+// stacked bars do not overlap.
+export function drawBars(ctx, full, meta, colors, alpha, order, dim = () => 1) {
   const rank = new Map(order.map((s, i) => [s, i]));
   meta.panels.forEach((panel, p) => {
     if (!panel.bars?.length) return;
@@ -120,7 +181,7 @@ export function drawBars(ctx, full, meta, colors, alpha, order) {
       // reversed axis too (`axisdirection.js`).
       const xs = [px(middle - half), px(middle + half)];
       const ys = [py(from), py(to)];
-      ctx.globalAlpha = alpha(series) * BAR_OPACITY;
+      ctx.globalAlpha = alpha(series) * BAR_OPACITY * dim(p, bar);
       ctx.fillStyle = colors[series] ?? GRADIENT_BAR;
       ctx.fillRect(Math.min(...xs), Math.min(...ys), Math.abs(xs[1] - xs[0]), Math.abs(ys[1] - ys[0]));
     }
