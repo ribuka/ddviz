@@ -26,6 +26,7 @@ import numpy as np
 import polars as pl
 
 from ddviz.compute.bands import level_index
+from ddviz.shared.keys import Arithmetic
 from ddviz.shared.scatter import BAND
 
 # Columns of the frame `box_stats` reads: the group of a row and its value.
@@ -35,7 +36,7 @@ _REGION = "__region"
 _CELL = "__cell"
 _KEY = "__cellkey"
 
-T = TypeVar("T")
+T = TypeVar("T", bound=Arithmetic)
 
 
 @dataclass(frozen=True)

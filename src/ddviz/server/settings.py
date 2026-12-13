@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
+from typing import TypeIs
 
 from ddviz.server.settings_files import merge_tables, read_table
 from ddviz.shared.scatter import MAX_AXIS_LEVELS, MAX_LEVELS
@@ -39,7 +40,7 @@ LOW_MEMORY_ACTIONS = ("refuse", "wait", "wait_then_run")
 MAX_HEAVY_MEMORY = 0.9
 
 
-def _number(value: object) -> bool:
+def _number(value: object) -> TypeIs[int | float]:
     """Return whether `value` is an int or a float, not a bool."""
     return not isinstance(value, bool) and isinstance(value, int | float)
 
@@ -432,7 +433,7 @@ def check_value(key: str, value: object) -> object:
     return found.metadata["check"](key, value)
 
 
-def settings_from(data: dict, cls: type = Settings, prefix: str = "") -> object:
+def settings_from(data: dict) -> Settings:
     """Return the settings of a table of the files; a key left out takes its default.
 
     Keys that are not settings are ignored.
@@ -441,15 +442,39 @@ def settings_from(data: dict, cls: type = Settings, prefix: str = "") -> object:
     ----------
     data : dict
         The table, as `tomllib` reads it.
-    cls : type, optional
-        Settings dataclass of the table; `Settings` by default.
-    prefix : str, optional
-        Dotted name of the table, with its dot, for the errors.
 
     Returns
     -------
     Settings
-        The settings (an instance of `cls`).
+        The settings.
+
+    Raises
+    ------
+    ValueError
+        When a value is not right for its key, or a table is not a table;
+        the message names the key.
+    """
+    settings = _section(data, Settings, "")
+    check_heavy_memory(settings)
+    return settings
+
+
+def _section[T](data: dict, cls: type[T], prefix: str) -> T:
+    """Return the settings dataclass `cls` of a table of the files; a key left out takes its default.
+
+    Parameters
+    ----------
+    data : dict
+        The table, as `tomllib` reads it.
+    cls : type
+        Settings dataclass of the table.
+    prefix : str
+        Dotted name of the table, with its dot, for the errors.
+
+    Returns
+    -------
+    T
+        The settings of the table (an instance of `cls`).
 
     Raises
     ------
@@ -465,13 +490,10 @@ def settings_from(data: dict, cls: type = Settings, prefix: str = "") -> object:
             continue
         key = f"{prefix}{f.name}"
         if is_dataclass(f.default):
-            found[f.name] = settings_from(data[f.name], type(f.default), f"{key}.")
+            found[f.name] = _section(data[f.name], type(f.default), f"{key}.")
         else:
             found[f.name] = f.metadata["check"](key, data[f.name])
-    settings = replace(cls(), **found)
-    if cls is Settings:
-        check_heavy_memory(settings)
-    return settings
+    return replace(cls(), **found)
 
 
 def check_heavy_memory(settings: Settings) -> None:

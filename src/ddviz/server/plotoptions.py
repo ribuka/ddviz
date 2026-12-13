@@ -6,6 +6,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import pairwise
+from typing import TypeIs
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
@@ -183,7 +184,7 @@ def parse_plot_options(request: PlotRequest, max_levels: int) -> PlotOptions:
     )
 
 
-def is_int(value: object) -> bool:
+def is_int(value: object) -> TypeIs[int]:
     """Return whether a value is a JSON integer: an int, not a bool.
 
     Parameters
@@ -733,11 +734,12 @@ def parse_shape_sizes(raw: dict[str, object] | None) -> dict[str, int]:
     """
     if raw is None:
         return {}
-    sizes = {}
+    sizes: dict[str, int] = {}
     for level, size in raw.items():
-        sizes[level] = parse_shape_size(size)
-        if sizes[level] is None:
+        pixels = parse_shape_size(size)
+        if pixels is None:
             raise ValueError(f"shape_sizes has no size for {level!r}")
+        sizes[level] = pixels
     return sizes
 
 
@@ -762,12 +764,14 @@ def parse_level_shapes(raw: dict[str, object] | None) -> dict[str, str]:
     """
     if raw is None:
         return {}
+    shapes: dict[str, str] = {}
     for level, shape in raw.items():
         if not isinstance(shape, str) or shape not in SHAPES:
             raise ValueError(
                 f"level_shapes has no shape of {SHAPES} for {level!r}: {shape}"
             )
-    return dict(raw)
+        shapes[level] = shape
+    return shapes
 
 
 def parse_wrap_cols(raw: object) -> int | None:

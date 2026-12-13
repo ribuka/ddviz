@@ -3,11 +3,36 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Protocol, Self, TypeVar
 
 import numpy as np
 
-T = TypeVar("T")
+
+class Arithmetic(Protocol):
+    """An index that keys are computed from: an int, a numpy array or a polars expression.
+
+    `shared` cannot import polars, so the functions that work on both ints and
+    polars expressions take a type variable bound to this protocol.
+    """
+
+    def __add__(self, other: Self | int, /) -> Self:
+        """Return the sum."""
+        ...
+
+    def __mul__(self, other: int, /) -> Self:
+        """Return the product."""
+        ...
+
+    def __floordiv__(self, other: int, /) -> Self:
+        """Return the floor quotient."""
+        ...
+
+    def __mod__(self, other: int, /) -> Self:
+        """Return the remainder."""
+        ...
+
+
+T = TypeVar("T", bound=Arithmetic)
 
 
 @dataclass(frozen=True)

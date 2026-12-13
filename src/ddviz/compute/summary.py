@@ -65,8 +65,9 @@ def summarize_column(files: list[str], column: str) -> dict:
         value.null_count().alias("nulls"),
         text.approx_n_unique().alias("n_levels"),
     ).collect(engine="streaming")
+    n_levels: int = counts.item(0, "n_levels")
     summary = {**counts.row(0, named=True), "numeric": False, "levels": None}
-    if summary["n_levels"] > MAX_FILTER_LEVELS + 1:
+    if n_levels > MAX_FILTER_LEVELS + 1:
         return summary
     levels = (
         scan.group_by(text.alias("level"))

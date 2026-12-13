@@ -480,7 +480,10 @@ def found_levels(  # noqa: C901, PLR0912
     limits: dict[str, list[tuple[int, str, str | None]]] = {}
     for role in find:
         if role not in numeric:
-            limits.setdefault(roles[role], []).append(
+            # A role of `find` has a column (`ScatterSpec.levels_of_filter`).
+            column = roles[role]
+            assert column is not None
+            limits.setdefault(column, []).append(
                 (spec.max_levels, role_name(spec, role), role)
             )
     for c in axes:

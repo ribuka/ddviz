@@ -247,6 +247,8 @@ def _binned(
                 .agg(pl.col(COUNT).sum().cast(pl.UInt32), pl.col(INDEX).max())
             )
         found = part
+    # `range` has a pass at least, so a part is always found.
+    assert found is not None
     return found
 
 
@@ -1064,8 +1066,6 @@ def _boxes(x: str, y: str, stats: dict[int, list[float]], groups: BoxGroups) -> 
 def _group_stats(boxes: Boxes, groups: BoxGroups) -> dict[int, list[float]]:
     """Return the boxes of a pair by their group, as `ddviz.compute.boxes.box_stats` gives them."""
     return {
-        groups.key(row, col, level, series): stats
-        for row, col, level, series, *stats in (
-            [int(v) for v in b[:4]] + b[4:] for b in boxes.stats
-        )
+        groups.key(int(b[0]), int(b[1]), int(b[2]), int(b[3])): b[4:]
+        for b in boxes.stats
     }

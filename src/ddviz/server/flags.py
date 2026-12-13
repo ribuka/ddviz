@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, replace
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from fastapi import HTTPException
 
@@ -175,7 +175,7 @@ class ExpressionFlag:
         """Return the type the schema gives it: that of its values, ``{"dtype", "numeric", "temporal"}`` (Issue #534)."""
         return {"dtype": self.dtype, "numeric": self.numeric, "temporal": self.temporal}
 
-    def typed(self, found: dict) -> ExpressionFlag:
+    def typed(self, found: dict) -> Self:
         """Return the flag with the type of its values the check of its types answered (``{"dtype", "numeric", "temporal"}``)."""
         return replace(self, dtype=found["dtype"], numeric=found["numeric"], temporal=found["temporal"])
 

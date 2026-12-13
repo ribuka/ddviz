@@ -18,6 +18,7 @@ the file of the drawing settings makes them again in gives the same values.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from typing import Self
 
 from fastapi import HTTPException
 
@@ -55,7 +56,7 @@ class Transform:
         """Return ``{"kind": "transform", "column", "expr"}``."""
         return {"kind": "transform", "column": self.column, "expr": self.expr}
 
-    def typed(self, found: dict) -> Transform:
+    def typed(self, found: dict) -> Self:
         """Return the transformation with the type of its values the check of its types answered (``{"dtype", "numeric", "temporal"}``)."""
         return replace(self, dtype=found["dtype"], numeric=found["numeric"], temporal=found["temporal"])
 

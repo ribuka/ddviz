@@ -243,7 +243,11 @@ def _series_ticks(manifest: PlotManifest) -> dict[float, str]:
         return {}
 
     def name(c: object) -> str:
-        return spec.color if c is None else shown_level(c, colors)
+        if c is None:
+            # Only a color column has a missing level.
+            assert spec.color is not None
+            return spec.color
+        return shown_level(c, colors)
 
     if spec.color is None and spec.symbol is not None:
         # Symbol alone: each series is a symbol level, of the one color.

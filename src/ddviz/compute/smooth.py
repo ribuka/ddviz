@@ -187,7 +187,9 @@ def _gcv_lambda(b: _Bands, y: np.ndarray, w: np.ndarray) -> float | None:
     middle = best(coarse)
     if middle is None:
         return None
-    return 10 ** best(np.linspace(middle - step, middle + step, _GCV_FINE))
+    fine = best(np.linspace(middle - step, middle + step, _GCV_FINE))
+    # The fine grid holds `middle` itself (`_GCV_FINE` is odd), so `fine` is never None.
+    return 10 ** (middle if fine is None else fine)
 
 
 def _line(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> np.ndarray:

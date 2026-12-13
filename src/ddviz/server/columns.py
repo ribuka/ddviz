@@ -143,7 +143,7 @@ def search_columns(
         found.append(i)
     if order == "name":
         ranks = _ranks_by_name(columns)
-        found.sort(key=ranks.__getitem__)
+        found.sort(key=lambda i: ranks[i])
     elif order == "count":
         found.sort(key=lambda i: (shares[i] is None, -(shares[i] or 0.0)))
     if exact is not None:

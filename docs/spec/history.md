@@ -31,6 +31,18 @@
 
 - キーのハッシュでディスクに分ける `hash_pieces` は、Viewer の join も使っていたので `joinkeys.py` に移した（2026-12-07。Issue #560）。
 
+### 型検査（2026-12-10 決定。2026-12-13 に 4 つのルールを src と packaging で有効にした：Issue #708）
+
+- 切るルールの段落（2026-12-10）：
+  - 次の 9 つのルールは切る（`[tool.ty.rules]`）。2026-12-10 に全ルールで測ると 3,237 件（src 586、tests 2,648、packaging 3）で、その 99% がこの 9 つだった。括弧の中は、導入の変更で直した後の件数。
+    - `invalid-argument-type`（1,544）、`not-subscriptable`（777）、`missing-union-attribute`（364）、`missing-attribute`（188）、`invalid-assignment`（148）、`unsupported-operator`（56）、`not-iterable`（44）、`no-matching-overload`（34）、`invalid-explicit-return`（30）。
+
+- `part_of` の行：
+  `invalid-explicit-return` が 2 件残る（切ったルールなので失敗にならない）。
+
+- `# ty: ignore` の行：
+  外せない 3 か所（式を読んで polars を呼ぶ `ddviz.compute.polarsexpr` と `ddviz.compute.tableframe` の 2 か所、位置引数が多すぎることを確かめる `tests/server/test_plan.py` の 1 か所）。
+
 ### awesome-datatable の大規模用の部品（2026-12-07 決定・実装。Issue #543。計画 #532 の 4-0）
 
 - 列の索引の `setShown`・`describe`・`data-column` を Viewer が使った。

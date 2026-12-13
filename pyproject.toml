@@ -86,12 +86,18 @@ allowed-unresolved-imports = ["System", "System.**", "pyi_splash"]
 # objects of pythonnet and pywebview, JSON in tests); the other rules gate CI.
 invalid-argument-type = "ignore"
 invalid-assignment = "ignore"
-invalid-explicit-return = "ignore"
 missing-attribute = "ignore"
 missing-union-attribute = "ignore"
+not-subscriptable = "ignore"
+
+[[tool.ty.overrides]]
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+# tests read JSON and narrow X | None by hand; these four gate src and packaging only.
+invalid-explicit-return = "ignore"
 no-matching-overload = "ignore"
 not-iterable = "ignore"
-not-subscriptable = "ignore"
 unsupported-operator = "ignore"
 
 [tool.ty.terminal]

@@ -96,8 +96,8 @@ def _texts(breaks: list[float], kind: str | None = None) -> list[str]:
     """
     kinds = {"date": ["date", "datetime"]}.get(kind, [kind] if kind else [])
     for k in kinds:
-        dates = [text(k, b) for b in breaks]
-        if None not in dates and len(set(dates)) == len(set(breaks)):
+        dates = [d for d in (text(k, b) for b in breaks) if d is not None]
+        if len(dates) == len(breaks) and len(set(dates)) == len(set(breaks)):
             return dates
     for digits in range(3, 18):
         texts = [_text(b, digits) for b in breaks]
