@@ -144,7 +144,7 @@ def kept_type(dtype: pl.DataType) -> pl.DataType:
     polars.DataType
         `dtype` itself, or ``pl.String``.
     """
-    return dtype if dtype.is_numeric() or temporal_kind(dtype) is not None else pl.String
+    return dtype if dtype.is_numeric() or temporal_kind(dtype) is not None else pl.String()
 
 
 def typed(frame: pl.LazyFrame, values: pl.Expr, name: str) -> pl.LazyFrame:

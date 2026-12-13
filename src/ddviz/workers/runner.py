@@ -263,6 +263,8 @@ class WorkerPool:
         when it reports ``done`` or ``error``: the worker's next lines are the
         next task's, which its own reader forwards.
         """
+        # The worker is started with ``stdout=subprocess.PIPE``.
+        assert running.process.stdout is not None
         for line in running.process.stdout:
             message = json.loads(line)
             # Under the lock, so that a task is either cancelled or finished,

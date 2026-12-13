@@ -111,17 +111,22 @@ ruff のほかのルール（2026-11-21 決定）：
 型検査（2026-12-10 決定）：
 
 - ty（`ty==1.3.0`。dev の依存）で型を検査する。CI の Lint のジョブで `uv run -m ty check` を走らせ、エラーと警告のどちらでも失敗にする（`[tool.ty.terminal]` の `error-on-warning`）。リポジトリ全体で約 0.5 秒（2026-12-10、Windows）。
-- 次の 9 つのルールは切る（`[tool.ty.rules]`）。2026-12-10 に全ルールで測ると 3,237 件（src 586、tests 2,648、packaging 3）で、その 99% がこの 9 つだった。括弧の中は、導入の変更で直した後の件数。
-  - `invalid-argument-type`（1,544）、`not-subscriptable`（777）、`missing-union-attribute`（364）、`missing-attribute`（188）、`invalid-assignment`（148）、`unsupported-operator`（56）、`not-iterable`（44）、`no-matching-overload`（34）、`invalid-explicit-return`（30）。
+- 次の 5 つのルールは切る（`[tool.ty.rules]`）：`invalid-argument-type`・`not-subscriptable`・`missing-union-attribute`・`missing-attribute`・`invalid-assignment`。導入の時点（2026-12-10）の全ルールの 3,237 件のうち、9 割余りがこの 5 つだった。
+  - 2026-12-13（Issue #708 の後）に、この 5 つと下の 4 つを `--error` で有効にして測ると、src 484、packaging 14、tests 2,547（tests の 4 つは overrides が `--error` より優先されて数えない）。Issue #708 の前（main の 19db844）は src 558、packaging 14、tests 2,621。
   - おもな中身は 3 つ。tests で JSON の dict を添字で読んだり渡したりするところ。`X | None` の値を、None でないと決まっている所で使うところ（`spec.selection.x` など）。pythonnet と pywebview の型の無い .NET のオブジェクトと、`ast` のノードの属性。
 - 中身を 30 件ほど開いて確かめ、動作のバグは無かった。直すには `assert x is not None` を大量に足すか spec の型を作り直すことになり、差分が大きい割に見つかるものが無い。
+- 次の 4 つは src と packaging で有効にし、tests だけ `[[tool.ty.overrides]]`（`include = ["tests/**"]`）で切る（2026-12-13 決定。Issue #708）：`unsupported-operator`・`invalid-explicit-return`・`not-iterable`・`no-matching-overload`。
+  - 理由：主眼は件数を減らすことではなく、src の新しいコードで同じ種類の誤りをこれ以上増やさないこと（切ったルールは CI で見ない）。4 つは src の件数が少なく（58 件）、中身も `X | None` の絞り込みより注釈と実装のずれ（判定の関数が `bool` を返す、束縛の無い型変数で算術をする、polars の dtype のクラスを `DataType` の値として返すなど）が中心だった。tests（74 件）は JSON の値の `int | None` の比較などに `assert` を足すことが中心で、上の「差分が大きい割に見つかるものが無い」に当たる。
+  - ty に見えない不変条件（そこでは None でない、など）は `assert x is not None`・`assert isinstance(x, T)` で書き、`typing.cast` は使わない。理由：`assert` は破れたときにその場で止まり、`cast` は何も確かめずに型だけを変える。`python -O` では `assert` が消えるが、ddviz も exe も `-O` では走らせない。
+  - int にも polars の式にも使う関数（`BinGrid.pack`・`GridLayout.panel`・`GridLayout.place`・`BoxGroups.key`）の型変数は、算術の Protocol（`ddviz.shared.keys.Arithmetic`）を bound にする。理由：`shared` は polars を import できない。制約付きの型変数（`int, pl.Expr`）は、int と式を混ぜて渡す呼び出しで `invalid-argument-type` を増やす（Issue #708 で確かめた）。
+  - polars の dtype を `pl.DataType` の値として返す・入れるところは、クラスでなくインスタンスにする（`pl.String()` など）。理由：polars はクラスとインスタンスを等しく扱う。注釈を `type[DataType]` との合併に広げると、受け取る側の全部に合併が広がる。
 - ほかのルール（未定義の名前、存在しないモジュールやメンバーの import、引数の過不足、存在しないキーワード引数など）は既定のまま有効にする。導入の時点の違反（32 件）は直した。
   - `tests/server` の 3 つのテストが `TYPE_CHECKING` の下で、もう入っていない `httpx` から `Response` を import していた（依存は `httpx2` に替わっている）。型の上だけの import なので実行は壊れていなかったが、注釈は何も指していなかった。
   - `@contextmanager` と `@asynccontextmanager` の戻り値の注釈を `Iterator`・`AsyncIterator` から `Generator`・`AsyncGenerator` にした（14 か所。`deprecated` の警告）。
-  - `ddviz.compute.stacks.part_of` を、受け取った型（`LazyFrame` か `DataFrame`）を返す総称の関数にした（`stack_groups` が `LazyFrame` を yield すると注釈していたのに、`part_of` が両方の合併を返していた）。ty 1.3.0 は制約付きの型変数を `filter` の戻り値まで追えず、`part_of` の中に `invalid-explicit-return` が 2 件残る（切ったルールなので失敗にならない）。
-  - 外せない 3 か所（式を読んで polars を呼ぶ `ddviz.compute.polarsexpr` と `ddviz.compute.tableframe` の 2 か所、位置引数が多すぎることを確かめる `tests/server/test_plan.py` の 1 か所）は、`# ty: ignore[<ルール>]` と、上の行に理由を書いて残す。要らなくなった印は `unused-ignore-comment` が失敗にする（2026-12-10、ty 1.3.0 で確かめた）。
+  - `ddviz.compute.stacks.part_of` を、受け取った型（`LazyFrame` か `DataFrame`）を返す総称の関数にした（`stack_groups` が `LazyFrame` を yield すると注釈していたのに、`part_of` が両方の合併を返していた）。ty 1.3.0 は制約付きの型変数を `filter` の戻り値まで追えず、`part_of` の中に `invalid-explicit-return` が 2 件残る。2026-12-13 に `invalid-explicit-return` を src で有効にしたので、2 件に `# ty: ignore` を付けた（下の項。Issue #708）。
+  - 外せない 6 か所（式を読んで polars を呼ぶ `ddviz.compute.polarsexpr` と `ddviz.compute.tableframe` の 2 か所、位置引数が多すぎることを確かめる `tests/server/test_plan.py` の 1 か所、上の `part_of` の 2 か所、pywebview の DOM のイベントに `DOMEventHandler` を `+=` で足す `ddviz.desktop.window` の 1 か所（pywebview は `Event.__iadd__` が callable を取ると注釈している））は、`# ty: ignore[<ルール>]` と、上の行に理由を書いて残す。要らなくなった印は `unused-ignore-comment` が失敗にする（2026-12-10、ty 1.3.0 で確かめた）。
 - 検査の前提：`python-platform = "win32"`（アプリは Windows でだけ動く。CI の Linux でも同じ結果にする）、`extra-paths = ["packaging"]`（tests が `packaging/` を `sys.path` に足してスクリプトを import する）、`allowed-unresolved-imports = ["System", "System.**", "pyi_splash"]`（pythonnet の .NET の名前空間と PyInstaller の splash は実行時にしか無い）。
-- 理由：エージェントが大量に編集するので、名前の書き間違いやシグネチャを変えたときの呼び出し側の直し漏れを、テスト（数分）より前に 1 秒未満で止める。`python.md` で全関数に型ヒントを付けると決めているのに検査しておらず、注釈と実装がずれていた（`stack_groups` など）。切った 9 つは、件数が減ったら 1 つずつ有効にする。
+- 理由：エージェントが大量に編集するので、名前の書き間違いやシグネチャを変えたときの呼び出し側の直し漏れを、テスト（数分）より前に 1 秒未満で止める。`python.md` で全関数に型ヒントを付けると決めているのに検査しておらず、注釈と実装がずれていた（`stack_groups` など）。切った 5 つは、件数が減ったら 1 つずつ有効にする。
 
 サーバーのテスト（2026-11-30 決定。Issue #398）：
 

@@ -176,7 +176,7 @@ def _rank_sums(rows: pl.LazyFrame, means: pl.DataFrame) -> pl.DataFrame:
             found.append((cell, series, float(rx @ rx), float(rx @ ry), float(ry @ ry)))
         del frame
     schema = {CELL: means.schema[CELL], SERIES: means.schema[SERIES]}
-    schema |= {_RXX: pl.Float64, _RXY: pl.Float64, _RYY: pl.Float64}
+    schema |= {_RXX: pl.Float64(), _RXY: pl.Float64(), _RYY: pl.Float64()}
     return pl.DataFrame(found, schema=schema, orient="row")
 
 
@@ -331,7 +331,7 @@ def fit_values(s: Sums, smoothing: Smoothing, temporal: bool) -> dict | None:
         return None
     coef = r if smoothing.coef == "pearson" else s.rho
     spread = None
-    if line.df is not None and line.df >= 1:
+    if line.df is not None and line.sse is not None and line.df >= 1:
         spread = math.sqrt(line.sse / line.df)
     return {
         "method": method,

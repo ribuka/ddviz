@@ -251,6 +251,12 @@ class Source:
         self.columns_version = 0
 
     @property
+    def _columns(self) -> list[dict]:
+        """Return the columns `_read_columns` read (`schema`), for the code that runs after it."""
+        assert self._schema is not None, "the columns are read first (schema)"
+        return self._schema
+
+    @property
     def flags(self) -> list[AnyFlag]:
         """Return the flag columns, in the order made."""
         return [f for f in self.made if not isinstance(f, Transform)]
@@ -288,7 +294,7 @@ class Source:
             async with self._schema_lock:
                 if self._schema is None:
                     await self._read_columns()
-        return self._schema
+        return self._columns
 
     async def _read_columns(self) -> None:
         """Find the input's files and read their columns into `_schema`, from the column cache when it holds them."""
@@ -535,7 +541,7 @@ class Source:
         The task runs in the summary pool, under its lock, since a new task
         in a pool kills the running one.
         """
-        names = [c["name"] for c in self._schema if not c["joined"] and not c["flag"]]
+        names = [c["name"] for c in self._columns if not c["joined"] and not c["flag"]]
         paths = [str(f) for f in self.files]
         async with self._summary_lock:
             task = NonnullTask(paths, names, list(self._generated))
@@ -985,7 +991,7 @@ class Source:
         if not self.made or found is None:
             return found
         counts = list(found["counts"])
-        position = {c["name"]: i for i, c in enumerate(self._schema)}
+        position = {c["name"]: i for i, c in enumerate(self._columns)}
         written = self._read_flag_nonnull()
 
         def exact(parts: list[str]) -> int | None:
@@ -1020,10 +1026,10 @@ class Source:
         if join is None:
             return self.nonnull
         rows = sum(self.rows)
-        left = len(self._schema) - len(join.names) - len(self.flags)
+        left = len(self._columns) - len(join.names) - len(self.flags)
         counts = list(self.nonnull["counts"]) if self.nonnull else [None] * left
         right = join.right.nonnull
-        position = {c["name"]: i for i, c in enumerate(join.right._schema)}
+        position = {c["name"]: i for i, c in enumerate(join.right._columns)}
         for column, held in join.names.items():
             if column in join.exact:
                 count = join.exact[column]
@@ -1440,7 +1446,7 @@ class Source:
 
     def _add_join(self, join: Join) -> None:
         """Add the columns of a join after the input's, with the types they have in the joined table."""
-        right = {c["name"]: c for c in join.right._schema}
+        right = {c["name"]: c for c in join.right._columns}
         added = []
         for column, held in join.names.items():
             if held is None:
@@ -1453,8 +1459,8 @@ class Source:
         self.columns_version += 1
         # A new list: the column search keeps the ranks of the last one
         # (`ddviz.server.columns`). The flag columns stay last.
-        before = len(self._schema) - len(self.flags)
-        self._schema = [*self._schema[:before], *added, *self._schema[before:]]
+        before = len(self._columns) - len(self.flags)
+        self._schema = [*self._columns[:before], *added, *self._columns[before:]]
         path = self.cache.dir / JOINED_NONNULL.format(join.id)
         if path.exists():
             self._count_joined(json.loads(path.read_text(encoding="utf-8")))
@@ -1811,12 +1817,12 @@ class Source:
 
     def _retype(self, column: str, transform: Transform | None) -> None:
         """List `column` with the type of the values of `transform`, or with its own type for None, after its transformations changed; what was found of its values is dropped."""
-        listed = self._listed.setdefault(column, next(c for c in self._schema if c["name"] == column))
+        listed = self._listed.setdefault(column, next(c for c in self._columns if c["name"] == column))
         if transform is not None:
             listed = {**listed, "dtype": transform.dtype, "numeric": transform.numeric, "temporal": transform.temporal}
         self.columns_version += 1
         # A new list, as `_add_join` makes.
-        self._schema = [listed if c["name"] == column else c for c in self._schema]
+        self._schema = [listed if c["name"] == column else c for c in self._columns]
         self._summaries.pop(column, None)
         self._indexes.pop(column, None)
 
@@ -2015,7 +2021,7 @@ class Source:
             return flag
         if isinstance(flag, ExpressionFlag):
             typed, message = await self._typed(flag)
-            if message is not None:
+            if typed is None:
                 raise HTTPException(400, f"Cannot read the definition of the selection flag: {name}: {message}")
             return typed
         assert_never(flag)
@@ -2050,7 +2056,7 @@ class Source:
         added = {"name": flag.name, **flag.schema_type()}
         self._dtypes[flag.name] = added["dtype"]
         # A new list, as `_add_join` makes.
-        self._schema = [*self._schema, {**added, "joined": False, "flag": True}]
+        self._schema = [*self._columns, {**added, "joined": False, "flag": True}]
 
     async def delete_flag(self, name: str) -> None:
         """Remove the flag column `name`; its parts stay until the cache is cleaned.
@@ -2073,7 +2079,7 @@ class Source:
         # A flag made again under the name may cut another column.
         self._summaries.pop(name, None)
         self._indexes.pop(name, None)
-        self._schema = [c for c in self._schema if c["name"] != name]
+        self._schema = [c for c in self._columns if c["name"] != name]
 
     async def check_filter(self, expr: str) -> dict:
         """Return whether rows can be filtered by an expression (``POST /api/filters/check``, Issue #633).

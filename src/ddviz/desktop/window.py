@@ -705,7 +705,8 @@ class _App:
         if area is None:  # another page is still loaded
             return
         self._watched = load
-        area.events.drop += DOMEventHandler(self.drop, prevent_default=True)
+        # pywebview types `Event.__iadd__` as taking a callable, yet its DOM events take a DOMEventHandler.
+        area.events.drop += DOMEventHandler(self.drop, prevent_default=True)  # ty: ignore[unsupported-operator]
 
     def cancel(self) -> None:
         """Close the window; the run ends normally, as with the close button."""

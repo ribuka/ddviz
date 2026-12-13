@@ -152,7 +152,12 @@ def log_auto(spec: ScatterSpec, logs: LogAxes) -> dict[str, tuple[float, float]]
     ]
     if empty:
         raise NoPositiveValuesError(no_positive_message(empty))
-    return {c: padded_log_range(*found[c]) for c in columns}
+    ranges = {}
+    for c in columns:
+        lo_hi = found[c]
+        assert lo_hi is not None
+        ranges[c] = padded_log_range(*lo_hi)
+    return ranges
 
 
 def linear_auto(

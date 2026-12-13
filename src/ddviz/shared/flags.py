@@ -148,6 +148,7 @@ def flag_name(column: str, op: str, value: float | tuple[float, float] | str, te
     ``city_eq_Tokyo``.
     """
     if op == RANGE_OP:
+        assert isinstance(value, tuple)
         lo, hi = value
         return f"{column}_{op}_{bound_text(lo, temporal)}_{bound_text(hi, temporal)}"
     shown = value if op in TEXT_OPS else bound_text(value, temporal)
@@ -161,6 +162,7 @@ def definition_text(op: str, value: float | tuple[float, float] | str) -> str:
     digit kept), a range as its two ends, a text as JSON.
     """
     if op == RANGE_OP:
+        assert isinstance(value, tuple)
         lo, hi = value
         shown = f"{value_text(lo)},{value_text(hi)}"
     elif op in TEXT_OPS:

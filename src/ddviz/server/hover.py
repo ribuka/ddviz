@@ -67,6 +67,8 @@ class HoverIndex:
 
     def _series_at(self, panel: int, by: int, bx: int) -> dict[int, int]:
         """Return the position of the key of each series with rows at an occupied pixel."""
+        # None only without hover files or after `close`; `lookup` returns before.
+        assert self._keys is not None
         series = np.arange(self.grid.n_series)
         keys = self.grid.pack(panel, series, by, bx)
         found = np.searchsorted(self._keys, keys)
@@ -166,6 +168,8 @@ class HoverIndex:
         keys of the shown series by the bins never take more than
         `_MAX_KEYS_AT_ONCE` at once (up to 10,000 series by some hundred bins).
         """
+        # None only without hover files or after `close`; `lookup` returns before.
+        assert self._keys is not None
         grid = self.grid
         shown = np.setdiff1d(np.arange(grid.n_series), list(hidden))
         if len(shown) == 0:

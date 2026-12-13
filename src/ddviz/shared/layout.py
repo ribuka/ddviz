@@ -6,7 +6,9 @@ import math
 from dataclasses import dataclass
 from typing import TypeVar
 
-T = TypeVar("T")
+from ddviz.shared.keys import Arithmetic
+
+T = TypeVar("T", bound=Arithmetic)
 
 # Figure margins in pixels: room for tick labels and facet labels. The axis
 # names and the legend are outside the figure. A grid that scrolls draws its

@@ -239,6 +239,8 @@ def read_aces(folder: Path) -> list[Ace]:
             if ace.Header.AceType != _ACCESS_ALLOWED_ACE_TYPE:
                 continue
             text = ctypes.c_void_p()
+            # `GetAce` succeeded, so the pointer is set.
+            assert pointer.value is not None
             sid = pointer.value + _AccessAllowedAce.SidStart.offset
             if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
                 raise ctypes.WinError(ctypes.get_last_error())

@@ -69,7 +69,7 @@ def run_schema(paths: list[str], out: Path, emit: Emit) -> None:
         except ValueError as error:
             raise ValueError(f"{name}: {error}") from error
     generated = generated_names(dtypes, len(paths))
-    dtypes.update(dict.fromkeys(generated, pl.String))
+    dtypes.update(dict.fromkeys(generated, pl.String()))
     pl.DataFrame(schema=dtypes).write_parquet(out / SCHEMA)
     columns = [{"name": name, **listed_type(dtype)} for name, dtype in dtypes.items()]
     casts = [

@@ -248,8 +248,10 @@ def part_of[F: (pl.LazyFrame, pl.DataFrame)](frame: F, part: Part, sub: int = 1,
     hashed = _hash() % (n * sub)
     targets = [i + n * j for i in part.members]
     if len(targets) == 1:
-        return frame.filter(hashed == targets[0])
-    return frame.filter(hashed.is_in(pl.Series(targets, dtype=pl.UInt64).implode()))
+        # ty 1.3.0 does not carry the constrained type variable F through `filter`'s return.
+        return frame.filter(hashed == targets[0])  # ty: ignore[invalid-explicit-return]
+    # ty 1.3.0 does not carry the constrained type variable F through `filter`'s return.
+    return frame.filter(hashed.is_in(pl.Series(targets, dtype=pl.UInt64).implode()))  # ty: ignore[invalid-explicit-return]
 
 
 def grid_shape(n: pl.Expr) -> tuple[pl.Expr, pl.Expr]:

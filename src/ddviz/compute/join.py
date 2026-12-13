@@ -48,7 +48,7 @@ _ROW = "__ddviz_row"
 
 def map_dtype(right_rows: int) -> pl.DataType:
     """Return the type of the map of a joined table of `right_rows` rows: UInt32, or UInt64 from 2^32 rows."""
-    return pl.UInt32 if right_rows < UINT32_ROWS else pl.UInt64
+    return pl.UInt32() if right_rows < UINT32_ROWS else pl.UInt64()
 
 
 def write_matched(maps: list[str], right_rows: int, file: Path) -> int:
