@@ -24,7 +24,7 @@ from ddviz.shared.layout import AxisGrid
 from ddviz.shared.manifest import HoverColumn, PlotManifest, SelectionManifest
 from ddviz.shared.missing import MISSING, MISSING_COLOR
 from ddviz.shared.palette import series_color
-from ddviz.shared.scatter import Hists, ScatterSpec
+from ddviz.shared.scatter import Bars, Hists, ScatterSpec
 
 
 def _column_array(series: pl.Series) -> tuple[np.ndarray, list | None]:
@@ -93,14 +93,25 @@ def _shown(
     return ~np.isin(panel, hidden)
 
 
-def _drawn_rows(spec: ScatterSpec, bins: pl.DataFrame, hists: list[Hists]) -> int:
+def _drawn_rows(
+    spec: ScatterSpec, bins: pl.DataFrame, hists: list[Hists], bars: list[Bars]
+) -> int:
     """Return the rows drawn: those of the bins, or for the histograms of x alone those their bars count.
 
-    A row drawn in several panels counts once in each.
+    The panels of bar charts that keep no bins (no points, box plots nor
+    lines) add the rows their bars count. A row drawn in several panels
+    counts once in each.
     """
     if spec.hist_only():
         return sum(sum(counts) for h in hists for *_, counts in h.counts)
-    return int(bins[COUNT].sum())
+    binned = spec.box_pairs() | spec.line_pairs()
+    alone = sum(
+        b[4]
+        for pair in bars
+        if (pair.x, pair.y) not in binned and not spec.draws_points(pair.x, pair.y)
+        for b in pair.values
+    )
+    return int(bins[COUNT].sum()) + int(alone)
 
 
 def _write_points(
@@ -257,7 +268,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         images=images,
         line_images=line_images,
         outlier_images=outlier_images,
-        rows=_drawn_rows(spec, bins, agg.hists),
+        rows=_drawn_rows(spec, bins, agg.hists, agg.bars),
         hover_files=kept is not None,
         hover_dropped=[c for c in hover if kept is None or c not in kept],
         hover_bytes=sum(f.stat().st_size for f in files),
@@ -265,6 +276,7 @@ def run_plot(spec: ScatterSpec, out: Path, emit: Emit) -> None:
         boxes=agg.boxes,
         smooths=agg.smooths,
         hists=agg.hists,
+        bars=agg.bars,
         ref_stats=agg.ref_stats,
         nonpositive=[list(p) for p in agg.nonpositive],
         empty_levels=agg.empty_levels,

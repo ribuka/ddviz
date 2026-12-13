@@ -10,6 +10,7 @@ from typing import TypeIs
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
+    BAR_STATS,
     COEFS,
     HIST_AXES,
     HIST_BINS_MAX,
@@ -17,6 +18,7 @@ from ddviz.shared.scatter import (
     HIST_KINDS,
     LINE_AGGREGATIONS,
     LINE_METHODS,
+    BarSpec,
     Binning,
     Histogram,
     RefStat,
@@ -63,6 +65,8 @@ class PlotOptions:
     histogram : Histogram or None
         How to count the histograms behind the points (`parse_histogram`);
         None for the default.
+    bar : BarSpec
+        How the bar charts aggregate their bars (`parse_bar`).
     shape_size : int or None
         Size of the markers in pixels (`parse_shape_size`); None for the
         default, `ddviz.shared.scatter.SHAPE_SIZE` for the symbol's shapes
@@ -125,6 +129,7 @@ class PlotOptions:
     wrap_cols: int | None = None
     smoothing: Smoothing | None = None
     histogram: Histogram | None = None
+    bar: BarSpec = field(default_factory=BarSpec)
     shape_size: int | None = None
     line_width: int | None = None
     line_aggregation: str = "raw"
@@ -172,6 +177,7 @@ def parse_plot_options(request: PlotRequest, max_levels: int) -> PlotOptions:
         wrap_cols=parse_wrap_cols(request.wrap_cols),
         smoothing=parse_smoothing(request.smooth),
         histogram=parse_histogram(request.hist),
+        bar=parse_bar(request.bar),
         shape_size=parse_shape_size(request.shape_size),
         line_width=parse_line_width(request.line_width),
         line_aggregation=parse_line_aggregation(request.line_aggregation),
@@ -568,6 +574,35 @@ def parse_histogram(raw: object) -> Histogram | None:
     if kind not in HIST_KINDS:
         raise ValueError(f"hist needs a kind in {HIST_KINDS}: {kind}")
     return Histogram(axis, bins, kind)
+
+
+def parse_bar(raw: object) -> BarSpec:
+    """Return how the page asks the bar charts to aggregate their bars, checked.
+
+    Parameters
+    ----------
+    raw : object
+        ``{"stat": "mean" | "median" | "sum" | "count"}`` (`BAR_STATS`);
+        None for the default.
+
+    Returns
+    -------
+    BarSpec
+        How the bars are aggregated; the default (the mean) for None.
+
+    Raises
+    ------
+    ValueError
+        When `raw` has another form.
+    """
+    if raw is None:
+        return BarSpec()
+    if not isinstance(raw, dict) or set(raw) != {"stat"}:
+        raise ValueError(f"bar takes stat only: {raw}")
+    stat = raw["stat"]
+    if not isinstance(stat, str) or stat not in BAR_STATS:
+        raise ValueError(f"bar needs a stat in {BAR_STATS}: {stat!r}")
+    return BarSpec(stat)
 
 
 def parse_ref_stats(raw: object) -> list[RefStat]:

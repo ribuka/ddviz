@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
@@ -10,6 +11,7 @@ import polars as pl
 from ddviz.compute import regress
 from ddviz.compute.axisposition import on_axis, position, within
 from ddviz.compute.bands import JITTER_X, jitter, level_index
+from ddviz.compute.barstats import bar_stats
 from ddviz.compute.boxes import (
     GROUP,
     VALUE,
@@ -20,7 +22,7 @@ from ddviz.compute.boxes import (
     outlier_position,
 )
 from ddviz.compute.found import Found, empty_levels, find
-from ddviz.compute.foundranges import LogAxes, log_axes, shown_auto
+from ddviz.compute.foundranges import LogAxes, log_axes, shown_auto, widened
 from ddviz.compute.hist import bin_index, count_query, edges, histograms
 from ddviz.compute.lines import VALUE as LINE_VALUE
 from ddviz.compute.lines import LinePixels, line_frame, line_pixels
@@ -50,6 +52,7 @@ from ddviz.shared.layout import AxisGrid, GridLayout
 from ddviz.shared.scatter import (
     LINE_METHODS,
     PSEUDO_COLUMNS,
+    Bars,
     Boxes,
     Hists,
     RefStats,
@@ -104,7 +107,9 @@ class Aggregation:
         (`ddviz.compute.foundranges.shown_auto`; n is
         `ddviz.shared.scatter.RefStat.sigma`), the automatic range itself
         for a column without them (a categorical, log or temporal axis
-        among them) and when only the selection was aggregated. The
+        among them) and when only the selection was aggregated. A y column
+        with bar charts holds 0 and the ends of every bar of its axis too
+        (`ddviz.compute.foundranges.widened`). The
         overview's ranges are these, and so are a view's ranges left to the
         automatic ones.
     levels : dict
@@ -139,6 +144,10 @@ class Aggregation:
     hists : list of Hists
         Histograms behind the points of each pair of
         `ddviz.shared.scatter.ScatterSpec.hist_pairs` (`ddviz.compute.hist`).
+    bars : list of Bars
+        Bar charts of each pair of
+        `ddviz.shared.scatter.ScatterSpec.bar_pairs` (`ddviz.compute.barstats`);
+        none when only the selection was aggregated.
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role whose
         column is in `ddviz.shared.scatter.ScatterSpec.ref_stats`, over the
@@ -201,6 +210,7 @@ class Aggregation:
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
     hists: list[Hists] = field(default_factory=list)
+    bars: list[Bars] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     nonpositive: list[tuple[str, str]] = field(default_factory=list)
     lines: LinePixels | None = None
@@ -428,10 +438,12 @@ def aggregate(
     hists = _all_hists(drawn, progress)
     lines = line_values = None
     ref_stats = []
+    bars = []
     x_shown, y_shown = found.x_auto, found.y_auto
     if not selection_only:
+        bars = _all_bars(drawn, progress)
         ref_stats = _all_ref_stats(drawn, progress)
-        x_shown, y_shown = _shown_auto(spec, found, ref_stats)
+        x_shown, y_shown = _shown_auto(spec, found, ref_stats, bars)
         # The points span the automatic ranges shown (`_shown_ranges`).
         drawn = replace(drawn, found=_shown_ranges(spec, found, x_shown, y_shown))
         lines, line_values = _lines(drawn, progress)
@@ -509,6 +521,7 @@ def aggregate(
         boxes=boxes,
         smooths=smooths,
         hists=hists,
+        bars=bars,
         ref_stats=ref_stats,
         nonpositive=logs.nonpositive,
         lines=lines,
@@ -520,13 +533,16 @@ def aggregate(
 
 
 def _shown_auto(
-    spec: ScatterSpec, found: Found, ref_stats: list[RefStats]
+    spec: ScatterSpec, found: Found, ref_stats: list[RefStats], bars: list[Bars]
 ) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
     """Return the automatic ranges shown of the x and the y columns (`Aggregation.x_shown_auto`).
 
     Of the lines of the standard deviations of the numeric columns on a
     linear axis; the spec asks for none of a categorical or temporal column
-    (`ddviz.server.plan.scatter_spec`).
+    (`ddviz.server.plan.scatter_spec`). A y column with bar charts (on a
+    linear axis: `ddviz.shared.scatter.ScatterSpec.bar_pairs`) then holds 0
+    and the ends of every bar of its panels, so that each bar is drawn
+    whole from 0.
     """
 
     def sigma(logs: list[str]) -> dict[str, float]:
@@ -536,9 +552,18 @@ def _shown_auto(
             if r.column not in logs and r.column not in spec.categorical
         }
 
+    y_shown = shown_auto(spec.y, "y", found.y_auto, ref_stats, sigma(spec.log_y))
+    ends: dict[str, list[float]] = {}
+    for pair in bars:
+        ends.setdefault(pair.y, [0.0]).extend(
+            b[5] for b in pair.values if math.isfinite(b[5])
+        )
     return (
         shown_auto(spec.x, "x", found.x_auto, ref_stats, sigma(spec.log_x)),
-        shown_auto(spec.y, "y", found.y_auto, ref_stats, sigma(spec.log_y)),
+        [
+            widened(shown, min(ends[y]), max(ends[y])) if y in ends else shown
+            for y, shown in zip(spec.y, y_shown, strict=True)
+        ],
     )
 
 
@@ -594,6 +619,51 @@ def _all_boxes(drawn: _Drawn, progress: Callable[[str], None]) -> list[Boxes]:
                 _boxes(x_col, y_col, box_stats(frame), drawn.box_groups(x_col))
             )
     return boxes
+
+
+def _all_bars(drawn: _Drawn, progress: Callable[[str], None]) -> list[Bars]:
+    """Return the bar charts of each pair that has them: those the view knows, the others over the rows of the pair's box plots (`ddviz.compute.barstats`).
+
+    A bar is a group of the box plots (`_Drawn.group`): the rows that pass
+    the local filter with a drawn color, symbol, row and col, an x not null
+    and a finite y, whether the points are drawn or not. One query a pair.
+    """
+    spec = drawn.spec
+    pairs = spec.bar_pairs()
+    if not pairs:
+        return []
+    known_of = {(b.x, b.y): b for b in drawn.found.known_bars}
+    stat = spec.bar.stat
+    found = []
+    started = False
+    for y_col in spec.y:
+        for x_col in spec.x:
+            if (x_col, y_col) not in pairs:
+                continue
+            known = known_of.get((x_col, y_col))
+            if known is not None and known.stat == stat:
+                found.append(known)
+                continue
+            if not started:
+                progress("bar")
+                started = True
+            value = pl.col(y_col).cast(pl.Float64)
+            frame = (
+                plot_scan(spec, _kept_columns(spec, [x_col, y_col, *drawn.used]))
+                .filter(pl.col(x_col).is_not_null(), value.is_finite(), *_kept(spec))
+                .select(drawn.group(x_col).alias(GROUP), value.alias(VALUE))
+            )
+            groups = drawn.box_groups(x_col)
+            stats = bar_stats(frame, stat)
+            found.append(
+                Bars(
+                    x=x_col,
+                    y=y_col,
+                    stat=stat,
+                    values=[[*groups.parts(g), *stats[g]] for g in sorted(stats)],
+                )
+            )
+    return found
 
 
 def _all_smooths(drawn: _Drawn, progress: Callable[[str], None]) -> list[Smooths]:

@@ -124,3 +124,21 @@ def test_the_key_orders_keys_entries_and_sets(js_page: Page) -> None:
         '{"__proto__":1,"a":2}',
         '{"b":null}',
     ]
+
+
+def test_undo_sets_back_the_bars_statistic(js_page: Page) -> None:
+    """A step keeps the statistic of the bar charts of the options' settings, and undo sets it back (Issue #652)."""
+    result = _call(
+        js_page,
+        """const { PlotOptions } = await import("/static/js/plotoptions.js");
+        const o = new PlotOptions();
+        o.bar = { stat: "sum" };
+        h.push({ options: o.settings(null) });
+        o.bar = { stat: "median" };
+        h.push({ options: o.settings(null) });
+        const back = h.undoTarget();
+        const restored = new PlotOptions();
+        restored.applySettings(back.settings.options);
+        return [restored.bar, restored.request({ symbol: null }).bar];""",
+    )
+    assert result == [{"stat": "sum"}, {"stat": "sum"}]

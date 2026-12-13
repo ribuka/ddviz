@@ -3,6 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
+import { drawBars } from "./barchart.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
@@ -148,10 +149,13 @@ export class ImageLayers {
 // figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
 // DOMMatrix): the device pixel ratio on screen, the output's scale and
 // offset in a copied image (`plotimage.js`). Each layer of series is drawn
-// from its composite (composite.js), one tile per panel. The bars lie under
-// every other layer, or with the bars in front (`barsInFront`) over the
-// points, under the boxes, the selected rows and the smoothing lines, which
-// lie over the points. The canvas is left with `base` and full opacity.
+// from its composite (composite.js), one tile per panel. The histograms'
+// bars lie under every other layer, or with the bars in front
+// (`barsInFront`) over the points, under the boxes, the selected rows and
+// the smoothing lines, which lie over the points. The bar charts
+// (barchart.js) lie over the histograms behind the points and under the
+// lines joining the points; like the boxes they stay at full opacity over a
+// selection. The canvas is left with `base` and full opacity.
 export function paintLayers(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
@@ -165,12 +169,14 @@ export function paintLayers(ctx, full, base, state) {
   const front = barsInFront(state);
   if (!front) paintHists(ctx, full, state);
   reset();
+  const order = legend.order(meta.grid.n_series).reverse();
+  drawBars(ctx, full, meta, seriesColors(meta), alpha, order);
+  reset();
   paintLines(ctx, full, base, state);
   paintPoints(ctx, full, base, state);
   reset();
   if (front) paintHists(ctx, full, state);
   reset();
-  const order = legend.order(meta.grid.n_series).reverse();
   drawBoxes(ctx, full, meta, seriesColors(meta), alpha, order);
   paintSelection(ctx, full, base, state);
   // The smoothing lines lie over every marker, the selected rows' too, and

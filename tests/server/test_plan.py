@@ -9,6 +9,7 @@ from ddviz.server.plan import (
     FACET_BINS,
     drawable,
     drawn_columns,
+    has_bar_pair,
     has_box_pair,
     has_hist_pair,
     hist_only,
@@ -24,6 +25,7 @@ from ddviz.shared.scatter import (
     ONE_BAND,
     POINT_SIZE,
     SHAPE_SIZE,
+    BarSpec,
     Binning,
     Filter,
     Histogram,
@@ -54,7 +56,7 @@ def test_scatter_draws_every_axis_and_symbol_as_shapes() -> None:
     assert spec.hover == drawn_columns(encoding)
     assert sorted(spec.files) == sorted(spec.hover)
     assert spec.view is None
-    assert undrawn(encoding, {}) == []
+    assert undrawn(encoding, {}, {}, []) == []
 
 
 def test_symbol_alone_draws_shapes_of_one_color() -> None:
@@ -130,7 +132,7 @@ def test_lines_need_an_x_and_a_numeric_y() -> None:
     files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
     numeric = {"g": False, "a": True, "b": True}
     line = Encoding(x=("a",), y=("b",), elements=("line",))
-    assert undrawn(line, numeric) == []
+    assert undrawn(line, numeric, {}, []) == []
     spec = scatter_spec(line, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.line_width == LINE_WIDTH
     assert spec.line_pairs() == {("a", "b")}
@@ -150,7 +152,7 @@ def test_lines_need_an_x_and_a_numeric_y() -> None:
     assert spec.draws_points("a", "b")
     assert spec.line_width == LINE_WIDTH
     banded = Encoding(x=("g",), y=("b",), elements=("line",))
-    assert undrawn(banded, numeric) == []
+    assert undrawn(banded, numeric, {}, []) == []
     spec = scatter_spec(banded, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.line_pairs() == {("g", "b")}
     assert not spec.draws_points("g", "b")
@@ -159,7 +161,7 @@ def test_lines_need_an_x_and_a_numeric_y() -> None:
     assert spec.line_pairs() == {("a", "b"), ("g", "b")}
     assert spec.draws_points("a", "g")
     categorical_y = Encoding(x=("a",), y=("g",), elements=("line",))
-    assert undrawn(categorical_y, numeric) == ["line"]
+    assert undrawn(categorical_y, numeric, {}, []) == ["line"]
     assert (
         scatter_spec(
             categorical_y, files, 400, 300, ["#000000"], numeric=numeric
@@ -167,7 +169,7 @@ def test_lines_need_an_x_and_a_numeric_y() -> None:
         is None
     )
     one_band = Encoding(y=("b",), elements=("line",))
-    assert undrawn(one_band, numeric) == ["line"]
+    assert undrawn(one_band, numeric, {}, []) == ["line"]
 
 
 def test_the_line_aggregation_reaches_the_spec() -> None:
@@ -356,7 +358,7 @@ def test_smoothing_lines_need_a_numeric_x_and_a_numeric_y() -> None:
     files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
     numeric = {"g": False, "a": True, "b": True}
     smooth = Encoding(x=("a",), y=("b",), elements=("smooth",))
-    assert undrawn(smooth, numeric) == []
+    assert undrawn(smooth, numeric, {}, []) == []
     spec = scatter_spec(smooth, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.smooth == Smoothing()
     assert spec.smooth_pairs() == {("a", "b")}
@@ -373,7 +375,7 @@ def test_smoothing_lines_need_a_numeric_x_and_a_numeric_y() -> None:
     )
     assert spec.smooth == lowess
     banded = Encoding(x=("g",), y=("b",), elements=("smooth",))
-    assert undrawn(banded, numeric) == ["smooth"]
+    assert undrawn(banded, numeric, {}, []) == ["smooth"]
     spec = scatter_spec(banded, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.smooth is None
     assert spec.draws_points("g", "b")
@@ -389,7 +391,7 @@ def test_histograms_need_an_x_column() -> None:
     numeric = {"g": False, "a": True, "b": True}
     both = Encoding(x=("g", "a"), y=("b",), elements=("hist",))
     assert has_hist_pair(both)
-    assert undrawn(both, numeric) == []
+    assert undrawn(both, numeric, {}, []) == []
     spec = scatter_spec(both, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist == Histogram("x", 10)
     assert spec.hist_pairs() == {("g", "b"), ("a", "b")}
@@ -408,13 +410,13 @@ def test_histograms_need_an_x_column() -> None:
     assert spec.hist == Histogram("y", 25)
     # A categorical y too.
     categorical_y = Encoding(x=("a",), y=("g",), elements=("points", "hist"))
-    assert undrawn(categorical_y, numeric) == []
+    assert undrawn(categorical_y, numeric, {}, []) == []
     spec = scatter_spec(categorical_y, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist_pairs() == {("a", "g")}
 
     alone = Encoding(y=("a", "b"), elements=("points", "hist"))
     assert not has_hist_pair(alone)
-    assert undrawn(alone, numeric) == ["hist"]
+    assert undrawn(alone, numeric, {}, []) == ["hist"]
     band = Encoding(y=("a", "b"), elements=("points", "hist"))
     spec = scatter_spec(band, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist is None
@@ -423,7 +425,7 @@ def test_histograms_need_an_x_column() -> None:
     plain = Encoding(x=("a",), y=("b",), elements=("points",))
     spec = scatter_spec(plain, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.hist is None
-    assert undrawn(plain, numeric) == []
+    assert undrawn(plain, numeric, {}, []) == []
 
 
 def test_box_plots_need_a_categorical_x_and_a_numeric_y() -> None:
@@ -432,7 +434,7 @@ def test_box_plots_need_a_categorical_x_and_a_numeric_y() -> None:
     numeric = {"g": False, "a": True, "b": True}
     boxed = Encoding(x=("g",), y=("b",), elements=("box",))
     assert has_box_pair(boxed, numeric)
-    assert undrawn(boxed, numeric) == []
+    assert undrawn(boxed, numeric, {}, []) == []
     spec = scatter_spec(boxed, files, 400, 300, ["#000000"], numeric=numeric)
     assert (spec.points, spec.box) == (False, True)
     assert spec.box_pairs() == {("g", "b")}
@@ -440,7 +442,7 @@ def test_box_plots_need_a_categorical_x_and_a_numeric_y() -> None:
 
     numeric_x = Encoding(x=("a",), y=("b",), elements=("box",))
     assert not has_box_pair(numeric_x, numeric)
-    assert undrawn(numeric_x, numeric) == ["box"]
+    assert undrawn(numeric_x, numeric, {}, []) == ["box"]
     spec = scatter_spec(numeric_x, files, 400, 300, ["#000000"], numeric=numeric)
     assert (spec.points, spec.box) == (False, False)
     assert spec.draws_points("a", "b")
@@ -459,7 +461,7 @@ def test_numeric_y_columns_alone_lie_in_one_band() -> None:
     alone = Encoding(y=("a", "b"), color="g", elements=("points", "box"))
     assert drawable(alone, numeric)
     assert has_box_pair(alone, numeric)
-    assert undrawn(alone, numeric) == []
+    assert undrawn(alone, numeric, {}, []) == []
     spec = scatter_spec(alone, files, 400, 300, ["#000000"], numeric=numeric)
     assert spec.x == [ONE_BAND]
     assert spec.categorical == [ONE_BAND]
@@ -495,7 +497,7 @@ def test_the_histograms_of_x_alone_count_x_along_the_counts_axis() -> None:
     encoding = Encoding(
         x=("a", "g"), color="g", elements=("points", "line", "box", "smooth")
     )
-    assert undrawn(Encoding(x=("a",), elements=("hist",)), numeric) == []
+    assert undrawn(Encoding(x=("a",), elements=("hist",)), numeric, {}, []) == []
     spec = scatter_spec(
         encoding,
         files,
@@ -699,3 +701,70 @@ def test_show_null_rows_of_the_facets_is_on_by_default_and_wrap_takes_its_own() 
                 wrapped, files, 400, 300, [], options=PlotOptions(show_null_rows=show)
             )
             assert spec.null_roles == (["col"] if wrap else [])
+
+
+# The placements of the bar charts, the same in the page's test
+# (`tests/js/test_graph.py`): `g` is categorical, `a` and `b` numeric, `d`
+# a date, `t` a datetime, `h` a time and `s` a duration; the y columns on a
+# log axis; whether a pair can have bar charts.
+BAR_NUMERIC = {"g": False, "a": True, "b": True, "d": True, "t": True, "h": True, "s": True}
+BAR_TEMPORAL = {"d": "date", "t": "datetime", "h": "time", "s": "duration"}
+BAR_PLACEMENTS = [
+    (("g",), ("b",), (), True),
+    ((), ("a", "b"), (), True),
+    (("a",), ("b",), (), False),
+    (("a",), ("g",), (), False),
+    (("g",), ("g",), (), False),
+    (("g",), ("d",), (), False),
+    (("g",), ("t",), (), False),
+    (("g",), ("h",), (), False),
+    (("g",), ("s",), (), True),
+    (("g",), ("b",), ("b",), False),
+    ((), ("b",), ("b",), False),
+    # The n-th axes: one pair is enough.
+    (("a", "g"), ("b",), (), True),
+    (("g",), ("d", "b"), (), True),
+    (("g",), ("a", "b"), ("b",), True),
+    (("g", "a"), ("t", "g"), (), False),
+]
+
+
+@pytest.mark.parametrize(("x", "y", "log_y", "drawn"), BAR_PLACEMENTS)
+def test_bar_charts_need_a_categorical_x_and_a_numeric_y_on_a_linear_axis(
+    x: tuple[str, ...], y: tuple[str, ...], log_y: tuple[str, ...], drawn: bool
+) -> None:
+    """Bar charts are drawn with a categorical x (or the one band) and a numeric y, a duration too, not a date, a datetime nor a time, on a linear axis; otherwise they are undrawn."""
+    encoding = Encoding(x=x, y=y, elements=("points", "bar"))
+    assert has_bar_pair(encoding, BAR_NUMERIC, BAR_TEMPORAL, log_y) is drawn
+    assert undrawn(encoding, BAR_NUMERIC, BAR_TEMPORAL, log_y) == ([] if drawn else ["bar"])
+
+
+def test_the_spec_draws_the_bars_of_the_pairs_that_can() -> None:
+    """The spec takes the bars' statistic of the options with the element and a pair that can have them, and only those pairs have bars; the bars alone draw no point."""
+    files = {c: [f"{c}.parquet"] for c in ("g", "a", "b", "t")}
+    scales = {"x": {}, "y": {"a": "log"}}
+    encoding = Encoding(x=("g",), y=("a", "b", "t"), elements=("bar",))
+    spec = scatter_spec(
+        encoding,
+        files,
+        400,
+        300,
+        ["#000000"],
+        numeric=BAR_NUMERIC,
+        temporal=BAR_TEMPORAL,
+        axis_scales=scales,
+        options=PlotOptions(bar=BarSpec("median")),
+    )
+    assert spec.bar == BarSpec("median")
+    assert spec.bar_pairs() == {("g", "b")}
+    assert not spec.draws_points("g", "b")
+    # The pairs without bars draw their points.
+    assert spec.draws_points("g", "a")
+    assert spec.draws_points("g", "t")
+    one = scatter_spec(Encoding(y=("b",), elements=("points", "bar")), files, 400, 300, ["#000000"], numeric=BAR_NUMERIC)
+    assert one.bar == BarSpec()
+    assert one.bar_pairs() == {(ONE_BAND, "b")}
+    for encoding in (Encoding(x=("g",), y=("b",)), Encoding(x=("a",), y=("b",), elements=("bar",))):
+        spec = scatter_spec(encoding, files, 400, 300, ["#000000"], numeric=BAR_NUMERIC)
+        assert spec.bar is None
+        assert spec.bar_pairs() == set()

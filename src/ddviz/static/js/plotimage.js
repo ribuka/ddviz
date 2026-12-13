@@ -22,6 +22,7 @@
 //   click, so that the click's user activation is not spent before the
 //   image is made. An image too large fails before any canvas is made.
 import { axisKey } from "./axiskey.js";
+import { statOf } from "./barmenu.js";
 import { plotlyText } from "./bandticks.js";
 import { countAxisName } from "./countaxis.js";
 import { paintLayers } from "./layers.js";
@@ -142,7 +143,8 @@ function outputFigure(gd, meta) {
 // Returns the axis names: an x column's under the panel columns it spans,
 // a y column's left of the panel rows, each `{role, text, from, to}` (the
 // span in the figure's px along the axis). The counts' axis of a figure of
-// X alone is named `countName` (`countAxisName`).
+// X alone is named `countName` (`countAxisName`), a y column whose panels
+// draw bar charts alone after their statistic (`yName`).
 export function axisNames(full, meta, countName = null) {
   const names = [];
   const count = meta.panels.length;
@@ -166,11 +168,29 @@ export function axisNames(full, meta, countName = null) {
       else runs.push({ ...span });
     }
     for (const run of runs) {
-      const text = role === "y" && meta.hist_only ? countName : columns[run.index];
+      const text = role === "y" ? yName(meta, run.index, countName) : columns[run.index];
       names.push({ role, text, from: run.from, to: run.to });
     }
   }
   return names;
+}
+
+// Returns the name of y column `index` of `meta` in the image: `countName`
+// in a figure of X alone; "Mean(price)" (the statistic of the bars of
+// `meta.bar_stat`, `statOf`) when its panels draw bar charts and nothing
+// else, no points, lines, box plots, smoothing lines nor histograms, since
+// the axis is then of the statistic; else the column's name, the axis of
+// its values.
+function yName(meta, index, countName) {
+  if (meta.hist_only) return countName;
+  const column = meta.y_columns[index];
+  const panels = meta.panels.filter((panel) => panel.y === index);
+  const barsAlone =
+    meta.bar_stat !== null &&
+    meta.line_width === null &&
+    panels.some((panel) => panel.bars?.length) &&
+    panels.every((panel) => !panel.points && !panel.boxes?.length && !panel.smooths?.length && !panel.hist);
+  return barsAlone ? statOf(meta.bar_stat, column) : column;
 }
 
 // Returns the layout of the image in CSS px: its size, the figure's top

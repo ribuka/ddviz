@@ -345,6 +345,7 @@ def plot_router(  # noqa: C901, PLR0915
         await source.convert(columns)
         exclude = await _exclusion(source, request.range_exclude)
         convert_seconds = time.perf_counter() - started
+        temporal = await source.temporal()
         try:
             spec = scatter_spec(
                 encoding,
@@ -356,7 +357,7 @@ def plot_router(  # noqa: C901, PLR0915
                 numeric=numeric,
                 max_levels=max_levels,
                 max_axis_levels=current.plot.max_axis_levels,
-                temporal=await source.temporal(),
+                temporal=temporal,
                 axis_scales=request.axis_scales,
                 margin_left=request.margin_left,
                 margin_bottom=request.margin_bottom,
@@ -381,7 +382,7 @@ def plot_router(  # noqa: C901, PLR0915
                 **timing,
                 "convert_seconds": convert_seconds,
                 "encoding": encoding.to_dict(),
-                "undrawn": undrawn(encoding, numeric),
+                "undrawn": undrawn(encoding, numeric, temporal, spec.log_y),
             },
             current.hover.max_temp_bytes,
         )

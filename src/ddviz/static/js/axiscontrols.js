@@ -79,8 +79,11 @@ export class AxisControls {
 
   // `current()` is the meta drawn (or null); `relayoutOwn(update)` relayouts
   // the figure as the page's own; `plotted()` tells whether a graph is
-  // plotted, `replot()` plots it again (`plot()`'s result); `followMargin(grow)`
-  // measures the margin again; `openPlotMenu(event)` opens the plot's menu;
+  // plotted, `replot()` plots it again (`plot()`'s result), `replotScales()`
+  // too after a scale changed, with the elements the scales let it have, and
+  // `scalesRestored()` judges those elements again after a scale went back;
+  // `followMargin(grow)` measures the margin again; `openPlotMenu(event)`
+  // opens the plot's menu;
   // `changed(edit)` is called after the dialog's settings, an angle or a
   // direction changed, which are drawn without a plot: `edit(state)` returns
   // the axes' drawing settings `state` (`settings`) with that change alone.
@@ -98,6 +101,8 @@ export class AxisControls {
     relayoutOwn,
     plotted,
     replot,
+    replotScales,
+    scalesRestored,
     followMargin,
     openPlotMenu,
     changed = () => {},
@@ -112,6 +117,8 @@ export class AxisControls {
     this.relayoutOwn = relayoutOwn;
     this.plotted = plotted;
     this.replot = replot;
+    this.replotScales = replotScales;
+    this.scalesRestored = scalesRestored;
     this.followMargin = followMargin;
     this.openPlotMenu = openPlotMenu;
     this.changed = changed;
@@ -359,12 +366,17 @@ export class AxisControls {
   // Puts an axis column of the drawn result `meta` on a log or a linear axis:
   // the graph is plotted again, with the column's axis over its whole range
   // (its coordinates changed) and the other columns' axes at their shown
-  // ranges (`carriedView`). A refusal (no positive value) keeps the drawn
-  // plot, its selection and the scale.
+  // ranges (`carriedView`), and with the elements the scales let it have
+  // (`replotScales`: a log Y blocks the bar charts). A refusal (no positive
+  // value) keeps the drawn plot, its selection and the scale, and judges the
+  // elements again for it (`scalesRestored`).
   async setLog(meta, axis, column, log) {
     if (meta !== this.current() || !this.plotted()) return;
     this.scales.set(axis, column, log);
-    if ((await this.replot()) === "refused") this.scales.set(axis, column, !log);
+    if ((await this.replotScales()) === "refused") {
+      this.scales.set(axis, column, !log);
+      this.scalesRestored();
+    }
   }
 
   // Keeps the levels of every row as the bands of a categorical column of the

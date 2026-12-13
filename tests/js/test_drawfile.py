@@ -28,11 +28,12 @@ SETTINGS = {
         "temporal": [["a", None], ["b", None], ["c", None], ["e", None], ["s", None], ["w", None]],
         "stashed": ["symbol", "wrap"],
     },
-    "elements": {"chosen": ["points", "smooth"], "blocked": ["box"]},
+    "elements": {"chosen": ["points", "smooth"], "blocked": ["bar", "box"]},
     "options": {
         "colorBins": [10, 20],
         "smoothing": {"method": "ols_fixed", "intercept": 1.5, "coef": "pearson", "band": "confidence"},
         "histogram": {"axis": "x", "bins": 10, "stat": "ratio", "front": "hist", "kind": "hist", "multiple": "layer"},
+        "bar": {"stat": "sum"},
         "shapeSize": 9,
         "lineWidth": 2,
         "lineAggregation": "mean",
@@ -163,7 +164,7 @@ def test_the_elements_follow_the_axis_columns_left(js_page: Page) -> None:
     got = result["settings"]
     assert got["zones"]["encoding"]["y"] == ["c"]
     assert got["zones"]["encoding"]["elements"] == ["points"]
-    assert got["elements"] == {"chosen": ["points"], "blocked": ["box", "line", "smooth"]}
+    assert got["elements"] == {"chosen": ["points"], "blocked": ["bar", "box", "line", "smooth"]}
 
 
 def test_x_alone_draws_the_histograms_and_keeps_the_elements_chosen(js_page: Page) -> None:
@@ -174,7 +175,7 @@ def test_x_alone_draws_the_histograms_and_keeps_the_elements_chosen(js_page: Pag
     got = result["settings"]
     assert got["zones"]["encoding"]["y"] == []
     assert got["zones"]["encoding"]["elements"] == ["hist"]
-    assert got["elements"] == {"chosen": ["points", "smooth"], "blocked": ["box", "line", "smooth"]}
+    assert got["elements"] == {"chosen": ["points", "smooth"], "blocked": ["bar", "box", "line", "smooth"]}
 
 
 def test_the_histograms_follow_the_axis_columns_left(js_page: Page) -> None:
@@ -201,6 +202,32 @@ def test_the_histograms_follow_the_axis_columns_left(js_page: Page) -> None:
     assert got["zones"]["encoding"]["elements"] == ["points"]
     assert got["elements"]["chosen"] == ["points"]
     assert "hist" in got["elements"]["blocked"]
+
+
+@pytest.mark.parametrize(
+    ("logs", "kind", "allowed"),
+    [
+        (["b"], None, True),
+        (["b", "e"], None, False),
+        (["b"], "duration", True),
+        (["b"], "date", False),
+        (["b"], "datetime", False),
+        (["b"], "time", False),
+    ],
+    ids=["one-linear", "all-log", "duration", "date", "datetime", "time"],
+)
+def test_the_bar_charts_follow_the_logs_and_kinds_of_y(js_page: Page, logs: list, kind: str | None, allowed: bool) -> None:
+    """The bar charts stay with a y column of numbers or durations on a linear axis beside a categorical x, as the icons let them (Issue #652)."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["zones"]["encoding"]["x"] = ["w"]
+    settings["zones"]["encoding"]["elements"] = ["bar"]
+    settings["zones"]["temporal"] = [[name, kind if name == "e" else None] for name, _ in settings["zones"]["temporal"]]
+    settings["elements"] = {"chosen": ["bar"], "blocked": []}
+    settings["axes"]["logs"] = {"x": [], "y": logs}
+    # The column d, of the axis dialog alone, taken out lets the elements be judged.
+    got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
+    assert got["zones"]["encoding"]["elements"] == (["bar"] if allowed else ["points"])
+    assert ("bar" in got["elements"]["blocked"]) is not allowed
 
 
 def test_a_column_the_file_does_not_list_is_taken_out(js_page: Page) -> None:

@@ -11,6 +11,7 @@ from ddviz.server.models import PlotRequest
 from ddviz.server.plotoptions import (
     MAX_SAFE_INTEGER,
     PlotOptions,
+    parse_bar,
     parse_color_bins,
     parse_color_scale,
     parse_cuts,
@@ -28,7 +29,14 @@ from ddviz.server.plotoptions import (
     parse_wrap_cols,
     spec_color_kind,
 )
-from ddviz.shared.scatter import Binning, Histogram, RefStat, ScatterSpec, Smoothing
+from ddviz.shared.scatter import (
+    BarSpec,
+    Binning,
+    Histogram,
+    RefStat,
+    ScatterSpec,
+    Smoothing,
+)
 
 
 @pytest.mark.parametrize("by", ["values", "rows"])
@@ -210,6 +218,37 @@ def test_parse_histogram_refuses_bad_values(raw: object) -> None:
     """Another axis, a number of bins that is not a JSON integer from 2 to 1000, another kind (Issue #476), a key missing or another key is refused."""
     with pytest.raises(ValueError):
         parse_histogram(raw)
+
+
+@pytest.mark.parametrize("stat", ["mean", "median", "sum", "count"])
+def test_parse_bar(stat: str) -> None:
+    """The page's bars show one of the four statistics."""
+    assert parse_bar({"stat": stat}) == BarSpec(stat)
+
+
+def test_parse_bar_takes_null_for_the_mean() -> None:
+    """Null takes the default, the mean, in the request and its options."""
+    assert parse_bar(None) == BarSpec("mean")
+    assert parse_plot_options(PlotRequest(**BARE), 100).bar == BarSpec("mean")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"stat": "max"},
+        {"stat": "Mean"},
+        {"stat": 1},
+        {"stat": None},
+        {},
+        {"stat": "mean", "kind": "dodge"},
+        ["mean"],
+        "mean",
+    ],
+)
+def test_parse_bar_refuses_bad_values(raw: object) -> None:
+    """Another statistic, a number, a key missing or another key is refused."""
+    with pytest.raises(ValueError):
+        parse_bar(raw)
 
 
 def test_parse_ref_stats() -> None:
@@ -563,6 +602,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         ("wrap_cols", 0, parse_wrap_cols),
         ("smooth", {"method": "spline"}, parse_smoothing),
         ("hist", {"axis": "z", "bins": 10, "kind": "hist"}, parse_histogram),
+        ("bar", {"stat": "max"}, parse_bar),
         ("shape_size", 4, parse_shape_size),
         ("line_width", 9, parse_line_width),
         ("line_aggregation", "sum", parse_line_aggregation),

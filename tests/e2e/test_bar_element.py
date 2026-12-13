@@ -1,0 +1,182 @@
+"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+import pytest
+from playwright.sync_api import Page, expect
+
+from tests.e2e.test_app_menu import in_window
+from tests.e2e.test_kept_ranges import settle
+from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
+
+pytestmark = pytest.mark.e2e
+
+PLOT = re.compile(r"/api/plot$")
+UNDO = "Undo (Ctrl+Z)"
+FULL = "document.getElementById('plot')._fullLayout"
+
+# The CSS y, in the plot, of the topmost pixel painted on the image layers'
+# canvas in the first panel's column of pixels at x position `x`, or null.
+TOP = """(x) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const px = Math.round((full.xaxis._offset + full.xaxis.l2p(x)) * dpr);
+  const top = Math.ceil(full.yaxis._offset * dpr);
+  const height = Math.floor(full.yaxis._length * dpr);
+  const { data } = canvas.getContext("2d").getImageData(px, top, 1, height);
+  for (let i = 0; i < height; i++) if (data[i * 4 + 3] > 0) return (top + i) / dpr;
+  return null;
+}"""
+
+# The CSS pixel, in the page, of a position (x, y) on the first panel's axes.
+AT = """([x, y]) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const rect = document.getElementById("plot").getBoundingClientRect();
+  return [rect.left + full.xaxis._offset + full.xaxis.l2p(x), rect.top + full.yaxis._offset + full.yaxis.l2p(y)];
+}"""
+
+
+@pytest.fixture
+def scatter_path(tmp_path: Path) -> Path:
+    """Write 300 rows of 3 levels of g: a has 200 rows about 10, b 50 about 20, c 50 about 30, so the means and the sums order the levels apart."""
+    rng = np.random.default_rng(652)
+    sizes = {"a": (200, 10.0), "b": (50, 20.0), "c": (50, 30.0)}
+    g = [level for level, (n, _) in sizes.items() for _ in range(n)]
+    y = np.concatenate([rng.normal(mean, 1.0, n) for n, mean in sizes.values()])
+    frame = pl.DataFrame({"g": g, "y": y, "c": rng.choice(["u", "v"], len(g))})
+    path = tmp_path / "bars.parquet"
+    frame.write_parquet(path)
+    return path
+
+
+def icon(page: Page, name: str = "bar"):  # noqa: ANN201 - a playwright Locator
+    """Return the icon of an element."""
+    return page.locator(f'#elements .element[data-element="{name}"]')
+
+
+def set_log_y(page: Page) -> None:
+    """Toggle the log scale of y in the menu of its tick labels."""
+    ticks = page.locator("#plot .ytick text")
+    box = ticks.nth(ticks.count() // 2).bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, button="right")
+    with page.expect_response(PLOT):
+        page.locator(".axis-menu").get_by_role("button", name="Log scale").click()
+    settle(page)
+
+
+@pytest.mark.parametrize("desktop", [True])
+def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Path) -> None:  # noqa: PLR0915
+    """The icon draws the means as bars, the menu's Sum draws them again; their hover shows the statistic; a log y blocks them and undo brings them back (Issue #652)."""
+    page = app_page
+    # The buttons of undo, redo and the favorites are the window's (Issue #521).
+    in_window(page)
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    page.wait_for_function(PAINTED_PIXEL)
+    plots: list[dict] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.post_data_json))
+
+    # The icon plots again with the bars of the means; without the points
+    # the bars alone are drawn.
+    expect(icon(page)).to_be_enabled()
+    with page.expect_response(PLOT) as answer:
+        icon(page).click()
+    settle(page)
+    assert plots[-1]["bar"] == {"stat": "mean"}
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Mean\)"))
+    bars = answer.value.json()["meta"]["panels"][0]["bars"]
+    assert [(level, n) for level, _, n, _ in bars] == [(0, 200), (1, 50), (2, 50)]
+    with page.expect_response(PLOT) as answer:
+        icon(page, "points").click()
+    settle(page)
+    meta = answer.value.json()["meta"]
+    assert meta["panels"][0]["points"] is False
+    # The automatic range holds 0.
+    assert page.evaluate(f"{FULL}.yaxis.range[0]") <= 0
+    frame = pl.read_parquet(scatter_path)
+    mean_a = frame.filter(pl.col("g") == "a")["y"].mean()
+    top_mean = page.evaluate(TOP, 0)
+    assert top_mean is not None
+    # The bar of a, the lowest mean, is below that of c.
+    assert top_mean > page.evaluate(TOP, 2)
+
+    # Over the bar of a the label shows its mean and rows.
+    page.mouse.move(*page.evaluate(AT, [0, mean_a / 2]))
+    label = page.locator("#hover-label")
+    expect(label).to_be_visible()
+    expect(label).to_contain_text(f"Mean(y): {mean_a:#.6g}")
+    expect(label).to_contain_text("Rows: 200")
+    expect(label).to_contain_text("g: a")
+    page.mouse.move(0, 0)
+
+    # Sum plots again: a, of the most rows, is the highest bar now.
+    icon(page).click(button="right")
+    menu = page.locator(".scale-menu")
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic"])
+    with page.expect_response(PLOT):
+        menu.get_by_text("Sum", exact=True).click()
+    settle(page)
+    assert plots[-1]["bar"] == {"stat": "sum"}
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum\)"))
+    top_sum = page.evaluate(TOP, 0)
+    assert top_sum is not None
+    assert top_sum < top_mean
+    assert top_sum < page.evaluate(TOP, 2)
+
+    # A log y blocks the bars: the points are drawn instead.
+    set_log_y(page)
+    expect(icon(page)).to_be_disabled()
+    expect(icon(page)).not_to_have_class(re.compile(r"\bon\b"))
+    expect(icon(page, "points")).to_have_class(re.compile(r"\bon\b"))
+    assert plots[-1]["encoding"]["elements"] == ["points"]
+    assert plots[-1]["bar"] == {"stat": "sum"}
+    assert page.evaluate(f"{FULL}.yaxis.type") == "log"
+    # Linear again lets the bars be picked; the points stay.
+    set_log_y(page)
+    expect(icon(page)).to_be_enabled()
+    expect(icon(page)).not_to_have_class(re.compile(r"\bon\b"))
+
+    # Undo goes back to the log y, the bars blocked, then to the bars of the sums.
+    page.get_by_role("button", name=UNDO).click()
+    settle(page)
+    page.wait_for_function(f"() => {FULL}.yaxis.type === 'log'")
+    expect(icon(page)).to_be_disabled()
+    page.get_by_role("button", name=UNDO).click()
+    settle(page)
+    page.wait_for_function(f"() => {FULL}.yaxis.type !== 'log'")
+    expect(icon(page)).to_be_enabled()
+    expect(icon(page)).to_have_class(re.compile(r"\bon\b"))
+    expect(icon(page, "points")).not_to_have_class(re.compile(r"\bon\b"))
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum\)"))
+    assert errors == []
+
+
+def test_the_one_band_names_its_series_under_their_bars(app_page: Page) -> None:
+    """Without X the bars of the color's levels stand side by side in the one band, each named under it (Issue #652)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT) as answer:
+        page.locator('.zone[data-role="x"] .chip-remove').click()
+    settle(page)
+    meta = answer.value.json()["meta"]
+    assert meta["one_band"] is True
+    assert sorted(series for _, series, _, _ in meta["panels"][0]["bars"]) == [0, 1]
+    expect(icon(page)).to_have_class(re.compile(r"\bon\b"))
+    expect(page.locator("#plot .xtick text")).to_have_text(["u", "v"])
+    assert errors == []

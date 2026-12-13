@@ -97,6 +97,8 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "histmenu.js:AXES": ("histmenu.js", "m.AXES.map((axis) => axis[0])", list(scatter.HIST_AXES)),
     "histmenu.js:KINDS": ("histmenu.js", "m.KINDS.map((kind) => kind[0])", list(scatter.HIST_KINDS)),
     "countaxis.js:HIST_HEADROOM": ("countaxis.js", "m.HIST_HEADROOM", figure.HIST_HEADROOM),
+    "barmenu.js:STATS": ("barmenu.js", "m.STATS.map((stat) => stat[0])", list(scatter.BAR_STATS)),
+    "barmenu.js:DEFAULT_BAR": ("barmenu.js", "m.DEFAULT_BAR.stat", scatter.BarSpec().stat),
     "elements.js:ELEMENTS": (
         "elements.js",
         "m.ELEMENTS.map((element) => element.name)",

@@ -7,6 +7,7 @@ import { AxisRanges, autoRanges, axisColumns, lockable, movedAxes } from "./axis
 import { axisKey } from "./axiskey.js";
 import { toValues } from "./axisscale.js";
 import { bandTickUpdate, withBandTicks } from "./bandticks.js";
+import { openBarMenu } from "./barmenu.js";
 import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
@@ -35,6 +36,7 @@ import { countAxisName, countRange } from "./countaxis.js";
 import {
   drawable,
   drawnRoles,
+  hasBarPair,
   hasBoxPair,
   hasHistPair,
   hasLinePair,
@@ -190,6 +192,7 @@ const STAGES = {
   boxes: "Computing box plots…",
   smooth: "Computing smoothing…",
   hist: "Computing histograms…",
+  bar: "Computing bar charts…",
   ref_stats: "Computing statistics…",
   lines: "Computing lines between points…",
   bins: "Aggregating points…",
@@ -303,6 +306,8 @@ const axes = new AxisControls({
   relayoutOwn,
   plotted: () => plottedEncoding !== null,
   replot: () => plot(plottedEncoding),
+  replotScales: () => replotScales(),
+  scalesRestored: () => allowElements(builder.drawn()),
   followMargin,
   openPlotMenu: (event) =>
     openPlotMenu(
@@ -1930,6 +1935,58 @@ function setHistogram(picked) {
   }));
 }
 
+// Shows another statistic in the bars of the bar charts: a graph with them
+// is plotted again.
+function setBar(picked) {
+  options.bar = picked;
+  elementBar.setBar(picked);
+  replot("bar");
+}
+
+// Returns whether the graph `encoding` can have each element, with the axes'
+// scales now (`ElementBar.allow`): a Y on a log axis has no bar charts
+// (`hasBarPair`).
+function allowedElements(encoding) {
+  return {
+    line: hasLinePair(encoding, builder.numeric),
+    box: hasBoxPair(encoding, builder.numeric),
+    smooth: hasSmoothPair(encoding, builder.numeric),
+    hist: hasHistPair(encoding),
+    bar: hasBarPair(encoding, builder.numeric, builder.temporal, axes.scales),
+  };
+}
+
+// Judges the elements of the graph `encoding` again (`allowedElements`);
+// those no longer possible are turned off, an edit that plots the graph
+// (`onChange`). Returns whether the elements drawn changed.
+function allowElements(encoding) {
+  return elementBar.allow(allowedElements(encoding), histOnly(encoding));
+}
+
+// Judges the bar charts of the graph `encoding` again with the axes' scales
+// now, without plotting it (`hasBarPair`): of the elements, only theirs
+// follows the scales, and the others keep the state they came with (a step
+// of undo or a favorite as it was taken). The zones take the elements that
+// changed as an edit of theirs, which the plot the caller makes commits or
+// rolls back. Returns the graph with them.
+function allowQuietly(encoding) {
+  const allowed = { bar: allowedElements(encoding).bar };
+  if (!elementBar.allow(allowed, histOnly(encoding), false)) return encoding;
+  builder.setElementsQuietly(elementBar.elements());
+  return { ...encoding, elements: elementBar.elements() };
+}
+
+// Plots the graph again after an axis changed its scale
+// (`AxisControls.setLog`), with the elements the scales let it have: a Y on
+// a log axis turns the bar charts off, and a linear one lets them be pressed
+// again. A refused plot rolls the elements back with the zones; returns the
+// plot's result.
+function replotScales() {
+  const encoding = allowQuietly(plottedEncoding);
+  drawnRolesKey = drawnRoles(encoding);
+  return plot(encoding);
+}
+
 let drawnRolesKey = drawnRoles({
   x: [],
   y: [],
@@ -1999,10 +2056,7 @@ const builder = new Builder(
   document.getElementById("columns"),
   (encoding) => {
     // Elements no longer possible are turned off; that edit comes back here.
-    const smooth = hasSmoothPair(encoding, builder.numeric);
-    const line = hasLinePair(encoding, builder.numeric);
-    const box = hasBoxPair(encoding, builder.numeric);
-    if (elementBar?.allow({ line, box, smooth, hist: hasHistPair(encoding) }, histOnly(encoding))) return;
+    if (elementBar && allowElements(encoding)) return;
     // The settings of a column go with the column of its chip, not the one
     // drawn: a stash (`Builder.toggleStash`) keeps them.
     const placed = placedRoles(builder.encoding);
@@ -2174,6 +2228,7 @@ function applyOthers(settings) {
   options.applySettings(settings.options);
   elementBar.setSmoothText(smoothingText(options.smoothing));
   elementBar.setHistogram(options.histogram);
+  elementBar.setBar(options.bar);
   axes.applySettings(settings.axes);
   elementBar.restore({ ...settings.elements, histOnly: histOnly(settings.zones.encoding) });
   filterPane.applySettings(settings.filters);
@@ -2232,7 +2287,8 @@ function applySettings(settings, index = null) {
   applyOthers(settings);
   loadWaiting(options, null);
   builder.load(settings.zones);
-  const encoding = builder.drawn();
+  // The log axes put back judge the bar charts again (`hasBarPair`).
+  const encoding = allowQuietly(builder.drawn());
   drawnRolesKey = drawnRoles(encoding);
   placedRolesKey = placedRoles(builder.encoding);
   if (builder.encoding.wrap !== wrap) {
@@ -3114,9 +3170,11 @@ elementBar = new ElementBar(
       elementBar.histOnly,
       hasNumericX(builder.drawn(), builder.numeric),
     ),
+  (event) => openBarMenu(event, options.bar, setBar),
 );
 elementBar.setSmoothText(smoothingText(options.smoothing));
 elementBar.setHistogram(options.histogram);
+elementBar.setBar(options.bar);
 // The file of the drawing settings the window's chooser opened with the
 // input (docs/spec/ui-state.md, "描画設定のファイル"), or null.
 let initialDraw = null;

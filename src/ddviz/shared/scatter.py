@@ -17,6 +17,7 @@ from ddviz.shared.layout import (
 )
 from ddviz.shared.missing import MISSING, MISSING_SHAPE
 from ddviz.shared.shapes import default_shape
+from ddviz.shared.temporal import DATE_KINDS
 
 # Default of the most levels a color, symbol, row or col column may have
 # (`ScatterSpec.max_levels`).
@@ -74,6 +75,10 @@ ECDF_BINS = 1000
 # (`ddviz.compute.regress`): least squares, least squares through a fixed
 # intercept, orthogonal regression.
 LINE_METHODS = ("ols", "ols_fixed", "tls")
+# What the bars of a bar chart show of the y values of each group
+# (`BarSpec.stat`, `ddviz.compute.barstats`): their mean, median, sum, or
+# the number of rows.
+BAR_STATS = ("mean", "median", "sum", "count")
 # Coefficients of correlation of a straight line (`Smoothing.coef`).
 COEFS = ("pearson", "spearman")
 # The flag of the selected rows that marks the rows left out of the
@@ -274,6 +279,43 @@ class Hists:
 
 
 @dataclass(frozen=True)
+class BarSpec:
+    """How the bars of a bar chart are aggregated (`ddviz.compute.barstats`).
+
+    Parameters
+    ----------
+    stat : str
+        What a bar shows of the y values of its group (`BAR_STATS`):
+        ``"mean"``, ``"median"``, ``"sum"`` or ``"count"`` (the rows).
+    """
+
+    stat: str = "mean"
+
+
+@dataclass(frozen=True)
+class Bars:
+    """Bar chart of a pair of axis columns: a categorical x and a numeric y (`ddviz.compute.barstats`).
+
+    Parameters
+    ----------
+    x, y : str
+        The pair's x and y columns.
+    stat : str
+        What the bars show (`BarSpec.stat`).
+    values : list of list of float
+        One bar per facet cell, x level and series with rows, the groups of
+        the box plots (`Boxes`): ``[row, col, level, series, n, value]``,
+        where ``row`` and ``col`` index the drawn facet levels, ``level``
+        the x level, ``n`` counts the rows and ``value`` is the statistic.
+    """
+
+    x: str
+    y: str
+    stat: str
+    values: list[list[float]]
+
+
+@dataclass(frozen=True)
 class RefStat:
     """The statistics the reference lines of a numeric axis column need (`ddviz.compute.refstats`).
 
@@ -369,6 +411,9 @@ class View:
     hists : list of Hists
         Histograms of each pair, from a result with the same local filter;
         a pair without them has them counted again.
+    bars : list of Bars
+        Bar charts of each pair, from a result with the same local filter;
+        a pair without them has them aggregated again.
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role, from a
         result with the same local filter; those left out are found again.
@@ -423,6 +468,7 @@ class View:
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
     hists: list[Hists] = field(default_factory=list)
+    bars: list[Bars] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     find_levels: list[str] = field(default_factory=list)
     find_axis_levels: list[str] = field(default_factory=list)
@@ -670,6 +716,11 @@ class ScatterSpec:
         How every panel counts the histogram drawn behind its points
         (`hist_pairs`, `ddviz.compute.hist`), or None for none; without
         points, a panel of nothing else draws only the histogram.
+    bar : BarSpec or None
+        How the panels of a categorical x and a numeric y on a linear axis
+        that is not a date, datetime or time aggregate their bar charts
+        (`bar_pairs`, `ddviz.compute.barstats`), or None for none; without
+        points, such a panel draws only the bars.
     line_width : int or None
         Width in pixels of the lines joining the points of each series in
         the panels of a numeric y (`line_pairs`, `ddviz.compute.lines`), or
@@ -789,6 +840,7 @@ class ScatterSpec:
     box: bool = False
     smooth: Smoothing | None = None
     hist: Histogram | None = None
+    bar: BarSpec | None = None
     line_width: int | None = None
     line_aggregation: str = "raw"
     symbol: str | None = None
@@ -903,6 +955,29 @@ class ScatterSpec:
             if x in categorical and y not in categorical
         }
 
+    def bar_pairs(self) -> set[tuple[str, str]]:
+        """Return the pairs of axis columns whose panels have bar charts.
+
+        Returns
+        -------
+        set of tuple of str
+            Each ``(x, y)`` with a categorical x (the one band too) and a
+            numeric y that is neither a date, datetime nor time column nor
+            on a log axis, when the spec draws bar charts; none otherwise.
+        """
+        if self.bar is None:
+            return set()
+        categorical = set(self.categorical)
+        return {
+            (x, y)
+            for x in self.x
+            for y in self.y
+            if x in categorical
+            and y not in categorical
+            and self.temporal.get(y) not in DATE_KINDS
+            and y not in self.log_y
+        }
+
     def _numeric_pairs(self) -> set[tuple[str, str]]:
         """Return the pairs of axis columns with a numeric x and a numeric y."""
         categorical = set(self.categorical)
@@ -975,13 +1050,14 @@ class ScatterSpec:
         -------
         bool
             True with the points element, or for a pair with no box plots,
-            smoothing lines, lines or histograms.
+            smoothing lines, lines, histograms or bar charts.
         """
         return self.points or (x, y) not in (
             self.box_pairs()
             | self.smooth_pairs()
             | self.line_pairs()
             | self.hist_pairs()
+            | self.bar_pairs()
         )
 
     def marker_sizes(self, symbol_levels: list) -> list[int]:
@@ -1109,6 +1185,7 @@ class ScatterSpec:
         selection = data.get("selection")
         smooth = data.get("smooth")
         hist = data.get("hist")
+        bar = data.get("bar")
         return cls(
             **{
                 **data,
@@ -1116,6 +1193,7 @@ class ScatterSpec:
                 "selection": Selection(**selection) if selection is not None else None,
                 "smooth": Smoothing(**smooth) if smooth is not None else None,
                 "hist": Histogram(**hist) if hist is not None else None,
+                "bar": BarSpec(**bar) if bar is not None else None,
                 "filters": [filter_from_dict(f) for f in data.get("filters", [])],
                 "binned": {
                     role: Binning(**b) for role, b in data.get("binned", {}).items()
@@ -1133,6 +1211,7 @@ def _view(data: dict) -> View:
             "boxes": [Boxes(**b) for b in data.get("boxes", [])],
             "smooths": [Smooths(**s) for s in data.get("smooths", [])],
             "hists": [Hists(**h) for h in data.get("hists", [])],
+            "bars": [Bars(**b) for b in data.get("bars", [])],
             "ref_stats": [RefStats(**r) for r in data.get("ref_stats", [])],
         }
     )

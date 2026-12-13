@@ -3,6 +3,8 @@
 // column name to whether it is numeric (a temporal column is); a column not
 // in it counts as numeric, as on the server.
 
+import { isDateKind } from "./temporal.js";
+
 // The roles a scatter plot draws (`ddviz.server.plan.drawn_columns`) and
 // its elements.
 export function drawnRoles(encoding) {
@@ -65,4 +67,17 @@ export function hasNumericX(encoding, numeric) {
 // alone (`histOnly`). The one band and a graph of Y alone have none.
 export function hasHistPair(encoding) {
   return encoding.x.length > 0;
+}
+
+// Whether a pair of the graph's axis columns can have bar charts
+// (`ddviz.server.plan.has_bar_pair`): a categorical x, or the one band, and
+// a numeric y that is no date, datetime nor time (a duration is) on a
+// linear axis. `temporal` maps a column to its temporal kind (null or
+// missing for another column) and `scales` tells the log axes
+// (`AxisScales.isLog`, axisscale.js).
+export function hasBarPair(encoding, numeric, temporal, scales) {
+  const isNumeric = (name) => numeric.get(name) !== false;
+  const drawn = (y) => isNumeric(y) && !isDateKind(temporal.get(y) ?? null) && !scales.isLog("y", y);
+  const x = oneBand(encoding, numeric) || encoding.x.some((name) => !isNumeric(name));
+  return x && encoding.y.some(drawn);
 }

@@ -15,6 +15,7 @@ from pathlib import Path
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import AxisGrid, GridLayout
 from ddviz.shared.scatter import (
+    Bars,
     Boxes,
     Hists,
     RefStats,
@@ -161,6 +162,9 @@ class PlotManifest:
     hists : list of Hists
         Histograms behind the points of each pair
         (`ddviz.compute.aggregate.Aggregation.hists`).
+    bars : list of Bars
+        Bar charts of the pairs of a categorical x and a numeric y
+        (`ddviz.compute.aggregate.Aggregation.bars`).
     ref_stats : list of RefStats
         Statistics of the reference lines of each pair and role
         (`ddviz.compute.aggregate.Aggregation.ref_stats`).
@@ -202,6 +206,7 @@ class PlotManifest:
     boxes: list[Boxes] = field(default_factory=list)
     smooths: list[Smooths] = field(default_factory=list)
     hists: list[Hists] = field(default_factory=list)
+    bars: list[Bars] = field(default_factory=list)
     ref_stats: list[RefStats] = field(default_factory=list)
     nonpositive: list[list[str]] = field(default_factory=list)
     empty_levels: dict[str, list[int]] | None = None
@@ -255,6 +260,7 @@ class PlotManifest:
             boxes=[Boxes(**b) for b in data["boxes"]],
             smooths=[Smooths(**k) for k in data["smooths"]],
             hists=[Hists(**h) for h in data["hists"]],
+            bars=[Bars(**b) for b in data["bars"]],
             ref_stats=[RefStats(**r) for r in data["ref_stats"]],
             nonpositive=[list(p) for p in data["nonpositive"]],
             empty_levels=data["empty_levels"],
