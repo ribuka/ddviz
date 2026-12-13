@@ -1,6 +1,7 @@
 // The flag columns (docs/spec/flags.md, "フラグ列"): how the dialogs that make one
-// (flagdialog.js, flagexpressiondialog.js, selectionflagdialog.js) send it
-// to the server and take the answer.
+// (flagdialog.js, flagexpressiondialog.js, selectionflagdialog.js,
+// filterflagdialog.js, through flagdialogframe.js) send it to the server and
+// take the answer.
 import { errorText } from "./notice.js";
 
 // POSTs the JSON string `body` to `path`. An answer for which `isCurrent()`

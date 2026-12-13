@@ -6,10 +6,9 @@
 // page (app.js) opens the dialog from the column menu (columnmenu.js) and
 // applies the settings.
 import { holdsKind, reconcile, referencedColumns } from "./drawfile.js";
+import { FlagDialogFrame } from "./flagdialogframe.js";
 import { columnOperators, flagBody, flagName, flagTexts } from "./flagtexts.js";
-import { sendFlag } from "./flagsend.js";
 import { FlagValues } from "./flagvalues.js";
-import { plainEnter } from "./keys.js";
 import { errorText } from "./notice.js";
 
 // How the server starts its refusal of a flag of the definition of another,
@@ -131,7 +130,8 @@ export class DeletedFlags {
 // The dialog that makes a flag column. `created(name)` is called once the
 // server made it, after the dialog closed. A refusal (400, 409) tells the
 // server's reason in the dialog, which stays open; Escape and Cancel close
-// it without making one. The values and the name follow the condition
+// it without making one, but not while the answer is awaited: it would be
+// dropped with the flag made. The values and the name follow the condition
 // until typed in; a field typed blank follows it again.
 export class FlagDialog {
   constructor(dialog, { created, toasts = null }) {
@@ -139,17 +139,13 @@ export class FlagDialog {
     this.created = created;
     this.toasts = toasts;
     this.column = null;
-    // Raised at each open and close: an older answer is dropped.
-    this.generation = 0;
-    // Whether a flag sent waits for its answer: Enter and Create send no
-    // other meanwhile.
-    this.sending = false;
+    // While its flag sent waits for the answer, Enter and Create send no
+    // other.
+    this.frame = new FlagDialogFrame(dialog, { send: () => this.create(), update: () => this.update() });
+    this.createButton = this.frame.createButton;
     this.edited = { held: false, other: false, name: false };
     this.build();
-    dialog.addEventListener("close", () => {
-      this.generation++;
-      this.values.close();
-    });
+    dialog.addEventListener("close", () => this.values.close());
   }
 
   get isOpen() {
@@ -159,42 +155,29 @@ export class FlagDialog {
   // Fills the dialog: the column, the operator, the value, the values of
   // the flag, its name, the server's refusal and the buttons.
   build() {
-    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+    const { frame } = this;
     this.dialog.classList.add("join-dialog", "flag-dialog");
-    const title = make("h2", "join-title", "Create flag");
-    this.columnName = make("div", "flag-column");
-    this.op = make("select", "flag-op");
+    const title = frame.make("h2", "join-title", "Create flag");
+    this.columnName = frame.make("div", "flag-column");
+    this.op = frame.make("select", "flag-op");
     this.values = new FlagValues(() => this.update());
-    const condition = make("div", "flag-condition");
+    const condition = frame.make("div", "flag-condition");
     condition.append(this.op, this.values.element);
     this.held = this.textField("held", "Label when true");
     this.other = this.textField("other", "Label when false");
-    this.labelError = make("div", "flag-label-error");
+    this.labelError = frame.make("div", "flag-label-error");
     this.name = this.textField("name", "Column name");
-    this.error = make("div", "join-error flag-error");
-    this.createButton = make("button", "primary flag-create", "Create");
-    this.createButton.type = "button";
-    const cancel = make("button", "flag-cancel", "Cancel");
-    cancel.type = "button";
-    const buttons = make("div", "join-buttons");
-    buttons.append(this.createButton, cancel);
+    this.error = frame.make("div", "join-error flag-error");
     const rows = [this.held, this.other, this.name].map((input) => {
-      const row = make("label", "flag-row", input.getAttribute("aria-label"));
+      const row = frame.make("label", "flag-row", input.getAttribute("aria-label"));
       row.append(input);
       return row;
     });
-    this.dialog.replaceChildren(title, this.columnName, condition, rows[0], rows[1], this.labelError, rows[2], this.error, buttons);
+    this.dialog.replaceChildren(title, this.columnName, condition, rows[0], rows[1], this.labelError, rows[2], this.error, frame.buttons());
     this.op.addEventListener("change", () => {
       this.values.setOp(this.op.value);
       this.update();
     });
-    this.dialog.addEventListener("keydown", (event) => {
-      if (!plainEnter(event) || event.target.tagName === "BUTTON") return;
-      event.preventDefault();
-      this.create();
-    });
-    this.createButton.addEventListener("click", () => this.create());
-    cancel.addEventListener("click", () => this.dialog.close());
   }
 
   // Returns the field of the flag's `key` (`held`, `other` or `name`): typed
@@ -251,7 +234,8 @@ export class FlagDialog {
 
   // Fills the fields that follow the condition (not one being typed blank),
   // shows the error of the values typed, and turns Create on once the
-  // value is read and the values can be sent.
+  // value is read and the values can be sent; the buttons are off while the
+  // answer is awaited.
   update() {
     const { value, texts, labels } = this.chosen();
     const auto = [
@@ -265,35 +249,25 @@ export class FlagDialog {
     }
     const error = value === null ? null : labelsError(labels);
     this.labelError.textContent = this.edited.held || this.edited.other ? (error ?? "") : "";
-    this.createButton.disabled = this.sending || value === null || error !== null;
+    this.frame.updateButtons(value === null || error !== null);
   }
 
   // Sends the flag; closes the dialog and calls `created` once made.
   async create() {
-    if (this.sending) return;
+    if (this.frame.sending) return;
     const { value, labels, name } = this.chosen();
     if (value === null || labelsError(labels) !== null) {
       this.values.showError();
       return;
     }
     const typed = this.edited.held || this.edited.other;
-    const mine = ++this.generation;
-    this.sending = true;
-    this.createButton.disabled = true;
-    try {
-      await sendFlag({
-        dialog: this.dialog,
-        path: "/api/flags",
-        body: flagBody({ column: this.column.name, op: this.op.value, value, labels: typed ? labels : null, name }),
-        error: this.error,
-        isCurrent: () => mine === this.generation,
-        made: async (response) => (await response.json()).name,
-        created: (made) => this.created(made),
-      });
-    } finally {
-      this.sending = false;
-      if (mine === this.generation) this.update();
-    }
+    await this.frame.send({
+      path: "/api/flags",
+      body: flagBody({ column: this.column.name, op: this.op.value, value, labels: typed ? labels : null, name }),
+      error: this.error,
+      made: async (response) => (await response.json()).name,
+      created: (made) => this.created(made),
+    });
   }
 }
 
