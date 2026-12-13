@@ -25,7 +25,7 @@ from ddviz.shared.scatter import BAR_ERRORS, BAR_POSITIONS, BAR_STATS
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 17
+VERSION = 18
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -342,11 +342,13 @@ SETTINGS_SHAPE = {
             "kind": _OneOf(("hist", "ecdf")),
             "multiple": _OneOf(("layer", "stack", "dodge", "fill")),
         },
-        # `STATS`, `POSITIONS` and `ERRORS` of ``static/js/barmenu.js``, whose names the icon shows.
+        # `STATS`, `POSITIONS` and `ERRORS` of ``static/js/barmenu.js``, whose names the icon shows,
+        # and whether the page writes the bars' value labels.
         "bar": {
             "stat": _OneOf(BAR_STATS),
             "position": _OneOf(BAR_POSITIONS),
             "error": _OneOf(BAR_ERRORS),
+            "labels": bool,
         },
         "shapeSize": _OPTIONAL_NUMBER,
         "lineWidth": _OPTIONAL_NUMBER,

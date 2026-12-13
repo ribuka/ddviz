@@ -113,18 +113,18 @@ def test_a_favorite_keeps_the_bars_statistic_and_placement(js_page: Page, positi
         f"""
         const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = {{ stat: "count", position: "{position}", error: "none" }};
+        o.bar = {{ stat: "count", position: "{position}", error: "none", labels: false }};
         F.add({{ options: o.settings(null) }}, "bars", new Date(2026, 0, 1, 9, 0));
-        o.bar = {{ stat: "sum", position: "{position}", error: "none" }};
+        o.bar = {{ stat: "sum", position: "{position}", error: "none", labels: false }};
         const otherStat = F.indexOf({{ options: o.settings(null) }});
-        o.bar = {{ stat: "count", position: "{other}", error: "none" }};
+        o.bar = {{ stat: "count", position: "{other}", error: "none", labels: false }};
         const otherPosition = F.indexOf({{ options: o.settings(null) }});
         const restored = new PlotOptions();
         restored.applySettings(F.items[0].settings.options);
         return [otherStat, otherPosition, restored.bar];
         """,
     )
-    assert result == [-1, -1, {"stat": "count", "position": position, "error": "none"}]
+    assert result == [-1, -1, {"stat": "count", "position": position, "error": "none", "labels": False}]
 
 
 @pytest.mark.parametrize("error", ["se", "sd", "ci95"])
@@ -135,13 +135,32 @@ def test_a_favorite_keeps_the_error_bars(js_page: Page, error: str) -> None:
         f"""
         const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = {{ stat: "mean", position: "dodge", error: "{error}" }};
+        o.bar = {{ stat: "mean", position: "dodge", error: "{error}", labels: false }};
         F.add({{ options: o.settings(null) }}, "errors", new Date(2026, 0, 1, 9, 0));
-        o.bar = {{ stat: "mean", position: "dodge", error: "none" }};
+        o.bar = {{ stat: "mean", position: "dodge", error: "none", labels: false }};
         const otherError = F.indexOf({{ options: o.settings(null) }});
         const restored = new PlotOptions();
         restored.applySettings(F.items[0].settings.options);
         return [otherError, restored.bar];
         """,
     )
-    assert result == [-1, {"stat": "mean", "position": "dodge", "error": error}]
+    assert result == [-1, {"stat": "mean", "position": "dodge", "error": error, "labels": False}]
+
+
+def test_a_favorite_keeps_the_value_labels(js_page: Page) -> None:
+    """A favorite keeps the value labels of the bar charts and sets them back; bars without them are other settings (Issue #658)."""
+    result = run(
+        js_page,
+        """
+        const { PlotOptions } = await import("/static/js/plotoptions.js");
+        const o = new PlotOptions();
+        o.bar = { stat: "sum", position: "dodge", error: "none", labels: true };
+        F.add({ options: o.settings(null) }, "labels", new Date(2026, 0, 1, 9, 0));
+        o.bar = { stat: "sum", position: "dodge", error: "none", labels: false };
+        const otherLabels = F.indexOf({ options: o.settings(null) });
+        const restored = new PlotOptions();
+        restored.applySettings(F.items[0].settings.options);
+        return [otherLabels, restored.bar];
+        """,
+    )
+    assert result == [-1, {"stat": "sum", "position": "dodge", "error": "none", "labels": True}]

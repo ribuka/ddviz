@@ -23,7 +23,9 @@ pytestmark = pytest.mark.js
 # blue one over them, at (10, 10) and (50, 10) of the figure, 20 px wide.
 # `window.harness(options)` returns `{copy, toasts, writes, made, canvases}`:
 # the toasts shown, the items written, the times `toImage` ran and the
-# canvases made.
+# canvases made. `scene(full)` (optional) resolves to `{meta, layers, full}`:
+# the result and the series layers' state, and what to add to
+# `gd._fullLayout` (its axes), for a plot with panels.
 HARNESS = """
 window.harness = async ({
   width = 200,
@@ -33,6 +35,7 @@ window.harness = async ({
   clipboard = "ok",
   toImage = "ok",
   item = true,
+  scene = null,
 } = {}) => {
   const m = await import("/static/js/plotimage.js");
   const toasts = [];
@@ -87,13 +90,20 @@ window.harness = async ({
     data: [],
     querySelector: () => null,
   };
-  const meta = {
+  let meta = {
     panels: [], ncol: 1, x_columns: [], y_columns: [], scroll: false,
     facet_labels: [], wrap_column: null, one_band: false,
   };
   const legend = { entries: () => [] };
+  let layers = { meta: null, bitmaps: null, selection: null, legend };
+  if (scene) {
+    const made = await scene(gd._fullLayout);
+    meta = { ...meta, ...made.meta };
+    layers = made.layers;
+    Object.assign(gd._fullLayout, made.full);
+  }
   const copier = new m.PlotImageCopy({
-    capture: () => ({ gd, meta, layers: { meta: null, bitmaps: null, selection: null, legend }, legend }),
+    capture: () => ({ gd, meta, layers, legend }),
     ready: () => ready,
     dpi: () => dpi,
     toasts: { show: (text, kind = "error") => toasts.push([kind, text]) },
@@ -428,3 +438,65 @@ def test_a_y_column_that_draws_more_than_bar_charts_keeps_its_name(
     """A y column whose panels draw points or lines beside the bar charts, an axis of its values, keeps its name; one of bars alone beside it takes the statistic's (Issue #652)."""
     names = js_page.evaluate(Y_NAMES, {"y_columns": y_columns, "kinds": kinds, "stat": "mean", "extra": extra})
     assert names == expected
+
+
+
+# A plot with one panel (figure x 100..190, y 10..90) of one bar of the mean
+# of y column price, 10 on a y axis of 0..40 (2 px a unit): its tip lies at
+# figure y 70, and its value label, in the tick labels' font of 20 px and
+# the figure's font color magenta, at figure y 57 over x 145.
+BAR_SCENE = """async (full) => {
+  const { Composites } = await import("/static/js/composite.js");
+  const axis = (offset, length, l2p) => ({
+    _offset: offset, _length: length, l2p, tickfont: { size: 20, family: "sans-serif" },
+  });
+  const panel = {
+    x: 0, y: 0, xaxis: "x", yaxis: "y", facet: [], points: false, smooths: [], boxes: [], hist: null,
+    bars: [[0, 0, 5, 10, null, null]],
+  };
+  const meta = {
+    panels: [panel], x_columns: ["g"], y_columns: ["price"], hist_only: false, line_width: null,
+    color: { kind: "levels", shapes: 1, column: null }, series: ["None"], colors: ["#ff0000"],
+    grid: { n_series: 1, width: 90, height: 80 }, bar_stat: "mean", bar_position: "dodge", temporal: {},
+    x_ranges: [[-0.5, 0.5]], y_ranges: [[0, 40]], y_log: [false],
+  };
+  const all = (n) => [...Array(n).keys()];
+  const legend = {
+    opacity: () => 1, colorOpacity: () => 1, order: all, lineOrder: all, pointOrder: all, inactive: new Set(),
+  };
+  return {
+    meta,
+    layers: {
+      meta, bitmaps: [new OffscreenCanvas(90, 80)], selection: null, legend,
+      composites: new Composites(),
+      histogram: () => ({ stat: "count", front: "points" }),
+      smoothBand: () => "none",
+      barLabels: () => window.barLabelsOn,
+    },
+    full: {
+      xaxis: axis(100, 90, (v) => (v + 0.5) * 90),
+      yaxis: axis(10, 80, (v) => 80 - 2 * v),
+      font: { family: "sans-serif", color: "#ff00ff" },
+    },
+  };
+}"""
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_copy_holds_the_value_labels_of_the_bars(page: Page, on: bool) -> None:
+    """With the value labels on, the copied image has the text's color above the bar's tip; off, it has none (Issue #658)."""
+    pixels = page.evaluate(
+        f"""async (on) => {{
+          window.barLabelsOn = on;
+          const h = await harness({{ dpi: 96, scene: {BAR_SCENE} }});
+          await h.copier.copy();
+          const [[, blob]] = h.writes;
+          const points = [];
+          // The label's area, figure x 130..160 and y 47..67, in the PNG.
+          for (let y = 47; y <= 67; y++) for (let x = 130; x <= 160; x++) points.push([38 + x, 16 + y]);
+          return (await pixels(blob, points)).at;
+        }}""",
+        on,
+    )
+    magenta = [p for p in pixels if p[0] > 200 and p[2] > 200 and p[1] < 128]
+    assert bool(magenta) is on

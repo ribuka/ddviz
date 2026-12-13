@@ -7,7 +7,7 @@ import { AxisRanges, autoRanges, axisColumns, lockable, movedAxes } from "./axis
 import { axisKey } from "./axiskey.js";
 import { toValues } from "./axisscale.js";
 import { bandTickUpdate, withBandTicks } from "./bandticks.js";
-import { followBarsOnly, openBarMenu } from "./barmenu.js";
+import { followBarsOnly, openBarMenu, sameBars } from "./barmenu.js";
 import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
@@ -263,6 +263,7 @@ const layers = new ImageLayers(
   legend,
   () => options.histogram,
   () => options.smoothing.band,
+  () => options.bar.labels,
 );
 // The DPI of the copied graph image (`plot.image_copy.dpi`); the copy waits for it.
 let imageCopyDpi = null;
@@ -1936,13 +1937,20 @@ function setHistogram(picked) {
   }));
 }
 
-// Shows another statistic in the bars of the bar charts, or places them
-// another way: a graph with them is plotted again (the server takes the
-// range of the y axis of stacked bars).
+// Shows another statistic in the bars of the bar charts, places them
+// another way or draws other error bars: a graph with them is plotted again
+// (the server takes the range of the y axis of stacked bars). The value
+// labels alone are drawn again at once, from the meta.
 function setBar(picked) {
+  const replotted = !sameBars(picked, options.bar);
   options.bar = picked;
   elementBar.setBar(picked);
-  replot("bar");
+  if (replotted) {
+    replot("bar");
+    return;
+  }
+  layers.draw();
+  recordImmediate("options", (settings) => ({ ...settings, bar: { ...settings.bar, labels: picked.labels } }));
 }
 
 // Whether the graph `encoding` draws bar charts alone with the axes' scales
@@ -2189,15 +2197,17 @@ function keepShown(index, settings) {
 // as they are now: the axes' but their scales and the columns that keep their
 // levels, which a plot commits, the height of the histograms' bars, what
 // lies in front and the way a figure of X alone puts them together, the band
-// of the straight smoothing lines, and the cards of the filter pane with the
-// conditions of `settings` (`FilterPane.withCards`).
+// of the straight smoothing lines, the value labels of the bar charts, and
+// the cards of the filter pane with the conditions of `settings`
+// (`FilterPane.withCards`).
 function withImmediate(settings) {
   const { stat, front, multiple } = options.histogram;
   const histogram = { ...settings.options.histogram, stat, front, multiple };
   const smoothing = { ...settings.options.smoothing, band: options.smoothing.band };
+  const bar = { ...settings.options.bar, labels: options.bar.labels };
   return {
     ...settings,
-    options: { ...settings.options, histogram, smoothing },
+    options: { ...settings.options, histogram, smoothing, bar },
     axes: { ...axes.settings(), logs: settings.axes.logs, keepLevels: settings.axes.keepLevels },
     filters: filterPane.withCards(settings.filters),
   };
@@ -2228,8 +2238,8 @@ function record(settings, mine = null) {
 // settings, the angle or the direction of an axis column (`part` "axes"), a
 // card of the filter pane added, removed or moved ("filters"), the height of
 // the histograms' bars, what lies in front of them, the way a figure of X
-// alone puts them together or the band of the straight smoothing lines
-// ("options"). Its step is
+// alone puts them together, the band of the straight smoothing lines or the
+// value labels of the bar charts ("options"). Its step is
 // the step shown with that change alone (`edit` of that part): an edit
 // being plotted or applied (`applySettings`), or a condition whose result is
 // not drawn yet, is not in it, but in the step its result makes. The step
