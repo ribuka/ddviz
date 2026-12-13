@@ -7,6 +7,7 @@ import pytest
 from ddviz.server.encoding import Encoding
 from ddviz.server.plan import (
     FACET_BINS,
+    bars_only,
     drawable,
     drawn_columns,
     has_bar_pair,
@@ -737,6 +738,70 @@ def test_bar_charts_need_a_categorical_x_and_a_numeric_y_on_a_linear_axis(
     encoding = Encoding(x=x, y=y, elements=("points", "bar"))
     assert has_bar_pair(encoding, BAR_NUMERIC, BAR_TEMPORAL, log_y) is drawn
     assert undrawn(encoding, BAR_NUMERIC, BAR_TEMPORAL, log_y) == ([] if drawn else ["bar"])
+
+
+# The placements of `bars_only` (Issue #653): x, y, the log y columns, the
+# elements and whether the graph draws bar charts alone.
+BARS_ONLY_PLACEMENTS = [
+    (("g",), ("b",), (), ("bar",), True),
+    ((), ("a", "b"), (), ("bar",), True),
+    (("g",), ("s",), (), ("bar",), True),
+    (("g", "w"), ("a", "b"), (), ("bar",), True),
+    # Another element.
+    (("g",), ("b",), (), ("points", "bar"), False),
+    (("g",), ("b",), (), ("box", "bar"), False),
+    (("g",), ("b",), (), ("bar", "hist"), False),
+    (("g",), ("b",), (), ("points",), False),
+    # A pair that draws no bar: a numeric x, a categorical, date or log y.
+    (("g", "a"), ("b",), (), ("bar",), False),
+    (("a",), ("b",), (), ("bar",), False),
+    (("g",), ("b", "g"), (), ("bar",), False),
+    (("g",), ("b", "d"), (), ("bar",), False),
+    (("g",), ("a", "b"), ("b",), ("bar",), False),
+    ((), ("b",), ("b",), ("bar",), False),
+    # The figure of X alone draws its histograms.
+    (("g",), (), (), ("bar",), False),
+]
+BARS_ONLY_NUMERIC = {**BAR_NUMERIC, "w": False}
+
+
+@pytest.mark.parametrize(("x", "y", "log_y", "elements", "only"), BARS_ONLY_PLACEMENTS)
+def test_bars_only_needs_the_bar_charts_alone_in_every_pair(
+    x: tuple[str, ...], y: tuple[str, ...], log_y: tuple[str, ...], elements: tuple[str, ...], only: bool
+) -> None:
+    """The graph draws bar charts alone with the element alone and every pair of a categorical x (or the one band) and a y that can have them (Issue #653)."""
+    encoding = Encoding(x=x, y=y, elements=elements)
+    assert bars_only(encoding, BARS_ONLY_NUMERIC, BAR_TEMPORAL, log_y) is only
+
+
+def test_bars_stacked_to_100_percent_need_a_figure_of_bar_charts_alone() -> None:
+    """Bars stacked to 100 % are refused in a graph that does not draw bar charts alone, the bars of a log y beside too, and taken in one that does; stacked bars are taken in any (Issue #653)."""
+    files = {c: [f"{c}.parquet"] for c in ("g", "a", "b")}
+
+    def spec(encoding: Encoding, position: str, scales: object = None) -> object:
+        return scatter_spec(
+            encoding,
+            files,
+            400,
+            300,
+            ["#000000"],
+            numeric=BAR_NUMERIC,
+            temporal=BAR_TEMPORAL,
+            axis_scales=scales,
+            options=PlotOptions(bar=BarSpec("sum", position)),
+        )
+
+    alone = Encoding(x=("g",), y=("a", "b"), elements=("bar",))
+    assert spec(alone, "fill").bar == BarSpec("sum", "fill")
+    for encoding, scales in (
+        (Encoding(x=("g",), y=("b",), elements=("points", "bar")), None),
+        (Encoding(x=("g",), y=("b",), elements=("box",)), None),
+        (Encoding(x=("g", "a"), y=("b",), elements=("bar",)), None),
+        (alone, {"x": {}, "y": {"a": "log"}}),
+    ):
+        with pytest.raises(ValueError, match="alone"):
+            spec(encoding, "fill", scales)
+        assert spec(encoding, "stack", scales).bar in (None, BarSpec("sum", "stack"))
 
 
 def test_the_spec_draws_the_bars_of_the_pairs_that_can() -> None:

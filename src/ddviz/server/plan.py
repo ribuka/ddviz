@@ -190,18 +190,48 @@ def has_bar_pair(
     bool
         Whether such a pair exists.
     """
-
-    def drawn(y: str) -> bool:
-        return (
-            numeric.get(y, True)
-            and temporal.get(y) not in DATE_KINDS
-            and y not in log_y
-        )
-
     x_ok = one_band(encoding, numeric) or any(
         not numeric.get(x, True) for x in encoding.x
     )
-    return x_ok and any(drawn(y) for y in encoding.y)
+    return x_ok and any(_bar_y(y, numeric, temporal, log_y) for y in encoding.y)
+
+
+def bars_only(
+    encoding: Encoding,
+    numeric: dict[str, bool],
+    temporal: dict[str, str],
+    log_y: Collection[str],
+) -> bool:
+    """Return whether the graph draws bar charts alone, which the bars stacked to 100 % need.
+
+    The elements are the bar charts alone, and every pair of the graph's
+    axis columns has them (`has_bar_pair`): each x categorical, or the one
+    band, and each y one that `has_bar_pair` takes. A figure of x columns
+    alone (`hist_only`) draws its histograms. The parameters are those of
+    `has_bar_pair`.
+
+    Returns
+    -------
+    bool
+        Whether every panel draws bar charts and nothing else.
+    """
+    if set(encoding.elements) != {"bar"} or hist_only(encoding):
+        return False
+    x_ok = one_band(encoding, numeric) or (
+        bool(encoding.x) and all(not numeric.get(x, True) for x in encoding.x)
+    )
+    return (
+        x_ok
+        and bool(encoding.y)
+        and all(_bar_y(y, numeric, temporal, log_y) for y in encoding.y)
+    )
+
+
+def _bar_y(
+    y: str, numeric: dict[str, bool], temporal: dict[str, str], log_y: Collection[str]
+) -> bool:
+    """Return whether the y column `y` can have bar charts: numeric, not a date, datetime or time, on a linear axis (`has_bar_pair`)."""
+    return numeric.get(y, True) and temporal.get(y) not in DATE_KINDS and y not in log_y
 
 
 def has_line_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
@@ -592,7 +622,9 @@ def scatter_spec(
     ------
     ValueError
         When the graph is not `drawable`, or wrap has a column beside row,
-        col or the n-th axes, or `axis_scales` is wrong.
+        col or the n-th axes, or `axis_scales` is wrong, or the bars are
+        stacked to 100 % (``"fill"``) in a graph that does not draw bar
+        charts alone (`bars_only`).
     """
     numeric = numeric or {}
     options = options or PlotOptions()
@@ -644,6 +676,10 @@ def scatter_spec(
         if c == ONE_BAND or (c != HIST_AXIS and not numeric.get(c, True))
     ]
     axis_columns = set(x) | set(encoding.y)
+    if options.bar.position == "fill" and not bars_only(
+        encoding, numeric, temporal or {}, log_y
+    ):
+        raise ValueError("bar fills to 100 % the bar charts of a figure of them alone")
     return ScatterSpec(
         files={**{c: files[c] for c in read}, **pseudo},
         x=x,

@@ -113,6 +113,8 @@ export function emptySettings() {
 // for a datetime, date or time column, "duration" for a duration column on
 // a linear axis; null for an axis without one (categorical, log, the band).
 export function axisKind(meta, axis, index) {
+  // The shares' axis of bars stacked to 100 % is no axis of the y column.
+  if (axis === "y" && meta.bar_fill) return null;
   if (meta[`${axis}_numeric`][index]) return "number";
   const kind = meta.temporal?.[meta[`${axis}_columns`][index]];
   if (isDateKind(kind)) return kind;

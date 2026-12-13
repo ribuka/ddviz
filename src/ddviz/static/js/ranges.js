@@ -24,12 +24,14 @@ export function sameSize(a, b) {
 // Returns what the coordinates of the axis column `index` of `role` of
 // `meta` mean: its scale, temporal kind, and the levels of a categorical
 // axis (the order of its bands), or the one band of a figure without x, or
-// the counts' axis of a figure of X alone.
+// the counts' axis of a figure of X alone, or the shares' axis of bars
+// stacked to 100 %.
 export function axisCoordinates(meta, role, index) {
   const column = meta[`${role}_columns`][index];
   return JSON.stringify([
     role === "x" && meta.one_band,
     role === "y" && Boolean(meta.hist_only),
+    role === "y" && Boolean(meta.bar_fill),
     meta[`${role}_log`][index],
     meta.temporal?.[column] ?? null,
     meta.axis_levels?.[column] ?? null,
@@ -41,14 +43,17 @@ export function sameAxes(keep, meta) {
   return keep.ranges.x.length === meta.x_axes.length && keep.ranges.y.length === meta.y_axes.length;
 }
 
-// Returns `layout` with the axis ranges of each x and y column given (`shownRanges`).
+// Returns `layout` with the axis ranges of each x and y column given
+// (`shownRanges`). The shares' axis of bars stacked to 100 % keeps the
+// range of `layout`, the server's (the ranges given of its y column are of
+// the data).
 export function withRanges(layout, meta, ranges) {
   const out = { ...layout };
   for (const panel of meta.panels) {
     const xKey = axisKey(panel.xaxis);
     const yKey = axisKey(panel.yaxis);
     out[xKey] = { ...layout[xKey], range: ranges.x[panel.x] };
-    out[yKey] = { ...layout[yKey], range: ranges.y[panel.y] };
+    if (!meta.bar_fill) out[yKey] = { ...layout[yKey], range: ranges.y[panel.y] };
   }
   return out;
 }
@@ -70,14 +75,15 @@ export function sameRanges(a, b) {
 // column of a result, as numbers (a date axis holds dates), ascending on a
 // reversed axis too: the panels of one column share them (`matches`). The
 // counts' axis of a figure of X alone, which no zoom moves and the page
-// sets for the height of the bars (hist.js), is no range of the data: it
-// is the result's own (`y_ranges`), so that the result covers it.
+// sets for the height of the bars (hist.js), and the shares' axis of bars
+// stacked to 100 % are no ranges of the data: they are the result's own
+// (`y_ranges`), so that the result covers them.
 export function shownRanges(gd, meta) {
   const full = gd._fullLayout;
   const shown = (id) => ascending(linearRange(full[axisKey(id)]));
   return {
     x: meta.x_axes.map(shown),
-    y: meta.hist_only ? meta.y_ranges.map((range) => [...range]) : meta.y_axes.map(shown),
+    y: meta.hist_only || meta.bar_fill ? meta.y_ranges.map((range) => [...range]) : meta.y_axes.map(shown),
   };
 }
 

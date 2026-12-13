@@ -9,6 +9,7 @@ labels and facet labels of a grid that scrolls (``static/js/sticky.js``).
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict
 from typing import TypedDict
 
@@ -448,6 +449,49 @@ def hist_max(manifest: PlotManifest) -> dict[str, float]:
     return {"count": count, "ratio": ratio, "ratio_panel": ratio_panel}
 
 
+def fill_range(manifest: PlotManifest) -> list[float]:
+    """Return the range of the shares' axis of bar charts stacked to 100 % (``"fill"``), the same in every panel.
+
+    In each facet cell and level of each pair, the bars of the positive
+    values stack up from 0 to their share of the sum of the absolute values
+    of the level, and those of the negative values down to theirs
+    (``static/js/barchart.js``): the range runs from `HIST_HEADROOM` times
+    the largest share stacked down, below 0 (0 without negative values), to
+    `HIST_HEADROOM` times the largest share stacked up; from 0 to
+    `HIST_HEADROOM` times 100 without bars.
+
+    Parameters
+    ----------
+    manifest : PlotManifest
+        Manifest of the plot task.
+
+    Returns
+    -------
+    list of float
+        ``[bottom, top]`` in percent.
+    """
+    up = down = 0.0
+    for pair in manifest.bars:
+        levels: dict[tuple, list[float]] = {}
+        for row, col, level, _series, _n, value in pair.values:
+            if math.isfinite(value):
+                stack = levels.setdefault((row, col, level), [0.0, 0.0])
+                stack[1 if value < 0 else 0] += abs(value)
+        for positive, negative in levels.values():
+            total = positive + negative
+            if total > 0:
+                up = max(up, positive / total * 100)
+                down = max(down, negative / total * 100)
+    if up == down == 0:
+        up = 100.0
+    return [-down * HIST_HEADROOM, up * HIST_HEADROOM]
+
+
+def bars_filled(spec: ScatterSpec) -> bool:
+    """Return whether the spec stacks its bar charts to 100 % (``"fill"``): their y axis is that of the shares (`fill_range`)."""
+    return spec.bar is not None and spec.bar.position == "fill"
+
+
 def count_range(top: float) -> list[float]:
     """Return the range of the counts' axis of the histograms of X alone whose largest bar is `top`: from 0 to `HIST_HEADROOM` times it, or to 1 without bars."""
     return [0.0, top * HIST_HEADROOM if top > 0 else 1.0]
@@ -641,6 +685,15 @@ class FigureMeta(TypedDict):
     # What the bars of the bar charts show (`ddviz.shared.scatter.BarSpec.stat`):
     # "mean", "median", "sum" or "count"; None without bar charts.
     bar_stat: str | None
+    # How the bars of the series of a level are placed
+    # (`ddviz.shared.scatter.BarSpec.position`): "dodge", "stack" or "fill";
+    # None without bar charts.
+    bar_position: str | None
+    # Whether the bar charts are stacked to 100 % ("fill"): the y axis is
+    # that of their shares in percent (`fill_range`), with no zoom, pan,
+    # dialog nor menu (``static/js/axisranges.js``), as the counts' axis of
+    # `hist_only`.
+    bar_fill: bool
     # The kind of each temporal column (`ddviz.shared.temporal.KINDS`): a
     # datetime, date or time axis is plotly's date axis over milliseconds.
     temporal: dict[str, str]
@@ -754,6 +807,7 @@ def _y_axis(
     yj: int,
     y_axes: list[str],
     tops: dict[str, float] | None,
+    shares: list[float] | None,
 ) -> dict:
     """Return the layout of the y axis of a panel.
 
@@ -770,6 +824,9 @@ def _y_axis(
     tops : dict or None
         The largest bars of every panel (`hist_max`) when the panels draw
         histograms alone (`ddviz.server.plan.hist_only`), else None.
+    shares : list of float or None
+        The range of the shares' axis (`fill_range`) when the bar charts
+        are stacked to 100 %, else None.
 
     Returns
     -------
@@ -781,15 +838,21 @@ def _y_axis(
     suffix = _axis_suffix(panel)
     y_axis = f"y{suffix}"
     counts = tops is not None
+    if counts:
+        # The counts' axis takes the range of the bars, and no zoom nor pan:
+        # the page sets it for the height drawn.
+        y_range = count_range(tops["count"])
+    elif shares is not None:
+        # So does the shares' axis of the bars stacked to 100 %.
+        y_range = shares
+    else:
+        y_range = list(manifest.y_ranges[yj])
     return {
         "domain": layout.y_domain(prow),
         "anchor": f"x{suffix}",
-        # The counts' axis takes the range of the bars, and no zoom nor pan:
-        # the page sets it for the height drawn.
-        "range": count_range(tops["count"])
-        if counts
-        else list(manifest.y_ranges[yj]),
-        **({"fixedrange": True} if counts else {}),
+        "range": y_range,
+        **({"fixedrange": True} if counts or shares is not None else {}),
+        **({"ticksuffix": "%"} if shares is not None else {}),
         "showticklabels": pcol == 0,
         **(HIDDEN_LABELS if layout.scroll else {}),
         # plotly hides a label that would cross the figure's left edge;
@@ -904,6 +967,7 @@ def _meta(
         The meta of the figure.
     """
     spec, layout, axes = manifest.spec, manifest.layout, manifest.axes
+    filled = bars_filled(spec)
     return FigureMeta(
         panels=panels,
         x_columns=spec.x,
@@ -911,9 +975,12 @@ def _meta(
         x_axes=x_axes,
         y_axes=y_axes,
         x_numeric=[_numeric_axis(manifest, c) and c not in spec.log_x for c in spec.x],
-        y_numeric=[_numeric_axis(manifest, c) and c not in spec.log_y for c in spec.y],
+        y_numeric=[
+            _numeric_axis(manifest, c) and c not in spec.log_y and not filled
+            for c in spec.y
+        ],
         x_loggable=[_loggable_axis(manifest, c) for c in spec.x],
-        y_loggable=[_loggable_axis(manifest, c) for c in spec.y],
+        y_loggable=[_loggable_axis(manifest, c) and not filled for c in spec.y],
         x_log=[c in spec.log_x for c in spec.x],
         y_log=[c in spec.log_y for c in spec.y],
         y_categorical=[c in manifest.axis_levels for c in spec.y],
@@ -965,6 +1032,8 @@ def _meta(
         hist_max=tops,
         hist_kind=spec.hist.kind if spec.hist is not None else None,
         bar_stat=spec.bar.stat if spec.bar is not None else None,
+        bar_position=spec.bar.position if spec.bar is not None else None,
+        bar_fill=filled,
         temporal=spec.temporal,
         ref_stats_asked={
             r.column: {
@@ -1006,12 +1075,13 @@ def build_figure(manifest: PlotManifest) -> dict:
     ref_stats = _panel_ref_stats(manifest)
     # Walking every bin of every panel, once for the figure.
     tops = hist_max(manifest) if spec.hist_only() else None
+    shares = fill_range(manifest) if bars_filled(spec) else None
     panels = []
     for panel in range(axes.panels):
         xi, yj = axes.axes(panel)
         suffix = _axis_suffix(panel)
         fig_layout[f"xaxis{suffix}"] = _x_axis(manifest, panel, xi, x_axes)
-        fig_layout[f"yaxis{suffix}"] = _y_axis(manifest, panel, yj, y_axes, tops)
+        fig_layout[f"yaxis{suffix}"] = _y_axis(manifest, panel, yj, y_axes, tops, shares)
         panels.append(
             _panel(manifest, panel, boxes, smooths, smooth_fits, hists, bars, ref_stats)
         )

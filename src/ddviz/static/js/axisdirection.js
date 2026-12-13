@@ -45,7 +45,8 @@ export class AxisDirections {
     const out = {};
     for (const panel of meta.panels) {
       out[panel.xaxis] = this.isReversed("x", meta.x_columns[panel.x]);
-      out[panel.yaxis] = this.isReversed("y", meta.y_columns[panel.y]);
+      // The shares' axis of bars stacked to 100 % is no axis of the y column.
+      out[panel.yaxis] = !meta.bar_fill && this.isReversed("y", meta.y_columns[panel.y]);
     }
     return out;
   }

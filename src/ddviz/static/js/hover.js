@@ -130,17 +130,24 @@ function groupLines(meta, p, level, series) {
   return lines;
 }
 
-// Returns the lines of the label of bar `bar` (`[level, series, n, value]`,
-// barchart.js) of panel `p` of `meta`: its group (`groupLines`), its
-// statistic of the y column, "Mean(price): 12.5", and its rows.
-export function barStatLines(meta, p, bar) {
+// Returns the lines of the label of the bar `placed` of panel `p` of `meta`
+// (`placedBars`, barchart.js: its `bar` is `[level, series, n, value]`): its
+// group (`groupLines`), its statistic of the y column, "Mean(price): 12.5",
+// and its rows; of stacked bars, the sum of the values of its level,
+// "Total: 30", and of bars stacked to 100 % its share, "Share: 78.6%".
+export function barStatLines(meta, p, placed) {
+  const { bar, total, share } = placed;
   const [level, series, n, value] = bar;
   const y = meta.y_columns[meta.panels[p].y];
-  return [
+  const kind = meta.temporal[y] ?? null;
+  const lines = [
     ...groupLines(meta, p, level, series),
-    `${statOf(meta.bar_stat, y)}: ${formatValue(value, meta.temporal[y] ?? null)}`,
+    `${statOf(meta.bar_stat, y)}: ${formatValue(value, kind)}`,
     `Rows: ${n.toLocaleString("en-US")}`,
   ];
+  if (total !== null) lines.push(`Total: ${formatValue(total, kind)}`);
+  if (share !== null) lines.push(`Share: ${share.toFixed(1)}%`);
+  return lines;
 }
 
 // Puts the label right of the cursor, or left of it where the right has no
@@ -297,8 +304,8 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
 
   // Shows the numbers of a bar of a bar chart beside the cursor
   // (`barStatLines`): no lookup, the meta holds them.
-  function showBarStat(meta, p, bar, event) {
-    showGroup(meta, bar[1], barStatLines(meta, p, bar), event);
+  function showBarStat(meta, p, placed, event) {
+    showGroup(meta, placed.bar[1], barStatLines(meta, p, placed), event);
   }
 
   // Shows `lines` beside the cursor on the color of series `series`.

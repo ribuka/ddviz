@@ -105,14 +105,16 @@ export class Popup {
 }
 
 // Returns a button.scale-menu-item with `text`; class `checked` when
-// `checked`, `disabled` when `disabled`; a click calls `onPick()`. It does
+// `checked`, `disabled` when `disabled`, and the tooltip `title` (null for
+// none); a click calls `onPick()`. It does
 // not close the menu: `onPick` does when it should.
-export function menuItem(text, onPick, { checked = false, disabled = false } = {}) {
+export function menuItem(text, onPick, { checked = false, disabled = false, title = null } = {}) {
   const row = document.createElement("button");
   row.type = "button";
   row.className = "scale-menu-item";
   row.classList.toggle("checked", checked);
   row.disabled = disabled;
+  if (title) row.title = title;
   row.textContent = text;
   row.addEventListener("click", () => onPick());
   return row;

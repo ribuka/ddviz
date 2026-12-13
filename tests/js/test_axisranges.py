@@ -340,3 +340,37 @@ def test_an_edit_carries_the_cuts_of_the_roles_whose_column_stays(js_page: Page)
     a = {"breaks": [0, 1, 2], "values": False}
     b = {"breaks": [5, 6], "values": True}
     assert result == [None, {"col": a, "symbol": b}, {"col": a}, {"symbol": b}, None, None]
+
+
+def test_the_shares_axis_of_bars_stacked_to_100_percent_is_no_axis_of_the_data(js_page: Page) -> None:
+    """The y axis of bars stacked to 100 % (`bar_fill`) is no continuous axis, keeps the server's range and the result's own `y_ranges`, has no dialog, and is never reversed, as the counts' axis of a figure of X alone (Issue #653)."""
+    result = _call(
+        js_page,
+        """const r = await import("/static/js/ranges.js");
+        const { axisKind } = await import("/static/js/axisdialog.js");
+        const { AxisDirections } = await import("/static/js/axisdirection.js");
+        const fill = meta(["g"], ["y"], { axis_levels: { g: ["a"] }, x_numeric: [false], y_numeric: [false], bar_fill: true });
+        const dodge = meta(["g"], ["y"], { axis_levels: { g: ["a"] }, x_numeric: [false], y_numeric: [true] });
+        const layout = { xaxis: { range: [-0.5, 0.5] }, yaxis: { range: [-10.5, 105] } };
+        const ranges = { x: [[-1, 1]], y: [[3, 7]] };
+        const axis = (range) => ({ range, type: "linear", r2l: (v) => v });
+        const gd = { _fullLayout: { xaxis: axis([-0.5, 0.5]), yaxis: axis([-10.5, 105]) } };
+        const directions = new AxisDirections();
+        directions.set("y", "y", true);
+        return [
+          m.isContinuous(fill, "y", 0), m.isContinuous(dodge, "y", 0), m.countsAxis(fill), m.countsAxis(dodge),
+          r.withRanges(layout, fill, ranges).yaxis.range, r.withRanges(layout, dodge, ranges).yaxis.range,
+          r.shownRanges(gd, fill).y, r.shownRanges(gd, dodge).y,
+          r.axisCoordinates(fill, "y", 0) === r.axisCoordinates(dodge, "y", 0),
+          axisKind(fill, "y", 0), axisKind(dodge, "y", 0),
+          directions.byAxis(fill).y, directions.byAxis(dodge).y,
+        ];""",
+    )
+    assert result == [
+        False, True, True, False,
+        [-10.5, 105], [3, 7],
+        [[0, 10]], [[-10.5, 105]],
+        False,
+        None, "number",
+        False, True,
+    ]

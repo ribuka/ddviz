@@ -220,33 +220,54 @@ def test_parse_histogram_refuses_bad_values(raw: object) -> None:
         parse_histogram(raw)
 
 
-@pytest.mark.parametrize("stat", ["mean", "median", "sum", "count"])
-def test_parse_bar(stat: str) -> None:
-    """The page's bars show one of the four statistics."""
-    assert parse_bar({"stat": stat}) == BarSpec(stat)
+@pytest.mark.parametrize(
+    ("stat", "position"),
+    [
+        ("mean", "dodge"),
+        ("median", "dodge"),
+        ("sum", "dodge"),
+        ("count", "dodge"),
+        ("sum", "stack"),
+        ("count", "stack"),
+        ("sum", "fill"),
+        ("count", "fill"),
+    ],
+)
+def test_parse_bar(stat: str, position: str) -> None:
+    """The page's bars show one of the four statistics, side by side, or stacked (to 100 % too) for a sum or a count (Issue #653)."""
+    assert parse_bar({"stat": stat, "position": position}) == BarSpec(stat, position)
 
 
 def test_parse_bar_takes_null_for_the_mean() -> None:
     """Null takes the default, the mean, in the request and its options."""
-    assert parse_bar(None) == BarSpec("mean")
-    assert parse_plot_options(PlotRequest(**BARE), 100).bar == BarSpec("mean")
+    assert parse_bar(None) == BarSpec("mean", "dodge")
+    assert parse_plot_options(PlotRequest(**BARE), 100).bar == BarSpec("mean", "dodge")
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        {"stat": "max"},
-        {"stat": "Mean"},
-        {"stat": 1},
-        {"stat": None},
+        {"stat": "max", "position": "dodge"},
+        {"stat": "Mean", "position": "dodge"},
+        {"stat": 1, "position": "dodge"},
+        {"stat": None, "position": "dodge"},
         {},
-        {"stat": "mean", "kind": "dodge"},
+        {"stat": "mean"},
+        {"position": "dodge"},
+        {"stat": "mean", "position": "dodge", "kind": "dodge"},
+        {"stat": "sum", "position": "layer"},
+        {"stat": "sum", "position": None},
+        # A mean or a median does not stack (Issue #653).
+        {"stat": "mean", "position": "stack"},
+        {"stat": "median", "position": "fill"},
+        {"stat": "mean", "position": "fill"},
+        {"stat": "median", "position": "stack"},
         ["mean"],
         "mean",
     ],
 )
 def test_parse_bar_refuses_bad_values(raw: object) -> None:
-    """Another statistic, a number, a key missing or another key is refused."""
+    """Another statistic or placement, a number, a key missing or another key is refused, and so are stacked bars of a mean or a median."""
     with pytest.raises(ValueError):
         parse_bar(raw)
 
@@ -602,7 +623,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         ("wrap_cols", 0, parse_wrap_cols),
         ("smooth", {"method": "spline"}, parse_smoothing),
         ("hist", {"axis": "z", "bins": 10, "kind": "hist"}, parse_histogram),
-        ("bar", {"stat": "max"}, parse_bar),
+        ("bar", {"stat": "max", "position": "dodge"}, parse_bar),
         ("shape_size", 4, parse_shape_size),
         ("line_width", 9, parse_line_width),
         ("line_aggregation", "sum", parse_line_aggregation),

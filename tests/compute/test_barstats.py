@@ -275,6 +275,32 @@ def test_the_automatic_range_shown_holds_0_and_every_bar(tmp_path: Path) -> None
     assert hi >= 0
 
 
+def test_the_automatic_range_shown_of_stacked_bars_holds_the_ends_of_every_stack(tmp_path: Path) -> None:
+    """Stacked, the sums of positive and negative series of a level stack apart: the automatic range shown holds the top of the positive ones and the bottom of the negative ones of each level, past every single bar (Issue #653)."""
+    rng = np.random.default_rng(5)
+    n = 400
+    color = np.array(["u", "v", "w", "z"])[np.arange(n) % 4]
+    sign = np.where(np.isin(color, ["u", "v"]), 1.0, -1.0)
+    path = tmp_path / "stacked.parquet"
+    pl.DataFrame(
+        {"k": np.array(["p", "q"])[(np.arange(n) // 4) % 2], "c": color, "y": sign * rng.uniform(1, 3, n)}
+    ).write_parquet(path)
+    files = {c: [str(path)] for c in ("k", "c", "y")}
+    stacked = aggregate(replace(simple(files, "sum"), color="c", bar=BarSpec("sum", "stack")))
+    side = aggregate(replace(simple(files, "sum"), color="c", bar=BarSpec("sum", "dodge")))
+    values = stacked.bars[0].values
+    tops = [sum(b[5] for b in values if b[2] == level and b[5] > 0) for level in (0, 1)]
+    bottoms = [sum(b[5] for b in values if b[2] == level and b[5] < 0) for level in (0, 1)]
+    lo, hi = stacked.y_shown_auto[0]
+    assert hi >= max(tops)
+    assert lo <= min(bottoms)
+    side_lo, side_hi = side.y_shown_auto[0]
+    assert side_hi < max(tops)
+    assert side_lo > min(bottoms)
+    assert side_hi >= max(b[5] for b in values)
+    assert side_lo <= min(b[5] for b in values)
+
+
 def test_a_range_given_stays(tmp_path: Path) -> None:
     """A view's range given (the lock of the axes) is drawn as it is, the bars beyond it or not."""
     files = write(tmp_path, np.random.default_rng(4).uniform(100, 200, 1000))

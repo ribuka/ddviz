@@ -11,7 +11,13 @@ from ddviz.server import plan
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.scatter import Histogram
-from tests.server.test_plan import BAR_NUMERIC, BAR_PLACEMENTS, BAR_TEMPORAL
+from tests.server.test_plan import (
+    BAR_NUMERIC,
+    BAR_PLACEMENTS,
+    BAR_TEMPORAL,
+    BARS_ONLY_NUMERIC,
+    BARS_ONLY_PLACEMENTS,
+)
 
 pytestmark = pytest.mark.js
 
@@ -134,3 +140,27 @@ def test_the_bar_charts_are_judged_as_on_the_server(js_page: Page) -> None:
         plan.has_bar_pair(Encoding(x=x, y=y), BAR_NUMERIC, BAR_TEMPORAL, logs) for x, y, logs, _ in BAR_PLACEMENTS
     ]
     assert found == expected == [drawn for *_, drawn in BAR_PLACEMENTS]
+
+
+def test_the_figure_of_bar_charts_alone_is_judged_as_on_the_server(js_page: Page) -> None:
+    """For the placements of `tests/server/test_plan.py`, `barsOnly` gives what `bars_only` gives: the element alone, every pair drawing bars (Issue #653)."""
+    placements = [[list(x), list(y), list(logs), list(elements)] for x, y, logs, elements, _ in BARS_ONLY_PLACEMENTS]
+    found = js_page.evaluate(
+        """async ({ placements, numeric, temporal }) => {
+          const { barsOnly } = await import("/static/js/graph.js");
+          const { AxisScales } = await import("/static/js/axisscale.js");
+          const kinds = new Map(Object.entries(numeric));
+          const temporals = new Map(Object.entries(temporal));
+          return placements.map(([x, y, logs, elements]) => {
+            const scales = new AxisScales();
+            for (const column of logs) scales.set("y", column, true);
+            return barsOnly({ x, y }, elements, kinds, temporals, scales);
+          });
+        }""",
+        {"placements": placements, "numeric": BARS_ONLY_NUMERIC, "temporal": BAR_TEMPORAL},
+    )
+    expected = [
+        plan.bars_only(Encoding(x=x, y=y, elements=elements), BARS_ONLY_NUMERIC, BAR_TEMPORAL, logs)
+        for x, y, logs, elements, _ in BARS_ONLY_PLACEMENTS
+    ]
+    assert found == expected == [only for *_, only in BARS_ONLY_PLACEMENTS]

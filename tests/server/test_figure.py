@@ -16,12 +16,14 @@ from ddviz.server.figure import (
     FigureMeta,
     build_figure,
     count_range,
+    fill_range,
     hist_max,
 )
 from ddviz.shared.manifest import IMAGES, PlotManifest
 from ddviz.shared.scatter import (
     HIST_AXIS,
     ONE_BAND,
+    Bars,
     BarSpec,
     Histogram,
     Hists,
@@ -256,6 +258,59 @@ def test_the_largest_bars_of_each_height() -> None:
     other = replace(pair, x="y", counts=[[0, 0, 0, [0, 0]]])
     found = hist_max(SimpleNamespace(hists=[pair, other]))
     assert found == pytest.approx({"count": 27, "ratio": 90, "ratio_panel": 67.5})
+
+
+def test_the_shares_axis_spans_the_largest_shares_stacked_up_and_down() -> None:
+    """The shares' axis of bars stacked to 100 % runs from 1.05 times the largest share stacked down, below 0, to 1.05 times the largest stacked up, over every panel and pair; from 0 to 105 without bars (Issue #653)."""
+    pair = Bars(
+        x="g",
+        y="y",
+        stat="sum",
+        values=[
+            # Sums 2, 4, 5, -1, -2: 11/14 up, 3/14 down.
+            [0, 0, 0, 0, 1, 2.0], [0, 0, 0, 1, 1, 4.0], [0, 0, 0, 2, 1, 5.0], [0, 0, 0, 3, 1, -1.0], [0, 0, 0, 4, 1, -2.0],
+            # Half up, half down.
+            [0, 1, 1, 0, 1, 3.0], [0, 1, 1, 1, 1, -3.0],
+            # A sum of 0.
+            [0, 0, 2, 0, 1, 0.0],
+        ],
+    )
+    assert fill_range(SimpleNamespace(bars=[pair])) == pytest.approx([-50 * 1.05, 1100 / 14 * 1.05])
+    counts = replace(pair, stat="count", values=[[0, 0, 0, 0, 3, 3.0], [0, 0, 0, 1, 1, 1.0]])
+    assert fill_range(SimpleNamespace(bars=[counts])) == pytest.approx([0, 105])
+    assert fill_range(SimpleNamespace(bars=[])) == pytest.approx([0, 105])
+
+
+@pytest.mark.parametrize("position", ["dodge", "stack", "fill"])
+def test_bars_stacked_to_100_percent_draw_the_shares_axis(
+    tmp_path: Path, scatter_spec: ScatterSpec, position: str
+) -> None:
+    """Bars stacked to 100 % draw the y axis of the shares: their range in every panel, "%" ticks, no zoom, and no dialog nor log in the meta; the others keep the y column's axis (Issue #653)."""
+    spec = replace(
+        scatter_spec,
+        x=["color"],
+        color=None,
+        categorical=["color"],
+        hover=["color", "y"],
+        points=False,
+        bar=BarSpec("sum", position),
+    )
+    result = _figure(spec, tmp_path / "task")
+    meta, layout = result["meta"], result["figure"]["layout"]
+    filled = position == "fill"
+    assert (meta["bar_position"], meta["bar_fill"]) == (position, filled)
+    assert (meta["y_numeric"], meta["y_loggable"]) == ([not filled], [not filled])
+    for panel in meta["panels"]:
+        axis = layout[f"yaxis{panel['yaxis'][1:]}"]
+        if filled:
+            assert axis["range"] == pytest.approx(fill_range(PlotManifest.read(tmp_path / "task")))
+            assert (axis["ticksuffix"], axis["fixedrange"]) == ("%", True)
+        else:
+            assert axis["range"] == meta["y_ranges"][0]
+            assert "ticksuffix" not in axis
+            assert "fixedrange" not in axis
+    plain = _figure(replace(spec, bar=None), tmp_path / "plain")["meta"]
+    assert (plain["bar_position"], plain["bar_fill"]) == (None, False)
 
 
 def test_every_panel_is_framed_on_a_white_figure(

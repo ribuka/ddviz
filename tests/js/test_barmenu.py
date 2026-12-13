@@ -1,0 +1,98 @@
+"""JS: barmenu.js, the menu of the bar charts: the statistic (Issue #652) and the bars of the series side by side, stacked or stacked to 100 % (Issue #653)."""
+
+from __future__ import annotations
+
+import pytest
+from playwright.sync_api import Page
+
+pytestmark = pytest.mark.js
+
+
+def items(page: Page, bar: dict, bars_only: bool) -> list:
+    """Return the items of the menu of `bar` as ``[text, checked, disabled, title]``, headings as ``[text]``."""
+    return page.evaluate(
+        """async ([bar, barsOnly]) => {
+          const { barMenu } = await import("/static/js/barmenu.js");
+          return [...barMenu(bar, barsOnly, () => {}).children].map((row) =>
+            row.classList.contains("scale-menu-item")
+              ? [row.textContent, row.classList.contains("checked"), row.disabled, row.title]
+              : [row.textContent],
+          );
+        }""",
+        [bar, bars_only],
+    )
+
+
+def test_a_mean_or_a_median_cannot_be_stacked(js_page: Page) -> None:
+    """With the mean or the median, Stacked and Proportion cannot be picked, and tell why."""
+    for stat in ("mean", "median"):
+        assert items(js_page, {"stat": stat, "position": "dodge"}, True)[5:] == [
+            ["Bars of the series"],
+            ["Side by side", True, False, ""],
+            ["Stacked", False, True, "Only with Sum or Count"],
+            ["Proportion", False, True, "Only with Sum or Count"],
+        ]
+
+
+def test_proportion_needs_a_figure_of_bar_charts_alone(js_page: Page) -> None:
+    """With a sum or a count, Stacked can be picked; Proportion only in a figure of bar charts alone."""
+    assert items(js_page, {"stat": "sum", "position": "stack"}, False)[6:] == [
+        ["Side by side", False, False, ""],
+        ["Stacked", True, False, ""],
+        ["Proportion", False, True, "Only when the figure draws bar charts alone"],
+    ]
+    assert items(js_page, {"stat": "count", "position": "fill"}, True)[:6] == [
+        ["Statistic"],
+        ["Mean", False, False, ""],
+        ["Median", False, False, ""],
+        ["Sum", False, False, ""],
+        ["Count", True, False, ""],
+        ["Bars of the series"],
+    ]
+    assert items(js_page, {"stat": "count", "position": "fill"}, True)[6:] == [
+        ["Side by side", False, False, ""],
+        ["Stacked", False, False, ""],
+        ["Proportion", True, False, ""],
+    ]
+
+
+def test_a_mean_puts_stacked_bars_side_by_side_for_good(js_page: Page) -> None:
+    """Picking the mean or the median of stacked bars puts them side by side, and a sum picked after keeps them so; between a sum and a count the placement stays."""
+    picked = js_page.evaluate(
+        """async () => {
+          const { barMenu } = await import("/static/js/barmenu.js");
+          const pick = (bar, text) => {
+            let got = null;
+            const menu = barMenu(bar, true, (p) => { got = p; });
+            [...menu.children].find((row) => row.textContent === text).click();
+            return got;
+          };
+          const mean = pick({ stat: "sum", position: "fill" }, "Mean");
+          const median = pick({ stat: "count", position: "stack" }, "Median");
+          return [
+            mean, median, pick(mean, "Sum"), pick({ stat: "sum", position: "stack" }, "Count"),
+            pick({ stat: "count", position: "dodge" }, "Proportion"), pick({ stat: "sum", position: "stack" }, "Stacked"),
+          ];
+        }"""
+    )
+    assert picked == [
+        {"stat": "mean", "position": "dodge"},
+        {"stat": "median", "position": "dodge"},
+        {"stat": "sum", "position": "dodge"},
+        {"stat": "count", "position": "stack"},
+        {"stat": "count", "position": "fill"},
+        None,
+    ]
+
+
+def test_bars_stacked_to_100_percent_are_stacked_off_a_figure_of_bar_charts_alone(js_page: Page) -> None:
+    """`followBarsOnly` stacks bars stacked to 100 % when the figure no longer draws bar charts alone, and keeps every other setting as it is."""
+    found = js_page.evaluate(
+        """async () => {
+          const { followBarsOnly } = await import("/static/js/barmenu.js");
+          const fill = { stat: "sum", position: "fill" };
+          const stack = { stat: "count", position: "stack" };
+          return [followBarsOnly(fill, false), followBarsOnly(fill, true) === fill, followBarsOnly(stack, false) === stack];
+        }"""
+    )
+    assert found == [{"stat": "sum", "position": "stack"}, True, True]

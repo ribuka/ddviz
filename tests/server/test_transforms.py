@@ -294,7 +294,7 @@ def test_the_bars_of_a_column_transformed_are_of_its_values(
     encoding = {"x": ["label"], "y": ["x"], "elements": ["bar"]}
 
     def bars(client: TestClient) -> list[list]:
-        meta = plot_body(client, encoding, bar={"stat": "sum"})["meta"]
+        meta = plot_body(client, encoding, bar={"stat": "sum", "position": "dodge"})["meta"]
         assert meta["bar_stat"] == "sum"
         return [bar for panel in meta["panels"] for bar in panel["bars"]]
 

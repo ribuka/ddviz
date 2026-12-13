@@ -79,6 +79,12 @@ LINE_METHODS = ("ols", "ols_fixed", "tls")
 # (`BarSpec.stat`, `ddviz.compute.barstats`): their mean, median, sum, or
 # the number of rows.
 BAR_STATS = ("mean", "median", "sum", "count")
+# How the bars of the series of a level are placed (`BarSpec.position`):
+# side by side, stacked, or stacked to 100 % of the level.
+BAR_POSITIONS = ("dodge", "stack", "fill")
+# The statistics whose bars can be stacked (`BarSpec.position`): those whose
+# sum over the series means something.
+BAR_STACKABLE = ("sum", "count")
 # Coefficients of correlation of a straight line (`Smoothing.coef`).
 COEFS = ("pearson", "spearman")
 # The flag of the selected rows that marks the rows left out of the
@@ -287,9 +293,16 @@ class BarSpec:
     stat : str
         What a bar shows of the y values of its group (`BAR_STATS`):
         ``"mean"``, ``"median"``, ``"sum"`` or ``"count"`` (the rows).
+    position : str
+        How the bars of the series of a level are placed (`BAR_POSITIONS`):
+        ``"dodge"`` side by side, ``"stack"`` stacked (the positive values
+        up from 0, the negative ones down), or ``"fill"`` stacked as shares
+        of the sum of the absolute values of the level, 100 %. Only the
+        statistics of `BAR_STACKABLE` stack.
     """
 
     stat: str = "mean"
+    position: str = "dodge"
 
 
 @dataclass(frozen=True)
