@@ -11,8 +11,8 @@
 // given to the filter pane, which makes nothing on the server.
 import { BracketLayer } from "./brackets.js";
 import { attachIndent } from "./codeindent.js";
+import { FlagDialogFrame } from "./flagdialogframe.js";
 import { FlagHelp } from "./flaghelp.js";
-import { sendFlag } from "./flagsend.js";
 import { errorText } from "./notice.js";
 import { keyTaken } from "./undo.js";
 
@@ -145,22 +145,21 @@ export class FlagExpressionDialog {
     this.mode = mode;
     // What the dialog opened for (`open`): the column transformed.
     this.target = null;
-    // Raised at each change of the text, open and close: an older answer
-    // is dropped.
-    this.generation = 0;
+    // Its generation is raised also at each change of the text: an older
+    // check is dropped.
+    this.frame = new FlagDialogFrame(dialog, {
+      send: () => this.create(),
+      update: () => this.update(),
+      answered: () => this.answered(),
+      enter: (event) => this.sends(event),
+    });
+    this.createButton = this.frame.createButton;
     this.timer = null;
     this.ok = false;
     // Where the expression is wrong (`{start, end}` of the check), or null.
     this.place = null;
-    this.sending = false;
     this.build();
-    dialog.addEventListener("close", () => {
-      this.generation++;
-      clearTimeout(this.timer);
-    });
-    dialog.addEventListener("cancel", (event) => {
-      if (this.sending) event.preventDefault();
-    });
+    dialog.addEventListener("close", () => clearTimeout(this.timer));
   }
 
   get isOpen() {
@@ -170,48 +169,39 @@ export class FlagExpressionDialog {
   // Fills the dialog: the field of the name, that of the expression, what
   // is wrong, the server's refusal and the buttons.
   build() {
-    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+    const { frame } = this;
     this.dialog.classList.add("join-dialog", "flag-expression-dialog");
     if (this.mode.className) this.dialog.classList.add(this.mode.className);
-    const title = make("h2", "join-title", "Flag by expression");
+    const title = frame.make("h2", "join-title", "Flag by expression");
     this.title = title;
     this.help = new FlagHelp();
-    const head = make("div", "flag-expression-head");
+    const head = frame.make("div", "flag-expression-head");
     head.append(title, this.help.button);
-    this.name = make("input", "flag-expression-name");
+    this.name = frame.make("input", "flag-expression-name");
     Object.assign(this.name, { type: "text", spellcheck: false, placeholder: "heat" });
     this.name.setAttribute("aria-label", "Column name");
-    const nameRow = make("label", "flag-row", "Name");
+    const nameRow = frame.make("label", "flag-row", "Name");
     nameRow.append(this.name);
-    this.field = make("textarea", "flag-expression-text");
+    this.field = frame.make("textarea", "flag-expression-text");
     Object.assign(this.field, { rows: 6, wrap: "off", spellcheck: false });
     this.field.setAttribute("aria-label", "Expression");
     this.field.placeholder = this.mode.placeholder;
     attachIndent(this.field);
     this.brackets = new BracketLayer(this.field);
-    this.problem = make("div", "flag-expression-problem");
-    this.error = make("div", "join-error flag-error");
-    this.createButton = make("button", "primary flag-create", "Create");
-    this.createButton.type = "button";
-    this.cancelButton = make("button", "flag-cancel", "Cancel");
-    this.cancelButton.type = "button";
-    const buttons = make("div", "join-buttons");
-    buttons.append(this.createButton, this.cancelButton);
+    this.problem = frame.make("div", "flag-expression-problem");
+    this.error = frame.make("div", "join-error flag-error");
     const fields = this.mode.named ? [nameRow] : [];
-    this.dialog.replaceChildren(head, ...fields, this.brackets.mount(), this.problem, this.error, this.help.panel, buttons);
+    this.dialog.replaceChildren(head, ...fields, this.brackets.mount(), this.problem, this.error, this.help.panel, frame.buttons());
     this.name.addEventListener("input", () => this.typed());
     this.field.addEventListener("input", () => this.typed());
     this.problem.addEventListener("click", () => this.select());
-    // Ctrl+Enter makes the flag from either field; Enter, from the name's
-    // only (in the expression's it breaks the line).
-    this.dialog.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return;
-      if (event.target !== this.name && !(event.target === this.field && event.ctrlKey)) return;
-      event.preventDefault();
-      this.create();
-    });
-    this.createButton.addEventListener("click", () => this.create());
-    this.cancelButton.addEventListener("click", () => this.dialog.close());
+  }
+
+  // Whether the key `event` makes the flag: Ctrl+Enter from either field;
+  // Enter, from the name's only (in the expression's it breaks the line).
+  sends(event) {
+    if (event.key !== "Enter" || event.shiftKey || event.altKey || event.metaKey || event.isComposing) return false;
+    return event.target === this.name || (event.target === this.field && event.ctrlKey);
   }
 
   // Opens the dialog for `target` (the mode's: none for a flag), titled and
@@ -226,8 +216,6 @@ export class FlagExpressionDialog {
     this.createButton.textContent = this.mode.createText(target);
     this.name.value = "";
     this.field.value = this.mode.text(target);
-    this.name.disabled = false;
-    this.field.disabled = false;
     this.error.textContent = "";
     this.help.reset();
     this.typed();
@@ -246,7 +234,7 @@ export class FlagExpressionDialog {
   // check answers; the check is asked once typing paused, unless the
   // expression is blank.
   typed() {
-    this.generation++;
+    this.frame.generation++;
     this.ok = false;
     this.showPlace(null);
     this.problem.textContent = "";
@@ -255,13 +243,16 @@ export class FlagExpressionDialog {
     this.update();
     clearTimeout(this.timer);
     if (!this.field.value.trim()) return;
-    const generation = this.generation;
+    const generation = this.frame.generation;
     this.timer = setTimeout(() => this.check(generation), CHECK_WAIT_MS);
   }
 
+  // The fields and the buttons are off while Create waits; Create is also
+  // off until the check finds nothing wrong.
   update() {
-    this.createButton.disabled = this.sending || !this.ok;
-    this.cancelButton.disabled = this.sending;
+    this.name.disabled = this.frame.sending;
+    this.field.disabled = this.frame.sending;
+    this.frame.updateButtons(!this.ok);
   }
 
   // Asks whether the expression and the name can make a flag (`Checking…` in the
@@ -271,7 +262,7 @@ export class FlagExpressionDialog {
     try {
       await this.ask(generation);
     } finally {
-      if (generation === this.generation) this.problem.classList.remove("checking");
+      if (generation === this.frame.generation) this.problem.classList.remove("checking");
     }
   }
 
@@ -282,17 +273,17 @@ export class FlagExpressionDialog {
     try {
       const [path, body] = this.request(true);
       const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-      if (generation !== this.generation) return;
+      if (generation !== this.frame.generation) return;
       if (!response.ok) {
         this.problem.textContent = errorText(await response.text(), response.status);
         return;
       }
       found = await response.json();
     } catch (error) {
-      if (generation === this.generation) this.problem.textContent = error.message;
+      if (generation === this.frame.generation) this.problem.textContent = error.message;
       return;
     }
-    if (generation !== this.generation) return;
+    if (generation !== this.frame.generation) return;
     this.ok = found.ok;
     if (found.ok) this.problem.replaceChildren(okMark());
     else this.problem.textContent = problemText(found);
@@ -318,34 +309,17 @@ export class FlagExpressionDialog {
 
   // Makes the flag; closes the dialog and calls `created` once made.
   async create() {
-    if (this.sending || !this.ok) return;
-    const mine = ++this.generation;
-    this.sending = true;
-    this.name.disabled = true;
-    this.field.disabled = true;
-    this.update();
+    if (this.frame.sending || !this.ok) return;
     this.error.textContent = "";
     const [path, body] = this.request(false);
     const target = this.target;
     const expr = this.field.value;
-    try {
-      await sendFlag({
-        dialog: this.dialog,
-        path,
-        body,
-        error: this.error,
-        isCurrent: () => mine === this.generation,
-        made: (response) => this.mode.made(response, { target, expr }),
-        created: (made) => this.created(made),
-      });
-    } finally {
-      this.sending = false;
-      this.answered();
-      if (mine === this.generation) {
-        this.name.disabled = false;
-        this.field.disabled = false;
-        this.update();
-      }
-    }
+    await this.frame.send({
+      path,
+      body,
+      error: this.error,
+      made: (response) => this.mode.made(response, { target, expr }),
+      created: (made) => this.created(made),
+    });
   }
 }

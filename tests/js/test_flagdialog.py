@@ -349,6 +349,30 @@ def test_a_flag_waiting_for_its_answer_is_not_sent_again(dialog: Page) -> None:
     assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]
 
 
+def test_the_dialog_stays_open_while_the_answer_waits(dialog: Page) -> None:
+    """While the answer waits, Cancel is off and Escape does not close the dialog; the answer then closes it and the flag made is told (Issue #704)."""
+    dialog.evaluate(
+        """() => {
+          const answer = window.fetch;
+          window.fetch = async (url, init) => {
+            if (String(url) === "/api/flags") await new Promise((resolve) => { window.releaseFlag = resolve; });
+            return answer(url, init);
+          };
+        }"""
+    )
+    root = dialog.locator("#flag-under-test")
+    root.locator(".flag-value").fill("10")
+    root.locator(".flag-create").click()
+    expect(root.locator(".flag-cancel")).to_be_disabled()
+    dialog.keyboard.press("Escape")
+    expect(root).to_be_visible()
+    dialog.evaluate("window.releaseFlag()")
+    expect(root).not_to_be_visible()
+    assert dialog.evaluate("window.flagsCreated") == ["Temperature_ge_10"]
+    dialog.evaluate("window.flagDialog.open({name: 'Temperature', numeric: true, temporal: null, flag: false})")
+    expect(root.locator(".flag-cancel")).to_be_enabled()
+
+
 def test_minus_zero_is_written_and_sent_as_minus_zero(dialog: Page) -> None:
     """-0 is `-0` in the name, as Python's repr writes it, and goes as `-0.0`, which `JSON.stringify` would write as 0."""
     root = dialog.locator("#flag-under-test")

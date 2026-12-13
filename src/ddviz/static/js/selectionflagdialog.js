@@ -5,8 +5,7 @@
 // selection…` of the plot's menu (plotmenu.js) and from the `F` button of
 // the selection table's bar (table.js).
 import { labelsError } from "./flagdialog.js";
-import { sendFlag } from "./flagsend.js";
-import { plainEnter } from "./keys.js";
+import { FlagDialogFrame } from "./flagdialogframe.js";
 
 // The default values of the selected rows and of the others, and the
 // placeholder of the name, the server's defaults
@@ -50,19 +49,12 @@ export class SelectionFlagDialog {
     this.created = created;
     this.answered = answered;
     this.toasts = toasts;
-    // Raised at each open and close: an older answer is dropped.
-    this.generation = 0;
-    this.sending = false;
+    this.frame = new FlagDialogFrame(dialog, { send: () => this.send(), update: () => this.update(), answered: () => this.answered() });
+    this.button = this.frame.createButton;
     // The value of the others as typed, given back once the name no longer
     // paints over a flag.
     this.typedBase = BASE;
     this.build();
-    dialog.addEventListener("close", () => {
-      this.generation++;
-    });
-    dialog.addEventListener("cancel", (event) => {
-      if (this.sending) event.preventDefault();
-    });
   }
 
   get isOpen() {
@@ -72,43 +64,23 @@ export class SelectionFlagDialog {
   // Fills the dialog: the fields, the notice of painting over, the error of
   // the values, the server's refusal and the buttons.
   build() {
-    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+    const { frame } = this;
     this.dialog.classList.add("join-dialog", "flag-dialog", "selection-flag-dialog");
-    const title = make("h2", "join-title", "Create flag from selection");
-    const field = (className, label, placeholder = "") => {
-      const input = Object.assign(make("input", className), { type: "text", spellcheck: false, placeholder });
-      input.setAttribute("aria-label", label);
-      const row = make("label", "flag-row", label);
-      row.append(input);
-      return [input, row];
-    };
-    const [label, labelRow] = field("selection-flag-label", "Selected rows");
-    const [base, baseRow] = field("selection-flag-base", "Other rows");
-    const [name, nameRow] = field("selection-flag-name", "Name", SELECTION_NAME);
+    const title = frame.make("h2", "join-title", "Create flag from selection");
+    const [label, labelRow] = frame.field("selection-flag-label", "Selected rows");
+    const [base, baseRow] = frame.field("selection-flag-base", "Other rows");
+    const [name, nameRow] = frame.field("selection-flag-name", "Name", SELECTION_NAME);
     Object.assign(this, { label, base, name });
-    this.notice = make("div", "selection-flag-merge");
-    this.labelError = make("div", "flag-label-error");
-    this.error = make("div", "join-error flag-error");
-    this.button = make("button", "primary flag-create", "Create");
-    this.button.type = "button";
-    this.cancelButton = make("button", "flag-cancel", "Cancel");
-    this.cancelButton.type = "button";
-    const buttons = make("div", "join-buttons");
-    buttons.append(this.button, this.cancelButton);
-    this.dialog.replaceChildren(title, labelRow, baseRow, nameRow, this.notice, this.labelError, this.error, buttons);
+    this.notice = frame.make("div", "selection-flag-merge");
+    this.labelError = frame.make("div", "flag-label-error");
+    this.error = frame.make("div", "join-error flag-error");
+    this.dialog.replaceChildren(title, labelRow, baseRow, nameRow, this.notice, this.labelError, this.error, frame.buttons());
     label.addEventListener("input", () => this.update());
     base.addEventListener("input", () => {
       this.typedBase = base.value;
       this.update();
     });
     name.addEventListener("input", () => this.update());
-    this.dialog.addEventListener("keydown", (event) => {
-      if (!plainEnter(event) || event.target.tagName === "BUTTON") return;
-      event.preventDefault();
-      this.send();
-    });
-    this.button.addEventListener("click", () => this.send());
-    this.cancelButton.addEventListener("click", () => this.dialog.close());
   }
 
   // Opens the dialog with the default values and no name, the first field
@@ -141,16 +113,16 @@ export class SelectionFlagDialog {
   // the button is off while there is one or the answer is awaited.
   update() {
     const painted = this.painted();
-    this.base.disabled = this.sending || painted !== null;
+    const { sending } = this.frame;
+    this.base.disabled = sending || painted !== null;
     this.base.value = painted ? painted.base : this.typedBase;
     this.notice.textContent = painted ? `Paints over ${this.name.value}` : "";
     this.button.textContent = painted ? "Merge" : "Create";
     const error = this.valuesError(painted);
     this.labelError.textContent = error ?? "";
-    this.label.disabled = this.sending;
-    this.name.disabled = this.sending;
-    this.button.disabled = this.sending || error !== null;
-    this.cancelButton.disabled = this.sending;
+    this.label.disabled = sending;
+    this.name.disabled = sending;
+    this.frame.updateButtons(error !== null);
   }
 
   // Returns the body of `POST /api/flags/selection`: the values as typed
@@ -167,26 +139,15 @@ export class SelectionFlagDialog {
   // Makes the flag or paints it over; closes the dialog and calls `created`
   // once done.
   async send() {
-    if (this.sending || this.valuesError(this.painted()) !== null) return;
-    const mine = ++this.generation;
+    if (this.frame.sending || this.valuesError(this.painted()) !== null) return;
     const body = this.body();
-    this.sending = true;
     this.error.textContent = "";
-    this.update();
-    try {
-      await sendFlag({
-        dialog: this.dialog,
-        path: "/api/flags/selection",
-        body: JSON.stringify(body),
-        error: this.error,
-        isCurrent: () => mine === this.generation,
-        made: (response) => response.json(),
-        created: (made) => this.created(made),
-      });
-    } finally {
-      this.sending = false;
-      this.answered();
-      if (mine === this.generation) this.update();
-    }
+    await this.frame.send({
+      path: "/api/flags/selection",
+      body: JSON.stringify(body),
+      error: this.error,
+      made: (response) => response.json(),
+      created: (made) => this.created(made),
+    });
   }
 }

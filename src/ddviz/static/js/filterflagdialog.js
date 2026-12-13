@@ -4,9 +4,8 @@
 // filter pane (filters.js) opens it from `Create flag…` of a card's "…"
 // menu.
 import { labelsError } from "./flagdialog.js";
-import { sendFlag } from "./flagsend.js";
+import { FlagDialogFrame } from "./flagdialogframe.js";
 import { filterFlagName } from "./flagtexts.js";
-import { plainEnter } from "./keys.js";
 
 // The default values of the rows the condition keeps and of the others, the
 // server's (`ddviz.server.flags.FILTER_LABELS`).
@@ -42,16 +41,9 @@ export class FilterFlagDialog {
     this.toasts = toasts;
     // The condition of the card the dialog is open for.
     this.condition = null;
-    // Raised at each open and close: an older answer is dropped.
-    this.generation = 0;
-    this.sending = false;
+    this.frame = new FlagDialogFrame(dialog, { send: () => this.send(), update: () => this.update() });
+    this.button = this.frame.createButton;
     this.build();
-    dialog.addEventListener("close", () => {
-      this.generation++;
-    });
-    dialog.addEventListener("cancel", (event) => {
-      if (this.sending) event.preventDefault();
-    });
   }
 
   get isOpen() {
@@ -61,37 +53,17 @@ export class FilterFlagDialog {
   // Fills the dialog: the fields, the error of the values, the server's
   // refusal and the buttons.
   build() {
-    const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+    const { frame } = this;
     this.dialog.classList.add("join-dialog", "flag-dialog", "filter-flag-dialog");
-    const title = make("h2", "join-title", "Create flag from filter");
-    const field = (className, label) => {
-      const input = Object.assign(make("input", className), { type: "text", spellcheck: false });
-      input.setAttribute("aria-label", label);
-      const row = make("label", "flag-row", label);
-      row.append(input);
-      return [input, row];
-    };
-    const [held, heldRow] = field("filter-flag-held", "Matching rows");
-    const [other, otherRow] = field("filter-flag-other", "Other rows");
-    const [name, nameRow] = field("filter-flag-name", "Name");
+    const title = frame.make("h2", "join-title", "Create flag from filter");
+    const [held, heldRow] = frame.field("filter-flag-held", "Matching rows");
+    const [other, otherRow] = frame.field("filter-flag-other", "Other rows");
+    const [name, nameRow] = frame.field("filter-flag-name", "Name");
     Object.assign(this, { held, other, name });
-    this.labelError = make("div", "flag-label-error");
-    this.error = make("div", "join-error flag-error");
-    this.button = make("button", "primary flag-create", "Create");
-    this.button.type = "button";
-    this.cancelButton = make("button", "flag-cancel", "Cancel");
-    this.cancelButton.type = "button";
-    const buttons = make("div", "join-buttons");
-    buttons.append(this.button, this.cancelButton);
-    this.dialog.replaceChildren(title, heldRow, otherRow, nameRow, this.labelError, this.error, buttons);
+    this.labelError = frame.make("div", "flag-label-error");
+    this.error = frame.make("div", "join-error flag-error");
+    this.dialog.replaceChildren(title, heldRow, otherRow, nameRow, this.labelError, this.error, frame.buttons());
     for (const input of [held, other, name]) input.addEventListener("input", () => this.update());
-    this.dialog.addEventListener("keydown", (event) => {
-      if (!plainEnter(event) || event.target.tagName === "BUTTON") return;
-      event.preventDefault();
-      this.send();
-    });
-    this.button.addEventListener("click", () => this.send());
-    this.cancelButton.addEventListener("click", () => this.dialog.close());
   }
 
   // Opens the dialog for a card's `condition` (as the page sends it) on a
@@ -120,9 +92,8 @@ export class FilterFlagDialog {
   update() {
     const error = this.valuesError();
     this.labelError.textContent = error ?? "";
-    for (const input of [this.held, this.other, this.name]) input.disabled = this.sending;
-    this.button.disabled = this.sending || error !== null;
-    this.cancelButton.disabled = this.sending;
+    for (const input of [this.held, this.other, this.name]) input.disabled = this.frame.sending;
+    this.frame.updateButtons(error !== null);
   }
 
   // Returns the body of `POST /api/flags/filter`: the card's condition, the
@@ -137,25 +108,15 @@ export class FilterFlagDialog {
 
   // Makes the flag; closes the dialog and calls `created` once done.
   async send() {
-    if (this.sending || this.valuesError() !== null) return;
-    const mine = ++this.generation;
+    if (this.frame.sending || this.valuesError() !== null) return;
     const body = this.body();
-    this.sending = true;
     this.error.textContent = "";
-    this.update();
-    try {
-      await sendFlag({
-        dialog: this.dialog,
-        path: "/api/flags/filter",
-        body: JSON.stringify(body),
-        error: this.error,
-        isCurrent: () => mine === this.generation,
-        made: async (response) => (await response.json()).name,
-        created: (name) => this.created(name),
-      });
-    } finally {
-      this.sending = false;
-      if (mine === this.generation) this.update();
-    }
+    await this.frame.send({
+      path: "/api/flags/filter",
+      body: JSON.stringify(body),
+      error: this.error,
+      made: async (response) => (await response.json()).name,
+      created: (name) => this.created(name),
+    });
   }
 }
