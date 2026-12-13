@@ -12,7 +12,8 @@ import pytest
 
 from ddviz.compute import boxes
 from ddviz.compute.aggregate import Aggregation, aggregate
-from ddviz.compute.barstats import bar_stats, t_quantile
+from ddviz.compute.barstats import bar_stats
+from ddviz.compute.tdist import t_quantile
 from ddviz.shared.scatter import (
     BAR_STATS,
     BarSpec,
@@ -325,36 +326,6 @@ def test_bar_stats_of_no_rows_is_empty() -> None:
     assert all(bar_stats(frame, stat) == {} for stat in BAR_STATS)
     with pytest.raises(ValueError, match="statistic"):
         bar_stats(frame, "max")
-
-
-@pytest.mark.parametrize(
-    ("df", "quantile"),
-    [
-        (1, 12.7062),
-        (2, 4.3027),
-        (5, 2.5706),
-        (10, 2.2281),
-        (30, 2.0423),
-        (100, 1.9840),
-        (1000, 1.9623),
-    ],
-)
-def test_t_quantile_is_that_of_the_table_of_t(df: int, quantile: float) -> None:
-    """The 97.5 % point of Student's t is that of a table of t, to its 4 decimals (Issue #657)."""
-    assert abs(t_quantile(0.975, df) - quantile) <= 1e-4
-
-
-def test_t_quantile_is_symmetric_about_0() -> None:
-    """The lower quantiles are the upper ones negated, and the median is 0."""
-    assert t_quantile(0.025, 4) == pytest.approx(-t_quantile(0.975, 4), rel=1e-12)
-    assert t_quantile(0.5, 3) == 0.0
-
-
-@pytest.mark.parametrize(("p", "df"), [(0.0, 3), (1.0, 3), (0.975, 0), (0.975, -1)])
-def test_t_quantile_refuses_a_probability_or_freedom_out_of_range(p: float, df: float) -> None:
-    """A probability outside (0, 1) or degrees of freedom not above 0 have no quantile."""
-    with pytest.raises(ValueError, match="t_quantile"):
-        t_quantile(p, df)
 
 
 # The single row of its group: Facet column c, x t and color blue.
