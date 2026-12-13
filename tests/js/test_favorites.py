@@ -113,15 +113,35 @@ def test_a_favorite_keeps_the_bars_statistic_and_placement(js_page: Page, positi
         f"""
         const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = {{ stat: "count", position: "{position}" }};
+        o.bar = {{ stat: "count", position: "{position}", error: "none" }};
         F.add({{ options: o.settings(null) }}, "bars", new Date(2026, 0, 1, 9, 0));
-        o.bar = {{ stat: "sum", position: "{position}" }};
+        o.bar = {{ stat: "sum", position: "{position}", error: "none" }};
         const otherStat = F.indexOf({{ options: o.settings(null) }});
-        o.bar = {{ stat: "count", position: "{other}" }};
+        o.bar = {{ stat: "count", position: "{other}", error: "none" }};
         const otherPosition = F.indexOf({{ options: o.settings(null) }});
         const restored = new PlotOptions();
         restored.applySettings(F.items[0].settings.options);
         return [otherStat, otherPosition, restored.bar];
         """,
     )
-    assert result == [-1, -1, {"stat": "count", "position": position}]
+    assert result == [-1, -1, {"stat": "count", "position": position, "error": "none"}]
+
+
+@pytest.mark.parametrize("error", ["se", "sd", "ci95"])
+def test_a_favorite_keeps_the_error_bars(js_page: Page, error: str) -> None:
+    """A favorite keeps the error bars of the bar charts and sets them back; other error bars are other settings (Issue #657)."""
+    result = run(
+        js_page,
+        f"""
+        const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
+        const o = new PlotOptions();
+        o.bar = {{ stat: "mean", position: "dodge", error: "{error}" }};
+        F.add({{ options: o.settings(null) }}, "errors", new Date(2026, 0, 1, 9, 0));
+        o.bar = {{ stat: "mean", position: "dodge", error: "none" }};
+        const otherError = F.indexOf({{ options: o.settings(null) }});
+        const restored = new PlotOptions();
+        restored.applySettings(F.items[0].settings.options);
+        return [otherError, restored.bar];
+        """,
+    )
+    assert result == [-1, {"stat": "mean", "position": "dodge", "error": error}]

@@ -294,14 +294,14 @@ def test_the_bars_of_a_column_transformed_are_of_its_values(
     encoding = {"x": ["label"], "y": ["x"], "elements": ["bar"]}
 
     def bars(client: TestClient) -> list[list]:
-        meta = plot_body(client, encoding, bar={"stat": "sum", "position": "dodge"})["meta"]
+        meta = plot_body(client, encoding, bar={"stat": "sum", "position": "dodge", "error": "none"})["meta"]
         assert meta["bar_stat"] == "sum"
         return [bar for panel in meta["panels"] for bar in panel["bars"]]
 
     with serve([data]) as client:
         before = bars(client)
         # p: 0 + 2 + 4 + 6, q: 1 + 3 + 5.
-        assert [[level, n, value] for level, _, n, value in before] == [[0, 4, 12.0], [1, 3, 9.0]]
+        assert [[level, n, value] for level, _, n, value, *_ in before] == [[0, 4, 12.0], [1, 3, 9.0]]
         _transform(client, "x", 'pl.col("x") * 10')
         after = bars(client)
     assert [b[:3] for b in after] == [b[:3] for b in before]

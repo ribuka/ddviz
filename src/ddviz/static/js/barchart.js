@@ -1,7 +1,9 @@
 // Bar charts drawn on the image layers' canvas from a result's meta
 // (`ddviz.compute.barstats`): each panel's `bars` are
-// `[level, series, n, value]` along a categorical x axis, a statistic of the
-// y values of the rows of a level and series. Side by side (`bar_position`
+// `[level, series, n, value, low, high]` along a categorical x axis, a
+// statistic of the y values of the rows of a level and series and the ends
+// of its error bar (null without one: `bar_error` "none", or a single row;
+// `drawErrorBars`). Side by side (`bar_position`
 // "dodge"), each bar lies where the box of its level and series would
 // (boxes.js) and runs from 0 to its value, down for a negative one. Stacked
 // ("stack") or stacked to 100 % ("fill"), the bars of a level stand in one
@@ -16,6 +18,8 @@ import { panelKey } from "./selectionbox.js";
 
 // Opacity of a bar, times its series' opacity in the legend.
 export const BAR_OPACITY = 0.6;
+// Width in CSS pixels of the lines of an error bar, those of a box plot.
+const ERROR_LINE_WIDTH = 1.5;
 
 // Returns the segments of the bars of `panel` (its `bars`) stacked
 // ("stack") or stacked to 100 % ("fill", `position`), as
@@ -184,6 +188,50 @@ export function drawBars(ctx, full, meta, colors, alpha, order, dim = () => 1) {
       ctx.globalAlpha = alpha(series) * BAR_OPACITY * dim(p, bar);
       ctx.fillStyle = colors[series] ?? GRADIENT_BAR;
       ctx.fillRect(Math.min(...xs), Math.min(...ys), Math.abs(xs[1] - xs[0]), Math.abs(ys[1] - ys[0]));
+    }
+    ctx.restore();
+  });
+}
+
+// Draws the error bars of the bars of every panel of `meta` side by side,
+// each clipped to its panel: at the middle of its bar a vertical line from
+// its low end to its high end, with a horizontal line half the bar's width
+// at each end, 1.5 px, of the series' color (`GRADIENT_BAR` for a
+// gradient's own series) at the series' opacity `alpha(s)`, times
+// `dim(p, bar)` (`drawBars`). A bar without ends (`bar_error` "none", or a
+// single row) has none. Earlier series in `order` are drawn first.
+export function drawErrorBars(ctx, full, meta, colors, alpha, order, dim = () => 1) {
+  if (stacked(meta)) return;
+  const rank = new Map(order.map((s, i) => [s, i]));
+  meta.panels.forEach((panel, p) => {
+    const bars = (panel.bars ?? []).filter((bar) => bar[4] !== null && bar[4] !== undefined);
+    if (!bars.length) return;
+    const xa = full[axisKey(panel.xaxis)];
+    const ya = full[axisKey(panel.yaxis)];
+    if (!xa || !ya) return;
+    const px = (v) => xa._offset + xa.l2p(v);
+    const py = (v) => ya._offset + ya.l2p(v);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xa._offset, ya._offset, xa._length, ya._length);
+    ctx.clip();
+    ctx.lineWidth = ERROR_LINE_WIDTH;
+    for (const bar of bars.sort((a, b) => rank.get(a[1]) - rank.get(b[1]))) {
+      const [, series, , , low, high] = bar;
+      const { middle, half } = barSpan(meta, bar);
+      const center = px(middle);
+      // A quarter of the bar's width each side: half its width in all.
+      const cap = Math.abs(px(middle + half) - px(middle - half)) / 4;
+      ctx.globalAlpha = alpha(series) * dim(p, bar);
+      ctx.strokeStyle = colors[series] ?? GRADIENT_BAR;
+      ctx.beginPath();
+      ctx.moveTo(center, py(low));
+      ctx.lineTo(center, py(high));
+      for (const end of [low, high]) {
+        ctx.moveTo(center - cap, py(end));
+        ctx.lineTo(center + cap, py(end));
+      }
+      ctx.stroke();
     }
     ctx.restore();
   });

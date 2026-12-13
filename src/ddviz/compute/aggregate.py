@@ -542,9 +542,9 @@ def _shown_auto(
     (`ddviz.server.plan.scatter_spec`). A y column with bar charts (on a
     linear axis: `ddviz.shared.scatter.ScatterSpec.bar_pairs`) then holds 0
     and the ends of every bar of its panels, so that each bar is drawn
-    whole from 0; of stacked bars (``"stack"``), the top of the positive
-    values and the bottom of the negative ones stacked in each facet cell
-    and level (`_bar_ends`).
+    whole from 0, and the ends of their error bars; of stacked bars
+    (``"stack"``), the top of the positive values and the bottom of the
+    negative ones stacked in each facet cell and level (`_bar_ends`).
     """
 
     def sigma(logs: list[str]) -> dict[str, float]:
@@ -568,18 +568,24 @@ def _shown_auto(
     )
 
 
-def _bar_ends(values: list[list[float]], stacked: bool) -> list[float]:
+def _bar_ends(values: list[list], stacked: bool) -> list[float]:
     """Return the ends of the bars of a pair (`ddviz.shared.scatter.Bars.values`) away from 0.
 
-    Each bar's value, or with `stacked` the sum of the positive values and
-    that of the negative ones of each facet cell and level: the top and the
-    bottom of its stack. A value that is not finite has no bar.
+    Each bar's value and the ends of its error bar, or with `stacked` the
+    sum of the positive values and that of the negative ones of each facet
+    cell and level: the top and the bottom of its stack. A value that is not
+    finite has no bar.
     """
     finite = [b for b in values if math.isfinite(b[5])]
     if not stacked:
-        return [b[5] for b in finite]
+        return [
+            end
+            for b in finite
+            for end in b[5:8]
+            if end is not None and math.isfinite(end)
+        ]
     stacks: dict[tuple[float, float, float], list[float]] = {}
-    for row, col, level, _series, _n, value in finite:
+    for row, col, level, _series, _n, value, *_ in finite:
         stack = stacks.setdefault((row, col, level), [0.0, 0.0])
         stack[1 if value < 0 else 0] += value
     return [end for stack in stacks.values() for end in stack]
@@ -651,7 +657,7 @@ def _all_bars(drawn: _Drawn, progress: Callable[[str], None]) -> list[Bars]:
     if not pairs:
         return []
     known_of = {(b.x, b.y): b for b in drawn.found.known_bars}
-    stat = spec.bar.stat
+    stat, error = spec.bar.stat, spec.bar.error
     found = []
     started = False
     for y_col in spec.y:
@@ -659,7 +665,7 @@ def _all_bars(drawn: _Drawn, progress: Callable[[str], None]) -> list[Bars]:
             if (x_col, y_col) not in pairs:
                 continue
             known = known_of.get((x_col, y_col))
-            if known is not None and known.stat == stat:
+            if known is not None and (known.stat, known.error) == (stat, error):
                 found.append(known)
                 continue
             if not started:
@@ -672,12 +678,13 @@ def _all_bars(drawn: _Drawn, progress: Callable[[str], None]) -> list[Bars]:
                 .select(drawn.group(x_col).alias(GROUP), value.alias(VALUE))
             )
             groups = drawn.box_groups(x_col)
-            stats = bar_stats(frame, stat)
+            stats = bar_stats(frame, stat, error)
             found.append(
                 Bars(
                     x=x_col,
                     y=y_col,
                     stat=stat,
+                    error=error,
                     values=[[*groups.parts(g), *stats[g]] for g in sorted(stats)],
                 )
             )

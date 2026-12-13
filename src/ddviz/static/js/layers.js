@@ -3,7 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
-import { drawBars, selectedBars } from "./barchart.js";
+import { drawBars, drawErrorBars, selectedBars } from "./barchart.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
@@ -156,8 +156,9 @@ export class ImageLayers {
 // (barchart.js) lie over the histograms behind the points and under the
 // lines joining the points; like the boxes they stay at full opacity over a
 // selection, but for a box on a panel of bars alone, which fades every bar
-// it does not select by `SELECTION_DIM` (`paintBars`). The canvas is left
-// with `base` and full opacity.
+// it does not select by `SELECTION_DIM` (`paintBars`). Their error bars lie
+// with the boxes over the points, a summary the points would hide, and fade
+// with their bars. The canvas is left with `base` and full opacity.
 export function paintLayers(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
@@ -180,6 +181,8 @@ export function paintLayers(ctx, full, base, state) {
   if (front) paintHists(ctx, full, state);
   reset();
   drawBoxes(ctx, full, meta, seriesColors(meta), alpha, order);
+  reset();
+  drawErrorBars(ctx, full, meta, seriesColors(meta), alpha, order, barDim(state));
   paintSelection(ctx, full, base, state);
   // The smoothing lines lie over every marker, the selected rows' too, and
   // like the boxes stay at full opacity over a selection; so do their
@@ -190,15 +193,20 @@ export function paintLayers(ctx, full, base, state) {
   reset();
 }
 
-// Paints the bar charts. A box on a panel of bars alone selects bars
-// (`selectedBars`): the others fade by `SELECTION_DIM`, as the points and the
-// bars of a figure of X alone do; over any other box, no bar fades.
-function paintBars(ctx, full, { meta, selection }, alpha, order) {
+// Paints the bar charts, faded as `barDim` says.
+function paintBars(ctx, full, state, alpha, order) {
+  drawBars(ctx, full, state.meta, seriesColors(state.meta), alpha, order, barDim(state));
+}
+
+// Returns how much each bar of the bar charts and its error bar fade,
+// `(p, bar)` of a panel's bar to a factor of its opacity. A box on a panel
+// of bars alone selects bars (`selectedBars`): the others fade by
+// `SELECTION_DIM`, as the points and the bars of a figure of X alone do;
+// over any other box, no bar fades.
+function barDim({ meta, selection }) {
   const chosen = selectedBars(meta, selection?.box);
-  const dim = chosen
-    ? (p, bar) => (p === chosen.panel && chosen.bars.has(bar) ? 1 : SELECTION_DIM)
-    : undefined;
-  drawBars(ctx, full, meta, seriesColors(meta), alpha, order, dim);
+  if (!chosen) return () => 1;
+  return (p, bar) => (p === chosen.panel && chosen.bars.has(bar) ? 1 : SELECTION_DIM);
 }
 
 // Whether the bars lie in front of the points (`histogram().front` "hist"):

@@ -266,17 +266,18 @@ def test_the_shares_axis_spans_the_largest_shares_stacked_up_and_down() -> None:
         x="g",
         y="y",
         stat="sum",
+        error="none",
         values=[
             # Sums 2, 4, 5, -1, -2: 11/14 up, 3/14 down.
-            [0, 0, 0, 0, 1, 2.0], [0, 0, 0, 1, 1, 4.0], [0, 0, 0, 2, 1, 5.0], [0, 0, 0, 3, 1, -1.0], [0, 0, 0, 4, 1, -2.0],
+            [0, 0, 0, 0, 1, 2.0, None, None], [0, 0, 0, 1, 1, 4.0, None, None], [0, 0, 0, 2, 1, 5.0, None, None], [0, 0, 0, 3, 1, -1.0, None, None], [0, 0, 0, 4, 1, -2.0, None, None],
             # Half up, half down.
-            [0, 1, 1, 0, 1, 3.0], [0, 1, 1, 1, 1, -3.0],
+            [0, 1, 1, 0, 1, 3.0, None, None], [0, 1, 1, 1, 1, -3.0, None, None],
             # A sum of 0.
-            [0, 0, 2, 0, 1, 0.0],
+            [0, 0, 2, 0, 1, 0.0, None, None],
         ],
     )
     assert fill_range(SimpleNamespace(bars=[pair])) == pytest.approx([-50 * 1.05, 1100 / 14 * 1.05])
-    counts = replace(pair, stat="count", values=[[0, 0, 0, 0, 3, 3.0], [0, 0, 0, 1, 1, 1.0]])
+    counts = replace(pair, stat="count", values=[[0, 0, 0, 0, 3, 3.0, None, None], [0, 0, 0, 1, 1, 1.0, None, None]])
     assert fill_range(SimpleNamespace(bars=[counts])) == pytest.approx([0, 105])
     assert fill_range(SimpleNamespace(bars=[])) == pytest.approx([0, 105])
 
@@ -484,6 +485,38 @@ def test_bar_charts_lie_in_the_meta_of_their_panels(
     plain = _figure(replace(spec, bar=None), tmp_path / "plain")["meta"]
     assert plain["bar_stat"] is None
     assert [p["bars"] for p in plain["panels"]] == [[], []]
+
+
+def test_the_error_bars_lie_in_the_bars_of_their_panels(
+    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame
+) -> None:
+    """Each bar of the mean holds the ends of its error bar, the mean ± the standard deviation of its rows, and the figure what they span; without error bars, the ends are null (Issue #657)."""
+    spec = replace(
+        scatter_spec,
+        x=["color"],
+        color=None,
+        categorical=["color"],
+        hover=["color", "y"],
+        bar=BarSpec("mean", "dodge", "sd"),
+    )
+    meta = _figure(spec, tmp_path / "task")["meta"]
+    assert meta["bar_error"] == "sd"
+    rows = scatter_frame.filter(
+        pl.col("color").is_not_null(), pl.col("y").is_finite(), pl.col("facet").is_not_null()
+    )
+    for panel, facet in zip(meta["panels"], ["p", "q"], strict=True):
+        part = rows.filter(pl.col("facet") == facet)
+        for bar in panel["bars"]:
+            ys = part.filter(pl.col("color") == ["a", "b", "c"][bar[0]])["y"]
+            sd = ys.std(ddof=1)
+            if ys.len() < 2:
+                assert bar[4:] == [None, None]
+            else:
+                assert bar[4:] == pytest.approx([ys.mean() - sd, ys.mean() + sd], rel=1e-9)
+    plain = _figure(replace(spec, bar=BarSpec()), tmp_path / "plain")["meta"]
+    assert plain["bar_error"] == "none"
+    assert all(b[4:] == [None, None] for p in plain["panels"] for b in p["bars"])
+    assert _figure(replace(spec, bar=None), tmp_path / "none")["meta"]["bar_error"] is None
 
 
 def test_box_plots_lie_in_the_meta_of_their_panels(

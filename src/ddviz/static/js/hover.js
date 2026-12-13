@@ -6,7 +6,7 @@
 // (barchart.js), the label shows its numbers instead, from the meta.
 import { axisKey } from "./axiskey.js";
 import { barStatAt } from "./barchart.js";
-import { statOf } from "./barmenu.js";
+import { errorName, statOf } from "./barmenu.js";
 import { boxAt } from "./boxes.js";
 import { levelColors, seriesColors, valueColor } from "./colorscale.js";
 import { ecdfAt } from "./ecdf.js";
@@ -131,13 +131,15 @@ function groupLines(meta, p, level, series) {
 }
 
 // Returns the lines of the label of the bar `placed` of panel `p` of `meta`
-// (`placedBars`, barchart.js: its `bar` is `[level, series, n, value]`): its
-// group (`groupLines`), its statistic of the y column, "Mean(price): 12.5",
-// and its rows; of stacked bars, the sum of the values of its level,
-// "Total: 30", and of bars stacked to 100 % its share, "Share: 78.6%".
+// (`placedBars`, barchart.js: its `bar` is `[level, series, n, value, low,
+// high]`): its group (`groupLines`), its statistic of the y column,
+// "Mean(price): 12.5", and its rows; with an error bar, its ends,
+// "Standard error: 11.2 – 13.8"; of stacked bars, the sum of the values of
+// its level, "Total: 30", and of bars stacked to 100 % its share,
+// "Share: 78.6%".
 export function barStatLines(meta, p, placed) {
   const { bar, total, share } = placed;
-  const [level, series, n, value] = bar;
+  const [level, series, n, value, low, high] = bar;
   const y = meta.y_columns[meta.panels[p].y];
   const kind = meta.temporal[y] ?? null;
   const lines = [
@@ -145,6 +147,9 @@ export function barStatLines(meta, p, placed) {
     `${statOf(meta.bar_stat, y)}: ${formatValue(value, kind)}`,
     `Rows: ${n.toLocaleString("en-US")}`,
   ];
+  if (low !== null && low !== undefined) {
+    lines.push(`${errorName(meta.bar_error)}: ${formatValue(low, kind)} – ${formatValue(high, kind)}`);
+  }
   if (total !== null) lines.push(`Total: ${formatValue(total, kind)}`);
   if (share !== null) lines.push(`Share: ${share.toFixed(1)}%`);
   return lines;

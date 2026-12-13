@@ -1,4 +1,4 @@
-"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653); a box on bars alone selects bars and fades the others (Issue #654)."""
+"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653); a box on bars alone selects bars and fades the others (Issue #654); the error bars lie over the points (Issue #657)."""
 
 from __future__ import annotations
 
@@ -21,11 +21,12 @@ pytestmark = pytest.mark.js
 # `inactive` (the legend's opacity of series 1) as in test_outliers.py.
 # `position` is the meta's `bar_position`, `bars` (when given) the bars of
 # panel 0 and `nSeries` the series (series 2 yellow); `points` whether the
-# panels draw the points (their facet levels are "a" and "b").
+# panels draw the points (their facet levels are "a" and "b"). `shift`
+# moves panel 0 and its points right by that many CSS px.
 # Returns the [r, g, b, a] of the pixels at the CSS px `samples`.
 PAINT = """async ({
   samples, reversed = false, cover = false, selection = null, inactive = 1, position = "dodge", bars = null, nSeries = 2,
-  points = true,
+  points = true, shift = 0,
 }) => {
   const { paintLayers } = await import("/static/js/layers.js");
   const { Composites } = await import("/static/js/composite.js");
@@ -35,7 +36,7 @@ PAINT = """async ({
   const ctx = canvas.getContext("2d");
   const xaxis = (offset) => ({ _offset: offset, _length: 80, l2p: (v) => ((v + 0.5) * 80) / 3 });
   const yaxis = { _offset: 10, _length: 80, l2p: (v) => (reversed ? 40 + v : 40 - v) };
-  const full = { xaxis: xaxis(10), xaxis2: xaxis(110), yaxis, yaxis2: yaxis };
+  const full = { xaxis: xaxis(10 + shift), xaxis2: xaxis(110), yaxis, yaxis2: yaxis };
   const image = (fill) => {
     const made = new OffscreenCanvas(160, 80);
     fill(made.getContext("2d"));
@@ -174,7 +175,8 @@ META = """(extra) => ({
   symbol: null,
   temporal: {},
   bar_stat: "mean",
-  panels: [{ x: 0, y: 0, points: false, bars: [[0, 0, 5, 20], [1, 1, 3, -10]] }],
+  bar_error: "none",
+  panels: [{ x: 0, y: 0, points: false, bars: [[0, 0, 5, 20, null, null], [1, 1, 3, -10, null, null]] }],
   ...extra,
 })"""
 
@@ -192,7 +194,9 @@ def test_the_bar_under_the_cursor_is_found(js_page: Page) -> None:
           ];
         }}"""
     )
-    assert [f and f["bar"] for f in found] == [[0, 0, 5, 20], None, None, [1, 1, 3, -10], None, None, None]
+    assert [f and f["bar"] for f in found] == [
+        [0, 0, 5, 20, None, None], None, None, [1, 1, 3, -10, None, None], None, None, None
+    ]
 
 
 @pytest.mark.parametrize(
@@ -453,3 +457,93 @@ def test_a_box_on_points_over_bars_fades_no_bar(js_page: Page) -> None:
     """With the points, the same box selects points: every bar stays at 0.6."""
     found = paint(js_page, [(44, 40), (18, 40)], selection={"box": BOX})
     assert found == [pytest.approx(RED, abs=2), pytest.approx(RED, abs=2)]
+
+
+# ---- error bars (Issue #657) ----
+
+# Panel 0 moved right by half a CSS px: the middle of series 0 of level 0
+# lies at canvas x 18.5 and that of series 1 of level 2 at 82.5, where a
+# line of 1.5 px covers the pixel column 18 (82) whole; an end at y value
+# v.5 lies at canvas y 49.5 - v, where a line covers row 49 - v whole. The
+# caps of series 0 of level 0 span canvas x 16.4..20.6. Series 0 of level 0
+# has the error bar 10.5..30.5 (canvas y 39.5..19.5) over its bar 0..20
+# (canvas y 30..50); series 0 of level 1, a single row, has none; series 1
+# of level 2 has the error bar 5.5..15.5 (canvas y 44.5..34.5) over its
+# bar 0..10 (canvas y 40..50).
+ERROR_BARS = [[0, 0, 5, 20, 10.5, 30.5], [1, 0, 1, 30, None, None], [2, 1, 4, 10, 5.5, 15.5]]
+LINE_RED = [255, 0, 0, 255]
+
+
+def paint_errors(page: Page, samples: list, **kwargs: object) -> list[list[int]]:
+    """Return the pixels of `samples` after painting the bars of `ERROR_BARS` with their error bars."""
+    return paint(page, samples, bars=ERROR_BARS, shift=0.5, **kwargs)
+
+
+def test_an_error_bar_runs_from_its_low_end_to_its_high_end_with_caps(js_page: Page) -> None:
+    """The vertical line at the bar's middle, and a cap half the bar's width at each end, are of the series' color at its full opacity; nothing lies past the ends or the caps."""
+    samples = {
+        # The vertical line above the bar, and over it.
+        (18, 25): LINE_RED,
+        (18, 35): LINE_RED,
+        # Past the high end, and beside the line above the bar.
+        (18, 17): NONE,
+        (21, 25): NONE,
+        # The caps at the high end (row 19) and the low end (row 39).
+        (17, 19): LINE_RED,
+        (17, 39): LINE_RED,
+        # Past the caps: above the bar nothing, in the bar the bar alone.
+        (15, 19): NONE,
+        (22, 19): NONE,
+        (15, 39): RED,
+    }
+    found = paint_errors(js_page, list(samples))
+    assert found == [pytest.approx(pixel, abs=2) for pixel in samples.values()]
+
+
+def test_a_bar_of_a_single_row_has_no_error_bar(js_page: Page) -> None:
+    """The bar whose ends are null draws its bar alone: its middle is of the bar's opacity, and nothing lies above it."""
+    found = paint_errors(js_page, [(45, 30), (45, 15)])
+    assert found == [pytest.approx(RED, abs=2), NONE]
+
+
+def test_the_error_bars_lie_over_the_points(js_page: Page) -> None:
+    """Over the points, the error bar's line keeps the series' color, and the points lie over the bar beside it."""
+    found = paint_errors(js_page, [(18, 35), (16, 35)], cover=True)
+    assert found == [pytest.approx(LINE_RED, abs=2), [0, 255, 0, 255]]
+
+
+def test_an_error_bar_takes_its_series_opacity_in_the_legend(js_page: Page) -> None:
+    """A series at 0.5 in the legend draws its error bars at 0.5, not at the bars' 0.6."""
+    found = paint_errors(js_page, [(82, 37), (18, 25)], inactive=0.5)
+    assert found == [pytest.approx([0, 0, 255, 0.5 * 255], abs=2), pytest.approx(LINE_RED, abs=2)]
+
+
+def test_a_box_on_bars_alone_fades_the_error_bars_of_the_bars_it_does_not_select(js_page: Page) -> None:
+    """The error bar of a bar the box does not select fades with it to 0.25; a selection of points fades no error bar."""
+    found = paint_errors(js_page, [(18, 25)], points=False, selection={"box": BOX})
+    assert found == [pytest.approx([255, 0, 0, 0.25 * 255], abs=2)]
+    found = paint_errors(js_page, [(18, 25)], selection={"box": BOX})
+    assert found == [pytest.approx(LINE_RED, abs=2)]
+
+
+@pytest.mark.parametrize(
+    ("error", "name"),
+    [("se", "Standard error"), ("sd", "Standard deviation"), ("ci95", "95% confidence interval")],
+)
+def test_the_label_of_a_bar_adds_its_error_bar(js_page: Page, error: str, name: str) -> None:
+    """The label of a bar with an error bar adds its ends, formatted as the statistic, after its rows; a bar of a single row and bars without error bars add none."""
+    found = js_page.evaluate(
+        f"""async (error) => {{
+          const {{ barStatLines }} = await import("/static/js/hover.js");
+          const meta = ({META})({{ bar_error: error }});
+          return [
+            barStatLines(meta, 0, {{ bar: [0, 0, 5, 12.5, 10.25, 14.75], total: null, share: null }}),
+            barStatLines(meta, 0, {{ bar: [1, 1, 1, -10, null, null], total: null, share: null }}),
+          ];
+        }}""",
+        error,
+    )
+    assert found == [
+        ["g: a", "c: u", "Mean(price): 12.5000", "Rows: 5", f"{name}: 10.2500 – 14.7500"],
+        ["g: b", "c: v", "Mean(price): -10", "Rows: 1"],
+    ]

@@ -126,20 +126,23 @@ def test_the_key_orders_keys_entries_and_sets(js_page: Page) -> None:
     ]
 
 
-@pytest.mark.parametrize("position", ["dodge", "stack", "fill"])
-def test_undo_sets_back_the_bars_statistic_and_placement(js_page: Page, position: str) -> None:
-    """A step keeps the statistic and the placement of the bar charts of the options' settings, and undo sets them back (Issues #652, #653)."""
+@pytest.mark.parametrize(
+    ("stat", "position", "error"),
+    [("sum", "dodge", "none"), ("sum", "stack", "none"), ("sum", "fill", "none"), ("mean", "dodge", "ci95")],
+)
+def test_undo_sets_back_the_bars_statistic_and_placement(js_page: Page, stat: str, position: str, error: str) -> None:
+    """A step keeps the statistic, the placement and the error bars of the bar charts of the options' settings, and undo sets them back (Issues #652, #653, #657)."""
     result = _call(
         js_page,
         f"""const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = {{ stat: "sum", position: "{position}" }};
+        o.bar = {{ stat: "{stat}", position: "{position}", error: "{error}" }};
         h.push({{ options: o.settings(null) }});
-        o.bar = {{ stat: "median", position: "dodge" }};
+        o.bar = {{ stat: "median", position: "dodge", error: "none" }};
         h.push({{ options: o.settings(null) }});
         const back = h.undoTarget();
         const restored = new PlotOptions();
         restored.applySettings(back.settings.options);
         return [restored.bar, restored.request({{ symbol: null }}).bar];""",
     )
-    assert result == [{"stat": "sum", "position": position}] * 2
+    assert result == [{"stat": stat, "position": position, "error": error}] * 2

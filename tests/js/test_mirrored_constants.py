@@ -102,6 +102,8 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "barmenu.js:POSITIONS": ("barmenu.js", "m.POSITIONS.map((position) => position[0])", list(scatter.BAR_POSITIONS)),
     "barmenu.js:STACKABLE": ("barmenu.js", "[...m.STACKABLE]", list(scatter.BAR_STACKABLE)),
     "barmenu.js:DEFAULT_BAR.position": ("barmenu.js", "m.DEFAULT_BAR.position", scatter.BarSpec().position),
+    "barmenu.js:ERRORS": ("barmenu.js", "m.ERRORS.map((error) => error[0])", list(scatter.BAR_ERRORS)),
+    "barmenu.js:DEFAULT_BAR.error": ("barmenu.js", "m.DEFAULT_BAR.error", scatter.BarSpec().error),
     "elements.js:ELEMENTS": (
         "elements.js",
         "m.ELEMENTS.map((element) => element.name)",

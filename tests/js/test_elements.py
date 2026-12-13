@@ -134,7 +134,7 @@ def test_the_bar_charts_icon_names_its_statistic_and_opens_its_menu(js_page: Pag
     """The bar charts' icon is the last, named with its statistic, and opens its menu at a right click while it can be pressed (Issue #652)."""
     _bar(js_page)
     assert list(_icons(js_page)) == ["points", "line", "box", "smooth", "hist", "bar"]
-    js_page.evaluate("() => window.bar.setBar({ stat: 'median', position: 'dodge' })")
+    js_page.evaluate("() => window.bar.setBar({ stat: 'median', position: 'dodge', error: 'none' })")
     icon = _icons(js_page)["bar"]
     assert icon["disabled"] is True
     assert icon["title"] == (
@@ -146,7 +146,7 @@ def test_the_bar_charts_icon_names_its_statistic_and_opens_its_menu(js_page: Pag
     js_page.evaluate("(allowed) => { window.bar.allow(allowed); window.sent = []; }", BANDS)
     js_page.locator('[data-element="bar"]').click()
     assert js_page.evaluate("window.sent") == [["points", "bar"]]
-    assert _icons(js_page)["bar"]["title"] == "Bar chart (Median): click to remove. Right-click to choose the statistic and the bars of the series"
+    assert _icons(js_page)["bar"]["title"] == "Bar chart (Median): click to remove. Right-click to choose the statistic, the bars of the series, and the error bars"
     js_page.locator('[data-element="bar"]').click(button="right")
     assert js_page.evaluate("window.barMenus") == 1
 
@@ -154,17 +154,19 @@ def test_the_bar_charts_icon_names_its_statistic_and_opens_its_menu(js_page: Pag
 @pytest.mark.parametrize(
     ("bar", "text"),
     [
-        ({"stat": "sum", "position": "dodge"}, "Sum"),
-        ({"stat": "sum", "position": "stack"}, "Sum, Stacked"),
-        ({"stat": "count", "position": "fill"}, "Count, Proportion"),
+        ({"stat": "sum", "position": "dodge", "error": "none"}, "Sum"),
+        ({"stat": "sum", "position": "stack", "error": "none"}, "Sum, Stacked"),
+        ({"stat": "count", "position": "fill", "error": "none"}, "Count, Proportion"),
+        ({"stat": "mean", "position": "dodge", "error": "ci95"}, "Mean, 95% confidence interval"),
+        ({"stat": "mean", "position": "dodge", "error": "se"}, "Mean, Standard error"),
     ],
 )
 def test_the_bar_charts_icon_names_the_placement_of_stacked_bars(js_page: Page, bar: dict, text: str) -> None:
-    """The bar charts' icon adds the placement of stacked bars to the statistic, not that of bars side by side (Issue #653)."""
+    """The bar charts' icon adds the placement of stacked bars (Issue #653) and the error bars (Issue #657) to the statistic, not that of bars side by side nor no error bars."""
     _bar(js_page)
     js_page.evaluate("([allowed, bar]) => { window.bar.allow(allowed); window.bar.setBar(bar); }", [BANDS, bar])
     assert _icons(js_page)["bar"]["title"] == (
-        f"Bar chart ({text}): click to add. Right-click to choose the statistic and the bars of the series"
+        f"Bar chart ({text}): click to add. Right-click to choose the statistic, the bars of the series, and the error bars"
     )
 
 

@@ -24,7 +24,7 @@
 // plot is drawn, and one on the lines' icon the menu of their width and of
 // how they treat the rows of one X (shapemenu.js) while lines are drawn;
 // otherwise, nothing opens.
-import { positionName, statName } from "./barmenu.js";
+import { errorName, positionName, statName } from "./barmenu.js";
 import { histogramText } from "./histmenu.js";
 
 // What the points' icon tells in a figure of X alone, where it cannot be
@@ -244,8 +244,8 @@ export class ElementBar {
     this.render();
   }
 
-  // Shows what the bars of the bar charts show and how they are placed
-  // ({stat, position}) in their icon's title.
+  // Shows what the bars of the bar charts show, how they are placed and
+  // their error bars ({stat, position, error}) in their icon's title.
   setBar(bar) {
     this.bar = bar;
     this.render();
@@ -282,7 +282,7 @@ export class ElementBar {
       return { text, menu: this.histOnly ? ". Right-click to choose the type, stacking, and height" : ". Right-click to choose the axis and bins" };
     }
     if (element.name === "bar") {
-      return { text: this.bar ? barText(this.bar) : "", menu: ". Right-click to choose the statistic and the bars of the series" };
+      return { text: this.bar ? barText(this.bar) : "", menu: ". Right-click to choose the statistic, the bars of the series, and the error bars" };
     }
     if (element.name === "points" && this.pointsMenu()) {
       return { text: this.pointsText, menu: ". Right-click to change the size" };
@@ -321,6 +321,8 @@ export class ElementBar {
 // position}): the statistic, and the placement unless side by side ("Sum,
 // Stacked").
 function barText(bar) {
-  const stat = statName(bar.stat);
-  return bar.position === "dodge" ? stat : `${stat}, ${positionName(bar.position)}`;
+  const parts = [statName(bar.stat)];
+  if (bar.position !== "dodge") parts.push(positionName(bar.position));
+  if (bar.error !== "none") parts.push(errorName(bar.error));
+  return parts.join(", ");
 }
