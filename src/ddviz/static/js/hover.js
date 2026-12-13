@@ -14,22 +14,10 @@ import { fitAt, fitText } from "./fithover.js";
 import { GRADIENT_BAR, barAt, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
 import { counted } from "./plural.js";
-import { formatTemporal, linearRange } from "./temporal.js";
+import { linearRange } from "./temporal.js";
+import { formatValue } from "./valuetext.js";
 
 const HOVER_DISTANCE = 20;
-
-// Returns a hover value as text: a datetime, date or time column's
-// (`kind`) as such (`temporal.js`), a number to 6 digits, a null (or NaN,
-// which the server sends as null) as the missing level's text.
-function formatValue(value, kind = null) {
-  if (value === null) return MISSING_TEXT;
-  const temporal = formatTemporal(kind, value);
-  if (temporal !== null) return temporal;
-  if (typeof value === "number" && !Number.isInteger(value)) {
-    return value.toPrecision(6);
-  }
-  return String(value);
-}
 
 // Returns the name of a series in the hover label: its color level and its
 // symbol level, those that have names. A gradient's single color has none.
