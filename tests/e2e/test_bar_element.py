@@ -1,4 +1,4 @@
-"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653), a box and a click selecting bars alone (Issue #654)."""
+"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653), a box and a click selecting bars alone (Issue #654), the error bars (Issue #657)."""
 
 from __future__ import annotations
 
@@ -116,10 +116,10 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     with page.expect_response(PLOT) as answer:
         icon(page).click()
     settle(page)
-    assert plots[-1]["bar"] == {"stat": "mean", "position": "dodge"}
+    assert plots[-1]["bar"] == {"stat": "mean", "position": "dodge", "error": "none"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Mean\)"))
     bars = answer.value.json()["meta"]["panels"][0]["bars"]
-    assert [(level, n) for level, _, n, _ in bars] == [(0, 200), (1, 50), (2, 50)]
+    assert [(level, n) for level, _, n, *_ in bars] == [(0, 200), (1, 50), (2, 50)]
     with page.expect_response(PLOT) as answer:
         icon(page, "points").click()
     settle(page)
@@ -146,11 +146,11 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     # Sum plots again: a, of the most rows, is the highest bar now.
     icon(page).click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic", "Bars of the series"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic", "Bars of the series", "Error bars"])
     with page.expect_response(PLOT):
         menu.get_by_text("Sum", exact=True).click()
     settle(page)
-    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge", "error": "none"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum\)"))
     top_sum = page.evaluate(TOP, 0)
     assert top_sum is not None
@@ -163,7 +163,7 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     expect(icon(page)).not_to_have_class(re.compile(r"\bon\b"))
     expect(icon(page, "points")).to_have_class(re.compile(r"\bon\b"))
     assert plots[-1]["encoding"]["elements"] == ["points"]
-    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge", "error": "none"}
     assert page.evaluate(f"{FULL}.yaxis.type") == "log"
     # Linear again lets the bars be picked; the points stay.
     set_log_y(page)
@@ -202,7 +202,7 @@ def test_the_one_band_names_its_series_under_their_bars(app_page: Page) -> None:
     settle(page)
     meta = answer.value.json()["meta"]
     assert meta["one_band"] is True
-    assert sorted(series for _, series, _, _ in meta["panels"][0]["bars"]) == [0, 1]
+    assert sorted(series for _, series, *_ in meta["panels"][0]["bars"]) == [0, 1]
     expect(icon(page)).to_have_class(re.compile(r"\bon\b"))
     expect(page.locator("#plot .xtick text")).to_have_text(["u", "v"])
     assert errors == []
@@ -240,7 +240,7 @@ def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None
     # Side by side, the middle of a level's band lies between the two bars.
     assert page.evaluate(RUNS, 0) == []
     pick("Stacked")
-    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack", "error": "none"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Stacked\)"))
     # Stacked, the two colors lie one on the other in the middle of the band.
     runs = page.evaluate(RUNS, 0)
@@ -249,7 +249,7 @@ def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None
     assert not any("%" in t for t in page.locator("#plot .ytick text").all_text_contents())
 
     pick("Proportion")
-    assert plots[-1]["bar"] == {"stat": "sum", "position": "fill"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "fill", "error": "none"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Proportion\)"))
     # Every level's stack ends at 100 %.
     tops = [page.evaluate(TOP, level) for level in (0, 1, 2)]
@@ -269,13 +269,13 @@ def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None
     with page.expect_response(PLOT):
         icon(page, "points").click()
     settle(page)
-    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack", "error": "none"}
     assert plots[-1]["encoding"]["elements"] == ["points", "bar"]
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Stacked\)"))
     assert not any("%" in t for t in page.locator("#plot .ytick text").all_text_contents())
     icon(page).click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked", "None"])
     expect(menu.get_by_text("Proportion", exact=True)).to_be_disabled()
     page.keyboard.press("Escape")
     assert errors == []
@@ -316,7 +316,7 @@ def bars_alone(page: Page) -> list:
 
 def middle(bar: list) -> list[float]:
     """Return the middle of a bar of two series side by side: its slot's middle, half its value."""
-    level, series, _, value = bar
+    level, series, _, value, *_ = bar
     return [level - 0.2 + 0.4 * series, value / 2]
 
 
@@ -343,7 +343,7 @@ def test_a_box_on_bars_alone_selects_the_rows_of_one_bar(app_page: Page) -> None
     assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.6], abs=0.02)
 
     drag_mode(page, "Box Select", "select")
-    level, _, n, value = chosen
+    level, _, n, value, *_ = chosen
     start = page.evaluate(AT, [level - 0.3, value * 0.6])
     end = page.evaluate(AT, [level - 0.1, value * 0.3])
     with page.expect_response(SELECTION) as answer:
@@ -381,7 +381,7 @@ def test_a_click_on_a_bar_selects_its_rows_and_beside_it_drops_them(app_page: Pa
         click(page, middle(chosen))
     layer = answer.value.json()
     assert layer["rows"] == chosen[2]
-    level, series, _, value = chosen
+    level, series, _, value, *_ = chosen
     lo, hi = layer["selection"]["x_range"]
     assert [lo, hi] == pytest.approx([level - 0.2 + 0.4 * series - 0.16, level - 0.2 + 0.4 * series + 0.16])
     assert layer["selection"]["y_range"] == pytest.approx(sorted([0, value]))
@@ -416,7 +416,7 @@ def test_a_click_on_a_bar_after_a_box_drops_plotlys_box(app_page: Page) -> None:
     second = next(bar for bar in bars if bar[:2] == [2, 1])
     points = [middle(first), middle(second)]
     drag_mode(page, "Box Select", "select")
-    level, _, n, value = first
+    level, _, n, value, *_ = first
     with page.expect_response(SELECTION):
         page.mouse.move(*page.evaluate(AT, [level - 0.3, value * 0.6]))
         page.mouse.down()
@@ -438,4 +438,66 @@ def test_a_click_on_a_bar_after_a_box_drops_plotlys_box(app_page: Page) -> None:
     expect(page.locator("#table")).to_be_visible()
     # plotly's dropped box does not drop the selection.
     assert selections == ["POST"]
+    assert errors == []
+
+
+# The [r, g, b, a] of the most opaque of the image layers' canvas pixels at
+# a position [x, y] of the first panel's axes: in the column `TOP` reads
+# and the columns either side of it (a line 1.5 px wide may cover one
+# column of them whole, not that one).
+PIXEL = """([x, y]) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const px = Math.round((full.xaxis._offset + full.xaxis.l2p(x)) * dpr);
+  const py = Math.floor((full.yaxis._offset + full.yaxis.l2p(y)) * dpr);
+  const { data } = canvas.getContext("2d").getImageData(px - 1, py, 3, 1);
+  const pixels = [0, 1, 2].map((i) => Array.from(data.slice(i * 4, i * 4 + 4)));
+  return pixels.reduce((a, b) => (b[3] > a[3] ? b : a));
+}"""
+
+
+def test_the_error_bars_of_the_standard_deviation_stand_over_the_bars(app_page: Page, scatter_path: Path) -> None:
+    """The menu's Standard deviation plots again with the error bars: in the column of a bar's middle, a line of the bar's color runs above the bar's top, up to the mean plus the standard deviation (Issue #657)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    page.wait_for_function(PAINTED_PIXEL)
+    plots: list[dict] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.post_data_json))
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT):
+        icon(page, "points").click()
+    settle(page)
+    frame = pl.read_parquet(scatter_path).filter(pl.col("g") == "a")
+    mean, sd = frame["y"].mean(), frame["y"].std()
+    bar_top = page.evaluate(TOP, 0)
+    assert bar_top == pytest.approx(page.evaluate(AT, [0, mean])[1] - page.evaluate("document.getElementById('plot').getBoundingClientRect().top"), abs=1.5)
+
+    icon(page).click(button="right")
+    with page.expect_response(PLOT) as answer:
+        page.locator(".scale-menu").get_by_text("Standard deviation", exact=True).click()
+    settle(page)
+    assert plots[-1]["bar"] == {"stat": "mean", "position": "dodge", "error": "sd"}
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Mean, Standard deviation\)"))
+    meta = answer.value.json()["meta"]
+    assert meta["bar_error"] == "sd"
+    low, high = meta["panels"][0]["bars"][0][4:]
+    assert [low, high] == pytest.approx([mean - sd, mean + sd], rel=1e-9)
+    # The line reaches the mean plus the standard deviation, above the bar.
+    top = page.evaluate(TOP, 0)
+    plot_top = page.evaluate("document.getElementById('plot').getBoundingClientRect().top")
+    assert top == pytest.approx(page.evaluate(AT, [0, high])[1] - plot_top, abs=1.5)
+    assert top < bar_top - 5
+    # Its pixels above the bar are of the bar's color, more opaque than the
+    # bar's 0.6: a line 1.5 px wide covers 3/4 of a pixel or more.
+    line = page.evaluate(PIXEL, [0, (mean + high) / 2])
+    bar = page.evaluate(PIXEL, [0, mean / 2])
+    assert line[:3] == pytest.approx(bar[:3], abs=4)
+    assert line[3] >= 0.75 * 255 - 2
+    assert bar[3] == pytest.approx(0.6 * 255, abs=2)
     assert errors == []

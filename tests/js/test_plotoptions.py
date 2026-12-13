@@ -26,7 +26,7 @@ def test_a_new_one_requests_the_defaults(js_page: Page) -> None:
         "wrap_cols": None,
         "smooth": {"method": "gcv"},
         "hist": {"axis": "x", "bins": 10, "kind": "hist"},
-        "bar": {"stat": "mean", "position": "dodge"},
+        "bar": {"stat": "mean", "position": "dodge", "error": "none"},
         "shape_size": None,
         "line_width": 2,
         "line_aggregation": "raw",
@@ -200,14 +200,14 @@ def test_no_shapes_put_back_drop_those_waiting(js_page: Page) -> None:
 
 
 def test_the_bars_statistic_is_requested_and_kept_in_the_settings(js_page: Page) -> None:
-    """The statistic and the placement of the bars picked are requested, kept in the drawing settings, and set back from them (Issues #652, #653)."""
+    """The statistic, the placement and the error bars of the bars picked are requested, kept in the drawing settings, and set back from them (Issues #652, #653, #657)."""
     result = _call(
         js_page,
-        """o.bar = { stat: "sum", position: "fill" };
+        """o.bar = { stat: "mean", position: "dodge", error: "sd" };
         const settings = o.settings(null);
         const other = new m.PlotOptions();
         other.applySettings(settings);
-        o.bar = { stat: "count", position: "stack" };
+        o.bar = { stat: "count", position: "stack", error: "none" };
         return [settings.bar, other.request({ symbol: null }).bar, other.settings(null).bar, settings.bar];""",
     )
-    assert result == [{"stat": "sum", "position": "fill"}] * 4
+    assert result == [{"stat": "mean", "position": "dodge", "error": "sd"}] * 4

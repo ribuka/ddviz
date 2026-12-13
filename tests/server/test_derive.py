@@ -232,7 +232,7 @@ def test_histograms_are_kept_for_the_same_filter_only(manifest: PlotManifest) ->
 
 def test_bar_charts_are_kept_for_the_same_filter_only(manifest: PlotManifest) -> None:
     """A zoom or a new size reuses the overview's bar charts; another filter finds them again (Issue #652)."""
-    bars = Bars(x="x", y="y", stat="sum", values=[[0, 0, 0, 0, 3, 7.5]])
+    bars = Bars(x="x", y="y", stat="sum", error="none", values=[[0, 0, 0, 0, 3, 7.5, None, None]])
     summed = replace(manifest, spec=replace(manifest.spec, bar=BarSpec("sum")), bars=[bars])
     zoomed = resized_spec(summed, 400, 300, [], {}, [[0.2, 0.4]], [[0, 1]])
     assert zoomed.view.bars == [bars]

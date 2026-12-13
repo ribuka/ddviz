@@ -332,13 +332,13 @@ def _panel_boxes(manifest: PlotManifest) -> dict[tuple, list[list[float]]]:
     return boxes
 
 
-def _panel_bars(manifest: PlotManifest) -> dict[tuple, list[list[float]]]:
-    """Return the bar charts of each pair of axis columns and facet cell, as the page draws them: ``[level, series, n, value]`` each."""
-    bars: dict[tuple, list[list[float]]] = {}
+def _panel_bars(manifest: PlotManifest) -> dict[tuple, list[list[float | None]]]:
+    """Return the bar charts of each pair of axis columns and facet cell, as the page draws them: ``[level, series, n, value, low, high]`` each, ``low`` and ``high`` the ends of its error bar or None."""
+    bars: dict[tuple, list[list[float | None]]] = {}
     for pair in manifest.bars:
-        for row, col, level, series, n, value in pair.values:
+        for row, col, level, series, n, value, low, high in pair.values:
             bars.setdefault((pair.x, pair.y, int(row), int(col)), []).append(
-                [int(level), int(series), int(n), value]
+                [int(level), int(series), int(n), value, low, high]
             )
     return bars
 
@@ -473,7 +473,7 @@ def fill_range(manifest: PlotManifest) -> list[float]:
     up = down = 0.0
     for pair in manifest.bars:
         levels: dict[tuple, list[float]] = {}
-        for row, col, level, _series, _n, value in pair.values:
+        for row, col, level, _series, _n, value, *_ in pair.values:
             if math.isfinite(value):
                 stack = levels.setdefault((row, col, level), [0.0, 0.0])
                 stack[1 if value < 0 else 0] += abs(value)
@@ -689,6 +689,9 @@ class FigureMeta(TypedDict):
     # (`ddviz.shared.scatter.BarSpec.position`): "dodge", "stack" or "fill";
     # None without bar charts.
     bar_position: str | None
+    # What the error bars of the bars span (`ddviz.shared.scatter.BarSpec.error`):
+    # "none", "se", "sd" or "ci95"; None without bar charts.
+    bar_error: str | None
     # Whether the bar charts are stacked to 100 % ("fill"): the y axis is
     # that of their shares in percent (`fill_range`), with no zoom, pan,
     # dialog nor menu (``static/js/axisranges.js``), as the counts' axis of
@@ -1033,6 +1036,7 @@ def _meta(
         hist_kind=spec.hist.kind if spec.hist is not None else None,
         bar_stat=spec.bar.stat if spec.bar is not None else None,
         bar_position=spec.bar.position if spec.bar is not None else None,
+        bar_error=spec.bar.error if spec.bar is not None else None,
         bar_fill=filled,
         temporal=spec.temporal,
         ref_stats_asked={

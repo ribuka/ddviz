@@ -85,6 +85,10 @@ BAR_POSITIONS = ("dodge", "stack", "fill")
 # The statistics whose bars can be stacked (`BarSpec.position`): those whose
 # sum over the series means something.
 BAR_STACKABLE = ("sum", "count")
+# What the error bars of the bars of the mean span (`BarSpec.error`,
+# `ddviz.compute.barstats`): none, the mean ± the standard error, ± the
+# standard deviation, or its 95 % confidence interval.
+BAR_ERRORS = ("none", "se", "sd", "ci95")
 # Coefficients of correlation of a straight line (`Smoothing.coef`).
 COEFS = ("pearson", "spearman")
 # The flag of the selected rows that marks the rows left out of the
@@ -299,10 +303,16 @@ class BarSpec:
         up from 0, the negative ones down), or ``"fill"`` stacked as shares
         of the sum of the absolute values of the level, 100 %. Only the
         statistics of `BAR_STACKABLE` stack.
+    error : str
+        What the error bar of each bar spans (`BAR_ERRORS`): ``"none"``, or
+        about the mean ``"se"`` its standard error, ``"sd"`` the standard
+        deviation of the values, ``"ci95"`` its 95 % confidence interval.
+        Only the bars of the mean side by side have error bars.
     """
 
     stat: str = "mean"
     position: str = "dodge"
+    error: str = "none"
 
 
 @dataclass(frozen=True)
@@ -315,17 +325,22 @@ class Bars:
         The pair's x and y columns.
     stat : str
         What the bars show (`BarSpec.stat`).
-    values : list of list of float
+    error : str
+        What their error bars span (`BarSpec.error`).
+    values : list of list
         One bar per facet cell, x level and series with rows, the groups of
-        the box plots (`Boxes`): ``[row, col, level, series, n, value]``,
-        where ``row`` and ``col`` index the drawn facet levels, ``level``
-        the x level, ``n`` counts the rows and ``value`` is the statistic.
+        the box plots (`Boxes`): ``[row, col, level, series, n, value, low,
+        high]``, where ``row`` and ``col`` index the drawn facet levels,
+        ``level`` the x level, ``n`` counts the rows, ``value`` is the
+        statistic and ``low`` and ``high`` are the ends of its error bar,
+        None without one (`error` ``"none"``, or a single row).
     """
 
     x: str
     y: str
     stat: str
-    values: list[list[float]]
+    error: str
+    values: list[list]
 
 
 @dataclass(frozen=True)

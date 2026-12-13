@@ -235,39 +235,57 @@ def test_parse_histogram_refuses_bad_values(raw: object) -> None:
 )
 def test_parse_bar(stat: str, position: str) -> None:
     """The page's bars show one of the four statistics, side by side, or stacked (to 100 % too) for a sum or a count (Issue #653)."""
-    assert parse_bar({"stat": stat, "position": position}) == BarSpec(stat, position)
+    assert parse_bar({"stat": stat, "position": position, "error": "none"}) == BarSpec(stat, position)
+
+
+@pytest.mark.parametrize("error", ["none", "se", "sd", "ci95"])
+def test_parse_bar_takes_error_bars_of_the_mean_side_by_side(error: str) -> None:
+    """The bars of the mean side by side have no error bar or one of the three spans (Issue #657)."""
+    assert parse_bar({"stat": "mean", "position": "dodge", "error": error}) == BarSpec("mean", "dodge", error)
 
 
 def test_parse_bar_takes_null_for_the_mean() -> None:
     """Null takes the default, the mean, in the request and its options."""
-    assert parse_bar(None) == BarSpec("mean", "dodge")
-    assert parse_plot_options(PlotRequest(**BARE), 100).bar == BarSpec("mean", "dodge")
+    assert parse_bar(None) == BarSpec("mean", "dodge", "none")
+    assert parse_plot_options(PlotRequest(**BARE), 100).bar == BarSpec("mean", "dodge", "none")
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        {"stat": "max", "position": "dodge"},
-        {"stat": "Mean", "position": "dodge"},
-        {"stat": 1, "position": "dodge"},
-        {"stat": None, "position": "dodge"},
+        {"stat": "max", "position": "dodge", "error": "none"},
+        {"stat": "Mean", "position": "dodge", "error": "none"},
+        {"stat": 1, "position": "dodge", "error": "none"},
+        {"stat": None, "position": "dodge", "error": "none"},
         {},
         {"stat": "mean"},
         {"position": "dodge"},
-        {"stat": "mean", "position": "dodge", "kind": "dodge"},
-        {"stat": "sum", "position": "layer"},
-        {"stat": "sum", "position": None},
+        {"stat": "mean", "position": "dodge"},
+        {"stat": "mean", "position": "dodge", "error": "none", "kind": "dodge"},
+        {"stat": "sum", "position": "layer", "error": "none"},
+        {"stat": "sum", "position": None, "error": "none"},
         # A mean or a median does not stack (Issue #653).
-        {"stat": "mean", "position": "stack"},
-        {"stat": "median", "position": "fill"},
-        {"stat": "mean", "position": "fill"},
-        {"stat": "median", "position": "stack"},
+        {"stat": "mean", "position": "stack", "error": "none"},
+        {"stat": "median", "position": "fill", "error": "none"},
+        {"stat": "mean", "position": "fill", "error": "none"},
+        {"stat": "median", "position": "stack", "error": "none"},
+        # Error bars of another span, or of bars other than those of the
+        # mean side by side (Issue #657).
+        {"stat": "mean", "position": "dodge", "error": "range"},
+        {"stat": "mean", "position": "dodge", "error": "SE"},
+        {"stat": "mean", "position": "dodge", "error": None},
+        {"stat": "mean", "position": "dodge", "error": 1},
+        {"stat": "sum", "position": "dodge", "error": "se"},
+        {"stat": "median", "position": "dodge", "error": "sd"},
+        {"stat": "count", "position": "dodge", "error": "ci95"},
+        {"stat": "sum", "position": "stack", "error": "se"},
+        {"stat": "count", "position": "fill", "error": "sd"},
         ["mean"],
         "mean",
     ],
 )
 def test_parse_bar_refuses_bad_values(raw: object) -> None:
-    """Another statistic or placement, a number, a key missing or another key is refused, and so are stacked bars of a mean or a median."""
+    """Another statistic, placement or error bar, a number, a key missing or another key is refused, and so are stacked bars of a mean or a median and error bars of bars other than those of the mean side by side."""
     with pytest.raises(ValueError):
         parse_bar(raw)
 
@@ -623,7 +641,7 @@ def test_parse_plot_options_takes_each_setting() -> None:
         ("wrap_cols", 0, parse_wrap_cols),
         ("smooth", {"method": "spline"}, parse_smoothing),
         ("hist", {"axis": "z", "bins": 10, "kind": "hist"}, parse_histogram),
-        ("bar", {"stat": "max", "position": "dodge"}, parse_bar),
+        ("bar", {"stat": "sum", "position": "dodge", "error": "se"}, parse_bar),
         ("shape_size", 4, parse_shape_size),
         ("line_width", 9, parse_line_width),
         ("line_aggregation", "sum", parse_line_aggregation),

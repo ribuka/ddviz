@@ -33,7 +33,7 @@ SETTINGS = {
         "colorBins": [10, 20],
         "smoothing": {"method": "ols_fixed", "intercept": 1.5, "coef": "pearson", "band": "confidence"},
         "histogram": {"axis": "x", "bins": 10, "stat": "ratio", "front": "hist", "kind": "hist", "multiple": "layer"},
-        "bar": {"stat": "sum", "position": "stack"},
+        "bar": {"stat": "sum", "position": "stack", "error": "none"},
         "shapeSize": 9,
         "lineWidth": 2,
         "lineAggregation": "mean",
@@ -237,10 +237,22 @@ def test_the_bars_placement_is_kept_while_the_graph_draws_bars_alone(js_page: Pa
     settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["bar"]})
     settings["elements"] = {"chosen": ["bar"], "blocked": []}
     settings["axes"]["logs"] = {"x": [], "y": []}
-    settings["options"]["bar"] = {"stat": "count", "position": position}
+    settings["options"]["bar"] = {"stat": "count", "position": position, "error": "none"}
     # The column d, of the axis dialog alone, taken out lets the settings be judged.
     got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
-    assert got["options"]["bar"] == {"stat": "count", "position": position}
+    assert got["options"]["bar"] == {"stat": "count", "position": position, "error": "none"}
+
+
+@pytest.mark.parametrize("error", ["se", "sd", "ci95"])
+def test_the_error_bars_are_kept_as_the_file_has_them(js_page: Page, error: str) -> None:
+    """The error bars of the bars of the mean stay as the file has them (Issue #657)."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["points", "bar"]})
+    settings["elements"] = {"chosen": ["points", "bar"], "blocked": []}
+    settings["axes"]["logs"] = {"x": [], "y": []}
+    settings["options"]["bar"] = {"stat": "mean", "position": "dodge", "error": error}
+    got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
+    assert got["options"]["bar"] == {"stat": "mean", "position": "dodge", "error": error}
 
 
 def test_bars_stacked_to_100_percent_are_stacked_when_the_graph_left_draws_other_elements(js_page: Page) -> None:
@@ -249,11 +261,11 @@ def test_bars_stacked_to_100_percent_are_stacked_when_the_graph_left_draws_other
     settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["bar"]})
     settings["elements"] = {"chosen": ["bar"], "blocked": []}
     settings["axes"]["logs"] = {"x": [], "y": []}
-    settings["options"]["bar"] = {"stat": "sum", "position": "fill"}
+    settings["options"]["bar"] = {"stat": "sum", "position": "fill", "error": "none"}
     # Without a y column, the figure of X alone draws its histograms.
     got = run(js_page, settings, COLUMNS, {**COLUMNS, "b": None})["settings"]
     assert got["zones"]["encoding"]["elements"] == ["hist"]
-    assert got["options"]["bar"] == {"stat": "sum", "position": "stack"}
+    assert got["options"]["bar"] == {"stat": "sum", "position": "stack", "error": "none"}
 
 
 def test_a_column_the_file_does_not_list_is_taken_out(js_page: Page) -> None:

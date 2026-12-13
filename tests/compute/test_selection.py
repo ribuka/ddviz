@@ -311,7 +311,7 @@ def test_a_box_on_bar_charts_alone_selects_the_rows_of_the_bars_it_overlaps(
     col = manifest.levels["col"].index("b")
     (pair,) = manifest.bars
     counted = sum(
-        n for _, c, level, series, n, _ in pair.values if c == col and (level, series) in bars
+        n for _, c, level, series, n, *_ in pair.values if c == col and (level, series) in bars
     )
     assert counted == len(rows)
     if bars:

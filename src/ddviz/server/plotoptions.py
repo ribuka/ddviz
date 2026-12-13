@@ -10,6 +10,7 @@ from typing import TypeIs
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
+    BAR_ERRORS,
     BAR_POSITIONS,
     BAR_STACKABLE,
     BAR_STATS,
@@ -588,33 +589,41 @@ def parse_bar(raw: object) -> BarSpec:
     ----------
     raw : object
         ``{"stat": "mean" | "median" | "sum" | "count", "position":
-        "dodge" | "stack" | "fill"}`` (`BAR_STATS`, `BAR_POSITIONS`); None
-        for the default.
+        "dodge" | "stack" | "fill", "error": "none" | "se" | "sd" |
+        "ci95"}`` (`BAR_STATS`, `BAR_POSITIONS`, `BAR_ERRORS`); None for
+        the default.
 
     Returns
     -------
     BarSpec
         How the bars are aggregated and placed; the default (the mean,
-        side by side) for None.
+        side by side, no error bar) for None.
 
     Raises
     ------
     ValueError
-        When `raw` has another form, or stacks the bars of a statistic
-        that does not stack (`BAR_STACKABLE`).
+        When `raw` has another form, stacks the bars of a statistic that
+        does not stack (`BAR_STACKABLE`), or asks for error bars of bars
+        other than those of the mean side by side.
     """
     if raw is None:
         return BarSpec()
-    if not isinstance(raw, dict) or set(raw) != {"stat", "position"}:
-        raise ValueError(f"bar takes stat and position only: {raw}")
-    stat, position = raw["stat"], raw["position"]
+    if not isinstance(raw, dict) or set(raw) != {"stat", "position", "error"}:
+        raise ValueError(f"bar takes stat, position and error only: {raw}")
+    stat, position, error = raw["stat"], raw["position"], raw["error"]
     if not isinstance(stat, str) or stat not in BAR_STATS:
         raise ValueError(f"bar needs a stat in {BAR_STATS}: {stat!r}")
     if not isinstance(position, str) or position not in BAR_POSITIONS:
         raise ValueError(f"bar needs a position in {BAR_POSITIONS}: {position!r}")
+    if not isinstance(error, str) or error not in BAR_ERRORS:
+        raise ValueError(f"bar needs an error in {BAR_ERRORS}: {error!r}")
     if position != "dodge" and stat not in BAR_STACKABLE:
         raise ValueError(f"bar stacks only the statistics {BAR_STACKABLE}: {stat!r}")
-    return BarSpec(stat, position)
+    if error != "none" and (stat != "mean" or position != "dodge"):
+        raise ValueError(
+            f"bar draws error bars only of the mean side by side: {stat!r}, {position!r}"
+        )
+    return BarSpec(stat, position, error)
 
 
 def parse_ref_stats(raw: object) -> list[RefStat]:

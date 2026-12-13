@@ -1,7 +1,8 @@
 // The menu of the bar charts, opened by a right click on their element icon
 // (elements.js): what the bars show of the Y values of each group, their
-// mean, median, sum or number of rows, and how the bars of the series of a
-// level are placed: side by side, stacked, or stacked to 100 %. The server
+// mean, median, sum or number of rows, how the bars of the series of a
+// level are placed: side by side, stacked, or stacked to 100 %, and the
+// error bars of the bars of the mean side by side. The server
 // aggregates them (`ddviz.server.plotoptions.parse_bar`,
 // `ddviz.compute.barstats`); one setting for the whole page, not by column.
 import { menuHeading, menuItem, Popup } from "./popup.js";
@@ -26,11 +27,21 @@ export const POSITIONS = [
 // The statistics whose bars stack (`ddviz.shared.scatter.BAR_STACKABLE`):
 // the sum over the series of a mean or a median means nothing.
 export const STACKABLE = new Set(["sum", "count"]);
-export const DEFAULT_BAR = { stat: "mean", position: "dodge" };
+// What the error bars of the bars of the mean span
+// (`ddviz.shared.scatter.BAR_ERRORS`) and their names.
+export const ERRORS = [
+  ["none", "None"],
+  ["se", "Standard error"],
+  ["sd", "Standard deviation"],
+  ["ci95", "95% confidence interval"],
+];
+export const DEFAULT_BAR = { stat: "mean", position: "dodge", error: "none" };
 
 // Why a placement cannot be picked, as the title of its item.
 const UNSTACKABLE = "Only with Sum or Count";
 const NOT_BARS_ONLY = "Only when the figure draws bar charts alone";
+// Why an error bar cannot be picked, as the title of its item.
+const NO_ERROR_BARS = "Only with Mean side by side";
 
 const popup = new Popup();
 
@@ -44,17 +55,42 @@ export function positionName(position) {
   return POSITIONS.find(([key]) => key === position)[1];
 }
 
+// Returns the name of what the error bars span ("ci95" → "95% confidence
+// interval").
+export function errorName(error) {
+  return ERRORS.find(([key]) => key === error)[1];
+}
+
 // Returns what a bar of `stat` shows of the column `column`, as its hover
 // and the y axis of a copied image of bars alone name it: "Mean(price)".
 export function statOf(stat, column) {
   return `${statName(stat)}(${column})`;
 }
 
-// Returns the setting `bar` ({stat, position}) with the statistic `stat`:
-// a statistic that does not stack puts the bars side by side, and they stay
-// so when a stackable one comes back.
+// Returns the setting `bar` ({stat, position, error}) with the statistic
+// `stat`: a statistic that does not stack puts the bars side by side, and
+// they stay so when a stackable one comes back. Error bars are drawn only
+// about the mean side by side (`withErrors`).
 export function withStat(bar, stat) {
-  return { stat, position: STACKABLE.has(stat) ? bar.position : "dodge" };
+  return withErrors({ ...bar, stat, position: STACKABLE.has(stat) ? bar.position : "dodge" });
+}
+
+// Returns the setting `bar` with the placement `position` (`withErrors`).
+export function withPosition(bar, position) {
+  return withErrors({ ...bar, position });
+}
+
+// Whether the bars of the setting `bar` can have error bars: those of the
+// mean side by side.
+export function errorsAllowed(bar) {
+  return bar.stat === "mean" && bar.position === "dodge";
+}
+
+// Returns the setting `bar` with no error bars where it can have none
+// (`errorsAllowed`); they stay none when it can again. Returns `bar` itself
+// when it is kept.
+function withErrors(bar) {
+  return bar.error !== "none" && !errorsAllowed(bar) ? { ...bar, error: "none" } : bar;
 }
 
 // Returns the setting `bar` as the graph lets it be: bars stacked to 100 %
@@ -76,7 +112,7 @@ export function positionBlocked(bar, position, barsOnly) {
 }
 
 // Opens the menu at a right click. `bar` is the current setting ({stat,
-// position}) and `barsOnly` whether the figure draws bar charts alone
+// position, error}) and `barsOnly` whether the figure draws bar charts alone
 // (`barsOnly`, graph.js); `onPick` gets the setting picked, only when it
 // changes.
 export function openBarMenu(event, bar, barsOnly, onPick) {
@@ -89,7 +125,7 @@ export function barMenu(bar, barsOnly, onPick) {
   menu.className = "scale-menu";
   const pick = (picked) => {
     popup.close();
-    if (picked.stat !== bar.stat || picked.position !== bar.position) onPick(picked);
+    if (picked.stat !== bar.stat || picked.position !== bar.position || picked.error !== bar.error) onPick(picked);
   };
   menu.append(menuHeading("Statistic"));
   for (const [stat, name] of STATS) {
@@ -99,8 +135,20 @@ export function barMenu(bar, barsOnly, onPick) {
   for (const [position, name] of POSITIONS) {
     const blocked = positionBlocked(bar, position, barsOnly);
     menu.append(
-      menuItem(name, () => pick({ ...bar, position }), {
+      menuItem(name, () => pick(withPosition(bar, position)), {
         checked: bar.position === position,
+        disabled: blocked !== null,
+        title: blocked,
+      }),
+    );
+  }
+  menu.append(menuHeading("Error bars"));
+  const errorsBlocked = errorsAllowed(bar) ? null : NO_ERROR_BARS;
+  for (const [error, name] of ERRORS) {
+    const blocked = error === "none" ? null : errorsBlocked;
+    menu.append(
+      menuItem(name, () => pick({ ...bar, error }), {
+        checked: bar.error === error,
         disabled: blocked !== null,
         title: blocked,
       }),
