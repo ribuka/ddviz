@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
+from ddviz.shared.flagexpr import missing_text
 from ddviz.shared.joined import KINDS, NESTED, SAME_NAMES, SAME_NAMES_DEFAULT
 from ddviz.shared.plural import counted
 from ddviz.shared.tasks import JoinTask
@@ -159,7 +160,7 @@ def check_keys(  # noqa: C901
         for side, types in (("left", left), ("right", right)):
             name = pair[side]
             if name not in types:
-                raise HTTPException(400, f"Column not in the data: {name}")
+                raise HTTPException(400, missing_text([name]))
             if types[name].startswith(NESTED):
                 raise HTTPException(400, f"Type that cannot be a key: {name} ({types[name]})")
 
@@ -231,7 +232,7 @@ def check_columns(
         raise HTTPException(400, f"{WRONG_COLUMNS}column given twice: {twice}")
     missing = next((name for name in columns if name not in right), None)
     if missing is not None:
-        raise HTTPException(400, f"Column not in the data: {missing}")
+        raise HTTPException(400, missing_text([missing]))
     taken = {k["right"] for k in keys}
     key = next((name for name in columns if name in taken), None)
     if key is not None:

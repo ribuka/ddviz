@@ -231,6 +231,11 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 
 - それまでは置けるだけで、チップは点線で「まだ描かない」と出していた）。
 
+### 画面の言語（2026-12-12 決定。Issue #663）
+
+- 進め方 の #665 の行：
+  読む列が無いときの文は Issue の例どおり `Column <column> does not exist (did you mean "<candidate>"?)`（`ddviz.server.transforms`・`plan`）。式のフラグの同じ文（`ddviz.server.flags._missing`）は #664 の `Column <column> not in the data` のまま。2026-12-13 に「列が無いときの文」の `Column not in the data: <column>` にそろえた：Issue #702。
+
 ### 最悪のデータでの表示（2026-11-01 決定・実装。Issue #48）
 
 - 水準の上限を超えたときのエラー（`ddviz.compute.aggregate`）を日本語にした：「水準が上限の 100 個を超えるため描けない（lv101 は 101 個）。フィルタで水準を絞るか、別の列を使う」。2026-11-08 からは、列ごとに掛かった上限を出し、フィルタの案内をやめた：「水準が上限を超えるため描けない（lv101 は 101 個で、Color・Symbol・Group・Wrap の上限は 100 個）。水準はフィルタの前の行から数えるため、別の列を使う」（「カテゴリの軸の水準の上限と目盛りの間引き」）。それまでは英語の「too many levels」だった。2026-11-13 からは、フィルタ後の水準で判定するカテゴリの Color の超過に「Color の水準がフィルタの後も上限の 100 個を超えるため描けない（<列名>）。フィルタで水準を絞るか、別の列を使う」を足した（Issue #124。「ローカルフィルタ」の「Color の水準とフィルタ」）。

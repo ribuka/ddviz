@@ -29,7 +29,7 @@ from typing import ClassVar
 from fastapi import HTTPException
 
 from ddviz.server.plan import parse_filters
-from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
+from ddviz.shared.flagexpr import ExpressionError, check_expression, missing_text
 from ddviz.shared.flags import (
     NUMBER_OPS,
     OPS,
@@ -684,7 +684,7 @@ def check_condition(
     """
     found = schema.get(column)
     if found is None:
-        raise HTTPException(400, f"Column not in the data: {column}")
+        raise HTTPException(400, missing_text([column]))
     if found["flag"]:
         raise HTTPException(400, f"Not for flag columns: {column}")
     if op not in OPS:
@@ -799,7 +799,7 @@ def check_duplicate_columns(columns: list[str], schema: dict[str, dict]) -> None
         seen.add(column)
         found = schema.get(column)
         if found is None:
-            raise HTTPException(400, f"Column not in the data: {column}")
+            raise HTTPException(400, missing_text([column]))
         if found["flag"]:
             raise HTTPException(400, f"Not for flag columns: {column}")
 
@@ -895,7 +895,8 @@ def read_expression_flag(
     for column in checked.columns:
         found = schema.get(column)
         if found is None:
-            raise ExpressionError(_missing(column, schema), *checked.places[column])
+            readable = [c for c, held in schema.items() if not held["flag"]]
+            raise ExpressionError(missing_text([column], readable), *checked.places[column])
         if found["flag"]:
             raise ExpressionError(flag_read_text(column), *checked.places[column])
     flag = ExpressionFlag(expr, tuple(checked.columns), name)
@@ -909,9 +910,3 @@ def read_expression_flag(
     if flag.name in taken:
         raise ExpressionError(f"Column name {flag.name} already exists. Write another name in Name")
     return flag
-
-
-def _missing(column: str, schema: dict[str, dict]) -> str:
-    """Return what is told of a column an expression reads that the input lacks, with the column of the input (no flag) it may mean."""
-    meant = close_name(column, (c for c, found in schema.items() if not found["flag"]))
-    return f"Column {column} not in the data" + (f" (did you mean \"{meant}\"?)" if meant else "")

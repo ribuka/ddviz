@@ -9,7 +9,7 @@ from dataclasses import replace
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.axisscale import parse_axis_scales
-from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
+from ddviz.shared.flagexpr import ExpressionError, check_expression, missing_text
 from ddviz.shared.layout import MARGIN_BOTTOM, MARGIN_LEFT, bottom_margin, left_margin
 from ddviz.shared.scatter import (
     ECDF_BINS,
@@ -370,9 +370,7 @@ def expression_filter(item: dict, columns: Collection[str]) -> ExpressionFilter:
     checked = check_expression(expr)
     for column in checked.columns:
         if column not in columns:
-            meant = close_name(column, columns)
-            hint = f' (did you mean "{meant}"?)' if meant else ""
-            raise ExpressionError(f"Column {column} does not exist{hint}", *checked.places[column])
+            raise ExpressionError(missing_text([column], columns), *checked.places[column])
     return ExpressionFilter(expr, checked.columns)
 
 

@@ -191,8 +191,8 @@ def test_what_reads_a_column_keeps_it_as_it_is(
 
 #: A transformation refused: the column, the expression and what the check tells.
 REFUSED = [
-    ("none", 'pl.col("none")', "Column none does not exist"),
-    ("t", 'pl.col("lable")', 'Column lable does not exist (did you mean "label"?)'),
+    ("none", 'pl.col("none")', "Column not in the data: none"),
+    ("t", 'pl.col("lable")', 'Column not in the data: lable (did you mean "label"?)'),
     ("t", 'pl.col("t").mean()', ".mean is not allowed (it reads other rows)"),
     ("t", 'pl.col("label") > pl.col("t")', "Types do not match (polars): "),
 ]

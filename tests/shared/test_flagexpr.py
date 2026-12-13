@@ -15,6 +15,7 @@ from ddviz.shared.flagexpr import (
     ExpressionError,
     Position,
     check_expression,
+    missing_text,
 )
 
 IS_IN = "Write one list of constants in is_in, such as [1, 2, 3]"
@@ -426,3 +427,18 @@ def test_a_field_of_too_many_digits_is_refused() -> None:
     with pytest.raises(ExpressionError) as caught:
         check_expression(f'pl.col("s").str.splitn("/", 3).struct.field("field_{'9' * 5000}")')
     assert caught.value.message == 'Write one of "field_0" – "field_2" in struct.field'
+
+
+@pytest.mark.parametrize(
+    ("columns", "names", "text"),
+    [
+        (["none"], [], "Column not in the data: none"),
+        (["none"], ["label", "score"], "Column not in the data: none"),
+        (["lable"], ["label", "score"], 'Column not in the data: lable (did you mean "label"?)'),
+        (["温度"], ["温度計", "湿度"], 'Column not in the data: 温度 (did you mean "温度計"?)'),
+        (["a", "lable"], ["label"], "Columns not in the data: a, lable"),
+    ],
+)
+def test_the_text_of_missing_columns(columns: list[str], names: list[str], text: str) -> None:
+    """One column the data lacks is told with the close name it may mean, several are listed without one (Issue #702)."""
+    assert missing_text(columns, names) == text
