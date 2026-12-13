@@ -432,14 +432,14 @@ CHECKED = [
     (
         '(pl.col("none") > 1)',
         "f",
-        {"ok": False, "message": "Column none not in the data", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
+        {"ok": False, "message": "Column not in the data: none", "start": {"line": 1, "column": 1}, "end": {"line": 1, "column": 15}},
     ),
     (
         '(pl.col("lable") == "p")',
         "f",
         {
             "ok": False,
-            "message": 'Column lable not in the data (did you mean "label"?)',
+            "message": 'Column not in the data: lable (did you mean "label"?)',
             "start": {"line": 1, "column": 1},
             "end": {"line": 1, "column": 16},
         },

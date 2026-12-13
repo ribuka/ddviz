@@ -46,9 +46,9 @@
 | `Column list` | `Most columns listed` | `columns.max_listed` | 1000 | 正の整数 | `Updates the list on Apply`。`columns.js` の `refresh` が今の検索語・種類・絞り込み・並び順のまま検索し直す（世代の番号で古い応答は捨てる。応答の本文を読んだ後にも確かめる） |
 | `Column list` | `Search history entries` | `columns.max_history` | 20 | 正の整数 | `Takes effect from the next time the history is shown or added to` |
 | `Table` | `Time before the table stops its work` | `table.idle_minutes` | 5 | 0 以上の整数（分）。補足`Time without a read of the table. 0 stops it only when the table is hidden` | `Takes effect from the next read of the table`。表の要求が終わるたびに読む（「表の常駐の子」。2026-12-11。Issue #630） |
-| `Cache` | `Most size of the column cache` | `cache.max_gb` | 10 | 0 以上の有限数（GB） | `Takes effect from the next cache cleanup` |
+| `Cache` | `Maximum size of the column cache` | `cache.max_gb` | 10 | 0 以上の有限数（GB） | `Takes effect from the next cache cleanup` |
 | `Cache` | `Days to keep an unused cache` | `cache.max_unused_days` | 30 | 0 以上の有限数（日） | `Takes effect from the next cache cleanup` |
-| `Hover` | `Most size of the hover's temporary files` | `hover.max_temp_gb` | 2 | 正の有限数（GB） | `Takes effect from the next plot; files already made are kept` |
+| `Hover` | `Maximum size of the hover's temporary files` | `hover.max_temp_gb` | 2 | 正の有限数（GB） | `Takes effect from the next plot; files already made are kept` |
 
 - 濃さの切り替え：0 と正の値の間で変えたときは、表示中のホバーを消し、送信中のホバーの応答も捨てる（`hover.js` の `attachHover` が返す関数が世代を進める）。次の操作は新しい状態で `hidden` を送る。
 - 設定の追加漏れの検出（`tests/server/test_preference_items.py`）：設定の定義（`setting_keys`）、Preferences の項目（`ITEMS`）、除外リスト（`EXCLUDED`。理由つき）、配布用の `config/settings.toml` のキーを照合し、どのキーがどこに足りないかを失敗のメッセージに書く。`EXCLUDED` は `workers.max_memory_ratio`（理由は`Set by the administrator of a shared server in settings.toml, so that a user cannot raise it from the screen and squeeze the memory of other sessions`。2026-12-01。Issue #408）と、`[server]` の 5 つ（理由は`Set by the administrator of a shared server in settings.toml, so that a user cannot change from the screen how other users work`。2026-12-01。Issue #409）。**設定を追加するときは、`ITEMS` に項目を足すか、`EXCLUDED` に理由を添えて載せ、`config/settings.toml` にも書く。**

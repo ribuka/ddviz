@@ -311,6 +311,9 @@ D&D の後の描画（`/api/plot`）が失敗したら、操作の前の配置�
 | ダウンロードのフォルダー | Downloads folder（Windows の既知フォルダーの英語名。Issue #666） |
 | ブロックの解除（Mark of the Web） | unblock（Windows の ZIP のプロパティの `Unblock` に合わせる。Issue #666） |
 
+- 列が無いときの文（2026-12-13 決定・実装。Issue #702）：サーバーが「列が無い」ことを伝える文は、どの経路でも `Column not in the data: <column>` にする。綴りの近い列の名前を出せる所（式のフラグ・列の変換・式のフィルタが読む列）では ` (did you mean "<candidate>"?)` を後ろに足す。複数の列を一度に伝える所（`POST /api/draw-file`）は `Columns not in the data: <column>, <column>`。文は `ddviz.shared.flagexpr.missing_text` の 1 か所で作る。
+  - 理由：`<何が>: <名前>` は、ほかの断りの文（`Not for flag columns: <column>`・`Unknown operator: <op>`）と同じ形。名前を最後に置くので、空白を含む列名でも文と名前の境が分かり、複数の列は名詞を複数形にして名前を並べるだけで 1 列の形と矛盾しない。それまで最も多く使っていた形（フラグ・結合・描画設定の保存）でもある。`does not exist` はやめた：列は入力のどこにも無いのではなく、今のデータ（結合した列を含む）に無い。
+  - 候補の名前は、それまで出していた所だけで出す。右クリックのフラグ・重複のフラグ・結合のキーと足す列・描画設定の保存の列は画面で選んだ名前なので、綴りの誤りは起きない。
 - 進め方（2026-12-12 決定。Issue #663）：量が多いので 5 本に分ける。#663 はこの方針と、グラフと表の画面の土台（`index.html`、`app.css`、`static/js/` のグラフと表の部品、画面に出るサーバーの文の一部）。#664 はダイアログとメニュー、#665 は式、#666 は exe まわりと `config/settings.toml` のコメント、#667 は日本語が戻らないようにするガードのテストと残りの掃除。
   - #663 の時点で、軸のメニューの設定（`axismenu.js`）はまだ日本語。サーバーの水準の上限のエラーは、それを英語の名前 `"Keep levels filtered out on the axis"` で引いている（`ddviz.compute.foundlevels`）。#664 で軸のメニューを英語にするときはこの名前にそろえる。
   - #664（2026-12-13）で、ダイアログとメニュー（`axisdialog.js`・`axismenu.js`・`joindialog.js`・フラグのダイアログ・`preferences.js`・`saves.js`・`favorites.js`・凡例とアイコンのメニュー）と、それらの操作でサーバーが返すエラー（`ddviz.server.flags`・`join`・`source`・`preferences`、`ddviz.compute.join`・`batchwrite`）を英語にした。軸のメニューの項目は `Keep levels filtered out on the axis` にそろえた。
@@ -319,7 +322,7 @@ D&D の後の描画（`/api/plot`）が失敗したら、操作の前の配置�
     - 範囲の値の間の `〜` は ` – `（値が日時のこともあるので空ける。`Range 1.5 – 2.5`）、パーセントどうしは `5%–95%`。参照線の帯の一覧の文字は、種類を後ろに置く（`Mean ± 3σ band`、`Quantile 5%–95% band`）。
     - `ddviz.server.flags` の式のフラグの確かめのうち、このモジュールが出す文（`Write a column name in Name` など）は英語にした。`ddviz.shared.flagexpr`・`flagallowed` が出す式の文は #665 まで日本語のまま。
   - #665（2026-12-13）で、式（式のフラグ、列の変換、式のローカルフィルタ）の断りの文（`ddviz.shared.flagexpr`）、許可リストの種類の名前と説明と使えないもの（`ddviz.shared.flagallowed`）、列の変換とフィルタのサーバーの文（`ddviz.server.transforms`・`plan`）、型の誤りの前置き（`ddviz.compute.flagexpr`）、式のダイアログと一覧（`flagexpressiondialog.js`・`flaghelp.js`）を英語にした。構文の誤りは Python の `SyntaxError.msg` を英語のまま出す（「式のフラグ」の「断りの文」）。
-    - 読む列が無いときの文は Issue の例どおり `Column <column> does not exist (did you mean "<candidate>"?)`（`ddviz.server.transforms`・`plan`）。式のフラグの同じ文（`ddviz.server.flags._missing`）は #664 の `Column <column> not in the data` のまま。
+    - 読む列が無いときの文は、2026-12-13 に下の「列が無いときの文」の形にそろえた（Issue #702）。
     - 例の列名は英語にした（`pl.col("temperature")`）。理由：ファイルの文字列にかなと漢字を残さないため。
   - #666（2026-12-13）で、exe まわりの案内とエラー（`ddviz.desktop.dll_access`・`webview2_access`・`downloads`・`window`、`ddviz.__main__` の `SETTINGS_UNREADABLE`、`ddviz.workers.runner.exit_message`）と `config/settings.toml` のコメントを英語にした。キーと既定値は変えていない。`docs/install.md`・`docs/shared-install.md`・`README.md` は日本語のまま（2026-12-12 ユーザー判断）。
     - 描画設定の保存のダイアログの種類は `Drawing settings (*.json)`（開く側の `OPEN_FILE_TYPES` と同じ）。

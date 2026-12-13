@@ -310,7 +310,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
     found = js_page.evaluate(
         """async () => {
           const { createFlags } = await import("/static/js/flagdialog.js");
-          const details = ["The same flag already exists: c", "A flag column of the same expression already exists: e", "Column t does not exist"];
+          const details = ["The same flag already exists: c", "A flag column of the same expression already exists: e", "Column not in the data: t"];
           window.fetch = async () => new Response(JSON.stringify({ detail: details.shift() }), { status: 400 });
           return createFlags([
             { kind: "condition", column: "t", op: "ge", value: 1, labels: ["a", "b"], name: "c" },
@@ -319,7 +319,7 @@ def test_a_flag_the_server_has_already_is_not_refused(js_page: Page) -> None:
           ]);
         }"""
     )
-    assert found == [{"name": "f", "detail": "Column t does not exist", "transform": False}]
+    assert found == [{"name": "f", "detail": "Column not in the data: t", "transform": False}]
 
 
 def test_the_list_of_what_may_be_written_opens_with_the_question_mark(dialog: Page) -> None:

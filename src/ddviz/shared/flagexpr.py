@@ -20,7 +20,7 @@ import ast
 import difflib
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from ddviz.shared.flagallowed import (
@@ -570,6 +570,33 @@ def close_name(name: str, names: Iterable[str]) -> str | None:
     """Return the name of `names` closest to `name`, when close enough to be what was meant, else None."""
     found = difflib.get_close_matches(name, list(names), n=1, cutoff=CLOSE_CUTOFF)
     return found[0] if found else None
+
+
+def missing_text(columns: Sequence[str], names: Iterable[str] = ()) -> str:
+    """Return what is told of the columns `columns` the data lacks (Issue #702).
+
+    Every refusal of a column the data lacks is told in this one form
+    ("画面の言語" in ``docs/spec/ui.md``).
+
+    Parameters
+    ----------
+    columns : Sequence[str]
+        The columns the data lacks, one or more, in the order told.
+    names : Iterable[str]
+        The columns one of `columns` may have meant; none to tell no
+        candidate. Read only for one column.
+
+    Returns
+    -------
+    str
+        ``Column not in the data: a``, ``Columns not in the data: a, b``;
+        for one column, the name of `names` it may mean (`close_name`)
+        follows: ``Column not in the data: lable (did you mean "label"?)``.
+    """
+    noun = "Column" if len(columns) == 1 else "Columns"
+    meant = close_name(columns[0], names) if len(columns) == 1 else None
+    hint = f' (did you mean "{meant}"?)' if meant else ""
+    return f"{noun} not in the data: {', '.join(columns)}{hint}"
 
 
 def _method_refusal(name: str, allowed: Iterable[str], prefix: str) -> str:

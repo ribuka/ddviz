@@ -131,7 +131,7 @@ ITEMS = (
     PreferenceItem(
         "cache.max_gb",
         "Cache",
-        "Most size of the column cache",
+        "Maximum size of the column cache",
         "number",
         "Takes effect from the next cache cleanup",
         unit="GB",
@@ -147,7 +147,7 @@ ITEMS = (
     PreferenceItem(
         "hover.max_temp_gb",
         "Hover",
-        "Most size of the hover's temporary files",
+        "Maximum size of the hover's temporary files",
         "number",
         "Takes effect from the next plot; files already made are kept",
         unit="GB",

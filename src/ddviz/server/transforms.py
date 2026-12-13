@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from fastapi import HTTPException
 
 from ddviz.server.flags import AnyFlag, SelectionFlag, flag_read_text
-from ddviz.shared.flagexpr import ExpressionError, check_expression, close_name
+from ddviz.shared.flagexpr import ExpressionError, check_expression, missing_text
 from ddviz.shared.scatter import PSEUDO_COLUMNS
 
 
@@ -141,7 +141,7 @@ def read_transform(column: str, expr: str, schema: dict[str, dict], made: list[M
     """
     found = schema.get(column)
     if found is None:
-        raise ExpressionError(f"Column {column} does not exist")
+        raise ExpressionError(missing_text([column]))
     if found["flag"]:
         raise ExpressionError(f"Flag column {column} cannot be transformed")
     refusal = readers_refusal(column, made)
@@ -151,9 +151,8 @@ def read_transform(column: str, expr: str, schema: dict[str, dict], made: list[M
     for read in checked.columns:
         held = schema.get(read)
         if held is None:
-            meant = close_name(read, (c for c, f in schema.items() if not f["flag"]))
-            hint = f' (did you mean "{meant}"?)' if meant else ""
-            raise ExpressionError(f"Column {read} does not exist{hint}", *checked.places[read])
+            readable = [c for c, f in schema.items() if not f["flag"]]
+            raise ExpressionError(missing_text([read], readable), *checked.places[read])
         if held["flag"]:
             raise ExpressionError(flag_read_text(read), *checked.places[read])
     return Transform(column, expr, tuple(checked.columns))

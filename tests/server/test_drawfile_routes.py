@@ -107,11 +107,20 @@ def test_the_draw_file_holds_the_join_given(
     assert content["columns"] == {"x": "numeric", "score": "numeric"}
 
 
-def test_the_draw_file_refuses_a_column_the_input_lacks(serve_with_draw: ServeWithDraw) -> None:
-    """A column the input does not have cannot be saved."""
-    response = serve_with_draw(None).post("/api/draw-file", json={"settings": SETTINGS, "columns": ["nope"]})
+@pytest.mark.parametrize(
+    ("columns", "detail"),
+    [
+        (["nope"], "Column not in the data: nope"),
+        (["nope", "x", "gone"], "Columns not in the data: nope, gone"),
+    ],
+)
+def test_the_draw_file_refuses_columns_the_input_lacks(
+    serve_with_draw: ServeWithDraw, columns: list[str], detail: str
+) -> None:
+    """Columns the input does not have cannot be saved: all of them are named, in the order sent (Issue #702)."""
+    response = serve_with_draw(None).post("/api/draw-file", json={"settings": SETTINGS, "columns": columns})
     assert response.status_code == 400
-    assert "nope" in response.json()["detail"]
+    assert response.json()["detail"] == detail
 
 
 def test_the_initial_draw_is_the_file_given_or_null(serve_with_draw: ServeWithDraw) -> None:

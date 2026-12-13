@@ -97,7 +97,7 @@ def test_the_transformations_of_a_file_are_made_in_order(js_page: Page) -> None:
           window.fetch = async (url, init) => {
             asked.push([url, JSON.parse(init.body)]);
             const refused = url === "/api/transforms" && asked.length === 3;
-            return new Response(JSON.stringify(refused ? { detail: "Column n does not exist" } : { name: "e" }), { status: refused ? 400 : 200 });
+            return new Response(JSON.stringify(refused ? { detail: "Column not in the data: n" } : { name: "e" }), { status: refused ? 400 : 200 });
           };
           const flags = [
             { kind: "transform", column: "t", expr: "A" },
@@ -115,7 +115,7 @@ def test_the_transformations_of_a_file_are_made_in_order(js_page: Page) -> None:
         ["/api/flags/expression", {"expr": "E", "name": "e"}],
         ["/api/transforms", {"column": "n", "expr": "B"}],
     ]
-    assert found["refused"] == [{"name": "n", "detail": "Column n does not exist", "transform": True}]
-    assert found["text"] == "Could not make the transform of the drawing settings (n: Column n does not exist)"
+    assert found["refused"] == [{"name": "n", "detail": "Column not in the data: n", "transform": True}]
+    assert found["text"] == "Could not make the transform of the drawing settings (n: Column not in the data: n)"
     assert found["again"] == []
     assert found["asked"] == [["/api/flags/expression", {"expr": "E", "name": "e"}]]

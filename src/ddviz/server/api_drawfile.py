@@ -22,6 +22,7 @@ from ddviz.server.models import ColumnKindsRequest, DrawFileRequest
 from ddviz.server.source import Source
 from ddviz.server.transforms import Transform
 from ddviz.shared.drawfile import build, column_kind, default_name
+from ddviz.shared.flagexpr import missing_text
 
 
 async def _kinds(source: Source, names: list[str]) -> dict[str, str | None]:
@@ -87,8 +88,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
         kinds = await _kinds(source, request.columns)
         unknown = [name for name, kind in kinds.items() if kind is None]
         if unknown:
-            noun = "Column" if len(unknown) == 1 else "Columns"
-            raise HTTPException(400, f"{noun} not in the data: {', '.join(unknown)}")
+            raise HTTPException(400, missing_text(unknown))
         paths = [str(Path(p).absolute()) for p in source.paths]
         content = build(
             request.settings,

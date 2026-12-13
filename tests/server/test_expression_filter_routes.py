@@ -112,7 +112,7 @@ def test_a_column_the_data_lacks_is_refused_at_its_place(
     with serve([data]) as client:
         found = _check(client, 'pl.col("x") > pl.col("lable")')
         alias = _check(client, 'pl.col("n").alias("m") > 1')
-    assert found["message"] == 'Column lable does not exist (did you mean "label"?)'
+    assert found["message"] == 'Column not in the data: lable (did you mean "label"?)'
     assert (found["start"], found["end"]) == ({"line": 1, "column": 14}, {"line": 1, "column": 29})
     assert alias["ok"] is False
 
