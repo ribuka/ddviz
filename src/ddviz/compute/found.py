@@ -10,6 +10,7 @@ from ddviz.compute.missing import numeric_roles
 from ddviz.compute.plotscan import row_sets
 from ddviz.shared.scatter import (
     ONE_BAND,
+    Bars,
     Boxes,
     Hists,
     RefStats,
@@ -44,6 +45,8 @@ class Found:
         The smooth lines a view already knows.
     known_hists : list of Hists
         The histograms a view already knows.
+    known_bars : list of Bars
+        The bar charts a view already knows.
     known_ref_stats : list of RefStats
         The statistics of the reference lines a view already knows.
     """
@@ -62,6 +65,7 @@ class Found:
     known_boxes: list[Boxes]
     known_smooths: list[Smooths]
     known_hists: list[Hists]
+    known_bars: list[Bars]
     known_ref_stats: list[RefStats]
 
 
@@ -114,6 +118,7 @@ def find(  # noqa: PLR0915
         known_boxes = view.boxes
         known_smooths = view.smooths
         known_hists = view.hists
+        known_bars = view.bars
         known_ref_stats = view.ref_stats
         # An axis column that keeps its levels has those of every row, which
         # the view takes from the overview (`View.axis_levels`).
@@ -172,6 +177,7 @@ def find(  # noqa: PLR0915
         known_boxes = []
         known_smooths = []
         known_hists = []
+        known_bars = []
         known_ref_stats = []
         # Every row's ranges are those of the levels' pass, with no pass more.
         if row_sets(spec) != ["every"]:
@@ -201,6 +207,7 @@ def find(  # noqa: PLR0915
         known_boxes=known_boxes,
         known_smooths=known_smooths,
         known_hists=known_hists,
+        known_bars=known_bars,
         known_ref_stats=known_ref_stats,
     )
 

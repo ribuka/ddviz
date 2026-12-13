@@ -547,6 +547,15 @@ export class Builder {
     this.changed();
   }
 
+  // Sets the elements drawn as an edit, without telling `onChange`: the
+  // page plots the graph itself (an axis put on a log scale that blocks an
+  // element, app.js). A rollback brings the elements committed back.
+  setElementsQuietly(elements) {
+    this.encoding.elements = elements;
+    this.edits += 1;
+    this.render();
+  }
+
   remove(role, index) {
     const list = this.placed(role).slice();
     list.splice(index, 1);

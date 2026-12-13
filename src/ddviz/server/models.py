@@ -41,6 +41,8 @@ class PlotRequest(BaseModel):
     ``line_aggregation`` for it to give the reason of a wrong one. ``hist``
     is how the histograms behind the points are counted, kept as sent
     (`ddviz.server.plotoptions.parse_histogram`); null for the default.
+    ``bar`` is how the bar charts aggregate their bars, kept as sent
+    (`ddviz.server.plotoptions.parse_bar`); null for the default.
     ``color_scale`` is the color scale of a numeric color column the page
     keeps under the lock of the axes (`ddviz.server.plotoptions.parse_color_scale`),
     kept as sent for it to check; null for that of the filter. ``cuts``
@@ -64,6 +66,7 @@ class PlotRequest(BaseModel):
     wrap_cols: object = None
     smooth: dict | None = None
     hist: object = None
+    bar: object = None
     shape_size: object = None
     line_width: object = None
     line_aggregation: object = None

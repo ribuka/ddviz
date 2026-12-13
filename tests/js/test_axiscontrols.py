@@ -9,11 +9,12 @@ pytestmark = pytest.mark.js
 
 # Makes `a`, an `AxisControls` over plain functions that record their calls
 # in `calls`; `current()` returns `drawn`, null until a test sets it, and
-# `replot()` returns `replotted`. `meta` draws the column "a" on x of one panel.
+# `replot()` and `replotScales()` return `replotted`. `meta` draws the column
+# "a" on x of one panel.
 SETUP = """
   const m = await import("/static/js/axiscontrols.js");
   const { emptySettings } = await import("/static/js/axisdialog.js");
-  const calls = { relayoutOwn: [], replot: 0, followMargin: [], openPlotMenu: 0, hideHover: 0 };
+  const calls = { relayoutOwn: [], replot: 0, seen: [], restored: [], followMargin: [], openPlotMenu: 0, hideHover: 0 };
   let drawn = null;
   let replotted = "drawn";
   const meta = {
@@ -35,6 +36,14 @@ SETUP = """
       calls.replot++;
       return replotted;
     },
+    // The plot after a scale changed, and the judgement after it went back,
+    // record whether "a" is on a log x axis then.
+    replotScales: async () => {
+      calls.replot++;
+      calls.seen.push(a.scales.isLog("x", "a"));
+      return replotted;
+    },
+    scalesRestored: () => calls.restored.push(a.scales.isLog("x", "a")),
     followMargin: (grow) => calls.followMargin.push(grow),
     openPlotMenu: () => calls.openPlotMenu++,
   });
@@ -76,7 +85,7 @@ def test_apply_drops_empty_settings_and_a_null_angle(js_page: Page) -> None:
 
 
 def test_set_log_plots_only_the_drawn_result_and_undoes_a_refusal(js_page: Page) -> None:
-    """`setLog` of a result not drawn plots nothing; a refused plot puts the scale back."""
+    """`setLog` of a result not drawn plots nothing; the plot sees the new scale, and a refused plot puts the scale back and judges the elements again for it (Issue #652)."""
     result = _call(
         js_page,
         """await a.setLog(meta, "x", "a", true);
@@ -87,12 +96,14 @@ def test_set_log_plots_only_the_drawn_result_and_undoes_a_refusal(js_page: Page)
         const refused = { replot: calls.replot, log: a.scales.isLog("x", "a") };
         replotted = "drawn";
         await a.setLog(meta, "x", "a", true);
-        return { notDrawn, refused, log: a.scales.isLog("x", "a") };""",
+        return { notDrawn, refused, log: a.scales.isLog("x", "a"), seen: calls.seen, restored: calls.restored };""",
     )
     assert result == {
         "notDrawn": {"replot": 0, "log": False},
         "refused": {"replot": 1, "log": False},
         "log": True,
+        "seen": [True, True],
+        "restored": [False],
     }
 
 

@@ -11,6 +11,7 @@ from ddviz.server import plan
 from ddviz.server.encoding import Encoding
 from ddviz.server.plotoptions import PlotOptions
 from ddviz.shared.scatter import Histogram
+from tests.server.test_plan import BAR_NUMERIC, BAR_PLACEMENTS, BAR_TEMPORAL
 
 pytestmark = pytest.mark.js
 
@@ -110,3 +111,26 @@ def test_drawn_roles_change_with_any_role(js_page: Page) -> None:
         }"""
     )
     assert result == {"same": True, "changed": [True] * 8}
+
+
+def test_the_bar_charts_are_judged_as_on_the_server(js_page: Page) -> None:
+    """For the placements of `tests/server/test_plan.py` (a categorical X, the one band, a numeric X, a categorical Y, a date, a datetime, a time and a duration Y, a log Y, the n-th axes), `hasBarPair` gives what `has_bar_pair` gives: only a duration of the temporal kinds, never a log Y, and one pair of the n-th axes is enough (Issue #652)."""
+    placements = [[list(x), list(y), list(logs)] for x, y, logs, _ in BAR_PLACEMENTS]
+    found = js_page.evaluate(
+        """async ({ placements, numeric, temporal }) => {
+          const { hasBarPair } = await import("/static/js/graph.js");
+          const { AxisScales } = await import("/static/js/axisscale.js");
+          const kinds = new Map(Object.entries(numeric));
+          const temporals = new Map(Object.entries(temporal));
+          return placements.map(([x, y, logs]) => {
+            const scales = new AxisScales();
+            for (const column of logs) scales.set("y", column, true);
+            return hasBarPair({ x, y }, kinds, temporals, scales);
+          });
+        }""",
+        {"placements": placements, "numeric": BAR_NUMERIC, "temporal": BAR_TEMPORAL},
+    )
+    expected = [
+        plan.has_bar_pair(Encoding(x=x, y=y), BAR_NUMERIC, BAR_TEMPORAL, logs) for x, y, logs, _ in BAR_PLACEMENTS
+    ]
+    assert found == expected == [drawn for *_, drawn in BAR_PLACEMENTS]

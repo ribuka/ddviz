@@ -16,7 +16,16 @@ from ddviz.server.derive import (
 from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import MARGIN_TOP, WRAP_GAP, AxisGrid, facet_grid, grid_layout
 from ddviz.shared.manifest import PlotManifest
-from ddviz.shared.scatter import Binning, Boxes, Filter, Histogram, Hists, ScatterSpec
+from ddviz.shared.scatter import (
+    Bars,
+    BarSpec,
+    Binning,
+    Boxes,
+    Filter,
+    Histogram,
+    Hists,
+    ScatterSpec,
+)
 
 
 @pytest.fixture
@@ -219,6 +228,22 @@ def test_histograms_are_kept_for_the_same_filter_only(manifest: PlotManifest) ->
         counted, 400, 300, filters, {"label": ["label.parquet"]}, [[0, 1]], [[0, 1]]
     )
     assert other.view.hists == []
+
+
+def test_bar_charts_are_kept_for_the_same_filter_only(manifest: PlotManifest) -> None:
+    """A zoom or a new size reuses the overview's bar charts; another filter finds them again (Issue #652)."""
+    bars = Bars(x="x", y="y", stat="sum", values=[[0, 0, 0, 0, 3, 7.5]])
+    summed = replace(manifest, spec=replace(manifest.spec, bar=BarSpec("sum")), bars=[bars])
+    zoomed = resized_spec(summed, 400, 300, [], {}, [[0.2, 0.4]], [[0, 1]])
+    assert zoomed.view.bars == [bars]
+    assert zoomed.bar == BarSpec("sum")
+    resized = resized_spec(summed, 800, 500, [], {}, [None], [None])
+    assert resized.view.bars == [bars]
+    filters = [Filter(column="label", levels=["r1"])]
+    other = resized_spec(
+        summed, 400, 300, filters, {"label": ["label.parquet"]}, [[0, 1]], [[0, 1]]
+    )
+    assert other.view.bars == []
 
 
 def test_another_filter_finds_the_color_levels_unless_known(

@@ -17,8 +17,10 @@ const FILL_OPACITY = 0.25;
 // Color of the boxes of a gradient, whose single series has no color.
 const GRADIENT_BOX = "#444";
 
-// Returns the middle and half the width of a box along the x axis.
-function span(box, nSeries) {
+// Returns the middle and half the width of the box of `[level, series, ...]`
+// along the x axis, in its series' slot of the level's band of `nSeries`
+// series; the bars of a bar chart (barchart.js) lie at the same place.
+export function span(box, nSeries) {
   const slot = (2 * BAND) / nSeries;
   return { middle: box[0] - BAND + slot * (box[1] + 0.5), half: (slot * BOX) / 2 };
 }

@@ -103,3 +103,22 @@ def test_the_time_has_two_digits(js_page: Page) -> None:
         }"""
     )
     assert texts == ["07:03", "23:59"]
+
+
+def test_a_favorite_keeps_the_bars_statistic(js_page: Page) -> None:
+    """A favorite keeps the statistic of the bar charts of the options' settings and sets it back; another statistic is other settings (Issue #652)."""
+    result = run(
+        js_page,
+        """
+        const { PlotOptions } = await import("/static/js/plotoptions.js");
+        const o = new PlotOptions();
+        o.bar = { stat: "count" };
+        F.add({ options: o.settings(null) }, "bars", new Date(2026, 0, 1, 9, 0));
+        o.bar = { stat: "mean" };
+        const other = F.indexOf({ options: o.settings(null) });
+        const restored = new PlotOptions();
+        restored.applySettings(F.items[0].settings.options);
+        return [other, restored.bar];
+        """,
+    )
+    assert result == [-1, {"stat": "count"}]

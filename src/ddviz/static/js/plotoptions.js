@@ -1,6 +1,7 @@
 // How the page asks the server to draw a graph: the settings of a plot
 // request that are not the graph's roles, its size, the filter or the axes.
 
+import { DEFAULT_BAR } from "./barmenu.js";
 import { DEFAULT_HISTOGRAM } from "./histmenu.js";
 import { DEFAULT_SMOOTHING, smoothRequest } from "./smoothmenu.js";
 
@@ -30,6 +31,10 @@ export class PlotOptions {
   // `stat`, what lies in front `front` and the way a figure of X alone puts
   // the bars together `multiple` are the page's alone (hist.js, layers.js).
   histogram = DEFAULT_HISTOGRAM;
+  // What the bars of the bar charts show ({stat}: "mean", "median", "sum"
+  // or "count", `ddviz.server.plotoptions.parse_bar`), picked in the menu of
+  // their element icon (barmenu.js); one for the page, kept for every graph.
+  bar = DEFAULT_BAR;
   // Size in pixels of the markers of every series
   // (`ddviz.server.plotoptions.parse_shape_size`), picked in the menu of the
   // points' element icon or of the legend's color markers; kept for every
@@ -92,6 +97,7 @@ export class PlotOptions {
       wrap_cols: this.wrapCols,
       smooth: smoothRequest(this.smoothing),
       hist: { axis: this.histogram.axis, bins: this.histogram.bins, kind: this.histogram.kind },
+      bar: { stat: this.bar.stat },
       shape_size: this.shapeSize,
       line_width: this.lineWidth,
       line_aggregation: this.lineAggregation,
@@ -190,6 +196,7 @@ export class PlotOptions {
       colorBins: structuredClone(this.colorBins),
       smoothing: structuredClone(this.smoothing),
       histogram: { ...this.histogram },
+      bar: { ...this.bar },
       shapeSize: this.shapeSize,
       lineWidth: this.lineWidth,
       lineAggregation: this.lineAggregation,
@@ -206,6 +213,7 @@ export class PlotOptions {
     this.colorBins = structuredClone(state.colorBins);
     this.smoothing = structuredClone(state.smoothing);
     this.histogram = { ...state.histogram };
+    this.bar = { ...state.bar };
     this.shapeSize = state.shapeSize;
     this.lineWidth = state.lineWidth;
     this.lineAggregation = state.lineAggregation;

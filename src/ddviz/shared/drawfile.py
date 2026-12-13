@@ -20,11 +20,12 @@ from pathlib import Path, PurePath
 
 from ddviz.shared.flags import OPS, RANGE_OP, TEXT_OPS
 from ddviz.shared.joined import SAME_NAMES
+from ddviz.shared.scatter import BAR_STATS
 
 #: The value of the file's ``format``.
 FORMAT = "ddviz-draw-settings"
 #: The version of the format this ddviz writes and reads; raised with every change of the format.
-VERSION = 14
+VERSION = 15
 #: The suffix of the file's default name, after the first input's name.
 SUFFIX = ".ddviz.json"
 
@@ -341,6 +342,8 @@ SETTINGS_SHAPE = {
             "kind": _OneOf(("hist", "ecdf")),
             "multiple": _OneOf(("layer", "stack", "dodge", "fill")),
         },
+        # `STATS` of ``static/js/barmenu.js``, whose name the icon shows.
+        "bar": {"stat": _OneOf(BAR_STATS)},
         "shapeSize": _OPTIONAL_NUMBER,
         "lineWidth": _OPTIONAL_NUMBER,
         "lineAggregation": str,

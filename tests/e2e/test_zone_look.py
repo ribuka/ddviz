@@ -229,7 +229,7 @@ def test_the_elements_fit_one_row_of_the_narrowest_left_pane(app_page: Page) -> 
     wait_idle(page)
     buttons = page.locator("#elements .element")
     boxes = [buttons.nth(i).bounding_box() for i in range(buttons.count())]
-    assert len(boxes) == 5
+    assert len(boxes) == 6
     assert len({round(box["y"]) for box in boxes}) == 1
     assert boxes[0]["x"] >= left["x"]
     assert boxes[-1]["x"] + boxes[-1]["width"] <= left["x"] + left["inner"]

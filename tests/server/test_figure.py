@@ -22,6 +22,7 @@ from ddviz.shared.manifest import IMAGES, PlotManifest
 from ddviz.shared.scatter import (
     HIST_AXIS,
     ONE_BAND,
+    BarSpec,
     Histogram,
     Hists,
     RefStat,
@@ -393,6 +394,43 @@ def test_a_categorical_axis_leaves_its_ticks_to_the_page(
     assert result["meta"]["axis_levels"] == {"color": ["a", "b", "c"]}
 
 
+@pytest.mark.parametrize("points", [True, False])
+def test_bar_charts_lie_in_the_meta_of_their_panels(
+    tmp_path: Path, scatter_spec: ScatterSpec, scatter_frame: pl.DataFrame, points: bool
+) -> None:
+    """Each panel holds the bars of its facet cell and the figure their statistic; the bars alone draw no point, and the rows drawn are those the bars count (Issue #652)."""
+    spec = replace(
+        scatter_spec,
+        x=["color"],
+        color=None,
+        categorical=["color"],
+        hover=["color", "y"],
+        points=points,
+        bar=BarSpec("sum"),
+    )
+    result = _figure(spec, tmp_path / "task")
+    meta = result["meta"]
+    assert meta["bar_stat"] == "sum"
+    rows = scatter_frame.filter(
+        pl.col("color").is_not_null(), pl.col("y").is_finite(), pl.col("facet").is_not_null()
+    )
+    for panel, facet in zip(meta["panels"], ["p", "q"], strict=True):
+        assert panel["points"] is points
+        part = rows.filter(pl.col("facet") == facet)
+        expected = [
+            [level, 0, part.filter(pl.col("color") == c).height, part.filter(pl.col("color") == c)["y"].sum()]
+            for level, c in enumerate(["a", "b", "c"])
+        ]
+        assert [b[:3] for b in panel["bars"]] == [b[:3] for b in expected]
+        assert [b[3] for b in panel["bars"]] == pytest.approx([b[3] for b in expected])
+    # The rows drawn: the points' bins, or without the points the bars' rows.
+    if not points:
+        assert meta["rows"] == rows.height
+    plain = _figure(replace(spec, bar=None), tmp_path / "plain")["meta"]
+    assert plain["bar_stat"] is None
+    assert [p["bars"] for p in plain["panels"]] == [[], []]
+
+
 def test_box_plots_lie_in_the_meta_of_their_panels(
     tmp_path: Path, scatter_spec: ScatterSpec
 ) -> None:
@@ -475,6 +513,7 @@ def _one_band(spec: ScatterSpec, **changes: object) -> ScatterSpec:
         ({"color": None}, []),
         ({"color": None, "symbol": "facet"}, ["p", "q"]),
         ({"box": False}, []),
+        ({"box": False, "bar": BarSpec()}, ["a", "b", "c"]),
     ],
 )
 def test_the_one_band_ticks_each_series_under_its_box(
@@ -493,6 +532,8 @@ def test_the_one_band_ticks_each_series_under_its_box(
     assert meta["one_band"] is True
     if changes.get("box", True):
         assert {b[0] for b in meta["panels"][0]["boxes"]} == {0}
+    if "bar" in changes:
+        assert [b[:2] for b in meta["panels"][0]["bars"]] == [[0, 0], [0, 1], [0, 2]]
 
 
 def test_the_one_band_without_series_has_no_ticks(

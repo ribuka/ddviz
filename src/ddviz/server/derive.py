@@ -157,7 +157,7 @@ def _view(
     empty_levels: dict[str, list[int]] | None = None,
     find_empty_levels: bool = False,
 ) -> View:
-    """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms and statistics of the reference lines.
+    """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms, bar charts and statistics of the reference lines.
 
     A range None is the column's automatic range shown, holding the lines
     of the standard deviations
@@ -169,6 +169,7 @@ def _view(
     find them again.
 
     For another filter, the facet levels, the boxes, the smoothing lines,
+    the bar charts,
     the histograms and the statistics of the reference lines are left for the worker to
     find again over the rows it keeps, and so
     are the levels of the roles that it finds over those rows
@@ -190,12 +191,12 @@ def _view(
     the numeric symbol, row and col columns with the cuts of `role_cuts`
     (`drawn_cuts`), the worker finding those of the roles left out
     (`ddviz.shared.scatter.View.find_cuts`). The facet levels, the boxes,
-    the smoothing lines, the histograms and the statistics of the reference lines of the
+    the smoothing lines, the histograms, the bar charts and the statistics of the reference lines of the
     same filter are those of other panels when the cuts or the axis levels
     differ from the result's, and the smoothing lines and the histograms
     are binned over other automatic ranges when the rows left out of them
     differ (not `same_rows`): the worker finds them all again. A zoom keeps the
-    statistics and the histograms of the overview, so that the lines and
+    statistics, the histograms and the bar charts of the overview, so that the lines and
     the bars stay where they are.
     The levels without rows of the roles that keep the levels of every row
     are `empty_levels`, or found by the worker with `find_empty_levels`
@@ -266,6 +267,7 @@ def _view(
         boxes=manifest.boxes if same_panels else [],
         smooths=manifest.smooths if same_panels else [],
         hists=manifest.hists if same_panels else [],
+        bars=manifest.bars if same_panels else [],
         ref_stats=manifest.ref_stats if same_panels else [],
         find_levels=find_levels,
         find_axis_levels=find_axis_levels,

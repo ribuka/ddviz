@@ -6,7 +6,7 @@
 // (`ddviz.shared.drawfile`).
 
 import { ELEMENTS } from "./elements.js";
-import { hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
+import { hasBarPair, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
 import { STASHABLE } from "./builder.js";
 
 // Returns the column of an angle's key `<role>:<column>` (`AxisControls`).
@@ -58,14 +58,18 @@ export function holdsKind(settings, name, kind) {
 // zones changed (`ElementBar.allow`, as a chip removed by hand does): those
 // the axis columns no longer allow are turned off and blocked, those they
 // allow again unblocked, and the points turned on when nothing is left. A
-// figure of X alone keeps those chosen and draws the histograms alone.
-function allowElements(zones, elements) {
+// figure of X alone keeps those chosen and draws the histograms alone. The
+// bar charts also follow the log scales of `axes`.
+function allowElements(zones, axes, elements) {
   const numeric = new Map(zones.numeric);
   const allowed = {
     line: hasLinePair(zones.encoding, numeric),
     box: hasBoxPair(zones.encoding, numeric),
     smooth: hasSmoothPair(zones.encoding, numeric),
     hist: hasHistPair(zones.encoding),
+    bar: hasBarPair(zones.encoding, numeric, new Map(zones.temporal), {
+      isLog: (axis, column) => axes.logs[axis].includes(column),
+    }),
   };
   const only = histOnly(zones.encoding);
   const chosen = new Set(elements.chosen);
@@ -114,7 +118,7 @@ export function reconcile(settings, columns, kinds) {
   zones.temporal = zones.temporal.filter(([name]) => keep(name));
   if (settings.zones.encoding.color !== encoding.color) options.colorBins = null;
   if (settings.zones.encoding.wrap !== encoding.wrap) options.wrapCols = null;
-  next.elements = allowElements(zones, next.elements);
+  next.elements = allowElements(zones, axes, next.elements);
   next.filters = next.filters.filter((card) => (card.expr === undefined ? keep(card.name) : card.columns.every(keep)));
   axes.dialog = axes.dialog.filter(([column]) => keep(column));
   axes.angles = axes.angles.filter(([key]) => keep(angleColumn(key)));

@@ -30,6 +30,7 @@ from ddviz.shared.scatter import (
     Smoothing,
     filter_columns,
 )
+from ddviz.shared.temporal import DATE_KINDS
 
 # A numeric column on Facet column or Facet row is cut into this many intervals of
 # about the same number of rows, unless it has at most this many values,
@@ -161,6 +162,48 @@ def has_hist_pair(encoding: Encoding) -> bool:
     return bool(encoding.x)
 
 
+def has_bar_pair(
+    encoding: Encoding,
+    numeric: dict[str, bool],
+    temporal: dict[str, str],
+    log_y: Collection[str],
+) -> bool:
+    """Return whether a pair of the graph's axis columns can have bar charts.
+
+    The x is categorical, or the one band (`one_band`); the y numeric, not
+    a date, datetime or time column (a duration is: its bars are lengths
+    from 0) and on a linear axis (0 has no place on a log one).
+
+    Parameters
+    ----------
+    encoding : Encoding
+        The graph.
+    numeric : dict of str to bool
+        Whether each column is numeric; a missing one is numeric.
+    temporal : dict of str to str
+        The kind of each temporal column (`ddviz.shared.temporal.KINDS`).
+    log_y : collection of str
+        The y columns on a log axis.
+
+    Returns
+    -------
+    bool
+        Whether such a pair exists.
+    """
+
+    def drawn(y: str) -> bool:
+        return (
+            numeric.get(y, True)
+            and temporal.get(y) not in DATE_KINDS
+            and y not in log_y
+        )
+
+    x_ok = one_band(encoding, numeric) or any(
+        not numeric.get(x, True) for x in encoding.x
+    )
+    return x_ok and any(drawn(y) for y in encoding.y)
+
+
 def has_line_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     """Return whether a pair of the graph's axis columns can join its points with lines: any x column and a numeric y.
 
@@ -182,7 +225,12 @@ def has_line_pair(encoding: Encoding, numeric: dict[str, bool]) -> bool:
     return bool(encoding.x) and any(numeric.get(y, True) for y in encoding.y)
 
 
-def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
+def undrawn(
+    encoding: Encoding,
+    numeric: dict[str, bool],
+    temporal: dict[str, str],
+    log_y: Collection[str],
+) -> list[str]:
     """Return the roles and elements that are placed but cannot be drawn.
 
     Parameters
@@ -191,6 +239,10 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
         The graph.
     numeric : dict of str to bool
         Whether each column is numeric.
+    temporal : dict of str to str
+        The kind of each temporal column.
+    log_y : collection of str
+        The y columns on a log axis.
 
     Returns
     -------
@@ -198,8 +250,10 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
         ``"box"`` without a pair of a categorical x and a numeric y
         (`has_box_pair`), ``"smooth"`` without a pair of a numeric x
         and a numeric y (`has_smooth_pair`), ``"line"`` without an x
-        column and a numeric y (`has_line_pair`), and ``"hist"`` without an
-        x column (`has_hist_pair`).
+        column and a numeric y (`has_line_pair`), ``"hist"`` without an
+        x column (`has_hist_pair`), and ``"bar"`` without a pair of a
+        categorical x and a numeric y on a linear axis that is not a date
+        (`has_bar_pair`).
     """
     return [
         e
@@ -208,6 +262,7 @@ def undrawn(encoding: Encoding, numeric: dict[str, bool]) -> list[str]:
         or (e == "smooth" and not has_smooth_pair(encoding, numeric))
         or (e == "line" and not has_line_pair(encoding, numeric))
         or (e == "hist" and not has_hist_pair(encoding))
+        or (e == "bar" and not has_bar_pair(encoding, numeric, temporal, log_y))
     ]
 
 
@@ -475,7 +530,9 @@ def scatter_spec(
     plots when the elements have them (`ScatterSpec.box`), and those of a
     numeric x and a numeric y smoothing lines (`ScatterSpec.smooth`); every
     panel of an x and a y column has the histograms behind its points when
-    the elements have them (`ScatterSpec.hist`). A panel of none of these
+    the elements have them (`ScatterSpec.hist`), and those of a
+    categorical x and a numeric y on a linear axis that is not a date bar
+    charts (`ScatterSpec.bar`, `has_bar_pair`). A panel of none of these
     draws the points even without the points element. A categorical x or y column is drawn in bands, one per
     level (`ScatterSpec.categorical`); without an x column, every row lies
     in one band (`one_band`), a categorical x of its own. With x columns
@@ -617,6 +674,10 @@ def scatter_spec(
             any(c not in categorical for c in x),
         )
         if "hist" in elements and has_hist_pair(encoding)
+        else None,
+        bar=options.bar
+        if "bar" in elements
+        and has_bar_pair(encoding, numeric, temporal or {}, log_y)
         else None,
         line_width=(options.line_width or LINE_WIDTH)
         if "line" in elements and has_line_pair(encoding, numeric)

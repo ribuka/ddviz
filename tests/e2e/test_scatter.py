@@ -397,7 +397,7 @@ def test_box_plots_draw_over_the_bands_and_hover(
     page.wait_for_function(PAINTED_PIXEL)
     expect(page.locator("#plot .xtick text")).to_have_text(["a", "b", "c"])
     icons = page.locator("#elements .element")
-    expect(icons).to_have_count(5)
+    expect(icons).to_have_count(6)
     points, box = (
         page.locator('#elements .element[data-element="points"]'),
         page.locator('#elements .element[data-element="box"]'),
@@ -410,6 +410,8 @@ def test_box_plots_draw_over_the_bands_and_hover(
     expect(page.locator('#elements .element[data-element="line"]')).to_be_enabled()
     # Histograms too: they take any X and Y column (Issue #459).
     expect(page.locator('#elements .element[data-element="hist"]')).to_be_enabled()
+    # Bar charts too: a categorical X and a numeric Y on a linear axis (Issue #652).
+    expect(page.locator('#elements .element[data-element="bar"]')).to_be_enabled()
     # Points are the only element drawn: they stay on.
     points.click()
     expect(points).to_have_attribute("aria-pressed", "true")

@@ -1,7 +1,7 @@
 // Buttons above the column list, a segmented control as wide as the left pane,
 // that choose the elements of the graph
 // (`ddviz.server.encoding.ELEMENTS`): points, lines joining them, box plots,
-// smoothing lines and the histograms behind the points.
+// smoothing lines, the histograms behind the points and bar charts.
 // Each icon toggles its element, and several are drawn one over another.
 // An element that cannot be drawn yet shows its icon, which cannot be
 // pressed; nor can the last element that can be drawn be turned off. Box
@@ -10,17 +10,21 @@
 // numeric X column (a date or a datetime too) and a numeric Y column
 // (`ddviz.server.plan.has_smooth_pair`), and the lines joining the points
 // any X column and a numeric Y column (`ddviz.server.plan.has_line_pair`),
-// and the histograms an X column of any kind
-// (`ddviz.server.plan.has_hist_pair`): without them, their icon cannot be
+// the histograms an X column of any kind
+// (`ddviz.server.plan.has_hist_pair`), and bar charts what box plots need,
+// a Y column of numbers or durations on a linear axis
+// (`ddviz.server.plan.has_bar_pair`): without them, their icon cannot be
 // pressed either. A figure of X alone (`histOnly`,
 // `ddviz.server.plan.hist_only`) draws only the histograms: no icon can be
 // pressed, the histograms' shows pressed, and the elements chosen are kept
 // for the graph a Y column makes again. A right click on the smoothing lines' icon opens their menu
-// (smoothmenu.js), one on the histograms' icon theirs (histmenu.js), one on the points'
+// (smoothmenu.js), one on the histograms' icon theirs (histmenu.js), one on
+// the bar charts' icon theirs (barmenu.js) while they can be pressed, one on the points'
 // icon the menu of the size of the markers (shapemenu.js) while a scatter
 // plot is drawn, and one on the lines' icon the menu of their width and of
 // how they treat the rows of one X (shapemenu.js) while lines are drawn;
 // otherwise, nothing opens.
+import { statName } from "./barmenu.js";
 import { histogramText } from "./histmenu.js";
 
 // What the points' icon tells in a figure of X alone, where it cannot be
@@ -62,18 +66,29 @@ export const ELEMENTS = [
     needs: "Place a column on X to draw",
     svg: '<rect x="2" y="12" width="4" height="8"/><rect x="7" y="5" width="4" height="15"/><rect x="12" y="9" width="4" height="11"/><rect x="17" y="15" width="4" height="5"/>',
   },
+  {
+    name: "bar",
+    label: "Bar chart",
+    drawn: true,
+    needs: "Place a categorical column or nothing on X and a numeric or duration column on Y, on a linear axis, to draw",
+    // Three bars apart, unlike the histograms' four side by side.
+    svg: '<rect x="3" y="10" width="4" height="10"/><rect x="10" y="4" width="4" height="16"/><rect x="17" y="13" width="4" height="7"/>',
+  },
 ];
 
 export class ElementBar {
   // `root` takes the icons; `onChange` gets the chosen elements, in the
   // order of `ELEMENTS`, after each toggle; `onSmoothMenu`, `onPointsMenu`,
-  // `onLineMenu` and `onHistMenu` the right click's event on the smoothing
-  // lines' icon, on the points' icon, on the lines' icon and on the
-  // histograms' icon.
-  constructor(root, onChange, onSmoothMenu, onPointsMenu, onLineMenu, onHistMenu) {
+  // `onLineMenu`, `onHistMenu` and `onBarMenu` the right click's event on
+  // the smoothing lines' icon, on the points' icon, on the lines' icon, on
+  // the histograms' icon and on the bar charts' icon.
+  constructor(root, onChange, onSmoothMenu, onPointsMenu, onLineMenu, onHistMenu, onBarMenu) {
     this.chosen = new Set(["points"]);
     // Elements the graph cannot have now, though they can be drawn.
-    this.blocked = new Set(["line", "box", "smooth", "hist"]);
+    this.blocked = new Set(["line", "box", "smooth", "hist", "bar"]);
+    // What the bars of the bar charts show ({stat}), shown in their icon's
+    // title; null for nothing shown.
+    this.bar = null;
     // Whether the graph is a figure of X alone, which draws only the
     // histograms, whatever is chosen.
     this.histOnly = false;
@@ -98,8 +113,8 @@ export class ElementBar {
       button.innerHTML = `<svg viewBox="0 0 22 22" width="18" height="18" fill="currentColor" aria-hidden="true">${element.svg}</svg>`;
       button.setAttribute("aria-label", element.label);
       button.addEventListener("click", () => this.toggle(element));
-      if (element.name === "smooth" || element.name === "hist") {
-        const onMenu = element.name === "smooth" ? onSmoothMenu : onHistMenu;
+      if (["smooth", "hist", "bar"].includes(element.name)) {
+        const onMenu = { smooth: onSmoothMenu, hist: onHistMenu, bar: onBarMenu }[element.name];
         button.addEventListener("contextmenu", (event) => {
           event.preventDefault();
           if (this.enabled(element)) onMenu(event);
@@ -148,8 +163,9 @@ export class ElementBar {
   // alone. Elements chosen are turned off when they no longer can be, the
   // points turned on when nothing else is left; a figure of X alone keeps
   // them, for the graph a Y column makes again. Returns whether the
-  // elements drawn changed (`onChange` got them).
-  allow(allowed, histOnly = false) {
+  // elements drawn changed; `onChange` gets them unless `tell` is false
+  // (the page then plots them itself).
+  allow(allowed, histOnly = false, tell = true) {
     const before = this.elements().join();
     this.histOnly = histOnly;
     let dropped = false;
@@ -163,7 +179,7 @@ export class ElementBar {
     }
     this.render();
     const changed = this.elements().join() !== before;
-    if (changed) this.emit();
+    if (changed && tell) this.emit();
     return changed;
   }
 
@@ -228,6 +244,12 @@ export class ElementBar {
     this.render();
   }
 
+  // Shows what the bars of the bar charts show ({stat}) in their icon's title.
+  setBar(bar) {
+    this.bar = bar;
+    this.render();
+  }
+
   emit() {
     this.onChange(this.elements());
   }
@@ -257,6 +279,9 @@ export class ElementBar {
     if (element.name === "hist") {
       const text = this.histogram ? histogramText(this.histogram, this.histOnly) : "";
       return { text, menu: this.histOnly ? ". Right-click to choose the type, stacking, and height" : ". Right-click to choose the axis and bins" };
+    }
+    if (element.name === "bar") {
+      return { text: this.bar ? statName(this.bar.stat) : "", menu: ". Right-click to choose the statistic" };
     }
     if (element.name === "points" && this.pointsMenu()) {
       return { text: this.pointsText, menu: ". Right-click to change the size" };

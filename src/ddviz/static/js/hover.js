@@ -2,8 +2,11 @@
 // pixel under the cursor, and this module draws a plotly-like label. Over a
 // box plot, near a straight smoothing line (fithover.js), over a bar of a
 // figure of X alone or in front of the points (hist.js) or near a line of an
-// ECDF (ecdf.js), the label shows its numbers instead, from the meta.
+// ECDF (ecdf.js) or over a bar chart in a panel that draws no point
+// (barchart.js), the label shows its numbers instead, from the meta.
 import { axisKey } from "./axiskey.js";
+import { barStatAt } from "./barchart.js";
+import { statOf } from "./barmenu.js";
 import { boxAt } from "./boxes.js";
 import { levelColors, seriesColors, valueColor } from "./colorscale.js";
 import { ecdfAt } from "./ecdf.js";
@@ -106,6 +109,37 @@ function ecdfLines(meta, panel, { level, bin, count, ratio, ratioPanel }) {
     `Cumulative count: ${count.toLocaleString()}`,
     `Cumulative ratio: ${ratio.toFixed(1)}%`,
     `Cumulative ratio of panel: ${ratioPanel.toFixed(1)}%`,
+  ];
+}
+
+// Returns the first lines of the label of a box plot or a bar of a bar
+// chart of level `level` and series `series` in panel `p`: its x level (none
+// in the one band, which is no column of the data), its color level and its
+// symbol level, those that have names.
+function groupLines(meta, p, level, series) {
+  const x = meta.x_columns[meta.panels[p].x];
+  const lines = meta.one_band ? [] : [`${x}: ${meta.axis_levels[x][level]}`];
+  const shapes = meta.color.shapes;
+  const color = meta.series[Math.floor(series / shapes)];
+  if (meta.color.column !== null && (meta.color.kind !== "gradient" || color === MISSING)) {
+    lines.push(`${meta.color.column}: ${levelText(color, meta.series)}`);
+  }
+  if (meta.symbol) {
+    lines.push(`${meta.symbol.column}: ${levelText(meta.symbol.levels[series % shapes], meta.symbol.levels)}`);
+  }
+  return lines;
+}
+
+// Returns the lines of the label of bar `bar` (`[level, series, n, value]`,
+// barchart.js) of panel `p` of `meta`: its group (`groupLines`), its
+// statistic of the y column, "Mean(price): 12.5", and its rows.
+export function barStatLines(meta, p, bar) {
+  const [level, series, n, value] = bar;
+  const y = meta.y_columns[meta.panels[p].y];
+  return [
+    ...groupLines(meta, p, level, series),
+    `${statOf(meta.bar_stat, y)}: ${formatValue(value, meta.temporal[y] ?? null)}`,
+    `Rows: ${n.toLocaleString("en-US")}`,
   ];
 }
 
@@ -247,29 +281,28 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
 
   // Shows the numbers of a box plot beside the cursor: no lookup, the meta
   // holds them.
-
   function showBox(meta, p, box, event) {
     const [level, series, n, low, q1, median, q3, high] = box;
-    const x = meta.x_columns[meta.panels[p].x];
     const kind = meta.temporal[meta.y_columns[meta.panels[p].y]];
-    // The one band is no column of the data.
-    const lines = meta.one_band ? [] : [`${x}: ${meta.axis_levels[x][level]}`];
-    const shapes = meta.color.shapes;
-    const color = meta.series[Math.floor(series / shapes)];
-    if (meta.color.column !== null && (meta.color.kind !== "gradient" || color === MISSING)) {
-      lines.push(`${meta.color.column}: ${levelText(color, meta.series)}`);
-    }
-    if (meta.symbol) {
-      lines.push(`${meta.symbol.column}: ${levelText(meta.symbol.levels[series % shapes], meta.symbol.levels)}`);
-    }
-    lines.push(
+    showGroup(meta, series, [
+      ...groupLines(meta, p, level, series),
       `Upper whisker: ${formatValue(high, kind)}`,
       `75%: ${formatValue(q3, kind)}`,
       `50%: ${formatValue(median, kind)}`,
       `25%: ${formatValue(q1, kind)}`,
       `Lower whisker: ${formatValue(low, kind)}`,
       `Rows: ${n.toLocaleString("en-US")}`,
-    );
+    ], event);
+  }
+
+  // Shows the numbers of a bar of a bar chart beside the cursor
+  // (`barStatLines`): no lookup, the meta holds them.
+  function showBarStat(meta, p, bar, event) {
+    showGroup(meta, bar[1], barStatLines(meta, p, bar), event);
+  }
+
+  // Shows `lines` beside the cursor on the color of series `series`.
+  function showGroup(meta, series, lines, event) {
     label.textContent = lines.join("\n");
     label.style.background = seriesColors(meta)[series] ?? "#444";
     label.hidden = false;
@@ -282,9 +315,9 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
 
   // Shows what the meta holds under the cursor (`at`, `locate`), without a
   // lookup: the bars of a figure of X alone (which draws no point; the label
-  // hides off them), a bar in front of the points, a box plot or a straight
-  // smoothing line, the first found. Returns whether it did, so that no row
-  // is looked up.
+  // hides off them), a bar in front of the points, a box plot, a straight
+  // smoothing line or, in a panel that draws no point, a bar of a bar chart,
+  // the first found. Returns whether it did, so that no row is looked up.
   function showOwn(meta, at, event) {
     if (meta.hist_only) {
       showBar(meta, at, event);
@@ -304,14 +337,23 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
     }
     // The series drawn invisible (inactive at opacity 0) are not found.
     const hidden = legend.hidden();
-    const box = boxAt(meta, at.panel, at.x0 + at.fx * at.dxBin, at.y0 + at.fy * at.dyBin, hidden);
+    const x = at.x0 + at.fx * at.dxBin;
+    const y = at.y0 + at.fy * at.dyBin;
+    const box = boxAt(meta, at.panel, x, y, hidden);
     if (box) {
       showBox(meta, at.panel, box, event);
       return true;
     }
     const fit = fitAt(meta.panels[at.panel], at.xa, at.ya, px, py, HOVER_DISTANCE, hidden);
-    if (fit) showFit(meta, at.panel, fit, px, py);
-    return Boolean(fit);
+    if (fit) {
+      showFit(meta, at.panel, fit, px, py);
+      return true;
+    }
+    // The bar charts lie behind the points: a panel that draws points
+    // answers with their rows.
+    const bar = meta.panels[at.panel].points ? null : barStatAt(meta, at.panel, x, y, hidden);
+    if (bar) showBarStat(meta, at.panel, bar, event);
+    return Boolean(bar);
   }
 
   // Shows the numbers of the line of an ECDF near the cursor (`at`,

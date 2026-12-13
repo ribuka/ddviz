@@ -366,3 +366,65 @@ def test_axis_names_span_the_panels_of_their_column(js_page: Page) -> None:
         {"role": "y", "text": "v", "from": 10, "to": 90},
     ]
     assert names[1] == [{"role": "y", "text": "v", "from": 10, "to": 90}]
+
+
+# Returns the y names (`axisNames`) of a figure of two panel columns (x
+# columns g and h, both categorical) and one panel row per y column of
+# `y_columns`; `kinds[j]` says what the panels of y column j draw: "bars"
+# alone, "points" alone, or "both". `extra` goes into the meta.
+Y_NAMES = """async ({ y_columns, kinds, stat, extra }) => {
+  const m = await import("/static/js/plotimage.js");
+  const axis = (offset) => ({ _offset: offset, _length: 80 });
+  const full = {};
+  const panels = [];
+  y_columns.forEach((_, j) => {
+    for (const x of [0, 1]) {
+      const n = j * 2 + x + 1;
+      const key = n === 1 ? "" : String(n);
+      full[`xaxis${key}`] = axis(50 + x * 100);
+      full[`yaxis${key}`] = axis(10 + j * 100);
+      const kind = kinds[j];
+      panels.push({
+        xaxis: `x${key}`, yaxis: `y${key}`, x, y: j,
+        points: kind !== "bars",
+        bars: kind === "points" ? [] : [[0, 0, 3, 1.5]],
+        boxes: [], smooths: [], hist: null,
+      });
+    }
+  });
+  const meta = {
+    panels, ncol: 2, x_columns: ["g", "h"], y_columns, one_band: false,
+    bar_stat: stat, line_width: null, hist_only: false, ...extra,
+  };
+  return m.axisNames(full, meta).filter((name) => name.role === "y").map((name) => name.text);
+}"""
+
+
+@pytest.mark.parametrize(
+    ("stat", "name"),
+    [("mean", "Mean(price)"), ("median", "Median(price)"), ("sum", "Sum(price)"), ("count", "Count(price)")],
+)
+def test_a_y_column_of_bar_charts_alone_is_named_after_their_statistic(js_page: Page, stat: str, name: str) -> None:
+    """A y column whose panels draw bar charts alone is named "Mean(price)" and so on in the image (Issue #652)."""
+    names = js_page.evaluate(Y_NAMES, {"y_columns": ["price"], "kinds": ["bars"], "stat": stat, "extra": {}})
+    assert names == [name]
+
+
+@pytest.mark.parametrize(
+    ("y_columns", "kinds", "extra", "expected"),
+    [
+        (["price"], ["both"], {}, ["price"]),
+        (["price", "qty"], ["bars", "points"], {}, ["Mean(price)", "qty"]),
+        (["price", "qty"], ["bars", "both"], {}, ["Mean(price)", "qty"]),
+        (["price"], ["bars"], {"one_band": True}, ["Mean(price)"]),
+        (["price"], ["bars"], {"line_width": 2}, ["price"]),
+        (["price"], ["points"], {"bar_stat": None}, ["price"]),
+    ],
+    ids=["points-and-bars", "nth-axes-points", "nth-axes-both", "one-band", "lines", "no-bars"],
+)
+def test_a_y_column_that_draws_more_than_bar_charts_keeps_its_name(
+    js_page: Page, y_columns: list, kinds: list, extra: dict, expected: list
+) -> None:
+    """A y column whose panels draw points or lines beside the bar charts, an axis of its values, keeps its name; one of bars alone beside it takes the statistic's (Issue #652)."""
+    names = js_page.evaluate(Y_NAMES, {"y_columns": y_columns, "kinds": kinds, "stat": "mean", "extra": extra})
+    assert names == expected
