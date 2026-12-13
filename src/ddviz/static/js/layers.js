@@ -3,7 +3,7 @@
 // legend click redraws the canvas instead of the figure. Each layer is drawn
 // from a composite of its series (composite.js), kept until they change.
 import { axisKey } from "./axiskey.js";
-import { drawBars, drawErrorBars, selectedBars } from "./barchart.js";
+import { drawBarLabels, drawBars, drawErrorBars, selectedBars } from "./barchart.js";
 import { POINTS_UNDER_BOXES, drawBoxes } from "./boxes.js";
 import { colorsNow, decode, levelColors, seriesColors } from "./colorscale.js";
 import { Composites, compositeKey } from "./composite.js";
@@ -65,15 +65,17 @@ export function closeImages(bitmaps) {
 // the histograms are drawn ({stat, multiple, front, ...}: the height of their
 // bars, "ratio", "ratio_panel" or "count", and how a figure of X alone puts
 // them together, hist.js, and what lies in front, "points" or "hist",
-// histmenu.js) and
+// histmenu.js),
 // `smoothBand()` the band of the straight smoothing lines ("none",
-// "prediction" or "confidence", smooth.js).
+// "prediction" or "confidence", smooth.js) and `barLabels()` whether the
+// bar charts have value labels (barchart.js).
 export class ImageLayers {
-  constructor(gd, legend, histogram, smoothBand) {
+  constructor(gd, legend, histogram, smoothBand, barLabels) {
     this.gd = gd;
     this.legend = legend;
     this.histogram = histogram;
     this.smoothBand = smoothBand;
+    this.barLabels = barLabels;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "image-layers";
     this.meta = null;
@@ -145,7 +147,7 @@ export class ImageLayers {
 }
 
 // Paints the layers of `state` ({meta, bitmaps, selection, legend,
-// composites, histogram, smoothBand}, as ImageLayers holds them) on `ctx`, whose pixels are the
+// composites, histogram, smoothBand, barLabels}, as ImageLayers holds them) on `ctx`, whose pixels are the
 // figure's CSS pixels (`full`: `gd._fullLayout`) through `base` (a
 // DOMMatrix): the device pixel ratio on screen, the output's scale and
 // offset in a copied image (`plotimage.js`). Each layer of series is drawn
@@ -158,7 +160,9 @@ export class ImageLayers {
 // selection, but for a box on a panel of bars alone, which fades every bar
 // it does not select by `SELECTION_DIM` (`paintBars`). Their error bars lie
 // with the boxes over the points, a summary the points would hide, and fade
-// with their bars. The canvas is left with `base` and full opacity.
+// with their bars. Their value labels lie over every other layer, the
+// smoothing lines too, and fade with their bars. The canvas is left with
+// `base` and full opacity.
 export function paintLayers(ctx, full, base, state) {
   const { meta, bitmaps, selection, legend } = state;
   const reset = () => {
@@ -190,6 +194,8 @@ export function paintLayers(ctx, full, base, state) {
   // transforms and opacities behind; start from CSS pixels.
   reset();
   drawSmooths(ctx, full, meta, seriesColors(meta), alpha, order, state.smoothBand(), legend.inactive);
+  reset();
+  if (state.barLabels()) drawBarLabels(ctx, full, meta, seriesColors(meta), alpha, barDim(state));
   reset();
 }
 

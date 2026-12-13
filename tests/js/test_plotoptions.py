@@ -203,11 +203,29 @@ def test_the_bars_statistic_is_requested_and_kept_in_the_settings(js_page: Page)
     """The statistic, the placement and the error bars of the bars picked are requested, kept in the drawing settings, and set back from them (Issues #652, #653, #657)."""
     result = _call(
         js_page,
-        """o.bar = { stat: "mean", position: "dodge", error: "sd" };
+        """o.bar = { stat: "mean", position: "dodge", error: "sd", labels: false };
         const settings = o.settings(null);
         const other = new m.PlotOptions();
         other.applySettings(settings);
-        o.bar = { stat: "count", position: "stack", error: "none" };
+        o.bar = { stat: "count", position: "stack", error: "none", labels: true };
         return [settings.bar, other.request({ symbol: null }).bar, other.settings(null).bar, settings.bar];""",
     )
-    assert result == [{"stat": "mean", "position": "dodge", "error": "sd"}] * 4
+    kept = {"stat": "mean", "position": "dodge", "error": "sd", "labels": False}
+    assert result == [kept, {"stat": "mean", "position": "dodge", "error": "sd"}, kept, kept]
+
+
+def test_the_bars_value_labels_are_kept_in_the_settings_but_not_requested(js_page: Page) -> None:
+    """The value labels of the bars are kept in the drawing settings and set back from them, and the request leaves them out: the page alone draws them (Issue #658)."""
+    result = _call(
+        js_page,
+        """o.bar = { stat: "sum", position: "stack", error: "none", labels: true };
+        const settings = o.settings(null);
+        const other = new m.PlotOptions();
+        other.applySettings(settings);
+        return [settings.bar, other.bar, other.request({ symbol: null }).bar];""",
+    )
+    assert result == [
+        {"stat": "sum", "position": "stack", "error": "none", "labels": True},
+        {"stat": "sum", "position": "stack", "error": "none", "labels": True},
+        {"stat": "sum", "position": "stack", "error": "none"},
+    ]

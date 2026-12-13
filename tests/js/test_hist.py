@@ -319,6 +319,7 @@ PAINT = """async ({ hist, selection, stat, multiple, kind, samples }) => {
     composites: new Composites(),
     histogram: () => ({ stat, multiple, front: "points" }),
     smoothBand: () => "none",
+    barLabels: () => false,
   };
   paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
   const { data } = ctx.getImageData(0, 0, 100, 100);
@@ -532,6 +533,7 @@ PAINT_FRONT = """async ({ front, boxes, selection, samples }) => {
     composites: new Composites(),
     histogram: () => ({ stat: "count", front }),
     smoothBand: () => "none",
+    barLabels: () => false,
   };
   paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
   const { data } = ctx.getImageData(0, 0, 200, 100);

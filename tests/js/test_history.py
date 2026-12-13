@@ -127,22 +127,33 @@ def test_the_key_orders_keys_entries_and_sets(js_page: Page) -> None:
 
 
 @pytest.mark.parametrize(
-    ("stat", "position", "error"),
-    [("sum", "dodge", "none"), ("sum", "stack", "none"), ("sum", "fill", "none"), ("mean", "dodge", "ci95")],
+    ("stat", "position", "error", "labels"),
+    [
+        ("sum", "dodge", "none", False),
+        ("sum", "stack", "none", False),
+        ("sum", "fill", "none", False),
+        ("mean", "dodge", "ci95", False),
+        ("median", "dodge", "none", True),
+    ],
 )
-def test_undo_sets_back_the_bars_statistic_and_placement(js_page: Page, stat: str, position: str, error: str) -> None:
-    """A step keeps the statistic, the placement and the error bars of the bar charts of the options' settings, and undo sets them back (Issues #652, #653, #657)."""
+def test_undo_sets_back_the_bars_statistic_and_placement(
+    js_page: Page, stat: str, position: str, error: str, labels: bool
+) -> None:
+    """A step keeps the statistic, the placement, the error bars and the value labels of the bar charts of the options' settings, and undo sets them back (Issues #652, #653, #657, #658)."""
     result = _call(
         js_page,
         f"""const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = {{ stat: "{stat}", position: "{position}", error: "{error}" }};
+        o.bar = {{ stat: "{stat}", position: "{position}", error: "{error}", labels: {str(labels).lower()} }};
         h.push({{ options: o.settings(null) }});
-        o.bar = {{ stat: "median", position: "dodge", error: "none" }};
+        o.bar = {{ stat: "median", position: "dodge", error: "none", labels: false }};
         h.push({{ options: o.settings(null) }});
         const back = h.undoTarget();
         const restored = new PlotOptions();
         restored.applySettings(back.settings.options);
         return [restored.bar, restored.request({{ symbol: null }}).bar];""",
     )
-    assert result == [{"stat": stat, "position": position, "error": error}] * 2
+    assert result == [
+        {"stat": stat, "position": position, "error": error, "labels": labels},
+        {"stat": stat, "position": position, "error": error},
+    ]

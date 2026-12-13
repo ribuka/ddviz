@@ -1,4 +1,4 @@
-"""JS: barmenu.js, the menu of the bar charts: the statistic (Issue #652), the bars of the series side by side, stacked or stacked to 100 % (Issue #653), and the error bars (Issue #657)."""
+"""JS: barmenu.js, the menu of the bar charts: the statistic (Issue #652), the bars of the series side by side, stacked or stacked to 100 % (Issue #653), the error bars (Issue #657), and the value labels (Issue #658)."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def test_bars_stacked_to_100_percent_are_stacked_off_a_figure_of_bar_charts_alon
 
 def test_error_bars_can_be_picked_only_with_the_mean_side_by_side(js_page: Page) -> None:
     """Below the placements, the error bars: with the mean side by side every span can be picked; with another statistic only None, and the others tell why (Issue #657)."""
-    assert items(js_page, {"stat": "mean", "position": "dodge", "error": "ci95"}, True)[9:] == [
+    assert items(js_page, {"stat": "mean", "position": "dodge", "error": "ci95"}, True)[9:14] == [
         ["Error bars"],
         ["None", False, False, ""],
         ["Standard error", False, False, ""],
@@ -108,7 +108,7 @@ def test_error_bars_can_be_picked_only_with_the_mean_side_by_side(js_page: Page)
         ["95% confidence interval", True, False, ""],
     ]
     for stat, position in (("median", "dodge"), ("sum", "dodge"), ("count", "stack"), ("sum", "fill")):
-        assert items(js_page, {"stat": stat, "position": position, "error": "none"}, True)[9:] == [
+        assert items(js_page, {"stat": stat, "position": position, "error": "none"}, True)[9:14] == [
             ["Error bars"],
             ["None", True, False, ""],
             ["Standard error", False, True, "Only with Mean side by side"],
@@ -143,4 +143,48 @@ def test_another_statistic_drops_the_error_bars_for_good(js_page: Page) -> None:
         {"stat": "median", "position": "dodge", "error": "none"},
         {"stat": "count", "position": "dodge", "error": "none"},
         {"stat": "mean", "position": "stack", "error": "none"},
+    ]
+
+
+def test_the_value_labels_lie_last_and_can_always_be_picked(js_page: Page) -> None:
+    """Below the error bars, the value labels: None and Show, the one set checked, both enabled whatever the statistic and the placement (Issue #658)."""
+    for bar in (
+        {"stat": "mean", "position": "dodge", "error": "sd", "labels": True},
+        {"stat": "count", "position": "fill", "error": "none", "labels": True},
+    ):
+        assert items(js_page, bar, True)[14:] == [["Value labels"], ["None", False, False, ""], ["Show", True, False, ""]]
+    assert items(js_page, {"stat": "sum", "position": "stack", "error": "none", "labels": False}, False)[14:] == [
+        ["Value labels"],
+        ["None", True, False, ""],
+        ["Show", False, False, ""],
+    ]
+
+
+def test_picking_the_value_labels_keeps_the_rest_and_another_statistic_keeps_them(js_page: Page) -> None:
+    """Show turns the value labels on and None off, the rest kept; the item checked sends nothing; another statistic or placement keeps the labels; `sameBars` tells the labels apart from what the server draws (Issue #658)."""
+    picked = js_page.evaluate(
+        """async () => {
+          const { barMenu, sameBars } = await import("/static/js/barmenu.js");
+          const pick = (bar, text) => {
+            let got = null;
+            const menu = barMenu(bar, true, (p) => { got = p; });
+            // The last item of the text: the value labels' None, not the error bars'.
+            [...menu.children].findLast((row) => row.textContent === text).click();
+            return got;
+          };
+          const shown = pick({ stat: "mean", position: "dodge", error: "se", labels: false }, "Show");
+          return [
+            shown, pick(shown, "None"), pick(shown, "Show"), pick(shown, "Sum"), pick(pick(shown, "Count"), "Stacked"),
+            sameBars(shown, { ...shown, labels: false }), sameBars(shown, { ...shown, error: "sd" }),
+          ];
+        }"""
+    )
+    assert picked == [
+        {"stat": "mean", "position": "dodge", "error": "se", "labels": True},
+        {"stat": "mean", "position": "dodge", "error": "se", "labels": False},
+        None,
+        {"stat": "sum", "position": "dodge", "error": "none", "labels": True},
+        {"stat": "count", "position": "stack", "error": "none", "labels": True},
+        True,
+        False,
     ]

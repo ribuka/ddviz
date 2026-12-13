@@ -10,11 +10,14 @@
 // bar of the level's band (`barSegments`). The y axis of a bar chart is
 // never a log axis (`hasBarPair`, graph.js). A box on a panel of bars alone
 // (`barsAlone`) selects the rows of the bars its x range overlaps
-// (`barsInBox`); a click on a bar, those of the bar's box (`barBox`).
+// (`barsInBox`); a click on a bar, those of the bar's box (`barBox`). With
+// the value labels on, each bar's statistic is written by its tip, or in
+// the middle of its segment of a stacked bar (`barLabels`).
 import { axisKey } from "./axiskey.js";
 import { BAND, BOX, span } from "./boxes.js";
 import { GRADIENT_BAR } from "./hist.js";
 import { panelKey } from "./selectionbox.js";
+import { formatValue } from "./valuetext.js";
 
 // Opacity of a bar, times its series' opacity in the legend.
 export const BAR_OPACITY = 0.6;
@@ -232,6 +235,146 @@ export function drawErrorBars(ctx, full, meta, colors, alpha, order, dim = () =>
         ctx.lineTo(center + cap, py(end));
       }
       ctx.stroke();
+    }
+    ctx.restore();
+  });
+}
+
+// CSS pixels between the tip of a bar (or the end of its error bar) and its
+// value label.
+const LABEL_GAP = 3;
+// The colors of the text of a label inside a bar, the one of the higher
+// contrast with the series' color (`inkOn`).
+const LIGHT_INK = "#ffffff";
+const DARK_INK = "#000000";
+
+// Returns the value labels of the bars of panel `p` of `meta`, as
+// `{bar, text, x, y, color}`: the text centered at (x, y) in CSS pixels of
+// the figure (`full`: `gd._fullLayout`), in the font of the y axis's tick
+// labels (its `tickfont`), whose width `measure(text)` gives and whose
+// height is its size. The text is the bar's statistic (`labelText`). Side
+// by side, a label lies past the bar's tip, or past the end of its error
+// bar, in the tick labels' color (the figure's font color); where that leaves the panel, inside the
+// tip in black or white (`inkOn`), or nowhere when the bar is shorter than
+// the text. Stacked, a label lies in the middle of its segment, inside.
+// The labels wider than the series' slot of the band side by side, or than
+// the bar stacked, or inside a segment lower than the text, are left out,
+// and so are those of the series whose opacity `alpha(s)` is 0. A bar
+// counts as far as the panel shows it.
+export function barLabels(meta, full, p, colors, alpha, measure) {
+  const panel = meta.panels[p];
+  const xa = full[axisKey(panel.xaxis)];
+  const ya = full[axisKey(panel.yaxis)];
+  if (!xa || !ya) return [];
+  const frame = {
+    px: (v) => xa._offset + xa.l2p(v),
+    py: (v) => ya._offset + ya.l2p(v),
+    top: ya._offset,
+    bottom: ya._offset + ya._length,
+    height: ya.tickfont.size,
+    // plotly's default color of the tick labels: a grid that scrolls clears
+    // the axes' own (`ddviz.server.figure.HIDDEN_LABELS`, sticky.js), which a
+    // copied image takes back (plotimage.js).
+    outside: full.font.color,
+  };
+  const place = stacked(meta) ? segmentLabel : sideLabel;
+  return placedBars(meta, p).flatMap((placed) => {
+    if (alpha(placed.bar[1]) === 0) return [];
+    const text = labelText(meta, p, placed);
+    const label = place(meta, frame, placed, measure(text), colors[placed.bar[1]] ?? GRADIENT_BAR);
+    return label ? [{ bar: placed.bar, text, ...label }] : [];
+  });
+}
+
+// Returns the text of the value label of the bar `placed` of panel `p` of
+// `meta` (`placedBars`): its share of a bar stacked to 100 %, "78.6%"; its
+// number of rows with separators, "1,234"; else its statistic as the hover
+// writes it (`formatValue`; a duration in seconds).
+function labelText(meta, p, { bar, share }) {
+  if (share !== null) return `${share.toFixed(1)}%`;
+  if (meta.bar_stat === "count") return Math.round(bar[3]).toLocaleString("en-US");
+  return formatValue(bar[3], meta.temporal[meta.y_columns[meta.panels[p].y]] ?? null);
+}
+
+// Returns `{lo, hi}`, the part of the panel `frame` shows of the pixels
+// between `a` and `b` along y (`lo` above `hi`, both equal when none).
+function shown(frame, a, b) {
+  const clamp = (v) => Math.min(Math.max(v, frame.top), frame.bottom);
+  return { lo: clamp(Math.min(a, b)), hi: clamp(Math.max(a, b)) };
+}
+
+// Returns where the label `width` wide of a bar side by side lies,
+// `{x, y, color}` (`barLabels`), or null where it is left out. `dir` is the
+// way the bar grows on screen (-1 up, 1 down), up from 0 for a value of 0.
+function sideLabel(meta, frame, { bar, middle, to }, width, color) {
+  const { px, py } = frame;
+  if (width > Math.abs(px((2 * BAND) / meta.grid.n_series) - px(0))) return null;
+  const dir = (bar[3] >= 0 ? 1 : -1) * Math.sign(py(1) - py(0));
+  const errorEnd = bar[3] >= 0 ? bar[5] : bar[4];
+  const end = py(errorEnd ?? to);
+  const far = end + dir * (LABEL_GAP + frame.height);
+  if (far >= frame.top && far <= frame.bottom && end >= frame.top && end <= frame.bottom) {
+    return { x: px(middle), y: end + dir * (LABEL_GAP + frame.height / 2), color: frame.outside };
+  }
+  const { lo, hi } = shown(frame, py(0), py(to));
+  const length = hi - lo;
+  if (length < frame.height) return null;
+  const tip = dir < 0 ? lo : hi;
+  const y = tip - dir * Math.min(frame.height / 2 + LABEL_GAP, length / 2);
+  return { x: px(middle), y, color: inkOn(color) };
+}
+
+// Returns where the label `width` wide of a segment of a stacked bar lies,
+// `{x, y, color}` (`barLabels`): in the middle of the part of it the panel
+// shows, or null where the segment is lower than the text or the bar
+// narrower.
+function segmentLabel(_meta, frame, { middle, half, from, to }, width, color) {
+  const { px, py } = frame;
+  if (width > Math.abs(px(middle + half) - px(middle - half))) return null;
+  const { lo, hi } = shown(frame, py(from), py(to));
+  if (hi - lo < frame.height) return null;
+  return { x: px(middle), y: (lo + hi) / 2, color: inkOn(color) };
+}
+
+// A canvas that turns a CSS color into `#rrggbb` (`inkOn`).
+let probe = null;
+
+// Returns the color of text on `color` of the higher contrast, white or
+// black, by the relative luminance of `color` (WCAG 2).
+export function inkOn(color) {
+  probe ??= new OffscreenCanvas(1, 1).getContext("2d");
+  probe.fillStyle = "#000000";
+  probe.fillStyle = color;
+  const hex = probe.fillStyle;
+  const linear = [1, 3, 5].map((i) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? DARK_INK : LIGHT_INK;
+}
+
+// Draws the value labels of the bars of every panel of `meta` (`barLabels`),
+// each clipped to its panel, at the series' opacity `alpha(s)` times
+// `dim(p, bar)` (`drawBars`).
+export function drawBarLabels(ctx, full, meta, colors, alpha, dim = () => 1) {
+  meta.panels.forEach((panel, p) => {
+    if (!panel.bars?.length) return;
+    const xa = full[axisKey(panel.xaxis)];
+    const ya = full[axisKey(panel.yaxis)];
+    if (!xa || !ya) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xa._offset, ya._offset, xa._length, ya._length);
+    ctx.clip();
+    ctx.font = `${ya.tickfont.size}px ${ya.tickfont.family}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const measure = (text) => ctx.measureText(text).width;
+    for (const { bar, text, x, y, color } of barLabels(meta, full, p, colors, alpha, measure)) {
+      ctx.globalAlpha = alpha(bar[1]) * dim(p, bar);
+      ctx.fillStyle = color;
+      ctx.fillText(text, x, y);
     }
     ctx.restore();
   });

@@ -1,4 +1,4 @@
-"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653); a box on bars alone selects bars and fades the others (Issue #654); the error bars lie over the points (Issue #657)."""
+"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653); a box on bars alone selects bars and fades the others (Issue #654); the error bars lie over the points (Issue #657); the value labels lie over every layer (Issue #658)."""
 
 from __future__ import annotations
 
@@ -22,11 +22,13 @@ pytestmark = pytest.mark.js
 # `position` is the meta's `bar_position`, `bars` (when given) the bars of
 # panel 0 and `nSeries` the series (series 2 yellow); `points` whether the
 # panels draw the points (their facet levels are "a" and "b"). `shift`
-# moves panel 0 and its points right by that many CSS px.
+# moves panel 0 and its points right by that many CSS px. `labels` turns
+# the value labels on, in the tick labels' font of 12 px and the figure's
+# font color magenta.
 # Returns the [r, g, b, a] of the pixels at the CSS px `samples`.
 PAINT = """async ({
   samples, reversed = false, cover = false, selection = null, inactive = 1, position = "dodge", bars = null, nSeries = 2,
-  points = true, shift = 0,
+  points = true, shift = 0, labels = false,
 }) => {
   const { paintLayers } = await import("/static/js/layers.js");
   const { Composites } = await import("/static/js/composite.js");
@@ -35,8 +37,12 @@ PAINT = """async ({
   canvas.height = 100;
   const ctx = canvas.getContext("2d");
   const xaxis = (offset) => ({ _offset: offset, _length: 80, l2p: (v) => ((v + 0.5) * 80) / 3 });
-  const yaxis = { _offset: 10, _length: 80, l2p: (v) => (reversed ? 40 + v : 40 - v) };
-  const full = { xaxis: xaxis(10 + shift), xaxis2: xaxis(110), yaxis, yaxis2: yaxis };
+  const yaxis = {
+    _offset: 10, _length: 80, l2p: (v) => (reversed ? 40 + v : 40 - v), tickfont: { size: 12, family: "sans-serif" },
+  };
+  const full = {
+    xaxis: xaxis(10 + shift), xaxis2: xaxis(110), yaxis, yaxis2: yaxis, font: { color: "#ff00ff" },
+  };
   const image = (fill) => {
     const made = new OffscreenCanvas(160, 80);
     fill(made.getContext("2d"));
@@ -62,6 +68,9 @@ PAINT = """async ({
     marker_size: 5,
     grid: { n_series: nSeries, width: 80, height: 80 },
     bar_position: position,
+    bar_stat: "mean",
+    y_columns: ["price"],
+    temporal: {},
     ncol: 2,
     x_ranges: [[-0.5, 2.5]],
     y_ranges: [reversed ? [40, -40] : [-40, 40]],
@@ -88,6 +97,7 @@ PAINT = """async ({
     composites: new Composites(),
     histogram: () => ({ stat: "count", front: "points" }),
     smoothBand: () => "none",
+    barLabels: () => labels,
   };
   paintLayers(ctx, full, new DOMMatrix([1, 0, 0, 1, 0, 0]), state);
   const { data } = ctx.getImageData(0, 0, 200, 100);
@@ -547,3 +557,209 @@ def test_the_label_of_a_bar_adds_its_error_bar(js_page: Page, error: str, name: 
         ["g: a", "c: u", "Mean(price): 12.5000", "Rows: 5", f"{name}: 10.2500 – 14.7500"],
         ["g: b", "c: v", "Mean(price): -10", "Rows: 1"],
     ]
+
+
+# ---- value labels (Issue #658) ----
+
+# The value labels of panel 0 of a meta of x column g and y column price:
+# its x axis spans -0.5..2.5 over canvas x 0..300 (100 px a level), its y
+# axis `y` = [lo, hi, length] from canvas y 0 down to `length` (-50..50
+# over 200 px by default: 2 px a unit, 0 at y 100; `reversed` turns it
+# upside down). Text is 4 px a character wide and 10 px high (the tick
+# labels' size), the figure's font gray. Series 0 is red, 1 blue, 2 and
+# up yellow; series 1 has the legend's opacity `inactive`. With 2 series,
+# the slots are 40 px wide, the middle of series s of level l at canvas x
+# 100 l + 30 + 40 s; stacked bars are 64 px wide, the middle of level l at
+# 100 l + 50. Returns `[text, x, y, color]` of each label, x and y to 6
+# decimal places.
+LABELS = """async ({ bars, extra = {}, y = [-50, 50, 200], reversed = false, inactive = 1 }) => {
+  const { barLabels } = await import("/static/js/barchart.js");
+  const [lo, hi, length] = y;
+  const scale = (v) => (length * (hi - v)) / (hi - lo);
+  const full = {
+    xaxis: { _offset: 0, _length: 300, l2p: (v) => (v + 0.5) * 100 },
+    yaxis: {
+      _offset: 0, _length: length, l2p: (v) => (reversed ? length - scale(v) : scale(v)),
+      tickfont: { size: 10, family: "sans-serif" },
+    },
+    font: { color: "#444444" },
+  };
+  const meta = {
+    grid: { n_series: 2 }, y_columns: ["price"], temporal: {}, bar_stat: "mean", bar_position: "dodge",
+    panels: [{ x: 0, y: 0, xaxis: "x", yaxis: "y", bars }], ...extra,
+  };
+  const colors = ["#ff0000", "#0000ff", "#ffff00", "#ffff00", "#ffff00", "#ffff00", "#ffff00", "#ffff00"];
+  const alpha = (s) => (s === 1 ? inactive : 1);
+  return barLabels(meta, full, 0, colors, alpha, (text) => 4 * text.length).map((l) => [
+    l.text, Math.round(l.x * 1e6) / 1e6, Math.round(l.y * 1e6) / 1e6, l.color,
+  ]);
+}"""
+GRAY = "#444444"
+BLACK = "#000000"
+WHITE = "#ffffff"
+
+
+def labels(page: Page, bars: list, **kwargs: object) -> list:
+    """Return the value labels of panel 0 of `bars` with `LABELS`, as ``[text, x, y, color]``."""
+    return page.evaluate(LABELS, {"bars": bars, **kwargs})
+
+
+def test_a_label_lies_past_the_tip_of_its_bar_up_or_down(js_page: Page) -> None:
+    """A positive bar's label lies above its tip and a negative one's below, 3 px off, centered on the bar, in the tick labels' color; a bar of 0 takes its label above 0."""
+    found = labels(js_page, [[0, 0, 5, 20, None, None], [0, 1, 3, -10, None, None], [1, 0, 2, 0, None, None]])
+    assert found == [
+        # The tip at y 60: the text spans 47..57.
+        ["20", 30, 52, GRAY],
+        # The tip at y 120: the text spans 123..133.
+        ["-10", 70, 128, GRAY],
+        ["0", 130, 92, GRAY],
+    ]
+
+
+def test_on_a_reversed_axis_a_label_lies_past_the_tip_the_bar_grows_to(js_page: Page) -> None:
+    """With the y axis reversed, a positive bar grows down and its label lies below its tip; a negative one's above."""
+    found = labels(js_page, [[0, 0, 5, 20, None, None], [0, 1, 3, -10, None, None]], reversed=True)
+    assert found == [["20", 30, 148, GRAY], ["-10", 70, 72, GRAY]]
+
+
+def test_a_label_past_the_panel_moves_inside_the_tip_in_black_or_white(js_page: Page) -> None:
+    """A bar reaching the panel's top takes its label inside its tip, black on red and white on blue (the higher contrast); one past the top, inside the panel's edge."""
+    found = labels(js_page, [[1, 0, 2, 48, None, None], [1, 1, 2, 80, None, None], [2, 1, 2, -45, None, None]])
+    assert found == [
+        # The tip at y 4: outside would span -9..1; inside, 3 px under the tip.
+        ["48", 130, 12, BLACK],
+        # The tip past the top (y -60): inside the edge at y 0.
+        ["80", 170, 8, WHITE],
+        # The tip at y 190: outside would span 193..203.
+        ["-45", 270, 182, WHITE],
+    ]
+
+
+def test_a_bar_shorter_than_its_label_has_none(js_page: Page) -> None:
+    """In a panel too low for the label outside, a bar shorter than the text has no label, and one just as long as the text has it in its middle."""
+    # 0..7 over 14 px: 2 px a unit, 0 at the bottom.
+    found = labels(js_page, [[0, 0, 5, 4, None, None], [1, 0, 5, 5, None, None], [2, 0, 5, 6, None, None]], y=[0, 7, 14])
+    assert found == [
+        # The bar 4..14 (10 px, as high as the text): its middle.
+        ["5", 130, 9, BLACK],
+        # The bar 2..14: 3 px under its tip, but no further than its middle.
+        ["6", 230, 8, BLACK],
+    ]
+
+
+def test_a_label_wider_than_its_series_slot_is_left_out(js_page: Page) -> None:
+    """With 8 series, the slots are 10 px wide: a label of 2 characters (8 px) is written, one of 3 (12 px) is not, outside or inside."""
+    bars = [[0, 0, 5, 20, None, None], [0, 1, 5, 100, None, None], [1, 0, 5, 49, None, None], [1, 1, 5, 490, None, None]]
+    found = labels(js_page, bars, extra={"grid": {"n_series": 8}})
+    assert [label[0] for label in found] == ["20", "49"]
+
+
+def test_the_label_of_a_series_hidden_in_the_legend_is_left_out(js_page: Page) -> None:
+    """A series of opacity 0 in the legend has no labels; one of 0.5 has them."""
+    bars = [[0, 0, 5, 20, None, None], [0, 1, 3, -10, None, None]]
+    assert [label[0] for label in labels(js_page, bars, inactive=0)] == ["20"]
+    assert [label[0] for label in labels(js_page, bars, inactive=0.5)] == ["20", "-10"]
+
+
+@pytest.mark.parametrize(
+    ("extra", "value", "text"),
+    [
+        ({}, 12.5, "12.5000"),
+        ({"temporal": {"price": "duration"}}, 90.25, "90.2500"),
+        ({"bar_stat": "count"}, 12345, "12,345"),
+        ({"bar_stat": "sum"}, -3, "-3"),
+    ],
+    ids=["mean", "duration", "count", "sum"],
+)
+def test_a_label_writes_the_statistic_as_the_hover_does(js_page: Page, extra: dict, value: float, text: str) -> None:
+    """The text is the statistic as the hover writes it (a duration in seconds, 6 digits), and a count with separators."""
+    found = labels(js_page, [[0, 0, 5, value, None, None]], extra={"grid": {"n_series": 1}, **extra}, y=[-20000, 20000, 200])
+    assert [label[0] for label in found] == [text]
+
+
+def test_a_label_lies_past_the_end_of_its_error_bar(js_page: Page) -> None:
+    """A bar with an error bar takes its label past the error bar's end away from 0; one whose end leaves the panel, inside its tip."""
+    bars = [[0, 0, 5, 20, 10.5, 30.5], [0, 1, 5, -10, -15, -5], [2, 0, 5, 20, 10, 49]]
+    assert labels(js_page, bars) == [
+        # The high end at y 39.
+        ["20", 30, 31, GRAY],
+        # The low end at y 130.
+        ["-10", 70, 138, GRAY],
+        # The high end at y 2: inside the tip at y 60.
+        ["20", 230, 68, BLACK],
+    ]
+
+
+def test_stacked_labels_lie_in_the_middle_of_their_segments(js_page: Page) -> None:
+    """Stacked, a label lies in the middle of its segment in black or white; a segment lower than the text has none."""
+    bars = [[0, 0, 5, 30, None, None], [0, 1, 3, 4, None, None], [1, 1, 2, -20, None, None]]
+    assert labels(js_page, bars, extra={"bar_position": "stack", "bar_stat": "sum"}) == [
+        # 0..30 is y 100..40.
+        ["30", 50, 70, BLACK],
+        # 0..-20 is y 100..140; 30..34 (8 px) has none.
+        ["-20", 150, 120, WHITE],
+    ]
+
+
+def test_a_stacked_label_wider_than_the_bar_is_left_out(js_page: Page) -> None:
+    """Stacked bars are 64 px wide: a label of 16 characters (64 px) is written, one of 17 is not."""
+    bars = [[0, 0, 5, -123456789012345, None, None], [1, 0, 5, -1234567890123456, None, None]]
+    extra = {"bar_position": "stack", "bar_stat": "sum", "grid": {"n_series": 1}}
+    found = labels(js_page, bars, extra=extra, y=[-2e15, 1e14, 200])
+    assert [label[0] for label in found] == ["-123456789012345"]
+
+
+def test_labels_of_bars_stacked_to_100_percent_write_their_shares(js_page: Page) -> None:
+    """Stacked to 100 %, a label writes its segment's share to 1 decimal place with %, in its middle."""
+    bars = [[0, 0, 5, 30, None, None], [0, 1, 3, 4, None, None]]
+    found = labels(js_page, bars, extra={"bar_position": "fill", "bar_stat": "sum"}, y=[-5, 105, 220])
+    # 30 / 34 = 88.235 % is y 210..33.53, and the rest y 33.53..10.
+    assert found == [
+        ["88.2%", 50, pytest.approx(121.7647, abs=1e-3), BLACK],
+        ["11.8%", 50, pytest.approx(21.7647, abs=1e-3), WHITE],
+    ]
+
+
+# The bars of one series, level 0 at 20 (canvas x 14.8..31.9, y 30..50)
+# and level 1 at 5 (canvas x 41.5..58.5, y 45..50), whose labels lie at
+# canvas y 21 and 36 (12 px high) over x 23.3 and 50.
+ONE_SERIES = [[0, 0, 5, 20], [1, 0, 2, 5]]
+MAGENTA = (255, 0, 255)
+
+
+def region(x0: int, y0: int, x1: int, y1: int) -> list:
+    """Return the CSS px of the rectangle (x0, y0)..(x1, y1), its ends in it."""
+    return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+
+def magenta(pixels: list) -> list:
+    """Return the alphas of the pixels of `pixels` that are of the text's color (magenta, more red and blue than green)."""
+    return [a for r, g, b, a in pixels if a and r > 128 and b > 128 and g < 128]
+
+
+def test_the_labels_are_painted_over_the_bars(js_page: Page) -> None:
+    """With the labels on, the text's color is painted above the bar's tip; off, nothing is."""
+    above = region(14, 14, 33, 28)
+    assert magenta(paint(js_page, above, bars=ONE_SERIES, nSeries=1, labels=True))
+    assert not any(a for *_, a in paint(js_page, above, bars=ONE_SERIES, nSeries=1))
+
+
+def test_the_labels_lie_over_the_points(js_page: Page) -> None:
+    """A label over the opaque points of the panel keeps the text's color: the labels lie over every layer."""
+    # The bar at 5 (canvas y 45..50) takes its label at canvas y 36, over the
+    # points' canvas x 10..30, y 30..50.
+    over_points = region(14, 30, 30, 42)
+    painted = paint(js_page, over_points, bars=[[0, 0, 5, 5]], nSeries=1, labels=True, cover=True)
+    assert magenta(painted)
+
+
+def test_a_box_on_bars_alone_fades_the_labels_of_the_bars_it_does_not_select(js_page: Page) -> None:
+    """The label of a bar the box does not select fades with it to 0.25; that of the bar selected does not."""
+    level_0 = region(14, 14, 33, 28)
+    level_1 = region(41, 29, 58, 43)
+    kwargs = {"bars": ONE_SERIES, "nSeries": 1, "labels": True, "points": False}
+    plain = paint(js_page, level_0 + level_1, **kwargs)
+    faded = paint(js_page, level_0 + level_1, selection={"box": BOX}, **kwargs)
+    n = len(level_0)
+    assert max(magenta(faded[:n])) == pytest.approx(max(magenta(plain[:n])) * 0.25, abs=2)
+    assert max(magenta(faded[n:])) == max(magenta(plain[n:]))

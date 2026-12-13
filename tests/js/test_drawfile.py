@@ -33,7 +33,7 @@ SETTINGS = {
         "colorBins": [10, 20],
         "smoothing": {"method": "ols_fixed", "intercept": 1.5, "coef": "pearson", "band": "confidence"},
         "histogram": {"axis": "x", "bins": 10, "stat": "ratio", "front": "hist", "kind": "hist", "multiple": "layer"},
-        "bar": {"stat": "sum", "position": "stack", "error": "none"},
+        "bar": {"stat": "sum", "position": "stack", "error": "none", "labels": True},
         "shapeSize": 9,
         "lineWidth": 2,
         "lineAggregation": "mean",
@@ -237,10 +237,10 @@ def test_the_bars_placement_is_kept_while_the_graph_draws_bars_alone(js_page: Pa
     settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["bar"]})
     settings["elements"] = {"chosen": ["bar"], "blocked": []}
     settings["axes"]["logs"] = {"x": [], "y": []}
-    settings["options"]["bar"] = {"stat": "count", "position": position, "error": "none"}
+    settings["options"]["bar"] = {"stat": "count", "position": position, "error": "none", "labels": False}
     # The column d, of the axis dialog alone, taken out lets the settings be judged.
     got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
-    assert got["options"]["bar"] == {"stat": "count", "position": position, "error": "none"}
+    assert got["options"]["bar"] == {"stat": "count", "position": position, "error": "none", "labels": False}
 
 
 @pytest.mark.parametrize("error", ["se", "sd", "ci95"])
@@ -250,9 +250,21 @@ def test_the_error_bars_are_kept_as_the_file_has_them(js_page: Page, error: str)
     settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["points", "bar"]})
     settings["elements"] = {"chosen": ["points", "bar"], "blocked": []}
     settings["axes"]["logs"] = {"x": [], "y": []}
-    settings["options"]["bar"] = {"stat": "mean", "position": "dodge", "error": error}
+    settings["options"]["bar"] = {"stat": "mean", "position": "dodge", "error": error, "labels": False}
     got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
-    assert got["options"]["bar"] == {"stat": "mean", "position": "dodge", "error": error}
+    assert got["options"]["bar"] == {"stat": "mean", "position": "dodge", "error": error, "labels": False}
+
+
+@pytest.mark.parametrize("labels", [True, False])
+def test_the_value_labels_are_kept_as_the_file_has_them(js_page: Page, labels: bool) -> None:
+    """The value labels of the bars stay as the file has them (Issue #658)."""
+    settings = copy.deepcopy(SETTINGS)
+    settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["bar"]})
+    settings["elements"] = {"chosen": ["bar"], "blocked": []}
+    settings["axes"]["logs"] = {"x": [], "y": []}
+    settings["options"]["bar"] = {"stat": "sum", "position": "stack", "error": "none", "labels": labels}
+    got = run(js_page, settings, COLUMNS, {**COLUMNS, "d": None})["settings"]
+    assert got["options"]["bar"] == {"stat": "sum", "position": "stack", "error": "none", "labels": labels}
 
 
 def test_bars_stacked_to_100_percent_are_stacked_when_the_graph_left_draws_other_elements(js_page: Page) -> None:
@@ -261,11 +273,11 @@ def test_bars_stacked_to_100_percent_are_stacked_when_the_graph_left_draws_other
     settings["zones"]["encoding"].update({"x": ["w"], "y": ["b"], "elements": ["bar"]})
     settings["elements"] = {"chosen": ["bar"], "blocked": []}
     settings["axes"]["logs"] = {"x": [], "y": []}
-    settings["options"]["bar"] = {"stat": "sum", "position": "fill", "error": "none"}
+    settings["options"]["bar"] = {"stat": "sum", "position": "fill", "error": "none", "labels": False}
     # Without a y column, the figure of X alone draws its histograms.
     got = run(js_page, settings, COLUMNS, {**COLUMNS, "b": None})["settings"]
     assert got["zones"]["encoding"]["elements"] == ["hist"]
-    assert got["options"]["bar"] == {"stat": "sum", "position": "stack", "error": "none"}
+    assert got["options"]["bar"] == {"stat": "sum", "position": "stack", "error": "none", "labels": False}
 
 
 def test_a_column_the_file_does_not_list_is_taken_out(js_page: Page) -> None:

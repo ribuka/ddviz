@@ -1,4 +1,4 @@
-"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653), a box and a click selecting bars alone (Issue #654), the error bars (Issue #657)."""
+"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653), a box and a click selecting bars alone (Issue #654), the error bars (Issue #657), the value labels (Issue #658)."""
 
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     # Sum plots again: a, of the most rows, is the highest bar now.
     icon(page).click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic", "Bars of the series", "Error bars"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic", "Bars of the series", "Error bars", "Value labels"])
     with page.expect_response(PLOT):
         menu.get_by_text("Sum", exact=True).click()
     settle(page)
@@ -275,7 +275,7 @@ def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None
     assert not any("%" in t for t in page.locator("#plot .ytick text").all_text_contents())
     icon(page).click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked", "None"])
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked", "None", "None"])
     expect(menu.get_by_text("Proportion", exact=True)).to_be_disabled()
     page.keyboard.press("Escape")
     assert errors == []
@@ -500,4 +500,53 @@ def test_the_error_bars_of_the_standard_deviation_stand_over_the_bars(app_page: 
     assert line[:3] == pytest.approx(bar[:3], abs=4)
     assert line[3] >= 0.75 * 255 - 2
     assert bar[3] == pytest.approx(0.6 * 255, abs=2)
+    assert errors == []
+
+
+# The [r, g, b] of the image layers' canvas pixels at least half opaque in
+# the rectangle of CSS px `[x0, y0, x1, y1]` of the plot.
+OPAQUE = """([x0, y0, x1, y1]) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const [left, top] = [Math.round(x0 * dpr), Math.round(y0 * dpr)];
+  const [width, height] = [Math.round((x1 - x0) * dpr), Math.round((y1 - y0) * dpr)];
+  const { data } = canvas.getContext("2d").getImageData(left, top, width, height);
+  const found = [];
+  for (let i = 0; i < width * height; i++) if (data[i * 4 + 3] >= 128) found.push(Array.from(data.slice(i * 4, i * 4 + 3)));
+  return found;
+}"""
+
+
+def test_the_value_labels_are_written_above_the_bars_without_plotting_again(app_page: Page, scatter_path: Path) -> None:
+    """The menu's Show writes the value labels at once, with no plot request: above the top of a bar, pixels of the tick labels' color appear where none were (Issue #658)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    page.wait_for_function(PAINTED_PIXEL)
+    plots: list[dict] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.post_data_json))
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT):
+        icon(page, "points").click()
+    settle(page)
+    bar_top = page.evaluate(TOP, 0)
+    middle = page.evaluate(f"{FULL}.xaxis._offset + {FULL}.xaxis.l2p(0)")
+    # The 20 CSS px above the bar of a, across its middle.
+    above = [middle - 20, bar_top - 21, middle + 20, bar_top - 1]
+    assert page.evaluate(OPAQUE, above) == []
+    sent = len(plots)
+
+    icon(page).click(button="right")
+    page.locator(".scale-menu").get_by_text("Show", exact=True).click()
+    page.wait_for_function(f"(above) => ({OPAQUE})(above).length > 0", arg=above)
+    settle(page)
+    assert len(plots) == sent
+    # The text is of the tick labels' color, the figure's font color #444.
+    assert page.evaluate(f"{FULL}.font.color") == "#444"
+    assert any(pixel == pytest.approx([0x44] * 3, abs=24) for pixel in page.evaluate(OPAQUE, above))
     assert errors == []

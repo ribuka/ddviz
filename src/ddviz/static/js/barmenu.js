@@ -1,10 +1,12 @@
 // The menu of the bar charts, opened by a right click on their element icon
 // (elements.js): what the bars show of the Y values of each group, their
 // mean, median, sum or number of rows, how the bars of the series of a
-// level are placed: side by side, stacked, or stacked to 100 %, and the
-// error bars of the bars of the mean side by side. The server
-// aggregates them (`ddviz.server.plotoptions.parse_bar`,
-// `ddviz.compute.barstats`); one setting for the whole page, not by column.
+// level are placed: side by side, stacked, or stacked to 100 %, the
+// error bars of the bars of the mean side by side, and whether the bars
+// have value labels. The server aggregates them
+// (`ddviz.server.plotoptions.parse_bar`, `ddviz.compute.barstats`); the
+// page alone draws the value labels (barchart.js). One setting for the
+// whole page, not by column.
 import { menuHeading, menuItem, Popup } from "./popup.js";
 
 // The statistics of the bars (`ddviz.shared.scatter.BAR_STATS`) and their
@@ -35,7 +37,12 @@ export const ERRORS = [
   ["sd", "Standard deviation"],
   ["ci95", "95% confidence interval"],
 ];
-export const DEFAULT_BAR = { stat: "mean", position: "dodge", error: "none" };
+// Whether the bars have value labels, and the names of the two.
+export const LABELS = [
+  [false, "None"],
+  [true, "Show"],
+];
+export const DEFAULT_BAR = { stat: "mean", position: "dodge", error: "none", labels: false };
 
 // Why a placement cannot be picked, as the title of its item.
 const UNSTACKABLE = "Only with Sum or Count";
@@ -111,8 +118,14 @@ export function positionBlocked(bar, position, barsOnly) {
   return null;
 }
 
+// Returns whether the settings `a` and `b` of the bars ask the server for
+// the same bars: the value labels aside, which the page alone draws.
+export function sameBars(a, b) {
+  return a.stat === b.stat && a.position === b.position && a.error === b.error;
+}
+
 // Opens the menu at a right click. `bar` is the current setting ({stat,
-// position, error}) and `barsOnly` whether the figure draws bar charts alone
+// position, error, labels}) and `barsOnly` whether the figure draws bar charts alone
 // (`barsOnly`, graph.js); `onPick` gets the setting picked, only when it
 // changes.
 export function openBarMenu(event, bar, barsOnly, onPick) {
@@ -125,7 +138,7 @@ export function barMenu(bar, barsOnly, onPick) {
   menu.className = "scale-menu";
   const pick = (picked) => {
     popup.close();
-    if (picked.stat !== bar.stat || picked.position !== bar.position || picked.error !== bar.error) onPick(picked);
+    if (!sameBars(picked, bar) || picked.labels !== bar.labels) onPick(picked);
   };
   menu.append(menuHeading("Statistic"));
   for (const [stat, name] of STATS) {
@@ -153,6 +166,10 @@ export function barMenu(bar, barsOnly, onPick) {
         title: blocked,
       }),
     );
+  }
+  menu.append(menuHeading("Value labels"));
+  for (const [labels, name] of LABELS) {
+    menu.append(menuItem(name, () => pick({ ...bar, labels }), { checked: bar.labels === labels }));
   }
   return menu;
 }
