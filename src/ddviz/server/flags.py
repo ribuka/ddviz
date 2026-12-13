@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, replace
+from typing import ClassVar
 
 from fastapi import HTTPException
 
@@ -70,6 +71,11 @@ FILTER_LABELS = ("True", "False")
 # in 32 bits (`polars-runtime-32`), and may panic beyond.
 MAX_ROWS = 2**32 - 1
 
+
+def _string_type() -> dict:
+    """Return the type the schema gives a flag column whose values are strings: ``{"dtype": "String", "numeric": False, "temporal": None}``."""
+    return {"dtype": "String", "numeric": False, "temporal": None}
+
 @dataclass(frozen=True)
 class Flag:
     """A flag column, as ``POST /api/flags`` made it.
@@ -95,6 +101,8 @@ class Flag:
     value: float | tuple[float, float] | str
     labels: tuple[str, str]
     name: str
+    #: Whether no row of it is null: the rows of a null value of its column are.
+    every_row: ClassVar[bool] = False
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -113,6 +121,14 @@ class Flag:
         """Return ``{"kind": "condition", "column", "op", "value", "labels"}``, a range and the values as lists."""
         value = list(self.value) if isinstance(self.value, tuple) else self.value
         return {"kind": "condition", "column": self.column, "op": self.op, "value": value, "labels": list(self.labels)}
+
+    def listed(self) -> dict:
+        """Return what ``/api/columns`` tells of it: its definition."""
+        return self.definition()
+
+    def schema_type(self) -> dict:
+        """Return the type the schema gives it (`_string_type`)."""
+        return _string_type()
 
 
 @dataclass(frozen=True)
@@ -140,6 +156,8 @@ class ExpressionFlag:
     dtype: str = "String"
     numeric: bool = False
     temporal: str | None = None
+    #: Whether no row of it is null: the rows the expression gives null are.
+    every_row: ClassVar[bool] = False
 
     def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of the same expression, white space at either end aside."""
@@ -148,6 +166,14 @@ class ExpressionFlag:
     def definition(self) -> dict:
         """Return ``{"kind": "expression", "expr"}``."""
         return {"kind": "expression", "expr": self.expr}
+
+    def listed(self) -> dict:
+        """Return what ``/api/columns`` tells of it: its definition."""
+        return self.definition()
+
+    def schema_type(self) -> dict:
+        """Return the type the schema gives it: that of its values, ``{"dtype", "numeric", "temporal"}`` (Issue #534)."""
+        return {"dtype": self.dtype, "numeric": self.numeric, "temporal": self.temporal}
 
     def typed(self, found: dict) -> ExpressionFlag:
         """Return the flag with the type of its values the check of its types answered (``{"dtype", "numeric", "temporal"}``)."""
@@ -206,6 +232,8 @@ class SelectionFlag:
     name: str
     base: str
     steps: tuple[SelectionStep, ...]
+    #: Whether no row of it is null: a row no step picked holds `base`.
+    every_row: ClassVar[bool] = True
 
     def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of the selected rows of the same base value and steps (values, specs and the keys of the columns read)."""
@@ -230,6 +258,10 @@ class SelectionFlag:
         """Return what ``/api/columns`` tells of it: ``{"kind": "selection", "base", "labels"}``, the value of each step (no spec)."""
         return {"kind": "selection", "base": self.base, "labels": [s.label for s in self.steps]}
 
+    def schema_type(self) -> dict:
+        """Return the type the schema gives it (`_string_type`)."""
+        return _string_type()
+
     def painted(self, step: SelectionStep) -> SelectionFlag:
         """Return the flag painted over by `step`."""
         return SelectionFlag(self.name, self.base, (*self.steps, step))
@@ -253,6 +285,8 @@ class DuplicateFlag:
     columns: tuple[str, ...]
     labels: tuple[str, str]
     name: str
+    #: Whether no row of it is null: every row holds one of its values.
+    every_row: ClassVar[bool] = True
 
     def same(self, other: AnyFlag) -> bool:
         """Return whether `other` is a flag of duplicates of the same columns, in any order, and the same values."""
@@ -264,6 +298,14 @@ class DuplicateFlag:
     def definition(self) -> dict:
         """Return ``{"kind": "duplicate", "columns", "labels"}``."""
         return {"kind": "duplicate", "columns": list(self.columns), "labels": list(self.labels)}
+
+    def listed(self) -> dict:
+        """Return what ``/api/columns`` tells of it: its definition."""
+        return self.definition()
+
+    def schema_type(self) -> dict:
+        """Return the type the schema gives it (`_string_type`)."""
+        return _string_type()
 
 
 def filter_body(condition: LocalFilter) -> dict:
@@ -310,6 +352,8 @@ class FilterFlag:
     condition: Filter | ExpressionFilter
     labels: tuple[str, str]
     temporal: str | None = None
+    #: Whether no row of it is null: a row the condition does not keep holds the second value.
+    every_row: ClassVar[bool] = True
 
     @property
     def columns(self) -> tuple[str, ...]:
@@ -334,6 +378,10 @@ class FilterFlag:
     def listed(self) -> dict:
         """Return what ``/api/columns`` tells of it: its definition and ``temporal``, which the title of its mark writes a range with."""
         return {**self.definition(), "temporal": self.temporal}
+
+    def schema_type(self) -> dict:
+        """Return the type the schema gives it (`_string_type`): `temporal` is the kind of the column of its condition, not of its values."""
+        return _string_type()
 
 
 #: A flag column of any kind.
