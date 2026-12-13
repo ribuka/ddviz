@@ -5,10 +5,12 @@ of a folder one after another), so that the reader's row numbers are the
 input's. A column a join added or a flag column is read from its parts in
 the column cache (the server converts it first); every other column is
 read from the source files (`ddviz.compute.rowscan.scan_source`): those
-files are scanned once, and the reader counts their rows from their
-footers. A frame of several scans side by side
-(``pl.concat(how="horizontal")``) is read whole to count its rows, so
-columns of the cache are scanned only where the source files lack them.
+files are scanned once, and columns of the cache are scanned only where
+the source files lack them. The reader counts the rows of a frame of
+several scans side by side (``pl.concat(how="horizontal")``) from their
+files' footers, through a row index of each scan (`table_frame`): without
+them, polars reads a column of every scan whole to count the rows
+(docs/spec/selection-and-table.md, "列のキャッシュの列が入る読み出し").
 
 The rows shown are a hidden boolean column (`selected_frame`), true on
 the rows the condition of the task keeps (`row_condition`): the selected
@@ -32,6 +34,10 @@ from ddviz.compute.scan import scan_columns
 from ddviz.compute.selection import selection_columns, selection_filter
 from ddviz.shared.scatter import ScatterSpec, filter_reads
 from ddviz.shared.tasks import LargeTableTask
+
+# The start of the names of the row indexes of the scans of a frame side by
+# side (`table_frame`), which no column of the table has.
+_COUNTED = "__ddviz_count"
 
 
 def row_condition(spec: ScatterSpec) -> tuple[list[pl.Expr], list[str]]:
@@ -113,6 +119,12 @@ def stand_in(name: str) -> pl.Expr:
 def table_frame(task: LargeTableTask, columns: list[str], scans: SourceScans | None = None) -> pl.LazyFrame | None:
     """Return columns of the table over every row of the input, in the order given.
 
+    The scans side by side (that of the source files, and one per list of
+    files of the column cache) each have a row index until the columns are
+    picked, so that the reader counts the rows of the frame
+    (``select(pl.len())``) from the files' footers, without reading a
+    value (see the module docstring).
+
     Parameters
     ----------
     task : LargeTableTask
@@ -132,15 +144,17 @@ def table_frame(task: LargeTableTask, columns: list[str], scans: SourceScans | N
     """
     if not columns:
         return None
-    cached = {c: task.parts[c] for c in columns if c in task.parts}
+    by_files: dict[tuple[str, ...], dict[str, list[str]]] = {}
+    for c in columns:
+        if c in task.parts:
+            by_files.setdefault(tuple(task.parts[c]), {})[c] = task.parts[c]
     others = [c for c in columns if c not in task.parts]
     frames = []
     if others:
-        frames.append(scan_source(task.source, others, scans))
-    if cached:
-        frames.append(scan_columns(cached, numbers=False))
-    frame = frames[0] if len(frames) == 1 else pl.concat(frames, how="horizontal")
-    return frame.select(columns)
+        frames.append(scan_source(task.source, others, scans, f"{_COUNTED}{len(frames)}"))
+    for cached in by_files.values():
+        frames.append(scan_columns(cached, f"{_COUNTED}{len(frames)}", numbers=False))
+    return pl.concat(frames, how="horizontal").select(columns)
 
 
 def with_selected(frame: pl.LazyFrame | None, selected: pl.LazyFrame) -> pl.LazyFrame:

@@ -80,8 +80,9 @@ def _scan_group(
     columns: list[str],
     target: dict[str, pl.DataType],
     scans: SourceScans,
+    row_index: str | None,
 ) -> pl.LazyFrame:
-    """Return the values of `columns` of source files of the same types, read with one scan."""
+    """Return the values of `columns` of source files of the same types, read with one scan, after the row within it as `row_index` (none for None)."""
     paths = [source.paths[i] for i in files]
     present = scans.schema(paths[0])
     values = file_values(source, paths[0], columns, present, target)
@@ -100,10 +101,13 @@ def _scan_group(
             values[c] = file.replace_strict(each, return_dtype=pl.String).alias(c)
     # The row in the scan keeps its rows when every value is a literal (a
     # file lacking the columns): a select of literals alone is one row.
-    return scans.scan(paths).select(_ROW, *values.values()).drop(_ROW)
+    frame = scans.scan(paths).select(_ROW, *values.values())
+    return frame.drop(_ROW) if row_index is None else frame.rename({_ROW: row_index})
 
 
-def scan_source(source: SourceFiles, columns: list[str], scans: SourceScans | None = None) -> pl.LazyFrame:
+def scan_source(
+    source: SourceFiles, columns: list[str], scans: SourceScans | None = None, row_index: str | None = None
+) -> pl.LazyFrame:
     """Return the values of columns not in the column cache, read from the source files, over every row of the input.
 
     Parameters
@@ -116,15 +120,23 @@ def scan_source(source: SourceFiles, columns: list[str], scans: SourceScans | No
         The kept schemas and scans of the files, which the frame is made
         from and which keep the scans it makes; None for new ones, kept by
         nothing.
+    row_index : str or None
+        Name of a column put first, of each row's place among the rows of
+        its run of files read with one scan (counted from 0 again in each
+        run, so not the row's number in the input): polars counts the rows
+        of the frame from this column alone, from the footers of the files,
+        even beside other frames (`ddviz.compute.tableframe.table_frame`).
+        None for no such column.
 
     Returns
     -------
     polars.LazyFrame
         The columns in the input's types (an added column as text), the
-        rows of the files one after another, without a row index: beside
-        the column cache's columns, row for row.
+        rows of the files one after another: beside the column cache's
+        columns, row for row.
     """
     kept = SourceScans() if scans is None else scans
     target = source_types(source)
-    frames = [_scan_group(source, g, columns, target, kept) for g in _groups(source, columns, kept)]
+    groups = _groups(source, columns, kept)
+    frames = [_scan_group(source, g, columns, target, kept, row_index) for g in groups]
     return frames[0] if len(frames) == 1 else pl.concat(frames, how="vertical")

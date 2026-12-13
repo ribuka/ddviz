@@ -279,7 +279,7 @@ def test_reads_of_other_columns_of_a_table_read_their_own_values(
     added_input: tuple[Path, Path, pl.DataFrame],
     started: list[subprocess.Popen],
 ) -> None:
-    """Reads of one table of every row with a local filter, one range of columns after another (back to the first, as scrolling across and back), each read the values of their own columns and the rows that pass the filter, in the worker that answered the first: the columns of the source files, of a type that differs between the files, one the second file lacks, those the input adds, the column transformed, the columns joined and a flag (Issue #670)."""
+    """Reads of one table of every row with a local filter, one range of columns after another (back to the first, as scrolling across and back), each read the values of their own columns and the rows that pass the filter, counted the same with the flag and the joined columns in range or not (Issue #703), in the worker that answered the first: the columns of the source files, of a type that differs between the files, one the second file lacks, those the input adds, the column transformed, the columns joined and a flag (Issue #670)."""
     root, right, every = added_input
     with serve([root]) as client:
         for path, body in (
@@ -306,6 +306,7 @@ def test_reads_of_other_columns_of_a_table_read_their_own_values(
             response = read.json()
             columns = names[slice(*span)]
             assert [c["name"] for c in response["columns"]] == columns
+            assert response["total_rows"] == len(shown)
             assert response["row_numbers"] == shown["i"].to_list()
             assert response["cells"] == [[None if v is None else format_value(v) for v in shown[c].to_list()] for c in columns]
         assert len(_reused(started)) == 2
