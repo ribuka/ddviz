@@ -31,9 +31,11 @@ export class PlotOptions {
   // `stat`, what lies in front `front` and the way a figure of X alone puts
   // the bars together `multiple` are the page's alone (hist.js, layers.js).
   histogram = DEFAULT_HISTOGRAM;
-  // What the bars of the bar charts show ({stat}: "mean", "median", "sum"
-  // or "count", `ddviz.server.plotoptions.parse_bar`), picked in the menu of
-  // their element icon (barmenu.js); one for the page, kept for every graph.
+  // What the bars of the bar charts show and how the bars of the series of
+  // a level are placed ({stat: "mean" | "median" | "sum" | "count",
+  // position: "dodge" | "stack" | "fill"},
+  // `ddviz.server.plotoptions.parse_bar`), picked in the menu of their
+  // element icon (barmenu.js); one for the page, kept for every graph.
   bar = DEFAULT_BAR;
   // Size in pixels of the markers of every series
   // (`ddviz.server.plotoptions.parse_shape_size`), picked in the menu of the
@@ -97,7 +99,7 @@ export class PlotOptions {
       wrap_cols: this.wrapCols,
       smooth: smoothRequest(this.smoothing),
       hist: { axis: this.histogram.axis, bins: this.histogram.bins, kind: this.histogram.kind },
-      bar: { stat: this.bar.stat },
+      bar: { stat: this.bar.stat, position: this.bar.position },
       shape_size: this.shapeSize,
       line_width: this.lineWidth,
       line_aggregation: this.lineAggregation,

@@ -6,7 +6,8 @@
 // (`ddviz.shared.drawfile`).
 
 import { ELEMENTS } from "./elements.js";
-import { hasBarPair, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
+import { followBarsOnly } from "./barmenu.js";
+import { barsOnly, hasBarPair, hasBoxPair, hasHistPair, hasLinePair, hasSmoothPair, histOnly } from "./graph.js";
 import { STASHABLE } from "./builder.js";
 
 // Returns the column of an angle's key `<role>:<column>` (`AxisControls`).
@@ -67,9 +68,7 @@ function allowElements(zones, axes, elements) {
     box: hasBoxPair(zones.encoding, numeric),
     smooth: hasSmoothPair(zones.encoding, numeric),
     hist: hasHistPair(zones.encoding),
-    bar: hasBarPair(zones.encoding, numeric, new Map(zones.temporal), {
-      isLog: (axis, column) => axes.logs[axis].includes(column),
-    }),
+    bar: hasBarPair(zones.encoding, numeric, new Map(zones.temporal), logScales(axes)),
   };
   const only = histOnly(zones.encoding);
   const chosen = new Set(elements.chosen);
@@ -85,6 +84,12 @@ function allowElements(zones, axes, elements) {
   return { chosen: [...chosen].sort(), blocked: [...blocked].sort() };
 }
 
+// Returns the log scales of the axis settings `axes` as `AxisScales.isLog`
+// tells them (axisscale.js).
+function logScales(axes) {
+  return { isLog: (axis, column) => axes.logs[axis].includes(column) };
+}
+
 // Returns the drawing settings `settings` checked against the data loaded:
 // `kinds` gives the kind of each column of `columns` (the file's names and
 // kinds) in the data, null for one it lacks. A column the data lacks, or
@@ -94,7 +99,8 @@ function allowElements(zones, axes, elements) {
 // (and the cards of the expressions that read it),
 // its axis settings and its symbol levels' sizes and shapes; a color column
 // taken out drops the color bins, a wrap column the number to a row, and
-// the elements follow the axis columns left. Returns `{settings, dropped}`,
+// the elements follow the axis columns left, and the bars stacked to 100 %
+// the graph left (`followBarsOnly`). Returns `{settings, dropped}`,
 // `dropped` the names taken out, sorted.
 export function reconcile(settings, columns, kinds) {
   const next = structuredClone(settings);
@@ -119,6 +125,8 @@ export function reconcile(settings, columns, kinds) {
   if (settings.zones.encoding.color !== encoding.color) options.colorBins = null;
   if (settings.zones.encoding.wrap !== encoding.wrap) options.wrapCols = null;
   next.elements = allowElements(zones, axes, next.elements);
+  const only = barsOnly(encoding, encoding.elements, new Map(zones.numeric), new Map(zones.temporal), logScales(axes));
+  options.bar = followBarsOnly(options.bar, only);
   next.filters = next.filters.filter((card) => (card.expr === undefined ? keep(card.name) : card.columns.every(keep)));
   axes.dialog = axes.dialog.filter(([column]) => keep(column));
   axes.angles = axes.angles.filter(([key]) => keep(angleColumn(key)));

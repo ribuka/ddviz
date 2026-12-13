@@ -99,6 +99,9 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
     "countaxis.js:HIST_HEADROOM": ("countaxis.js", "m.HIST_HEADROOM", figure.HIST_HEADROOM),
     "barmenu.js:STATS": ("barmenu.js", "m.STATS.map((stat) => stat[0])", list(scatter.BAR_STATS)),
     "barmenu.js:DEFAULT_BAR": ("barmenu.js", "m.DEFAULT_BAR.stat", scatter.BarSpec().stat),
+    "barmenu.js:POSITIONS": ("barmenu.js", "m.POSITIONS.map((position) => position[0])", list(scatter.BAR_POSITIONS)),
+    "barmenu.js:STACKABLE": ("barmenu.js", "[...m.STACKABLE]", list(scatter.BAR_STACKABLE)),
+    "barmenu.js:DEFAULT_BAR.position": ("barmenu.js", "m.DEFAULT_BAR.position", scatter.BarSpec().position),
     "elements.js:ELEMENTS": (
         "elements.js",
         "m.ELEMENTS.map((element) => element.name)",

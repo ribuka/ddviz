@@ -126,19 +126,20 @@ def test_the_key_orders_keys_entries_and_sets(js_page: Page) -> None:
     ]
 
 
-def test_undo_sets_back_the_bars_statistic(js_page: Page) -> None:
-    """A step keeps the statistic of the bar charts of the options' settings, and undo sets it back (Issue #652)."""
+@pytest.mark.parametrize("position", ["dodge", "stack", "fill"])
+def test_undo_sets_back_the_bars_statistic_and_placement(js_page: Page, position: str) -> None:
+    """A step keeps the statistic and the placement of the bar charts of the options' settings, and undo sets them back (Issues #652, #653)."""
     result = _call(
         js_page,
-        """const { PlotOptions } = await import("/static/js/plotoptions.js");
+        f"""const {{ PlotOptions }} = await import("/static/js/plotoptions.js");
         const o = new PlotOptions();
-        o.bar = { stat: "sum" };
-        h.push({ options: o.settings(null) });
-        o.bar = { stat: "median" };
-        h.push({ options: o.settings(null) });
+        o.bar = {{ stat: "sum", position: "{position}" }};
+        h.push({{ options: o.settings(null) }});
+        o.bar = {{ stat: "median", position: "dodge" }};
+        h.push({{ options: o.settings(null) }});
         const back = h.undoTarget();
         const restored = new PlotOptions();
         restored.applySettings(back.settings.options);
-        return [restored.bar, restored.request({ symbol: null }).bar];""",
+        return [restored.bar, restored.request({{ symbol: null }}).bar];""",
     )
-    assert result == [{"stat": "sum"}, {"stat": "sum"}]
+    assert result == [{"stat": "sum", "position": position}] * 2

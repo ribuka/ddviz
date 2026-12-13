@@ -10,6 +10,8 @@ from typing import TypeIs
 
 from ddviz.server.models import PlotRequest, ShowNullRows
 from ddviz.shared.scatter import (
+    BAR_POSITIONS,
+    BAR_STACKABLE,
     BAR_STATS,
     COEFS,
     HIST_AXES,
@@ -577,32 +579,42 @@ def parse_histogram(raw: object) -> Histogram | None:
 
 
 def parse_bar(raw: object) -> BarSpec:
-    """Return how the page asks the bar charts to aggregate their bars, checked.
+    """Return how the page asks the bar charts to aggregate and place their bars, checked.
+
+    Whether the figure draws the bar charts alone, which bars stacked to
+    100 % need, `ddviz.server.plan.scatter_spec` checks.
 
     Parameters
     ----------
     raw : object
-        ``{"stat": "mean" | "median" | "sum" | "count"}`` (`BAR_STATS`);
-        None for the default.
+        ``{"stat": "mean" | "median" | "sum" | "count", "position":
+        "dodge" | "stack" | "fill"}`` (`BAR_STATS`, `BAR_POSITIONS`); None
+        for the default.
 
     Returns
     -------
     BarSpec
-        How the bars are aggregated; the default (the mean) for None.
+        How the bars are aggregated and placed; the default (the mean,
+        side by side) for None.
 
     Raises
     ------
     ValueError
-        When `raw` has another form.
+        When `raw` has another form, or stacks the bars of a statistic
+        that does not stack (`BAR_STACKABLE`).
     """
     if raw is None:
         return BarSpec()
-    if not isinstance(raw, dict) or set(raw) != {"stat"}:
-        raise ValueError(f"bar takes stat only: {raw}")
-    stat = raw["stat"]
+    if not isinstance(raw, dict) or set(raw) != {"stat", "position"}:
+        raise ValueError(f"bar takes stat and position only: {raw}")
+    stat, position = raw["stat"], raw["position"]
     if not isinstance(stat, str) or stat not in BAR_STATS:
         raise ValueError(f"bar needs a stat in {BAR_STATS}: {stat!r}")
-    return BarSpec(stat)
+    if not isinstance(position, str) or position not in BAR_POSITIONS:
+        raise ValueError(f"bar needs a position in {BAR_POSITIONS}: {position!r}")
+    if position != "dodge" and stat not in BAR_STACKABLE:
+        raise ValueError(f"bar stacks only the statistics {BAR_STACKABLE}: {stat!r}")
+    return BarSpec(stat, position)
 
 
 def parse_ref_stats(raw: object) -> list[RefStat]:

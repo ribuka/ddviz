@@ -1,4 +1,4 @@
-"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652)."""
+"""E2E: the bar charts, their menu, their hover, a log y axis and the one band (Issue #652), stacked and stacked to 100 % (Issue #653)."""
 
 from __future__ import annotations
 
@@ -32,6 +32,30 @@ TOP = """(x) => {
   const { data } = canvas.getContext("2d").getImageData(px, top, 1, height);
   for (let i = 0; i < height; i++) if (data[i * 4 + 3] > 0) return (top + i) / dpr;
   return null;
+}"""
+
+# The runs of colors, top to bottom, of the pixels painted on the image
+# layers' canvas in the first panel's column of pixels at x position `x`:
+# each run as its color, quantized to 16 steps a channel, of 2 pixels or
+# more (an edge's blended pixel is no run).
+RUNS = """(x) => {
+  const full = document.getElementById("plot")._fullLayout;
+  const canvas = document.querySelector("canvas.image-layers");
+  const dpr = canvas.width / full.width;
+  const px = Math.round((full.xaxis._offset + full.xaxis.l2p(x)) * dpr);
+  const top = Math.ceil(full.yaxis._offset * dpr);
+  const height = Math.floor(full.yaxis._length * dpr);
+  const { data } = canvas.getContext("2d").getImageData(px, top, 1, height);
+  const runs = [];
+  for (let i = 0; i < height; i++) {
+    if (data[i * 4 + 3] === 0) continue;
+    const key = [0, 1, 2].map((c) => data[i * 4 + c] >> 4).join(",");
+    const last = runs[runs.length - 1];
+    if (last && last.key === key) last.n += 1;
+    else runs.push({ key, n: 1 });
+  }
+  const kept = runs.filter((run) => run.n >= 2).map((run) => run.key);
+  return kept.filter((key, i) => key !== kept[i - 1]);
 }"""
 
 # The CSS pixel, in the page, of a position (x, y) on the first panel's axes.
@@ -90,7 +114,7 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     with page.expect_response(PLOT) as answer:
         icon(page).click()
     settle(page)
-    assert plots[-1]["bar"] == {"stat": "mean"}
+    assert plots[-1]["bar"] == {"stat": "mean", "position": "dodge"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Mean\)"))
     bars = answer.value.json()["meta"]["panels"][0]["bars"]
     assert [(level, n) for level, _, n, _ in bars] == [(0, 200), (1, 50), (2, 50)]
@@ -120,11 +144,11 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     # Sum plots again: a, of the most rows, is the highest bar now.
     icon(page).click(button="right")
     menu = page.locator(".scale-menu")
-    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic"])
+    expect(menu.locator(".scale-menu-heading")).to_have_text(["Statistic", "Bars of the series"])
     with page.expect_response(PLOT):
         menu.get_by_text("Sum", exact=True).click()
     settle(page)
-    assert plots[-1]["bar"] == {"stat": "sum"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge"}
     expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum\)"))
     top_sum = page.evaluate(TOP, 0)
     assert top_sum is not None
@@ -137,7 +161,7 @@ def test_the_bars_their_menu_hover_and_a_log_y(app_page: Page, scatter_path: Pat
     expect(icon(page)).not_to_have_class(re.compile(r"\bon\b"))
     expect(icon(page, "points")).to_have_class(re.compile(r"\bon\b"))
     assert plots[-1]["encoding"]["elements"] == ["points"]
-    assert plots[-1]["bar"] == {"stat": "sum"}
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "dodge"}
     assert page.evaluate(f"{FULL}.yaxis.type") == "log"
     # Linear again lets the bars be picked; the points stay.
     set_log_y(page)
@@ -179,4 +203,77 @@ def test_the_one_band_names_its_series_under_their_bars(app_page: Page) -> None:
     assert sorted(series for _, series, _, _ in meta["panels"][0]["bars"]) == [0, 1]
     expect(icon(page)).to_have_class(re.compile(r"\bon\b"))
     expect(page.locator("#plot .xtick text")).to_have_text(["u", "v"])
+    assert errors == []
+
+
+def test_the_bars_are_stacked_and_stacked_to_100_percent(app_page: Page) -> None:  # noqa: PLR0915
+    """The menu stacks the sums of the color's levels one on another, then to 100 % with "%" ticks and a share in the hover; the points added stack them back on the values' axis (Issue #653)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    place(page, "c", "color")
+    page.wait_for_function(PAINTED_PIXEL)
+    plots: list[dict] = []
+    page.on("request", lambda r: PLOT.search(r.url) and plots.append(r.post_data_json))
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT):
+        icon(page, "points").click()
+    settle(page)
+
+    def pick(name: str) -> None:
+        icon(page).click(button="right")
+        with page.expect_response(PLOT):
+            page.locator(".scale-menu").get_by_text(name, exact=True).click()
+        settle(page)
+
+    # The mean cannot be stacked.
+    icon(page).click(button="right")
+    expect(page.locator(".scale-menu").get_by_text("Stacked", exact=True)).to_be_disabled()
+    page.keyboard.press("Escape")
+    pick("Sum")
+    # Side by side, the middle of a level's band lies between the two bars.
+    assert page.evaluate(RUNS, 0) == []
+    pick("Stacked")
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack"}
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Stacked\)"))
+    # Stacked, the two colors lie one on the other in the middle of the band.
+    runs = page.evaluate(RUNS, 0)
+    assert len(runs) == 2
+    assert runs[0] != runs[1]
+    assert not any("%" in t for t in page.locator("#plot .ytick text").all_text_contents())
+
+    pick("Proportion")
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "fill"}
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Proportion\)"))
+    # Every level's stack ends at 100 %.
+    tops = [page.evaluate(TOP, level) for level in (0, 1, 2)]
+    assert None not in tops
+    assert max(tops) - min(tops) <= 1
+    assert tops[0] == pytest.approx(page.evaluate(f"{FULL}.yaxis._offset + {FULL}.yaxis.l2p(100)"), abs=1)
+    assert any(t.endswith("%") for t in page.locator("#plot .ytick text").all_text_contents())
+    page.mouse.move(*page.evaluate(AT, [0, 5]))
+    label = page.locator("#hover-label")
+    expect(label).to_be_visible()
+    expect(label).to_contain_text("Total: ")
+    expect(label).to_contain_text(re.compile(r"Share: \d+\.\d%"))
+    page.mouse.move(0, 0)
+
+    # The points added: the figure no longer draws bar charts alone, so the
+    # bars are stacked on the values' axis.
+    with page.expect_response(PLOT):
+        icon(page, "points").click()
+    settle(page)
+    assert plots[-1]["bar"] == {"stat": "sum", "position": "stack"}
+    assert plots[-1]["encoding"]["elements"] == ["points", "bar"]
+    expect(icon(page)).to_have_attribute("title", re.compile(r"Bar chart \(Sum, Stacked\)"))
+    assert not any("%" in t for t in page.locator("#plot .ytick text").all_text_contents())
+    icon(page).click(button="right")
+    menu = page.locator(".scale-menu")
+    expect(menu.locator(".scale-menu-item.checked")).to_have_text(["Sum", "Stacked"])
+    expect(menu.get_by_text("Proportion", exact=True)).to_be_disabled()
+    page.keyboard.press("Escape")
     assert errors == []

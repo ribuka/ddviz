@@ -7,7 +7,7 @@ import { AxisRanges, autoRanges, axisColumns, lockable, movedAxes } from "./axis
 import { axisKey } from "./axiskey.js";
 import { toValues } from "./axisscale.js";
 import { bandTickUpdate, withBandTicks } from "./bandticks.js";
-import { openBarMenu } from "./barmenu.js";
+import { followBarsOnly, openBarMenu } from "./barmenu.js";
 import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
@@ -34,6 +34,7 @@ import { attachFlagExpressionKey, FILTER, FlagExpressionDialog, TRANSFORM } from
 import { FilterPane, filterSettings, filtersKey, RestorePoint } from "./filters.js";
 import { countAxisName, countRange } from "./countaxis.js";
 import {
+  barsOnly,
   drawable,
   drawnRoles,
   hasBarPair,
@@ -1935,12 +1936,30 @@ function setHistogram(picked) {
   }));
 }
 
-// Shows another statistic in the bars of the bar charts: a graph with them
-// is plotted again.
+// Shows another statistic in the bars of the bar charts, or places them
+// another way: a graph with them is plotted again (the server takes the
+// range of the y axis of stacked bars).
 function setBar(picked) {
   options.bar = picked;
   elementBar.setBar(picked);
   replot("bar");
+}
+
+// Whether the graph `encoding` draws bar charts alone with the axes' scales
+// now (`barsOnly`), which the bars stacked to 100 % need.
+function drawsBarsOnly(encoding) {
+  return barsOnly(encoding, encoding.elements, builder.numeric, builder.temporal, axes.scales);
+}
+
+// Stacks the bars stacked to 100 % when the graph `encoding` no longer draws
+// bar charts alone (`followBarsOnly`): an element added, a column placed
+// whose pairs draw no bar, a Y put on a log axis. The plot the caller makes
+// takes the setting with the graph's.
+function followBars(encoding) {
+  const bar = followBarsOnly(options.bar, drawsBarsOnly(encoding));
+  if (bar === options.bar) return;
+  options.bar = bar;
+  elementBar.setBar(bar);
 }
 
 // Returns whether the graph `encoding` can have each element, with the axes'
@@ -1983,6 +2002,7 @@ function allowQuietly(encoding) {
 // plot's result.
 function replotScales() {
   const encoding = allowQuietly(plottedEncoding);
+  followBars(encoding);
   drawnRolesKey = drawnRoles(encoding);
   return plot(encoding);
 }
@@ -2057,6 +2077,7 @@ const builder = new Builder(
   (encoding) => {
     // Elements no longer possible are turned off; that edit comes back here.
     if (elementBar && allowElements(encoding)) return;
+    followBars(encoding);
     // The settings of a column go with the column of its chip, not the one
     // drawn: a stash (`Builder.toggleStash`) keeps them.
     const placed = placedRoles(builder.encoding);
@@ -3170,7 +3191,7 @@ elementBar = new ElementBar(
       elementBar.histOnly,
       hasNumericX(builder.drawn(), builder.numeric),
     ),
-  (event) => openBarMenu(event, options.bar, setBar),
+  (event) => openBarMenu(event, options.bar, drawsBarsOnly(builder.drawn()), setBar),
 );
 elementBar.setSmoothText(smoothingText(options.smoothing));
 elementBar.setHistogram(options.histogram);

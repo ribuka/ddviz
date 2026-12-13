@@ -9,10 +9,19 @@ import { axisCoordinates, sameRange } from "./ranges.js";
 
 // Whether the axis column `index` of `role` of a result is continuous: not
 // categorical, nor the one band of a figure without x, nor the counts' axis
-// of a figure of X alone. The lock acts on these only.
+// of a figure of X alone, nor the shares' axis of bars stacked to 100 %
+// (`countsAxis`). The lock acts on these only.
 export function isContinuous(meta, role, index) {
   const column = meta[`${role}_columns`][index];
-  return !(role === "x" && meta.one_band) && !(role === "y" && meta.hist_only) && !meta.axis_levels?.[column];
+  return !(role === "x" && meta.one_band) && !(role === "y" && countsAxis(meta)) && !meta.axis_levels?.[column];
+}
+
+// Whether the y axes of a result are no axes of the data: the counts' axis
+// of a figure of X alone (`hist_only`) or the shares' axis of bar charts
+// stacked to 100 % (`bar_fill`). No zoom, pan, dialog, menu nor lock acts
+// on them.
+export function countsAxis(meta) {
+  return Boolean(meta.hist_only || meta.bar_fill);
 }
 
 // Whether a result has a continuous axis: the lock is of no use without one.

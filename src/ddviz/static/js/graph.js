@@ -77,7 +77,25 @@ export function hasHistPair(encoding) {
 // (`AxisScales.isLog`, axisscale.js).
 export function hasBarPair(encoding, numeric, temporal, scales) {
   const isNumeric = (name) => numeric.get(name) !== false;
-  const drawn = (y) => isNumeric(y) && !isDateKind(temporal.get(y) ?? null) && !scales.isLog("y", y);
   const x = oneBand(encoding, numeric) || encoding.x.some((name) => !isNumeric(name));
-  return x && encoding.y.some(drawn);
+  return x && encoding.y.some((y) => barY(y, numeric, temporal, scales));
+}
+
+// Whether the graph draws bar charts alone, which the bars stacked to 100 %
+// need (`ddviz.server.plan.bars_only`): the elements `elements` are the bar
+// charts alone, and every pair of the graph's axis columns has them (each x
+// categorical, or the one band, and each y as `hasBarPair` takes it). A
+// figure of X alone draws its histograms. The other parameters are those of
+// `hasBarPair`.
+export function barsOnly(encoding, elements, numeric, temporal, scales) {
+  if (elements.length !== 1 || elements[0] !== "bar" || histOnly(encoding)) return false;
+  const isNumeric = (name) => numeric.get(name) !== false;
+  const x = oneBand(encoding, numeric) || (encoding.x.length > 0 && encoding.x.every((name) => !isNumeric(name)));
+  return x && encoding.y.length > 0 && encoding.y.every((y) => barY(y, numeric, temporal, scales));
+}
+
+// Whether the y column `y` can have bar charts (`hasBarPair`): numeric, no
+// date, datetime nor time, on a linear axis.
+function barY(y, numeric, temporal, scales) {
+  return numeric.get(y) !== false && !isDateKind(temporal.get(y) ?? null) && !scales.isLog("y", y);
 }

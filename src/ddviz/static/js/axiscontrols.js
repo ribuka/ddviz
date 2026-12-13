@@ -14,6 +14,7 @@ import { AxisDirections, ascending, oriented } from "./axisdirection.js";
 import { axisKey } from "./axiskey.js";
 import { AxisLevels } from "./axislevels.js";
 import { openAxisMenu } from "./axismenu.js";
+import { countsAxis } from "./axisranges.js";
 import { AxisScales } from "./axisscale.js";
 import { sameOrder, sameRange } from "./ranges.js";
 import { neededStats, needsPlot } from "./refstats.js";
@@ -194,8 +195,10 @@ export class AxisControls {
   // (`yMarginAt`). Other UI over the margin (the table) keeps its own.
   hit(event) {
     const hit = this.#anyHit(event);
-    // The counts' axis of a figure of X alone has no dialog nor menu.
-    return hit && !(hit.axis === "y" && this.current()?.hist_only) ? hit : null;
+    // The counts' axis of a figure of X alone and the shares' axis of bars
+    // stacked to 100 % have no dialog nor menu.
+    const current = this.current();
+    return hit && !(hit.axis === "y" && current && countsAxis(current)) ? hit : null;
   }
 
   // Returns the axis column under a pointer event, as `hit` does, the counts'

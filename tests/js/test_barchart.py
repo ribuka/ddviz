@@ -1,4 +1,4 @@
-"""JS: barchart.js draws the bar charts on the image layers behind the points, and hover.js labels them (Issue #652)."""
+"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653)."""
 
 from __future__ import annotations
 
@@ -19,8 +19,12 @@ pytestmark = pytest.mark.js
 # an opaque green point layer of series 0 over the canvas x 10..30, y
 # 30..50 of panel 0 (none elsewhere). `selection` and
 # `inactive` (the legend's opacity of series 1) as in test_outliers.py.
+# `position` is the meta's `bar_position`, `bars` (when given) the bars of
+# panel 0 and `nSeries` the series (series 2 yellow).
 # Returns the [r, g, b, a] of the pixels at the CSS px `samples`.
-PAINT = """async ({ samples, reversed = false, cover = false, selection = null, inactive = 1 }) => {
+PAINT = """async ({
+  samples, reversed = false, cover = false, selection = null, inactive = 1, position = "dodge", bars = null, nSeries = 2,
+}) => {
   const { paintLayers } = await import("/static/js/layers.js");
   const { Composites } = await import("/static/js/composite.js");
   const canvas = document.createElement("canvas");
@@ -35,7 +39,7 @@ PAINT = """async ({ samples, reversed = false, cover = false, selection = null, 
     fill(made.getContext("2d"));
     return made;
   };
-  const colors = ["#ff0000", "#0000ff"];
+  const colors = ["#ff0000", "#0000ff", "#ffff00"];
   const bitmaps = [
     image((ic) => {
       ic.fillStyle = "#00ff00";
@@ -50,16 +54,17 @@ PAINT = """async ({ samples, reversed = false, cover = false, selection = null, 
   const meta = {
     hist_only: false,
     color: { kind: "levels", shapes: 1, column: "c" },
-    series: ["u", "v"],
+    series: ["u", "v", "w"].slice(0, nSeries),
     colors,
     marker_size: 5,
-    grid: { n_series: 2, width: 80, height: 80 },
+    grid: { n_series: nSeries, width: 80, height: 80 },
+    bar_position: position,
     ncol: 2,
     x_ranges: [[-0.5, 2.5]],
     y_ranges: [reversed ? [40, -40] : [-40, 40]],
     y_log: [false],
     panels: [
-      panel("x", "y", [[0, 0, 5, 20], [0, 1, 3, -10], [1, 0, 2, 30], [2, 0, 9, 100]]),
+      panel("x", "y", bars ?? [[0, 0, 5, 20], [0, 1, 3, -10], [1, 0, 2, 30], [2, 0, 9, 100]]),
       panel("x2", "y2", [[1, 1, 7, -30]]),
     ],
   };
@@ -185,7 +190,7 @@ def test_the_bar_under_the_cursor_is_found(js_page: Page) -> None:
           ];
         }}"""
     )
-    assert found == [[0, 0, 5, 20], None, None, [1, 1, 3, -10], None, None, None]
+    assert [f and f["bar"] for f in found] == [[0, 0, 5, 20], None, None, [1, 1, 3, -10], None, None, None]
 
 
 @pytest.mark.parametrize(
@@ -203,7 +208,7 @@ def test_the_label_of_a_bar_names_its_group_statistic_and_rows(js_page: Page, ex
     found = js_page.evaluate(
         f"""async (extra) => {{
           const {{ barStatLines }} = await import("/static/js/hover.js");
-          return barStatLines(({META})(extra), 0, [1, 1, 1234, -10]);
+          return barStatLines(({META})(extra), 0, {{ bar: [1, 1, 1234, -10], total: null, share: null }});
         }}""",
         extra,
     )
@@ -215,7 +220,145 @@ def test_the_label_formats_a_fraction_as_the_box_label_does(js_page: Page) -> No
     found = js_page.evaluate(
         f"""async () => {{
           const {{ barStatLines }} = await import("/static/js/hover.js");
-          return barStatLines(({META})({{}}), 0, [0, 0, 5, 12.5]);
+          return barStatLines(({META})({{}}), 0, {{ bar: [0, 0, 5, 12.5], total: null, share: null }});
         }}"""
     )
     assert found == ["g: a", "c: u", "Mean(price): 12.5000", "Rows: 5"]
+
+
+# ---- stacked bars (Issue #653) ----
+
+# Level 0: series 0 at 20, series 1 at -10, series 2 at -5; level 1: series
+# 0 at 5, series 1 at 0, series 2 without rows.
+STACKED = [[0, 0, 5, 20], [0, 1, 3, -10], [0, 2, 4, -5], [1, 0, 2, 5], [1, 1, 1, 0]]
+
+
+def segments(page: Page, bars: list, position: str, order: list) -> list:
+    """Return `barSegments` of a panel of `bars` as ``[series, from, to, total, share]``, in its order."""
+    return page.evaluate(
+        """async ([bars, position, order]) => {
+          const { barSegments } = await import("/static/js/barchart.js");
+          return barSegments({ bars }, position, order).map((s) => [s.bar[1], s.from, s.to, s.total, s.share]);
+        }""",
+        [bars, position, order],
+    )
+
+
+def test_stacked_bars_stack_the_positive_values_up_and_the_negative_ones_down_in_the_legends_order(js_page: Page) -> None:
+    """Of each level, the positive values stack up from 0 and the negative ones down, each in the order given (the bottom first); a value of 0 and a series without rows have no segment."""
+    assert segments(js_page, STACKED, "stack", [0, 1, 2]) == [
+        [0, 0, 20, 5, None],
+        [1, 0, -10, 5, None],
+        [2, -10, -15, 5, None],
+        [0, 0, 5, 5, None],
+    ]
+    # The legend's order the other way: the segments swap, the ends stay.
+    assert sorted(segments(js_page, STACKED, "stack", [2, 1, 0])) == [
+        [0, 0, 5, 5, None],
+        [0, 0, 20, 5, None],
+        [1, -5, -15, 5, None],
+        [2, 0, -5, 5, None],
+    ]
+
+
+def test_bars_stacked_to_100_percent_take_the_shares_of_the_absolute_values(js_page: Page) -> None:
+    """The segments of "fill" are the shares of the sum of the absolute values of the level, the positive ones up from 0 and the negative ones down; a level of a sum of 0 has none."""
+    bars = [
+        # Sums 2, 4, 5, -1, -2: 14 is 100 %.
+        [0, 0, 1, 2], [0, 1, 1, 4], [0, 2, 1, 5], [0, 3, 1, -1], [0, 4, 1, -2],
+        # Counts.
+        [1, 0, 3, 3], [1, 1, 1, 1],
+        # A sum of 0.
+        [2, 0, 2, 0], [2, 1, 2, 0],
+    ]
+    found = segments(js_page, bars, "fill", [0, 1, 2, 3, 4])
+    by_level = {}
+    for series, start, end, total, share in found:
+        by_level.setdefault(total, []).append((series, start, end, share))
+    level0 = by_level[8]
+    assert max(end for _, _, end, _ in level0) == pytest.approx(1100 / 14)
+    assert min(end for _, _, end, _ in level0) == pytest.approx(-300 / 14)
+    assert [(s, pytest.approx(a), pytest.approx(b), pytest.approx(share)) for s, a, b, share in level0] == [
+        (0, 0, 200 / 14, 200 / 14),
+        (1, 200 / 14, 600 / 14, 400 / 14),
+        (2, 600 / 14, 1100 / 14, 500 / 14),
+        (3, 0, -100 / 14, 100 / 14),
+        (4, -100 / 14, -300 / 14, 200 / 14),
+    ]
+    assert by_level[4] == [(0, 0, 75, 75), (1, 75, 100, 25)]
+    assert set(by_level) == {8, 4}
+
+
+def test_a_hidden_series_keeps_its_place_in_the_stack(js_page: Page) -> None:
+    """A series drawn invisible (inactive at opacity 0) is not found under the cursor, but the others keep their segments, the share of 100 % too."""
+    found = js_page.evaluate(
+        f"""async () => {{
+          const {{ barStatAt }} = await import("/static/js/barchart.js");
+          const meta = ({META})({{
+            grid: {{ n_series: 3 }},
+            series: ["u", "v", "w"],
+            bar_stat: "sum",
+            bar_position: "fill",
+            panels: [{{ x: 0, y: 0, points: false, bars: [[0, 0, 1, 1], [0, 1, 1, 1], [0, 2, 1, 2]] }}],
+          }});
+          const at = (y, hidden) => {{
+            const placed = barStatAt(meta, 0, 0.3, y, hidden);
+            return placed && [placed.bar[1], placed.from, placed.to, placed.share];
+          }};
+          return [at(60, new Set()), at(60, new Set([0, 1])), at(40, new Set([1])), at(10, new Set([0]))];
+        }}"""
+    )
+    assert found == [[2, 50, 100, 50], [2, 50, 100, 50], None, None]
+
+
+def test_stacked_bars_lie_on_one_another_in_the_middle_of_the_band(js_page: Page) -> None:
+    """Stacked, the bars of a level stand in one bar of the band's 0.8 times 0.8, at 0.6 of their colors: series 0 up from 0, series 1 and 2 down; an inactive series keeps its place."""
+    # Level 0 spans canvas x 14.8..31.9, level 1 41.5..58.5; 0 at canvas y 50.
+    samples = {
+        (23, 40): RED,
+        (23, 31): RED,
+        (23, 28): NONE,
+        (16, 40): RED,
+        (13, 40): NONE,
+        (33, 40): NONE,
+        (23, 55): BLUE,
+        (23, 62): [255, 255, 0, BAR],
+        (23, 67): NONE,
+        (50, 47): RED,
+        (50, 43): NONE,
+        (50, 52): NONE,
+    }
+    found = paint(js_page, list(samples), position="stack", bars=STACKED, nSeries=3)
+    assert found == [pytest.approx(pixel, abs=2) for pixel in samples.values()]
+    # Series 1 inactive at 0.5: fainter, at the same place, series 2 still under it.
+    found = paint(js_page, [(23, 55), (23, 62)], position="stack", bars=STACKED, nSeries=3, inactive=0.5)
+    assert found == [pytest.approx([0, 0, 255, 0.3 * 255], abs=2), pytest.approx([255, 255, 0, BAR], abs=2)]
+
+
+@pytest.mark.parametrize(
+    ("position", "y", "lines"),
+    [
+        ("stack", 10, ["g: a", "c: r", "Sum(price): 5", "Rows: 1", "Total: 8"]),
+        ("fill", 60, ["g: a", "c: r", "Sum(price): 5", "Rows: 1", "Total: 8", "Share: 35.7%"]),
+        ("fill", -15, ["g: a", "c: t", "Sum(price): -2", "Rows: 1", "Total: 8", "Share: 14.3%"]),
+    ],
+    ids=["stack", "fill", "fill-negative"],
+)
+def test_the_label_of_a_stacked_bar_adds_the_total_and_the_share(js_page: Page, position: str, y: float, lines: list) -> None:
+    """The label of a stacked bar adds the sum of the values of its level, and of a bar stacked to 100 % its share with one decimal."""
+    found = js_page.evaluate(
+        f"""async ([position, y]) => {{
+          const {{ barStatAt }} = await import("/static/js/barchart.js");
+          const {{ barStatLines }} = await import("/static/js/hover.js");
+          const meta = ({META})({{
+            grid: {{ n_series: 5 }},
+            series: ["p", "q", "r", "s", "t"],
+            bar_stat: "sum",
+            bar_position: position,
+            panels: [{{ x: 0, y: 0, points: false, bars: [[0, 0, 1, 2], [0, 1, 1, 4], [0, 2, 1, 5], [0, 3, 1, -1], [0, 4, 1, -2]] }}],
+          }});
+          return barStatLines(meta, 0, barStatAt(meta, 0, 0.1, y));
+        }}""",
+        [position, y],
+    )
+    assert found == lines

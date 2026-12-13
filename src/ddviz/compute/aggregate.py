@@ -542,7 +542,9 @@ def _shown_auto(
     (`ddviz.server.plan.scatter_spec`). A y column with bar charts (on a
     linear axis: `ddviz.shared.scatter.ScatterSpec.bar_pairs`) then holds 0
     and the ends of every bar of its panels, so that each bar is drawn
-    whole from 0.
+    whole from 0; of stacked bars (``"stack"``), the top of the positive
+    values and the bottom of the negative ones stacked in each facet cell
+    and level (`_bar_ends`).
     """
 
     def sigma(logs: list[str]) -> dict[str, float]:
@@ -554,10 +556,9 @@ def _shown_auto(
 
     y_shown = shown_auto(spec.y, "y", found.y_auto, ref_stats, sigma(spec.log_y))
     ends: dict[str, list[float]] = {}
+    stacked = spec.bar is not None and spec.bar.position == "stack"
     for pair in bars:
-        ends.setdefault(pair.y, [0.0]).extend(
-            b[5] for b in pair.values if math.isfinite(b[5])
-        )
+        ends.setdefault(pair.y, [0.0]).extend(_bar_ends(pair.values, stacked))
     return (
         shown_auto(spec.x, "x", found.x_auto, ref_stats, sigma(spec.log_x)),
         [
@@ -565,6 +566,23 @@ def _shown_auto(
             for y, shown in zip(spec.y, y_shown, strict=True)
         ],
     )
+
+
+def _bar_ends(values: list[list[float]], stacked: bool) -> list[float]:
+    """Return the ends of the bars of a pair (`ddviz.shared.scatter.Bars.values`) away from 0.
+
+    Each bar's value, or with `stacked` the sum of the positive values and
+    that of the negative ones of each facet cell and level: the top and the
+    bottom of its stack. A value that is not finite has no bar.
+    """
+    finite = [b for b in values if math.isfinite(b[5])]
+    if not stacked:
+        return [b[5] for b in finite]
+    stacks: dict[tuple[float, float, float], list[float]] = {}
+    for row, col, level, _series, _n, value in finite:
+        stack = stacks.setdefault((row, col, level), [0.0, 0.0])
+        stack[1 if value < 0 else 0] += value
+    return [end for stack in stacks.values() for end in stack]
 
 
 def _shown_ranges(
