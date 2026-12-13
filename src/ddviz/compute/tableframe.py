@@ -36,7 +36,7 @@ from ddviz.shared.scatter import ScatterSpec, filter_reads
 from ddviz.shared.tasks import LargeTableTask
 
 # The start of the names of the row indexes of the scans of a frame side by
-# side (`table_frame`), which no column of the table has.
+# side (`table_frame`), lengthened until no column of the frame starts with it.
 _COUNTED = "__ddviz_count"
 
 
@@ -149,11 +149,17 @@ def table_frame(task: LargeTableTask, columns: list[str], scans: SourceScans | N
         if c in task.parts:
             by_files.setdefault(tuple(task.parts[c]), {})[c] = task.parts[c]
     others = [c for c in columns if c not in task.parts]
+    # A part holds its column alone (`ddviz.compute.convert.convert_columns`)
+    # and a scan of the source files the columns it reads: a name no column
+    # starts with is none of theirs.
+    counted = _COUNTED
+    while any(c.startswith(counted) for c in columns):
+        counted += "_"
     frames = []
     if others:
-        frames.append(scan_source(task.source, others, scans, f"{_COUNTED}{len(frames)}"))
+        frames.append(scan_source(task.source, others, scans, f"{counted}{len(frames)}"))
     for cached in by_files.values():
-        frames.append(scan_columns(cached, f"{_COUNTED}{len(frames)}", numbers=False))
+        frames.append(scan_columns(cached, f"{counted}{len(frames)}", numbers=False))
     return pl.concat(frames, how="horizontal").select(columns)
 
 
