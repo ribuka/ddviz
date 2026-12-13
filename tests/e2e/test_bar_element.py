@@ -405,3 +405,37 @@ def test_a_click_on_a_bar_selects_its_rows_and_beside_it_drops_them(app_page: Pa
     expect(page.locator("#table")).to_be_hidden()
     assert page.evaluate(ALPHAS, points) == pytest.approx([0.6, 0.6], abs=0.02)
     assert errors == []
+
+
+def test_a_click_on_a_bar_after_a_box_drops_plotlys_box(app_page: Page) -> None:
+    """After a Box Select drag over one bar, a click on another bar selects that bar's rows, fades the first and drops plotly's box of the drag (Issue #654)."""
+    page = app_page
+    errors = watch_errors(page)
+    bars = bars_alone(page)
+    first = next(bar for bar in bars if bar[:2] == [0, 0])
+    second = next(bar for bar in bars if bar[:2] == [2, 1])
+    points = [middle(first), middle(second)]
+    drag_mode(page, "Box Select", "select")
+    level, _, n, value = first
+    with page.expect_response(SELECTION):
+        page.mouse.move(*page.evaluate(AT, [level - 0.3, value * 0.6]))
+        page.mouse.down()
+        page.mouse.move(*page.evaluate(AT, [level - 0.1, value * 0.3]), steps=5)
+        page.mouse.up()
+    expect(page.locator("#table .table-title")).to_have_text(re.compile(r"\d+ rows? selected"))
+    assert selected_rows(page) == n
+    assert page.evaluate("document.getElementById('plot').layout.selections.length") == 1
+
+    selections: list[str] = []
+    page.on("request", lambda r: SELECTION.search(r.url) and selections.append(r.method))
+    with page.expect_response(lambda r: SELECTION.search(r.url) and r.request.method == "POST") as answer:
+        click(page, middle(second))
+    assert answer.value.json()["rows"] == second[2]
+    page.wait_for_function("() => !document.getElementById('plot').layout.selections?.length")
+    expect(page.locator("#table .table-title")).to_have_text(re.compile(rf"^{second[2]} rows? selected"))
+    settle(page)
+    assert page.evaluate(ALPHAS, points) == pytest.approx([0.15, 0.6], abs=0.02)
+    expect(page.locator("#table")).to_be_visible()
+    # plotly's dropped box does not drop the selection.
+    assert selections == ["POST"]
+    assert errors == []

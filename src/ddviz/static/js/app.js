@@ -734,7 +734,7 @@ function listenToFigure() {
     if (!ownReact) boxSelection.pick(event);
   });
   gd.on("plotly_deselect", () => {
-    if (!ownReact) boxSelection.clear();
+    if (!ownReact) boxSelection.deselect();
   });
 }
 

@@ -30,6 +30,9 @@ export class BoxSelection {
   // Where the pointer was released last, in client px: plotly sends a
   // click in Box Select without a range, after the release.
   #released = null;
+  // Whether this drops plotly's box itself: the events plotly sends for it
+  // are not the user's.
+  #dropping = false;
 
   // `gd` is plotly's plot of the drawn result; `current()` is the meta of
   // the result drawn (or null); `busy()` tells `{plotting, waiting}` (a plot
@@ -77,9 +80,10 @@ export class BoxSelection {
 
   // Takes plotly's box of `event`. plotly sends no range for a click: on a
   // bar of a panel of bars alone, the bar's box (`clickedBar`) stands for
-  // it, and a click on the bar selected keeps the selection as it is;
-  // elsewhere the click drops the box.
+  // it, dropping plotly's box of a selection before, and a click on the bar
+  // selected keeps the selection as it is; elsewhere the click drops the box.
   pick(event) {
+    if (this.#dropping) return;
     const meta = this.current();
     if (!event?.range) {
       const clicked = meta && this.clickedBar(meta);
@@ -87,6 +91,8 @@ export class BoxSelection {
       else if (!this.#state || !sameBox(this.#state.box, clicked)) {
         this.statusLine.release();
         this.#select(clicked);
+        // plotly's box of a selection before stays until a double click.
+        if (this.gd.layout?.selections?.length) this.#dropBox();
       }
       return;
     }
@@ -94,6 +100,23 @@ export class BoxSelection {
     this.statusLine.release();
     const box = boxOf(this.gd, meta, event.range);
     if (box) this.#select(box);
+  }
+
+  // Drops plotly's box, which sends `plotly_deselect`: the selection stays
+  // (`deselect`).
+  async #dropBox() {
+    this.#dropping = true;
+    try {
+      await Plotly.relayout(this.gd, { selections: [] });
+    } finally {
+      this.#dropping = false;
+    }
+  }
+
+  // Drops the selection on plotly's `plotly_deselect` (a double click beside
+  // the box), unless this dropped plotly's box itself.
+  deselect() {
+    if (!this.#dropping) this.clear();
   }
 
   // Selects the rows of `box`, a box on a panel of the drawn result.
