@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import polars as pl
+import pyarrow.parquet as pq
 import pytest
 from awesome_datatable.formatting import format_value
 
@@ -381,3 +382,77 @@ def test_reads_in_one_process_answer_their_own_columns_and_rows(
         response = found["response"]
         assert response["row_numbers"] == rows["i"][:4].to_list()
         assert response["cells"] == [_cells(rows[c][:4]) for c in columns]
+
+
+def _spoil_last_group(path: Path) -> None:
+    """Overwrite the pages of the last row group of every column of the Parquet file `path`: reading its values fails, while its footer still reads."""
+    meta = pq.ParquetFile(path).metadata
+    group = meta.row_group(meta.num_row_groups - 1)
+    with path.open("r+b") as file:
+        for i in range(group.num_columns):
+            chunk = group.column(i)
+            file.seek(chunk.dictionary_page_offset or chunk.data_page_offset)
+            file.write(b"\xff" * chunk.total_compressed_size)
+
+
+def _one_file_input(tmp_path: Path, frame: pl.DataFrame, plain: str, cached: list[str]) -> tuple[SourceFiles, dict[str, list[str]]]:
+    """Write column `plain` of `frame` as an input of one file, and the columns `cached` as parts of the column cache, a file each; all in row groups of 100 rows.
+
+    Returns the source files and the parts.
+    """
+    folder = tmp_path / "input"
+    folder.mkdir()
+    data = folder / "data.parquet"
+    frame.select(plain).write_parquet(data, row_group_size=100)
+    schema = tmp_path / "schema"
+    schema.mkdir()
+    run_schema([str(data)], schema, lambda _: None)
+    found = read_manifest(schema)
+    dtypes = {c["name"]: c["dtype"] for c in found["columns"]}
+    source = SourceFiles([str(data)], found["rows"], str(schema / SCHEMA), {plain: dtypes[plain]}, {})
+    parts = {}
+    for i, column in enumerate(cached):
+        part = tmp_path / f"part-{i}.parquet"
+        frame.select(column).write_parquet(part, row_group_size=100)
+        parts[column] = [str(part)]
+    return source, parts
+
+
+@pytest.mark.parametrize("filters", [[], [Filter("x", range=[0.0, 49.0])]], ids=["every row", "local filter"])
+def test_a_read_counts_the_rows_of_the_table_without_reading_the_values_of_rows_it_does_not_read(
+    run_table_task: RunTable, tmp_path: Path, filters: list[Filter]
+) -> None:
+    """A read of the first rows of columns of a source file beside a flag column and a joined column (two files of the column cache) reads no value of the last row group of any of those files, which cannot be read: the reader counts the rows of the table without reading the input whole (Issue #703). The rows are every row of the input, or those that pass the local filter, read through the plot's column."""
+    frame = pl.DataFrame({"x": [float(i) for i in range(300)]}).with_columns(
+        pl.when(pl.col("x") % 3 == 0).then(pl.lit("three")).otherwise(pl.lit("other")).alias("flag"),
+        (pl.col("x") * 10).cast(pl.Int64).alias("joined_v"),
+    )
+    source, parts = _one_file_input(tmp_path, frame, "x", ["flag", "joined_v"])
+    plot = tmp_path / "plot.parquet"
+    frame.select("x").write_parquet(plot)
+    for path in (*source.paths, *(p[0] for p in parts.values())):
+        _spoil_last_group(Path(path))
+    with pytest.raises(pl.exceptions.ComputeError):
+        pl.read_parquet(parts["flag"])
+    columns = ["x", "flag", "joined_v"]
+    request = {"seq": 1, "rows": [0, 50], "columns": [0, 3], "view": KEEP_SELECTED if filters else {}}
+    spec = every_row_spec(filters, {"x": [str(plot)]} if filters else {})
+    read = run_table_task("read", spec, columns, request, parts=parts, source=source, selected=SELECTED if filters else "")
+    response = read["response"]
+    assert response["total_rows"] == (50 if filters else 300)
+    assert response["row_numbers"] == list(range(50))
+    assert response["cells"] == [_cells(frame[c][:50]) for c in columns]
+
+
+def test_columns_named_like_the_row_indexes_of_the_scans_read_their_values(run_table_task: RunTable, tmp_path: Path) -> None:
+    """A column of the source file and a flag column named as the frame's row indexes would be named without them (``__ddviz_count0`` and ``__ddviz_count1``) read their own values and count every row: the row indexes take names no column of the table starts with."""
+    first, second = "__ddviz_count0", "__ddviz_count1"
+    frame = pl.DataFrame({first: [float(i) for i in range(300)], second: [f"v{i % 7}" for i in range(300)]})
+    source, parts = _one_file_input(tmp_path, frame, first, [second])
+    columns = [first, second]
+    request = {"seq": 1, "rows": [100, 250], "columns": [0, 2], "view": {}}
+    read = run_table_task("read", every_row_spec([], {}), columns, request, parts=parts, source=source, selected="")
+    response = read["response"]
+    assert response["total_rows"] == 300
+    assert response["row_numbers"] == list(range(100, 250))
+    assert response["cells"] == [_cells(frame[c][100:250]) for c in columns]
