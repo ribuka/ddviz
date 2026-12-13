@@ -16,7 +16,15 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from ddviz.server.flags import SAME_EXPRESSION
+from ddviz.server.flags import (
+    SAME_EXPRESSION,
+    AnyFlag,
+    DuplicateFlag,
+    ExpressionFlag,
+    FilterFlag,
+    Flag,
+    SelectionFlag,
+)
 from ddviz.server.settings import CacheSettings
 from ddviz.server.source import Source
 from ddviz.shared.flagexpr import (
@@ -27,6 +35,7 @@ from ddviz.shared.flagexpr import (
     PL_TYPES,
 )
 from ddviz.shared.missing import MISSING
+from ddviz.shared.scatter import Filter
 from tests.server.test_source_columns import (
     plot_body,
     selected_table,
@@ -682,3 +691,68 @@ def test_a_flag_by_expression_copying_a_column_draws_and_is_summarized_as_it(
             summaries = [client.get("/api/summary", params={"column": c}).json() for c in (flag, column)]
             assert json.loads(json.dumps(summaries[0]).replace(flag, column)) == summaries[1], flag
             assert summaries[1]["numeric"] is True
+
+
+#: A flag of each kind, by name: an expression of a number, a card of a
+#: range of a date column.
+KINDS: dict[str, AnyFlag] = {
+    "condition": Flag("t", "range", (5.0, 10.0), ("in", "out"), "t_range"),
+    "expression": ExpressionFlag("x * 2", ("x",), "twice", "Float64", True, None),
+    "selection": SelectionFlag("selection", "unselected", ()),
+    "duplicate": DuplicateFlag(("x", "y"), ("duplicated", "unique"), "duplicated"),
+    "filter": FilterFlag("day_card", Filter("day", range=[0.0, 86400000.0]), ("True", "False"), "date"),
+}
+#: The type the schema gives a flag of strings.
+STRING = {"dtype": "String", "numeric": False, "temporal": None}
+
+
+@pytest.mark.parametrize(
+    ("kind", "listed"),
+    [
+        ("condition", {"kind": "condition", "column": "t", "op": "range", "value": [5.0, 10.0], "labels": ["in", "out"]}),
+        ("expression", {"kind": "expression", "expr": "x * 2"}),
+        ("selection", {"kind": "selection", "base": "unselected", "labels": []}),
+        ("duplicate", {"kind": "duplicate", "columns": ["x", "y"], "labels": ["duplicated", "unique"]}),
+        (
+            "filter",
+            {
+                "kind": "filter",
+                "filter": {"column": "day", "range": [0.0, 86400000.0]},
+                "labels": ["True", "False"],
+                "temporal": "date",
+            },
+        ),
+    ],
+)
+def test_each_kind_is_listed_as_columns_tells_it(kind: str, listed: dict) -> None:
+    """``/api/columns`` tells a flag's definition; one of the selected rows its values, one of a card the kind of its column too."""
+    assert KINDS[kind].listed() == listed
+
+
+@pytest.mark.parametrize(
+    ("kind", "every_row"),
+    [("condition", False), ("expression", False), ("selection", True), ("duplicate", True), ("filter", True)],
+)
+def test_only_a_flag_by_condition_or_expression_has_null_rows(kind: str, every_row: bool) -> None:
+    """A flag by condition or expression is null where its column or expression is; the others give every row a value."""
+    assert KINDS[kind].every_row is every_row
+
+
+@pytest.mark.parametrize(
+    ("kind", "schema_type"),
+    [
+        ("condition", STRING),
+        ("expression", {"dtype": "Float64", "numeric": True, "temporal": None}),
+        ("selection", STRING),
+        ("duplicate", STRING),
+        ("filter", STRING),
+    ],
+)
+def test_only_a_flag_by_expression_is_of_the_type_of_its_values(kind: str, schema_type: dict) -> None:
+    """The schema gives a flag by expression the type of its values, any other a string: a card's ``temporal`` is that of its column."""
+    assert KINDS[kind].schema_type() == schema_type
+
+
+def test_a_flag_by_expression_is_a_string_until_its_types_are_checked() -> None:
+    """Before the check of its types, a flag by expression is a string in the schema."""
+    assert ExpressionFlag("x * 2", ("x",), "twice").schema_type() == STRING

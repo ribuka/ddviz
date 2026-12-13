@@ -25,6 +25,7 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+from typing import assert_never
 
 from fastapi import HTTPException
 
@@ -410,7 +411,9 @@ class Source:
             return duplicate_part_key(flag.labels, [(c, self._key(c)) for c in flag.columns])
         if isinstance(flag, FilterFlag):
             return filter_part_key(flag.body(), flag.labels, [self._key(c) for c in flag.columns])
-        return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
+        if isinstance(flag, Flag):
+            return flag_part_key(flag.column, self._key(flag.column), flag.op, flag.value, flag.labels)
+        assert_never(flag)
 
     def _flag_parts(self, flag: AnyFlag) -> list[str]:
         """Return a flag's parts in the cache, one per source file, whether it is made yet or not."""
@@ -641,19 +644,30 @@ class Source:
 
     async def _convert_flags(self, missing: dict[str, list[int]], pool: Pool) -> None:
         """Convert the missing parts of flag columns, one task per column (per step of a flag of the selected rows), from the parts of the columns they read, converted first; their non-null values are kept (`FLAGS_NONNULL`)."""
-        flags = [self._flag(c) for c in missing]
+        named = {f.name: f for f in self.flags}
+        flags = [named[c] for c in missing]
+        held: list[str] = []
         for flag in flags:
+            if isinstance(flag, SelectionFlag):
+                # Its steps convert the columns they read as they are painted.
+                continue
             if isinstance(flag, DuplicateFlag):
                 self._check_held(flag)
-        held = list(dict.fromkeys(c for f in flags if not isinstance(f, SelectionFlag) for c in f.columns))
-        gaps = await asyncio.to_thread(self.missing, held)
+                held.extend(flag.columns)
+            elif isinstance(flag, Flag | ExpressionFlag | FilterFlag):
+                held.extend(flag.columns)
+            else:
+                assert_never(flag)
+        gaps = await asyncio.to_thread(self.missing, list(dict.fromkeys(held)))
         if gaps:
             await self._convert(gaps, pool)
         for flag in flags:
             if isinstance(flag, SelectionFlag):
                 await self._write_selection(flag, flag.name, pool)
-            else:
+            elif isinstance(flag, Flag | ExpressionFlag | DuplicateFlag | FilterFlag):
                 await self._write_cut(flag, missing[flag.name], pool)
+            else:
+                assert_never(flag)
 
     async def _write_cut(
         self, flag: Flag | ExpressionFlag | DuplicateFlag | FilterFlag, positions: list[int], pool: Pool
@@ -661,13 +675,17 @@ class Source:
         """Write the parts of the files `positions` of a flag by condition, by expression, of duplicates (every part of it) or of a card of the local filter from the parts of the columns it reads, converted; keep their non-null values."""
         if isinstance(flag, ExpressionFlag):
             await self._write_expression(flag, positions, pool)
-            return
-        if isinstance(flag, DuplicateFlag):
+        elif isinstance(flag, DuplicateFlag):
             await self._write_duplicate(flag, pool)
-            return
-        if isinstance(flag, FilterFlag):
+        elif isinstance(flag, FilterFlag):
             await self._write_filter(flag, positions, pool)
-            return
+        elif isinstance(flag, Flag):
+            await self._write_condition(flag, positions, pool)
+        else:
+            assert_never(flag)
+
+    async def _write_condition(self, flag: Flag, positions: list[int], pool: Pool) -> None:
+        """Write the parts of the files `positions` of a flag by condition from the parts of its column, converted; keep their non-null values."""
         sources, parts = self.parts(flag.column), self._flag_parts(flag)
         task = FlagTask(
             flag.column,
@@ -799,11 +817,13 @@ class Source:
         """Write the missing parts of a flag a step of the flag of the selected rows `painted` read, as it was then (`SelectionStep.refs`), from the columns it reads."""
         if isinstance(flag, SelectionFlag):
             await self._write_selection(flag, painted, pool)
-            return
-        positions = await asyncio.to_thread(self._flag_missing, flag)
-        if positions:
-            await self._convert_read(list(flag.columns), painted, pool)
-            await self._write_cut(flag, positions, pool)
+        elif isinstance(flag, Flag | ExpressionFlag | DuplicateFlag | FilterFlag):
+            positions = await asyncio.to_thread(self._flag_missing, flag)
+            if positions:
+                await self._convert_read(list(flag.columns), painted, pool)
+                await self._write_cut(flag, positions, pool)
+        else:
+            assert_never(flag)
 
     async def _write_selection(self, flag: SelectionFlag, painted: str, pool: Pool) -> None:
         """Write the parts of a flag of the selected rows that are missing: its steps painted one at a time over the parts of the steps before, from the last steps whose parts are all there; keep their non-null values.
@@ -979,8 +999,7 @@ class Source:
                 counts[position[column]] = count
         for flag in self.flags:
             count = exact(self.parts(flag.name))
-            if isinstance(flag, SelectionFlag | DuplicateFlag | FilterFlag):
-                # No row of it is null.
+            if flag.every_row:
                 counts.append(found["rows"])
             elif count is not None:
                 counts.append(count)
@@ -1994,10 +2013,12 @@ class Source:
                 raise HTTPException(400, f"Selection flag {reader} lacks its source column: {column}")
         if isinstance(flag, DuplicateFlag | FilterFlag):
             return flag
-        typed, message = await self._typed(flag)
-        if message is not None:
-            raise HTTPException(400, f"Cannot read the definition of the selection flag: {name}: {message}")
-        return typed
+        if isinstance(flag, ExpressionFlag):
+            typed, message = await self._typed(flag)
+            if message is not None:
+                raise HTTPException(400, f"Cannot read the definition of the selection flag: {name}: {message}")
+            return typed
+        assert_never(flag)
 
     def _refuse_same(self, flag: SelectionFlag) -> None:
         """Refuse a new flag of the selected rows of the definition of another (`ddviz.server.flags.SAME_FLAG`)."""
@@ -2023,13 +2044,10 @@ class Source:
         self._indexes.pop(flag.name, None)
 
     def _add_flag(self, flag: AnyFlag) -> None:
-        """Add a flag column after the others: by expression, of the type of its values (`ExpressionFlag.dtype`, Issue #534); else a string, of the categorical columns."""
+        """Add a flag column after the others, of the type its kind gives (`schema_type`): by expression, that of its values (Issue #534); else a string, of the categorical columns."""
         self.made.append(flag)
         self.columns_version += 1
-        if isinstance(flag, ExpressionFlag):
-            added = {"name": flag.name, "dtype": flag.dtype, "numeric": flag.numeric, "temporal": flag.temporal}
-        else:
-            added = {"name": flag.name, "dtype": "String", "numeric": False, "temporal": None}
+        added = {"name": flag.name, **flag.schema_type()}
         self._dtypes[flag.name] = added["dtype"]
         # A new list, as `_add_join` makes.
         self._schema = [*self._schema, {**added, "joined": False, "flag": True}]

@@ -228,6 +228,22 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
   - `tests/server/test_duplicate_flags.py` で、各 400 と 409 `converting`、断った後の `/api/columns` が前と同じこと、既定の名前、`MAX_ROWS` を小さく差し替えた上限、子の失敗、列の変換の段（結合で足した列の `JoinTask`・`JoinConvertTask` を含む）とタスクの段での中止（409 `cancelled`、列が増えず、出力フォルダが無く、`converting` が False）、最後の段の後の中止、洗い出しの表の各要素。
   - `tests/js/test_duplicateflagdialog.py`、`tests/e2e/test_duplicate_flag_columns.py`・`test_app_menu.py`・`test_column_menu.py`（Chrome）。exe の中で `DuplicateFlagTask` が動くことは `packaging/smoke.py` の `check_duplicate_flag`（CI の Exe のジョブ）。
 
+### フラグ列の種類の分岐の置き場（2026-12-13 決定・実装。Issue #705）
+
+種類を足すたびに上の「列を使う場所の洗い出し」を手でしなくて済むよう、server の種類の分岐を 2 つに分けた。挙動（API の答え、部品の鍵と中身、件数、スキーマ、描画設定のファイル）は変えていない。
+
+- `Source` の状態を要らない種類ごとの事実は、各フラグのクラス（`src/ddviz/server/flags.py`）が持つ：
+  - `listed()`：`/api/columns` の `flags` が出す形。条件・式・重複は `definition()`、範囲選択は値の一覧、フィルタのカードは定義と `temporal`。`api_source.py` は `listed()` だけを呼ぶ。
+  - `every_row`：どの行も null でないか。範囲選択・重複・フィルタのカードは True、条件・式は False。`Source.nonnull_counts` はこれが True のフラグを全行数にする。
+  - `schema_type()`：スキーマに足す `{"dtype", "numeric", "temporal"}`。式は自分の値の型、ほかは String。フィルタのカードの `temporal` は条件の列の種類で、値の型ではないので使わない。
+- `Source` の鍵・書き手・broker を要る分岐は `Source` に残し、扱う種類をすべて `isinstance` で明示して最後を `typing.assert_never` にする：`_flag_key`、`_convert_flags`（読む列の変換と書き手の選択。読む列を持たないのは範囲選択だけ）、`_write_cut`、`_write_read`、手順が読むフラグの復元（`_restored_read`）。
+  - 新しい種類を `AnyFlag` に足して 1 か所を忘れると、`uv run -m ty check` が `type-assertion-failure` にする。`AnyFlag` より狭い型を受ける `_write_cut` と `read_definition` の返り値は、その型に足したときに同じく誤りになる。`pyproject.toml` で `invalid-argument-type` と `missing-union-attribute` を切っているので、呼び出しの引数や属性の誤りでは見つからない。呼ぶ側の `_convert_flags`・`_write_read` も `_write_cut` に渡す種類を明示しているのはこのため。
+  - 1 つの種類だけを見る例外の分岐（`_type_sources` の `ExpressionFlag`、`range_excluded` の `SelectionFlag`）は今の形のまま。新しい種類が型のファイルを持つときは見落とすが、受け入れた。
+  - 部品の書き手（`_write_expression` など）をクラスに移さないのは、`Source` の broker・cache を `flags.py` に持ち込むため。`shared/drawfile.py`・`compute`・JS の種類の分岐は別の層で、対象外。
+- 確かめたこと（2026-12-13、Windows 11 Pro 26200、開発環境）：
+  - 一時的に `flags.py` に `class _Probe: name: str` を足して `AnyFlag` に加えると、`ty check` が `_flag_key`・`_convert_flags`（2 か所）・`_write_read` で `type-assertion-failure` を出した。`_write_cut` の引数と `read_definition` の返り値の型にも足すと、`_write_cut` と `_restored_read` でも出た。戻した後は誤りなし。
+  - 5 つの種類の `listed`・`every_row`・`schema_type` の値は `tests/server/test_flags.py` の `test_each_kind_is_listed_as_columns_tells_it` ほか 3 つ。
+
 ### 列の置き換え（2026-12-11 決定・実装。Issue #632）
 
 列の値を、polars の `with_columns(<式>.alias(<列>))` と同じく式の値で置き換える（単位の換算、文字の整形、型の変換など）。式のフラグは新しい列を足すので、元の列を置いた描画設定やフィルタはそのまま使えず、置き場を差し替える手間があったため。
