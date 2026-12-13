@@ -1,4 +1,4 @@
-"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653)."""
+"""JS: barchart.js draws the bar charts on the image layers behind the points, side by side or stacked, and hover.js labels them (Issues #652, #653); a box on bars alone selects bars and fades the others (Issue #654)."""
 
 from __future__ import annotations
 
@@ -20,10 +20,12 @@ pytestmark = pytest.mark.js
 # 30..50 of panel 0 (none elsewhere). `selection` and
 # `inactive` (the legend's opacity of series 1) as in test_outliers.py.
 # `position` is the meta's `bar_position`, `bars` (when given) the bars of
-# panel 0 and `nSeries` the series (series 2 yellow).
+# panel 0 and `nSeries` the series (series 2 yellow); `points` whether the
+# panels draw the points (their facet levels are "a" and "b").
 # Returns the [r, g, b, a] of the pixels at the CSS px `samples`.
 PAINT = """async ({
   samples, reversed = false, cover = false, selection = null, inactive = 1, position = "dodge", bars = null, nSeries = 2,
+  points = true,
 }) => {
   const { paintLayers } = await import("/static/js/layers.js");
   const { Composites } = await import("/static/js/composite.js");
@@ -48,8 +50,8 @@ PAINT = """async ({
     }),
     image(() => {}),
   ];
-  const panel = (xa, ya, bars) => ({
-    x: 0, y: 0, xaxis: xa, yaxis: ya, points: true, smooths: [], boxes: [], hist: null, bars,
+  const panel = (xa, ya, bars, facet) => ({
+    x: 0, y: 0, xaxis: xa, yaxis: ya, facet, points, smooths: [], boxes: [], hist: null, bars,
   });
   const meta = {
     hist_only: false,
@@ -64,8 +66,8 @@ PAINT = """async ({
     y_ranges: [reversed ? [40, -40] : [-40, 40]],
     y_log: [false],
     panels: [
-      panel("x", "y", bars ?? [[0, 0, 5, 20], [0, 1, 3, -10], [1, 0, 2, 30], [2, 0, 9, 100]]),
-      panel("x2", "y2", [[1, 1, 7, -30]]),
+      panel("x", "y", bars ?? [[0, 0, 5, 20], [0, 1, 3, -10], [1, 0, 2, 30], [2, 0, 9, 100]], ["a"]),
+      panel("x2", "y2", [[1, 1, 7, -30]], ["b"]),
     ],
   };
   const all = (n) => [...Array(n).keys()];
@@ -362,3 +364,92 @@ def test_the_label_of_a_stacked_bar_adds_the_total_and_the_share(js_page: Page, 
         [position, y],
     )
     assert found == lines
+
+
+# ---- a box on bars alone (Issue #654) ----
+
+# The boxes of tests/compute/test_selection.py along x, over 4 levels of 2
+# series: the bar of level l and series 0 spans l - 0.36 .. l - 0.04, that
+# of series 1 l + 0.04 .. l + 0.36; a stack l - 0.32 .. l + 0.32.
+FOUR_LEVELS = [[level, series, 10, 50 - 10 * series] for level in range(4) for series in range(2)]
+
+
+@pytest.mark.parametrize(
+    ("position", "x_range", "bars"),
+    [
+        ("dodge", [0.75, 0.85], [[1, 0]]),
+        ("dodge", [0.6, 2.4], [[1, 0], [1, 1], [2, 0], [2, 1]]),
+        ("dodge", [0.85, 0.75], [[1, 0]]),
+        ("dodge", [1.4, 1.6], []),
+        ("stack", [0.75, 0.85], [[1, 0], [1, 1]]),
+        ("fill", [1.33, 1.67], []),
+    ],
+    ids=["one-bar", "two-levels", "descending", "between-bands", "stack", "between-stacks"],
+)
+def test_a_box_overlaps_the_bars_of_its_x_range(js_page: Page, position: str, x_range: list, bars: list) -> None:
+    """`barsInBox` finds the bars whose span its x range overlaps, as the server selects their rows: one series' slot side by side, the whole stack stacked."""
+    found = js_page.evaluate(
+        """async ([bars, position, xRange]) => {
+          const { barsInBox } = await import("/static/js/barchart.js");
+          const meta = { grid: { n_series: 2 }, bar_position: position, panels: [{ bars }] };
+          return barsInBox(meta, 0, xRange).map((bar) => [bar[0], bar[1]]);
+        }""",
+        [FOUR_LEVELS, position, x_range],
+    )
+    assert found == bars
+
+
+@pytest.mark.parametrize(
+    ("position", "bar", "box"),
+    [
+        ("dodge", [1, 0, 5, 30], [[0.64, 0.96], [0, 30]]),
+        ("dodge", [0, 1, 3, -10], [[0.04, 0.36], [-10, 0]]),
+        ("stack", [0, 1, 3, -10], [[-0.32, 0.32], [-15, 20]]),
+        ("fill", [0, 0, 5, 20], [[-0.32, 0.32], [-100 * 15 / 35, 100 * 20 / 35]]),
+    ],
+    ids=["dodge", "negative", "stack", "fill"],
+)
+def test_the_box_of_a_bar_spans_the_bar(js_page: Page, position: str, bar: list, box: list) -> None:
+    """`barBox` spans a bar side by side from 0 to its value, and stacked the whole stack of its level from its lowest to its highest end."""
+    found = js_page.evaluate(
+        """async ([position, bar]) => {
+          const { barBox } = await import("/static/js/barchart.js");
+          const bars = [[0, 0, 5, 20], [0, 1, 3, -10], [0, 2, 4, -5], [1, 0, 5, 30]];
+          const meta = { grid: { n_series: 3 }, bar_position: position, panels: [{ bars }] };
+          const { x_range, y_range } = barBox(meta, 0, bars.find((b) => b[0] === bar[0] && b[1] === bar[1]));
+          return [x_range, y_range];
+        }""",
+        [position, bar],
+    )
+    if position == "dodge":
+        # Three series: slots of 0.8 / 3, a bar 0.8 of it.
+        slot = 0.8 / 3
+        middle = bar[0] - 0.4 + slot * (bar[1] + 0.5)
+        box = [[middle - slot * 0.4, middle + slot * 0.4], box[1]]
+    assert found == [pytest.approx(box[0]), pytest.approx(box[1])]
+
+
+# A box on panel 0 ("a") over the slot of series 0 of level 1.
+BOX = {"at": '[["a"],0,0]', "panel": 0, "x_range": [0.75, 0.85], "y_range": [0, 10]}
+FADED_RED = [255, 0, 0, BAR * 0.25]
+FADED_BLUE = [0, 0, 255, BAR * 0.25]
+
+
+@pytest.mark.parametrize("layer", [False, True], ids=["box", "layer"])
+def test_a_box_on_bars_alone_fades_the_bars_it_does_not_select(js_page: Page, layer: bool) -> None:
+    """Without the points, the bar the box overlaps stays at 0.6 and every other bar, in its panel or another, fades to 0.25 of it; before and after the layer comes."""
+    selection = {"box": BOX, "bitmaps": [], "meta": {"grid": {"n_series": 2, "width": 80, "height": 80}, "panels": []}} if layer else {"box": BOX}
+    samples = {
+        (44, 40): RED,
+        (18, 40): FADED_RED,
+        (28, 55): FADED_BLUE,
+        (155, 78): FADED_BLUE,
+    }
+    found = paint(js_page, list(samples), points=False, selection=selection)
+    assert found == [pytest.approx(pixel, abs=2) for pixel in samples.values()]
+
+
+def test_a_box_on_points_over_bars_fades_no_bar(js_page: Page) -> None:
+    """With the points, the same box selects points: every bar stays at 0.6."""
+    found = paint(js_page, [(44, 40), (18, 40)], selection={"box": BOX})
+    assert found == [pytest.approx(RED, abs=2), pytest.approx(RED, abs=2)]
