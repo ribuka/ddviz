@@ -2692,13 +2692,21 @@ async function followTransforms(names) {
     filterPane.forget(name);
   }
   await readSource();
+  await followColumns();
+  return kinds;
+}
+
+// Follows a change of the data's columns or of their values: the column
+// list is searched again as it is (a refusal told in the status bar), then
+// the table shown reads its columns and rows again (`SelectionTable.reload`;
+// nothing while it is hidden).
+async function followColumns() {
   try {
     await columnList.refresh();
   } catch (error) {
     statusLine.error(error.message);
   }
   table.reload();
-  return kinds;
 }
 
 // Makes the transformations of the server those of a favorite, `wanted`
