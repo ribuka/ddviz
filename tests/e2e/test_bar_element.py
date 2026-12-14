@@ -11,6 +11,8 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.test_app_menu import in_window
+from tests.e2e.test_color_levels import tick
+from tests.e2e.test_filter_cards import add_cards
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
 from tests.e2e.test_selection_table import selected_rows
@@ -312,6 +314,30 @@ def bars_alone(page: Page) -> list:
     panel = answer.value.json()["meta"]["panels"][0]
     assert panel["points"] is False
     return panel["bars"]
+
+
+def test_bars_alone_draw_under_a_filter_on_their_x(app_page: Page) -> None:
+    """With a filter keeping level b of X, turning the points off draws the one bar of b: the rows the filter leaves out fail no plot (Issue #724)."""
+    page = app_page
+    errors = watch_errors(page)
+    expect(page.locator("#columns .column").filter(has_text="c")).to_be_visible()
+    place(page, "g", "x")
+    place(page, "y", "y")
+    add_cards(page, "g")
+    tick(page, "g", ["b"])
+    with page.expect_response(PLOT):
+        icon(page).click()
+    settle(page)
+    with page.expect_response(PLOT) as answer:
+        icon(page, "points").click()
+    settle(page)
+    assert answer.value.status == 200
+    expect(icon(page, "points")).not_to_have_class(re.compile(r"\bon\b"))
+    panel = answer.value.json()["meta"]["panels"][0]
+    assert panel["points"] is False
+    assert [(level, n) for level, _, n, *_ in panel["bars"]] == [(0, 50)]
+    expect(page.locator("#status")).not_to_have_class(re.compile(r"\bnotice-error\b"))
+    assert errors == []
 
 
 def middle(bar: list) -> list[float]:

@@ -49,25 +49,27 @@ def band_center(column: str, levels: list[str] | None) -> pl.Expr:
         The centers: null for a value that is not among the levels.
     """
     if levels is not None:
-        return level_index(column, levels, strict=False).cast(pl.Float64)
+        return level_index(column, levels).cast(pl.Float64)
     return pl.col(column).cast(pl.Float64)
 
 
-def level_index(column: str, levels: list[str], strict: bool = True) -> pl.Expr:
-    """Return the index of each row's level of a categorical column, null for a null value.
+def level_index(column: str, levels: list[str]) -> pl.Expr:
+    """Return the index of each row's level of a categorical column, null for a null value or one that is no level.
+
+    A value that is no level is that of a row the query leaves out: a level
+    a local filter drops (the levels are those of the rows it keeps), or an
+    empty text where a filter on the index pushed down into the Parquet
+    reader sees the slot of a null value (polars 2.1, a categorical column
+    on both axes). polars evaluates the conditions of a filter together
+    over every row, so the index of such a row must not fail the query
+    (Issue #724).
 
     Parameters
     ----------
     column : str
         The column.
     levels : list of str
-        Its levels as text; every value of the column must be one.
-    strict : bool
-        Whether a value that is no level fails the query; False makes it
-        null. A filter on the index pushed down into the Parquet reader
-        sees the slots of null values as empty texts (polars 2.1, a
-        categorical column on both axes): the stacks
-        (`ddviz.compute.stacked`) filter on it without failing.
+        Its levels as text.
 
     Returns
     -------
@@ -78,7 +80,7 @@ def level_index(column: str, levels: list[str], strict: bool = True) -> pl.Expr:
     return (
         pl.col(column)
         .cast(pl.String)
-        .cast(pl.Enum(levels), strict=strict)
+        .cast(pl.Enum(levels), strict=False)
         .to_physical()
         .cast(pl.Int64)
     )
