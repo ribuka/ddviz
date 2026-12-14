@@ -21,10 +21,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 from typing import assert_never
 
 from fastapi import HTTPException
@@ -133,6 +135,14 @@ JOINED_NONNULL = "joined-{}.json"
 FLAGS_NONNULL = "flags.json"
 # Orders of a filter card's levels (`ddviz.compute.levelindex.ORDERS`).
 LEVEL_ORDERS = ("name", "count")
+# Seconds a column's parts are not touched again after a touch began
+# (`Source.touch_later`): their modification times only order the columns
+# to evict past the size limit and age them by days for the time limit, so
+# touching each part on every zoom would only put work in the threads that
+# the requests' conversions and reads use.
+TOUCH_INTERVAL_SECONDS = 3600
+
+_log = logging.getLogger(__name__)
 
 
 class Source:
@@ -198,9 +208,14 @@ class Source:
         # then, "failed" when the task failed.
         self.nonnull: dict | None = None
         self.shares_state = "pending"
-        # The tasks run in the background (the non-null counts), shared with
+        # The tasks run in the background (the non-null counts and the
+        # touches of the columns used, `touch_later`), shared with
         # every table to join read, so that `close` stops them all.
         self._background: set[asyncio.Task] = set()
+        # When the last touch of each column began (`touch_later`), by
+        # `time.monotonic`; emptied when the input is read again, whose
+        # parts are elsewhere.
+        self._touched: dict[str, float] = {}
         # True while the plot pool converts missing parts; plots are refused meanwhile.
         self.converting = False
         # One conversion at a time: the filter pane's and a plot's could
@@ -310,6 +325,7 @@ class Source:
         self.cache = await asyncio.to_thread(
             ColumnCache, self._cache_root, paths, files
         )
+        self._touched.clear()
         self.files = files
         stored = self.cache.dir / SCHEMA_JSON
         found = None
@@ -517,6 +533,34 @@ class Source:
     def touch(self, columns: list[str]) -> None:
         """Mark columns whose parts exist as used now."""
         self.cache.touch({c: self._key(c) for c in dict.fromkeys(columns)})
+
+    def touch_later(self, columns: list[str]) -> None:
+        """Mark columns as used now in the background (`touch`), each at most once in `TOUCH_INTERVAL_SECONDS`.
+
+        A column's time is kept when its touch begins, so that the requests
+        that follow do not touch it again while it runs. `close` cancels
+        the touch; an `OSError` in it is logged and dropped.
+        """
+        now = monotonic()
+        due = [
+            c
+            for c in dict.fromkeys(columns)
+            if c not in self._touched or now - self._touched[c] >= TOUCH_INTERVAL_SECONDS
+        ]
+        if not due:
+            return
+        for column in due:
+            self._touched[column] = now
+        task = asyncio.create_task(self._touch(due))
+        self._background.add(task)
+        task.add_done_callback(self._background.discard)
+
+    async def _touch(self, columns: list[str]) -> None:
+        """Run `touch` in a thread, logging an `OSError` instead of raising it."""
+        try:
+            await asyncio.to_thread(self.touch, columns)
+        except OSError as error:
+            _log.warning("Could not mark the cached columns as used: %s", error)
 
     def evict(self, keep: list[Path]) -> None:
         """Remove old column parts, keeping the given ones and the map and ``_joined`` of the join and of the last dry run."""

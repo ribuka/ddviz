@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -149,6 +150,42 @@ def test_touch_marks_a_column_as_used(tmp_path: Path, folder: Path) -> None:
     cache.touch({"a": "Float64"})
     assert evict(tmp_path / "cache", 100, 30) == []
     assert all(p.exists() for p in cache.parts("a", "Float64"))
+
+
+def _used_now(parts: list[Path]) -> list[bool]:
+    """Return whether each part was used within the last minute."""
+    return [abs(p.stat().st_mtime - time.time()) < 60 for p in parts]
+
+
+def test_touch_skips_a_part_that_is_gone(tmp_path: Path, folder: Path) -> None:
+    """A part removed meanwhile (by another request's eviction) is skipped, and the others are touched."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    _fill(cache, "a", {0: (1, 0.0), 1: (1, 0.0), 2: (1, 0.0)})
+    parts = cache.parts("a", "Float64")
+    parts[1].unlink()
+    cache.touch({"a": "Float64"})
+    assert _used_now([parts[0], parts[2]]) == [True, True]
+    assert not parts[1].exists()
+
+
+def test_touch_skips_a_part_it_may_not_change(
+    tmp_path: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part another process holds open (`PermissionError`) is skipped, and the others are touched."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    _fill(cache, "a", {0: (1, 0.0), 1: (1, 0.0), 2: (1, 0.0)})
+    parts = cache.parts("a", "Float64")
+    utime = os.utime
+
+    def held(path: Path, *args: object) -> None:
+        if path == parts[1]:
+            raise PermissionError(13, "held open", str(path))
+        utime(path, *args)
+
+    monkeypatch.setattr(os, "utime", held)
+    cache.touch({"a": "Float64"})
+    monkeypatch.undo()
+    assert _used_now(parts) == [True, False, True]
 
 
 def test_several_files_are_an_input_by_their_set(tmp_path: Path, folder: Path) -> None:

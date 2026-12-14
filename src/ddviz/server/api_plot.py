@@ -5,7 +5,9 @@ replaced ones a worker still reads (`Results.hold`), keep within
 ``max_hover_bytes`` together: a new result gets what the results
 open while it is written leave, those it replaces included, as they go only
 once it is open (`ddviz.compute.hoverfit`); its figure tells the page which
-hover columns were left out.
+hover columns were left out. A result's answer does not wait for its
+columns to be marked as used in the column cache
+(`ddviz.server.source.Source.touch_later`).
 
 Every plot, view and overview request carries the conditions of the local
 filter (`ddviz.server.plan.parse_filters`); the result's spec keeps them, so
@@ -163,7 +165,7 @@ def plot_router(  # noqa: C901, PLR0915
             raise _LevelsRefused(end.error.removeprefix(too_many))
         ensure_done(end)
         timing = {"task_seconds": time.perf_counter() - started}
-        await asyncio.to_thread(source.touch, spec.hover)
+        source.touch_later(spec.hover)
         index = await asyncio.to_thread(HoverIndex, end.out)
         return index, timing
 

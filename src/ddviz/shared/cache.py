@@ -183,6 +183,10 @@ class ColumnCache:
     def touch(self, columns: dict[str, str]) -> None:
         """Mark columns as used now.
 
+        A part that is gone, or that another process holds open, is
+        skipped, as `evict` skips it: the server touches in the background,
+        while another request's eviction may remove parts.
+
         Parameters
         ----------
         columns : dict of str to str
@@ -190,7 +194,10 @@ class ColumnCache:
         """
         for column, dtype in columns.items():
             for part in self.parts(column, dtype):
-                os.utime(part)
+                try:
+                    os.utime(part)
+                except (FileNotFoundError, PermissionError):
+                    continue
 
 
 def evict(
