@@ -41,7 +41,7 @@
 - 列リスト（`static/js/columns.js`）：フラグ列は列名の右に旗のアイコンの印（`.flag`。「足した列のタブ」と同じ `FLAG_ICON` を 12×12px。枠を付けず、色は `--text-faint`。2026-12-13 ユーザー要望。Issue #676。それまでは結合の `J` と同じ枠つきの文字 `F`）を付け、`title` は `Flag: <source column> <label when true>`（`flagTitle`。`/api/columns` の `flags` から。例：`Flag: Temperature >= 10`、`Flag: city = Tokyo`。値の文字を書き換えても元の列が分かる。Issue #403 で値の文字にした）。
 - 削除（`static/js/app.js` の `deleteFlag`）：
   - 表示している段の設定（`shownSettings`）がその列を参照していなければ（`referencedColumns`）、確認せずに消す。参照していれば、確認のダイアログ（`<dialog id="flag-delete">`、`confirmDelete`）で `Deleting <column> also removes it from these settings that use it: <places>` を出す。`<場所>` は `X`、`Y`、`Color`、`Symbol`、`Facet column`、`Facet row`、`Wrap`、`Local filter`、`Axis settings`、`Legend settings` のうち当てはまるものをこの順に `、` でつなぐ（`flagPlaces`。Stash した役割はその役割に数える）。ボタンは `Delete` と `Cancel`。`Cancel` と Escape では何もしない。理由：手で外す手間を省き、誤操作は確認で防ぐ（ユーザー判断）。
-  - 手順：`POST /api/flags/delete` を送り、断られたらフッターにエラーを出して終わる。成功したら、消した名前を覚え、`FilterPane.forget` で `known` からその列のカードを除き、列リストを読み直す。参照していたら、`reconcile` と同じ規則でその列を外した設定（`withoutColumns`）を、お気に入りの呼び出しと同じ扱い（`applySettings(settings)`、`index` なし）で新しい段として適用する。その描画が失敗したら、空のグラフの設定（`emptySettings`）を適用して段に積み、フッターにエラーを出す（`emptyAfterFailure`。表示していた段は消した列を参照しているので戻さない）。
+  - 手順：`POST /api/flags/delete` を送り、断られたらフッターにエラーを出して終わる。成功したら、消した名前を覚え、`FilterPane.forget` で `known` からその列のカードを除き、列リストと出ている表を読み直す（「列が変わった後の表」）。参照していたら、`reconcile` と同じ規則でその列を外した設定（`withoutColumns`）を、お気に入りの呼び出しと同じ扱い（`applySettings(settings)`、`index` なし）で新しい段として適用する。その描画が失敗したら、空のグラフの設定（`emptySettings`）を適用して段に積み、フッターにエラーを出す（`emptyAfterFailure`。表示していた段は消した列を参照しているので戻さない）。
   - 削除は undo の段にしない（元に戻す操作は無い。作り直すには `Create flag…`）。undo/redo の段とお気に入りを適用するときは、覚えている名前の列を参照していれば、`reconcile` と同じ規則で外してから適用し（`DeletedFlags.strip`）、トースト（エラーの見た目）で `Removed the deleted flag columns: <columns joined by ", ">` を出す。履歴の段とお気に入りの中身は書き換えない。外した設定の描画が確定しても、新しい段は積まず、その段へ移るだけにする（`applyStep` の `applying.kept`、`record`）。積むと、その段より後の段が切り捨てられ、redo で戻れなくなる（PR #389 のレビュー）。表示している段の設定を読むところ（`shownSettings`：描画設定の保存、お気に入りの保存、即時の確定の段、削除の確認、失敗の後に戻す設定）は、外して適用した段を表示している間、その外した設定を返す（`keepShown` が段ごとに覚える。段の中身は消した列を持ったまま）。その後に同じ名前のフラグを作り直しても、表示している設定は変わらない（PR #389 のレビュー。読むたびに今の消した名前で外すと、作り直しで保存する設定が表示と変わる）。別の段へ移ってから戻れば、そのときの消した名前で外し直し、外す列が無ければ段の設定そのものを表示する（`applyStep` がその段の覚えを先に捨てる。PR #389 のレビュー）。お気に入りの`Showing`の印も同じ設定で比べる。
 
 
@@ -149,7 +149,7 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
   - ダイアログ（`static/js/selectionflagdialog.js` の `SelectionFlagDialog`、`index.html` の `<dialog id="selection-flag">`）：モーダルで、上から `Selected rows`（既定 `selected`）、`Other rows`（既定 `unselected`）、`Name`（空で開き、placeholder は `selection`）、塗り重ねの知らせ、値の文字の誤り、サーバーの断り、`Create` と `Cancel`（決定を左。「ダイアログのボタン」）。
   - 塗り重ね：`Name` の文字が既にある選択のフラグの名前と完全に一致したら（列リストの最後の `/api/columns` の `flags` の `kind: "selection"`。`attachColumnList` の `flags()`。前後の空白も含めて比べる）、欄の下に `Paints over <name>` を出し、ボタンを `Merge` にし、`Other rows` を無効にしてそのフラグのベースの値を表示する。一致しなくなれば作成に戻り、打っていた `Other rows` の文字に戻す。[auto] `Name` は空で開き、空なら `selection`、`selection_2`…（ページは 10 万列の名前を持たないので、空いた名前はサーバーが決める。既定の名前では塗り重ねにならないので、うっかり塗り重ねることがない）。
   - 入力の検査：`Selected rows` が空白だけ、作成で `Other rows` が空白だけなら `Enter the value labels`、作成で両方が同じなら `Make the two value labels different` を欄の下に出し、ボタンを無効にする。Enter（`plainEnter`。ボタンの上では効かない）はボタンと同じ。Escape と `Cancel` は何もせずに閉じる（返事を待つ間は閉じない）。送る本文は、打った値の文字そのまま（サーバーが前後の空白を除く）、塗り重ねでは `base: null`、`Name` が空白だけなら `name: null`。
-  - 成功：ダイアログを閉じ、消した名前の覚えからその名前を除き（`flagCreated` と同じ）、列リストを読み直す。トーストは作成なら `Created flag column: <name>`、塗り重ねなら `Painted over flag column: <name>`。断られたとき（400・409）は開いたまま `detail` を出す。返事を待つ間は変換中の覆いを出す（式のフラグの `answered` と同じ）。
+  - 成功：ダイアログを閉じ、消した名前の覚えからその名前を除き（`flagCreated` と同じ）、列リストと出ている表を読み直す（「列が変わった後の表」）。トーストは作成なら `Created flag column: <name>`、塗り重ねなら `Painted over flag column: <name>`。断られたとき（400・409）は開いたまま `detail` を出す。返事を待つ間は変換中の覆いを出す（式のフラグの `answered` と同じ）。
   - 塗り重ねの後：表示している段の設定（`shownSettings`）がその列を参照していれば（`referencedColumns`）、`replot()`（形の大きさを変えたときと同じ再描画）で描き直す。設定は変わらないので undo の段は増えない（`SettingsHistory.push` は同じ設定を積まない）。今の再描画と同じく選択は消える。フィルタ欄にその列のカードがあれば、要約を読み直す（`FilterPane.reloadSummary`）。古い水準のままの図を残さない（ユーザー判断）。
   - 作成も塗り重ねも undo の段にしない（今のフラグ列と同じ）。
 - 描画設定のファイル：`source.flags` に `{"kind": "selection", "name", "base", "steps": [{"label", "spec", "refs"}]}` を、作った順にほかのフラグと並べて残す（`SelectionFlag.definition` と名前）。開くときは `createFlags` が `POST /api/flags/selection/restore` を送る（「描画設定のファイル」）。
@@ -299,7 +299,7 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
 - 画面：
   - メニュー：カードの `…` のメニューの `Stash` の直前（`Sort by` があるカードでは区切り線の後）に `Create flag…`（`data-item="create-flag"`）。使えないときは消さずに無効にし、理由を `title` に出す（複数なら `, ` で続ける。`filterflagdialog.js` の `filterFlagBlocked`）：上の対象外の 3 つと、変換中の覆いが出ている（`Converting`）。理由はメニューを開くときに求める。フラグ列かどうか（列リストの最後の `/api/columns` の `flags`）と変換中かどうかは、ページ（`app.js`）が `FilterPane` に渡す `cardFlag.blocked` から得る。
   - ダイアログ（`static/js/filterflagdialog.js` の `FilterFlagDialog`、`index.html` の `<dialog id="filter-flag">`。modal）：見出し `Create flag from filter`、上から `Matching rows`（既定 `True`）、`Other rows`（既定 `False`）、`Name`（空で開き、`placeholder` は既定の名前）、値の文字の誤り、サーバーの断り、`Create` と `Cancel`。範囲選択のフラグのダイアログと同じ並びと操作で、塗り重ねは無い。入力の検査は `labelsError`（`Enter the value labels`・`Make the two value labels different`。ボタンを無効にする）。Enter（`plainEnter`）は `Create`、Escape と `Cancel` は何もせずに閉じる（返事を待つ間は閉じない）。送る本文は `{"filter": <カードの条件>, "labels": [<打った 2 つの文字そのまま>], "name": <空白だけなら null>}`（`flagsend.js` の `sendFlag`）。
-  - 成功：閉じて `flagCreated`（消した名前の覚えから除き、トースト `Created flag column: <name>`、列リストの読み直し）。断られたとき（400・409）は開いたまま `detail` を出す。作成は undo の段にしない。部品は使うときに書くので、変換中の覆いは出さない（右クリックのフラグと同じ）。
+  - 成功：閉じて `flagCreated`（消した名前の覚えから除き、トースト `Created flag column: <name>`、列リストと出ている表の読み直し）。断られたとき（400・409）は開いたまま `detail` を出す。作成は undo の段にしない。部品は使うときに書くので、変換中の覆いは出さない（右クリックのフラグと同じ）。
   - 列リストの印の `title`（`flagTitle`）：列の条件は `Filter: <既定の名前の文字（_2 などを付ける前）>`、式の条件は `Filter: <式を 1 行にしたもの>`。値の文字が既定の `True` では条件が分からないため、名前の書き方を使い回す。
 - 描画設定のファイル：`source.flags` に `{"kind": "filter", "filter", "labels", "name"}` を作った順に残す。形の検査（`ddviz.shared.drawfile` の `_filter_shaped`）：この 4 つのキーだけで、`filter` はオブジェクト、`labels` は空でない文字列 2 つ、`name` は空でない文字列（条件の中身はサーバーが作り直すときに確かめる）。開くときは `createFlags`（`flagRequest`）が `POST /api/flags/filter` に `{filter, labels, name}` を送る。形式の版は上げない（重複のフラグ（Issue #538）と同じく、`kind` を足すだけで今の版のファイルはそのまま読める）。
 - 範囲外：フィルタ欄全体（全カードの AND）からの作成、作った列をカードに合わせて作り直すこと、値の文字を 3 つ以上に分けること、`True`/`False` を Boolean の型で持つこと。
@@ -310,6 +310,16 @@ Box Select で囲んだ塊の行を、範囲を数値で書き直さずに Color
   - `tests/server/test_filter_flags.py` で、水準の条件から既定で作ると `g_in_a_b`、`/api/columns` の `flags` の形、Color の水準 `False`・`True` で `True`・`False` の行数がカードで絞った行数とその残りに一致、同じ条件（水準の順違いも）は断られ値の文字を変えると `g_in_a_b_2`、式と (null) 付きの範囲の列、断り 11 件（1 回の `serve` で順に）の後に列が変わらないこと、変換中の 409、`/api/draw-file` の `source.flags` からの作り直し（部品を消した後に同じ値）、範囲選択のフラグの `refs` からの作り直しを確かめた。
   - `tests/js/test_filter_cards.py`（メニューの項目の位置、有効・無効と `title`、押すとカードの今の条件でダイアログを開く）、`tests/js/test_filterflagdialog.py`、`tests/shared/test_drawfile.py`、`tests/e2e/test_filter_flag_columns.py`（g1・g2 をチェックした行数と、作った列を Color に置いて `True` だけを残したときの行数が同じ）が通った。
 - マージ後の確認（ユーザー）：exe（WebView2）で、カードの `…` から開くダイアログの並びと既定の名前の `placeholder` が読めること。
+
+### 列が変わった後の表（2026-12-15 決定・実装。Issue #730）
+
+フラグ列を作る・塗り重ねる・消したとき、結合したとき、列を置き換えたときは、ページは列リストを読み直した後に、出ている表（全行の表・範囲選択の表）を作り直す（`app.js` の `followColumns` → `SelectionTable.reload`）。
+
+- 理由：表は作るときに一度だけ列の一覧（`GET /api/table/info`）を読み、その後は持ち続ける。2026-12-15 までは列の置き換えの後だけ作り直していたので、表を開いたまま作ったフラグ列は、表を閉じて開き直すか選択し直すまで表に出なかった。サーバーはフラグや結合で `Source.columns_version` を上げ、表の情報の記憶を捨てるので、作り直せば新しい列が返る。
+- 経路：`flagCreated`（式・条件・重複・フィルタのカードのダイアログ）、`flagPainted`（範囲選択のフラグの作成と塗り重ね、自動範囲から除外する行の Exclude・Include）、`deleteFlag`（成功したときだけ。描画設定からその列を外して適用するより前）、`joinDone`（「横の結合」の「結合の後」）、`followTransforms`（「列の置き換え」）。
+- 作り直すので、表のスクロールの位置・並べ替え・表の中のフィルタは初めに戻る。全行の表はフィルタを登録し直し、範囲選択の表は同じ選択のまま作り直す。表が隠れているときは何もせず、畳んでいるときは開いたときに読む。初めに戻るのは受け入れた（`[auto]`。部品 awesome-datatable の `mountLargeTable` には列だけを足す API が無く、状態を残すには部品の状態を取り出して戻す仕組みが要る）。
+- 描画設定のファイルのフラグと結合（`flagInitialDraw`・`joinInitialDraw`）は変えない：そのときは Load の全行の表を開かない（`if (!initialDraw) table.startAll(filters)`）。
+- 確かめたこと（2026-12-15、Windows 11 Pro 26200、開発環境、Chrome の E2E）：`tests/e2e/test_flag_columns.py` で、Load で開いた全行の表を出したままフラグを作ると表の末尾に出て、消すと無くなること。表を隠している間にフラグを作っても `/api/table/` の要求が出ず、表を開くと末尾に出ること。`tests/e2e/test_selection_flag_columns.py` で、範囲選択の表に範囲選択のフラグが出て、選んだ行の数がそのままであること。`tests/e2e/test_join_dialog.py` で、全行の表に結合した 5 列が出ること。直す前は、表を隠していたテスト以外の 3 つが、増えた列の数を待って落ちた。表の列の数は部品が付ける `aria-colcount`（行番号の列を含む）で数える。
 
 ## 計測結果
 

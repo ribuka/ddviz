@@ -2449,17 +2449,14 @@ function openJoin() {
 }
 
 // After a join: tells what was added and searches the column list again as
-// it is, with the joined columns marked. The graph, filters, favorites and
+// it is, with the joined columns marked, and the table shown reads its
+// columns again (`followColumns`). The graph, filters, favorites and
 // undo's steps stay; the join is not a step.
 async function joinDone(answer, kind, sameNames) {
   joined = true;
   toasts.show(joinedText(answer, kind, sameNames), "success");
   await readSource();
-  try {
-    await columnList.refresh();
-  } catch (error) {
-    statusLine.error(error.message);
-  }
+  await followColumns();
 }
 
 // Ctrl+J, in the window and in a browser, unless `keyTaken` (as undo's
@@ -2692,13 +2689,21 @@ async function followTransforms(names) {
     filterPane.forget(name);
   }
   await readSource();
+  await followColumns();
+  return kinds;
+}
+
+// Follows a change of the data's columns or of their values: the column
+// list is searched again as it is (a refusal told in the status bar), then
+// the table shown reads its columns and rows again (`SelectionTable.reload`;
+// nothing while it is hidden).
+async function followColumns() {
   try {
     await columnList.refresh();
   } catch (error) {
     statusLine.error(error.message);
   }
   table.reload();
-  return kinds;
 }
 
 // Makes the transformations of the server those of a favorite, `wanted`
@@ -2814,7 +2819,8 @@ function selectionFlagMade({ name, merged }) {
 // After a flag of the selected rows made or painted over (`merged`), from
 // the dialog or by Exclude and Include: as after a flag made
 // (`flagCreated`), with the toast `message`. Painted over, its values
-// changed: its filter card loads its summary again. The step shown is
+// changed: its filter card loads its summary again (the table shown reads
+// its values again with its columns, as after a flag made). The step shown is
 // plotted again (the same settings, so no new step of undo) when its
 // settings refer to the flag painted over, or when the flag is that of the
 // rows left out of the automatic ranges and they are left out, whichever
@@ -2822,11 +2828,7 @@ function selectionFlagMade({ name, merged }) {
 async function flagPainted(name, merged, message) {
   await forgetDeleted(name);
   toasts.show(message, "success");
-  try {
-    await columnList.refresh();
-  } catch (error) {
-    statusLine.error(error.message);
-  }
+  await followColumns();
   if (merged) filterPane.reloadSummary(name);
   if (settingsHistory.index < 0) return;
   const excluded = name === RANGE_EXCLUDED && rangeExcludeOn;
@@ -2899,16 +2901,13 @@ window.ddvizToggleRangeExclude = () => {
   followExclusion(before);
 };
 
-// After a flag column made: its name is no longer one removed, the column
-// list is searched again as it is, and a toast tells it.
+// After a flag column made: its name is no longer one removed, a toast
+// tells it, and the column list and the table shown follow it
+// (`followColumns`).
 async function flagCreated(name) {
   await forgetDeleted(name);
   toasts.show(`Created flag column: ${name}`, "success");
-  try {
-    await columnList.refresh();
-  } catch (error) {
-    statusLine.error(error.message);
-  }
+  await followColumns();
 }
 
 // Forgets the flag column `name` made among those removed on this page,
@@ -2948,7 +2947,8 @@ function withoutDeleted(settings) {
 
 // Removes the flag column `name` (`POST /api/flags/delete`), once
 // confirmed when the settings of the step shown use it (`flagPlaces`): the
-// column list is searched again, the filter pane forgets its card, and the
+// filter pane forgets its card, the column list and the table shown follow
+// the removal (`followColumns`), and the
 // settings without it are applied as a favorite is, a step after the one
 // shown; their plot failing applies the empty graph (`emptyAfterFailure`).
 // Without such settings, the figure is aggregated again when the removal
@@ -2971,11 +2971,7 @@ async function deleteFlag(name) {
   }
   deletedFlags.add(name);
   filterPane.forget(name);
-  try {
-    await columnList.refresh();
-  } catch (error) {
-    statusLine.error(error.message);
-  }
+  await followColumns();
   if (!places.length) {
     followExclusion(before);
     return;
