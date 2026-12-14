@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 from tests.e2e.test_scatter import place
 
@@ -87,6 +87,48 @@ def test_a_toast_waits_while_hovered(app_page: Page) -> None:
     expect(toast).to_have_count(1)
     page.clock.run_for(6000)
     expect(toast).to_have_count(0)
+
+
+# Takes what the page writes to the clipboard as text into `window.copied`
+# (the OS's clipboard is not read: tests may run side by side).
+CAPTURE = """() => {
+  window.copied = [];
+  navigator.clipboard.writeText = async (text) => {
+    window.copied.push(text);
+  };
+}"""
+
+
+def opacity(locator: Locator) -> float:
+    """Return the computed opacity of an element."""
+    return float(locator.evaluate("e => getComputedStyle(e).opacity"))
+
+
+def test_the_copy_button_copies_the_whole_error(app_page: Page) -> None:
+    """The copy button sits at the top right of the error's toast, left of its close button, faint until hovered; a click writes the toast's whole text and shows a ✓ (Issue #725)."""
+    page = app_page
+    page.evaluate(CAPTURE)
+    show_error(page)
+    toast = page.locator("#toasts .toast")
+    copy = toast.get_by_role("button", name="Copy")
+    close = toast.get_by_role("button", name="Close")
+    expect(copy).to_be_visible()
+    box, copy_box, close_box = toast.bounding_box(), copy.bounding_box(), close.bounding_box()
+    assert box is not None and copy_box is not None and close_box is not None
+    assert copy_box["x"] + copy_box["width"] <= close_box["x"]
+    assert close_box["x"] - (copy_box["x"] + copy_box["width"]) < 16
+    assert copy_box["y"] - box["y"] < 16
+    assert copy_box["x"] > box["x"] + box["width"] / 2
+
+    page.mouse.move(5, 300)
+    faint = opacity(copy)
+    copy.hover()
+    assert opacity(copy) > faint
+
+    copy.click()
+    expect(copy.locator(".toast-copy-mark")).to_have_text("✓")
+    assert page.evaluate("() => window.copied") == ["Error: 集約に失敗した"]
+    expect(toast).to_have_count(1)
 
 
 MOVES = """async () => {

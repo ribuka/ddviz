@@ -183,3 +183,114 @@ def test_the_toasts_go_over_a_modal_dialog_while_it_is_open(js_page: Page) -> No
         }"""
     )
     assert found == {"inside": True, "hit": True, "back": True}
+
+
+# Replaces the page's clipboard: `writeText` keeps each text in
+# `window.copied`, or rejects with `failure` when it is given; null takes the
+# clipboard away.
+CLIPBOARD = """(failure) => {
+  window.copied = [];
+  const clipboard = {
+    writeText: async (text) => {
+      if (failure) throw new Error(failure);
+      window.copied.push(text);
+    },
+  };
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: failure === null ? undefined : clipboard });
+}"""
+
+# Clicks the copy button of the first toast and lets the copy end.
+COPY = """async () => {
+  window.box.querySelector(".toast .toast-copy").click();
+  for (let i = 0; i < 20; i++) await null;
+}"""
+
+# The copy button of the first toast: its mark, title, aria-label and classes.
+BUTTON = """() => {
+  const button = window.box.querySelector(".toast .toast-copy");
+  return [
+    button.querySelector(".toast-copy-mark").textContent,
+    button.title,
+    button.getAttribute("aria-label"),
+    button.className,
+  ];
+}"""
+
+COPY_LOOK = ["", "Copy", "Copy", "toast-copy"]
+COPIED_LOOK = ["✓", "Copy", "Copy", "toast-copy copied"]
+
+
+def test_an_error_toast_has_a_copy_button_left_of_its_close(js_page: Page) -> None:
+    """An error's toast holds its text, the copy button and the close button in that order; a success's toast has no copy button (Issue #725)."""
+    js_page.evaluate(SHOW, ["Error: x"])
+    children = js_page.evaluate(
+        "() => [...window.box.querySelector('.toast').children].map((e) => e.className)"
+    )
+    assert children == ["toast-text", "toast-copy", "toast-close"]
+    assert js_page.evaluate(BUTTON) == COPY_LOOK
+    js_page.evaluate(SAVED, [{"saved": "a.csv"}])
+    assert js_page.evaluate("() => window.box.querySelectorAll('.toast-copy').length") == 0
+
+
+def test_a_held_save_toast_has_no_copy_button(js_page: Page) -> None:
+    """A save's toast, held and then settled as an error, has no copy button (Issue #725)."""
+    found = js_page.evaluate(
+        """async () => {
+          const { Toasts } = await import("/static/js/notice.js");
+          const box = document.createElement("div");
+          document.body.append(box);
+          const toasts = new Toasts(box);
+          const content = document.createElement("span");
+          content.textContent = "Saving";
+          toasts.settle(toasts.hold(content, () => {}), "error");
+          const copies = box.querySelectorAll(".toast-copy").length;
+          box.remove();
+          return copies;
+        }"""
+    )
+    assert found == 0
+
+
+def test_the_copy_button_copies_the_text_and_shows_a_check_for_2_s(clock_page: Page) -> None:
+    """A click writes the toast's whole text to the clipboard and shows a green ✓ for 2,000 ms; a click again starts the 2 s again (Issue #725)."""
+    page = clock_page
+    page.clock.install(time=0)
+    page.clock.pause_at(1000)
+    page.evaluate(CLIPBOARD, "")
+    page.evaluate(SHOW, ["Error: 集約に失敗した\nline 2"])
+    page.evaluate(COPY)
+    assert page.evaluate("() => window.copied") == ["Error: 集約に失敗した\nline 2"]
+    assert page.evaluate(BUTTON) == COPIED_LOOK
+    page.clock.run_for(1500)
+    page.evaluate(COPY)
+    page.clock.run_for(1999)
+    assert page.evaluate(BUTTON) == COPIED_LOOK
+    page.clock.run_for(1)
+    assert page.evaluate(BUTTON) == COPY_LOOK
+    assert page.evaluate("() => window.copied").count("Error: 集約に失敗した\nline 2") == 2
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        ("Write permission denied.", "Write permission denied."),
+        (None, "This environment cannot write text to the clipboard"),
+    ],
+)
+def test_a_failed_copy_shows_a_cross_and_its_reason_for_2_s(
+    clock_page: Page, failure: str | None, reason: str
+) -> None:
+    """A copy that fails shows a red ✗ and `Could not copy: <reason>` as the title for 2,000 ms, and opens no toast (Issue #725)."""
+    page = clock_page
+    page.clock.install(time=0)
+    page.clock.pause_at(1000)
+    page.evaluate(CLIPBOARD, failure)
+    page.evaluate(SHOW, ["Error: x"])
+    page.evaluate(COPY)
+    label = f"Could not copy: {reason}"
+    assert page.evaluate(BUTTON) == ["✗", label, label, "toast-copy copy-failed"]
+    assert page.evaluate(TEXTS)[1] == ["Error: x"]
+    page.clock.run_for(1999)
+    assert page.evaluate(BUTTON)[0] == "✗"
+    page.clock.run_for(1)
+    assert page.evaluate(BUTTON) == COPY_LOOK
