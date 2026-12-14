@@ -206,7 +206,7 @@ def test_steps_and_favorites_with_a_flag_removed_go_without_it(app_page: Page) -
     wait_idle(page)
     assert chip_names(page, "color") == []
     assert all(body["encoding"].get("color") is None for body in bodies)
-    told.locator("button").click()
+    told.get_by_role("button", name="Close").click()
     expect(told).to_have_count(0)
 
     # Another step first: the favorite is not the step shown.
