@@ -40,10 +40,10 @@
 | グループ | 表示名 | キー | 既定値 | 入力 | 反映タイミングの表示と動作 |
 |---|---|---|---|---|---|
 | `Graph` | `Opacity of inactive series` | `plot.legend.inactive_opacity` | 0.15（15%） | スライダー＋数値、0〜100%、1% 刻み | `Takes effect on Apply`。`app.js` の `ddvizApplySettings` が凡例の値を替えて `layers.draw()` で描き直す（点・選択層・箱ひげ・平滑線・折れ線。作成済みのビットマップを使い、集約 API は呼ばない） |
-| `Graph` | `Most levels of color, symbol, and groups` | `plot.max_levels` | 100 | 正の整数 | `Takes effect from the next plot or filter change; the most Color intervals, on Apply`。水準の上限の判定は次のグラフ作成と、再集約（フィルタの変更・ズーム・リサイズ）の要求を受けた時点の設定値で行う（上げても下げても同じ。水準を数え直さない再集約は判定しない。Issue #273）。開いているページの Color の区間数の入力上限は `ddvizApplySettings` がすぐ替え、次に区間数を確定するときから新しい上限で検査する。表示済みの区間数・グラフは変えない（2026-11-16 ユーザー判断） |
-| `Graph` | `Most levels of a categorical X or Y axis` | `plot.max_axis_levels` | 1000000 | 正の整数 | `Takes effect from the next plot` |
+| `Graph` | `Maximum levels of color, symbol, and groups` | `plot.max_levels` | 100 | 正の整数 | `Takes effect from the next plot or filter change; the maximum number of Color intervals, on Apply`。水準の上限の判定は次のグラフ作成と、再集約（フィルタの変更・ズーム・リサイズ）の要求を受けた時点の設定値で行う（上げても下げても同じ。水準を数え直さない再集約は判定しない。Issue #273）。開いているページの Color の区間数の入力上限は `ddvizApplySettings` がすぐ替え、次に区間数を確定するときから新しい上限で検査する。表示済みの区間数・グラフは変えない（2026-11-16 ユーザー判断） |
+| `Graph` | `Maximum levels of a categorical X or Y axis` | `plot.max_axis_levels` | 1000000 | 正の整数 | `Takes effect from the next plot` |
 | `Graph` | `Resolution of Copy graph image` | `plot.image_copy.dpi` | 300 | 96 か 300 の選択（DPI） | `Takes effect from the next image copy`。`ddvizApplySettings` が開いているページの DPI を替える。Issue #224 の受け入れ条件の「全 8 項目」は、#221 で増えたこの項目を入れた 9 項目として扱う（2026-11-16 ユーザー判断） |
-| `Column list` | `Most columns listed` | `columns.max_listed` | 1000 | 正の整数 | `Updates the list on Apply`。`columns.js` の `refresh` が今の検索語・種類・絞り込み・並び順のまま検索し直す（世代の番号で古い応答は捨てる。応答の本文を読んだ後にも確かめる） |
+| `Column list` | `Maximum columns listed` | `columns.max_listed` | 1000 | 正の整数 | `Updates the list on Apply`。`columns.js` の `refresh` が今の検索語・種類・絞り込み・並び順のまま検索し直す（世代の番号で古い応答は捨てる。応答の本文を読んだ後にも確かめる） |
 | `Column list` | `Search history entries` | `columns.max_history` | 20 | 正の整数 | `Takes effect from the next time the history is shown or added to` |
 | `Table` | `Time before the table stops its work` | `table.idle_minutes` | 5 | 0 以上の整数（分）。補足`Time without a read of the table. 0 stops it only when the table is hidden` | `Takes effect from the next read of the table`。表の要求が終わるたびに読む（「表の常駐の子」。2026-12-11。Issue #630） |
 | `Cache` | `Maximum size of the column cache` | `cache.max_gb` | 10 | 0 以上の有限数（GB） | `Takes effect from the next cache cleanup` |

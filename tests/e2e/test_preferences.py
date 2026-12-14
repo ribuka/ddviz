@@ -276,7 +276,7 @@ def test_the_limit_of_the_color_bins_follows_at_once(menu_page: Page) -> None:
     expect(page.locator("#legend .legend-item")).to_have_count(6 + 1)
     open_preferences(page)
     expect(page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-timing')).to_have_text(
-        "Takes effect from the next plot or filter change; the most Color intervals, on Apply"
+        "Takes effect from the next plot or filter change; the maximum number of Color intervals, on Apply"
     )
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("4")
     plots = []

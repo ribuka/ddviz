@@ -79,16 +79,16 @@ ITEMS = (
     PreferenceItem(
         "plot.max_levels",
         "Graph",
-        "Most levels of color, symbol, and groups",
+        "Maximum levels of color, symbol, and groups",
         "integer",
-        "Takes effect from the next plot or filter change; the most Color intervals, on Apply",
+        "Takes effect from the next plot or filter change; the maximum number of Color intervals, on Apply",
         note="Applies to Color / Symbol / Facet column / Facet row / Wrap",
         minimum=1,
     ),
     PreferenceItem(
         "plot.max_axis_levels",
         "Graph",
-        "Most levels of a categorical X or Y axis",
+        "Maximum levels of a categorical X or Y axis",
         "integer",
         "Takes effect from the next plot",
         minimum=1,
@@ -106,7 +106,7 @@ ITEMS = (
     PreferenceItem(
         "columns.max_listed",
         "Column list",
-        "Most columns listed",
+        "Maximum columns listed",
         "integer",
         "Updates the list on Apply",
         minimum=1,
