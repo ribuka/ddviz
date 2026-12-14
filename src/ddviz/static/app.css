@@ -1785,6 +1785,55 @@ html.desktop #toasts {
   cursor: pointer;
 }
 
+/* The copy button of an error's toast (notice.js), left of its close
+   button: faint until hovered or focused; a green ✓ or a red ✗ in place of
+   its icon tells how a copy went (Issue #725). */
+.toast-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--error-strong);
+  font-size: 14px;
+  font-weight: bold;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.4;
+}
+
+.toast-copy:hover,
+.toast-copy:focus-visible,
+.toast-copy.copied,
+.toast-copy.copy-failed {
+  opacity: 1;
+}
+
+.toast-copy svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+
+.toast-copy.copied svg,
+.toast-copy.copy-failed svg {
+  display: none;
+}
+
+.toast-copy.copied {
+  color: var(--ok);
+}
+
+.toast-copy.copy-failed {
+  color: var(--error);
+}
+
 .toast.toast-success {
   border-color: var(--border);
   border-left-color: var(--accent);
