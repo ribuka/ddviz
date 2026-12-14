@@ -359,3 +359,84 @@ def test_a_wider_margin_that_scrolls_keeps_the_drawing_aligned(
     assert_whole(shown)
     assert_aligned(page)
     assert not errors
+
+
+# Records, from now on, the keys of the page's `Plotly.relayout` calls, the
+# aggregating requests with the left margin of their body, and the names of
+# the functions given to `setTimeout`.
+RECORD_AGGREGATION = r"""() => {
+  const record = { relayouts: [], requests: [], timers: [] };
+  window.__aggregation = record;
+  const relayout = Plotly.relayout;
+  Plotly.relayout = function (gd, update, ...rest) {
+    record.relayouts.push(update && typeof update === "object" ? Object.keys(update) : []);
+    return relayout.call(this, gd, update, ...rest);
+  };
+  const fetch = window.fetch;
+  window.fetch = function (input, init) {
+    const url = String(input instanceof Request ? input.url : input);
+    const path = /\/api\/(plot|view|overview)\b/.exec(url);
+    if (path) record.requests.push([path[1], JSON.parse(init?.body ?? "{}").margin_left ?? null]);
+    return fetch.call(this, input, init);
+  };
+  const setTimeout = window.setTimeout;
+  window.setTimeout = function (fn, ...rest) {
+    record.timers.push(typeof fn === "function" ? fn.name : "");
+    return setTimeout.call(this, fn, ...rest);
+  };
+}"""
+RECORDED = "() => window.__aggregation"
+
+
+def sized_relayouts(recorded: dict) -> list[list[str]]:
+    """Return the keys of the recorded relayouts that set the figure's width or height."""
+    return [
+        keys for keys in recorded["relayouts"] if "width" in keys or "height" in keys
+    ]
+
+
+def test_a_new_margin_alone_aggregates_at_once_without_a_relayout(
+    app_page: Page,
+) -> None:
+    """A new Y of longer labels, unzoomed, aggregates once for its wider margin, with no wait for a resize to settle and no relayout to the same size."""
+    page = app_page
+    errors = watch_errors(page)
+    page.set_viewport_size({"width": 1200, "height": 800})
+    place(page, "n", "x")
+    place(page, "small", "y")
+    settle(page)
+    assert y_labels(page)["margin"] == 50
+    page.evaluate(RECORD_AGGREGATION)
+
+    place(page, "fine", "y")
+    settle(page)
+    recorded = page.evaluate(RECORDED)
+    margin = y_labels(page)["margin"]
+    assert margin > 50
+    assert recorded["requests"] == [["plot", 50], ["overview", margin]], recorded
+    assert not sized_relayouts(recorded), recorded
+    assert "onResizeSettled" not in recorded["timers"], recorded
+    assert not errors
+
+
+def test_a_new_window_size_waits_and_stretches_the_figure(app_page: Page) -> None:
+    """A narrower window still waits for the size to settle, stretches the figure that fits to it, and aggregates once."""
+    page = app_page
+    errors = watch_errors(page)
+    page.set_viewport_size({"width": 1200, "height": 800})
+    place(page, "n", "x")
+    place(page, "small", "y")
+    settle(page)
+    page.evaluate(RECORD_AGGREGATION)
+
+    page.set_viewport_size({"width": 1100, "height": 800})
+    page.wait_for_function(
+        "() => window.__aggregation.requests.some(([path]) => path === 'overview')"
+    )
+    settle(page)
+    recorded = page.evaluate(RECORDED)
+    assert "onResizeSettled" in recorded["timers"], recorded
+    assert sized_relayouts(recorded) == [["width", "height"]], recorded
+    assert [path for path, _ in recorded["requests"]] == ["overview"], recorded
+    assert y_labels(page)["margin"] == 50
+    assert not errors
