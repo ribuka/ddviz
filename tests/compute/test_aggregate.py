@@ -23,8 +23,10 @@ from ddviz.compute.plotscan import range_query
 from ddviz.shared.axisscale import NoPositiveValuesError
 from ddviz.shared.scatter import (
     RANGE_EXCLUDED,
+    BarSpec,
     Filter,
     FilteredLevelsError,
+    Histogram,
     ScatterSpec,
     Selection,
     View,
@@ -645,6 +647,62 @@ def test_an_axis_the_filter_leaves_empty_takes_every_row(tmp_path: Path) -> None
         _auto_spec(tmp_path, blank, filters=[Filter("x", range=[1.0, 1.0])])
     )
     assert empty.y_auto == [(0.0, 1.0)]
+
+
+# 3,000 rows of 4 levels in turn, so that every part of the file holds the
+# levels a filter leaves out beside those it keeps.
+LEVELS = pl.DataFrame(
+    {
+        "x": [["a", "b", "c", "d"][i % 4] for i in range(3000)],
+        "y": np.random.default_rng(724).normal(10.0, 2.0, 3000),
+    }
+)
+
+
+def _kept_level(tmp_path: Path, **fields: object) -> tuple[Aggregation, pl.Series]:
+    """Aggregate a categorical x filtered to level b without the points; return the result and the y of the rows of b."""
+    spec = _auto_spec(
+        tmp_path,
+        LEVELS,
+        categorical=["x"],
+        points=False,
+        filters=[Filter("x", levels=["b"])],
+        **fields,
+    )
+    return aggregate(spec), LEVELS.filter(pl.col("x") == "b")["y"]
+
+
+def test_bars_of_a_filtered_categorical_x_hold_the_rows_kept(tmp_path: Path) -> None:
+    """The one bar is that of b, its mean over b's rows: the rows the filter leaves out fail no query (Issue #724)."""
+    agg, kept = _kept_level(tmp_path, bar=BarSpec())
+    assert agg.axis_levels["x"] == ["b"]
+    [[row, col, level, series, n, value, low, high]] = agg.bars[0].values
+    assert (row, col, level, series, n) == (0, 0, 0, 0, 750)
+    assert value == pytest.approx(float(np.mean(kept.to_numpy())))
+    assert (low, high) == (None, None)
+
+
+def test_boxes_of_a_filtered_categorical_x_hold_the_rows_kept(tmp_path: Path) -> None:
+    """The one box is that of b, its median over b's rows (Issue #724)."""
+    agg, kept = _kept_level(tmp_path, box=True)
+    [box] = agg.boxes[0].stats
+    assert box[:5] == [0, 0, 0, 0, 750]
+    assert box[7] == pytest.approx(float(np.median(kept.to_numpy())))
+
+
+def test_lines_of_a_filtered_categorical_x_bin_the_rows_kept(tmp_path: Path) -> None:
+    """The lines' pair bins b's rows alone (Issue #724)."""
+    agg, _ = _kept_level(tmp_path, line_width=1)
+    assert agg.lines is not None
+    assert agg.bins[COUNT].sum() == 750
+
+
+def test_hists_of_a_filtered_categorical_x_count_the_rows_kept(tmp_path: Path) -> None:
+    """The histogram of y counts b's rows alone (Issue #724)."""
+    agg, _ = _kept_level(tmp_path, hist=Histogram("y"))
+    [[row, col, level, counts]] = agg.hists[0].counts
+    assert (row, col, level) == (0, 0, 0)
+    assert sum(counts) == 750
 
 
 def test_a_log_axis_spans_the_positive_values_of_the_filter(tmp_path: Path) -> None:

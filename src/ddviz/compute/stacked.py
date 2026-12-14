@@ -86,7 +86,7 @@ def marker_boxes(
 def _key(column: str, levels: list[str] | None, dtype: pl.DataType) -> pl.Expr:
     """Return the coordinate of a column as stacks compare it, from its values as read."""
     if levels is not None:
-        return level_index(column, levels, strict=False)
+        return level_index(column, levels)
     if temporal_kind(dtype) is not None:
         # The temporal value itself, not its number of milliseconds as a float.
         return pl.col(column).to_physical()
