@@ -214,7 +214,9 @@ def evict(
     max_unused_days : float
         Parts unused for longer are removed.
     keep : iterable of pathlib.Path
-        Parts never removed, such as the columns of the current plot.
+        Parts never removed, such as the columns of the current plot. Give
+        the paths made from ``root`` (as `ColumnCache.parts` does): they are
+        compared as written, with no links resolved.
     now : float, optional
         Current time in seconds since the epoch.
 
@@ -224,7 +226,7 @@ def evict(
         The removed parts. A part another process holds open is skipped.
     """
     now = time.time() if now is None else now
-    kept = {Path(p).resolve() for p in keep}
+    kept = {_same_path(p) for p in keep}
     files = []
     for path in root.glob("*/f*/c*.parquet"):
         try:
@@ -236,7 +238,7 @@ def evict(
     total = sum(size for _, size, _ in files)
     removed = []
     for mtime, size, path in files:
-        if path.resolve() in kept:
+        if _same_path(path) in kept:
             continue
         if now - mtime <= max_unused_days * DAY and total <= max_bytes:
             continue
@@ -247,3 +249,14 @@ def evict(
         total -= size
         removed.append(path)
     return removed
+
+
+def _same_path(path: os.PathLike[str] | str) -> str:
+    """Return the path in the form `evict` compares parts by.
+
+    It touches no file, unlike `Path.resolve`, which costs about 0.1 ms a
+    part on Windows: the parts and those to keep are made from the same
+    root, so no link needs resolving. Case is folded on Windows, as the
+    file system folds it there.
+    """
+    return os.path.normcase(os.path.abspath(path))

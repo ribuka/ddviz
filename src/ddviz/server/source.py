@@ -562,7 +562,9 @@ class Source:
         Parameters
         ----------
         columns : list of str
-            Columns a task is about to read; they stay in the cache.
+            Columns a task is about to read; they stay in the cache. The
+            cache is cleaned only after parts were converted: a call that
+            converts nothing adds no parts, so it leaves the cache as is.
         pool : str
             Pool to run the conversion in. While the plot pool converts
             parts that were missing, plots are refused, since the page shows
@@ -582,6 +584,8 @@ class Source:
                 finally:
                     if plot:
                         self.converting = False
+        if not missing:
+            return
         keep = [Path(p) for c in dict.fromkeys(columns) for p in self.parts(c)]
         await asyncio.to_thread(self.evict, keep)
 
