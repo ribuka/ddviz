@@ -508,6 +508,54 @@ class View:
 
 
 @dataclass(frozen=True)
+class Carried:
+    """What an overview takes from an open result whose spec reads the same as its own (`ddviz.server.derive.carried`).
+
+    The ranges, levels, cuts and color scale of the rows of the filter,
+    and the elements aggregated with the same settings: the worker finds
+    none of them again (`ddviz.compute.found.find`), but aggregates the
+    overview as usual otherwise. Unlike `View`, it gives no ranges: the
+    points span the automatic ranges shown, found again from the
+    statistics of the elements.
+
+    Parameters
+    ----------
+    x_auto, y_auto : list of list of float
+        The automatic range of each x and each y column
+        (`ddviz.compute.aggregate.Aggregation.x_auto`).
+    all_levels, levels : dict
+        The levels of the roles, and those drawn
+        (`ddviz.compute.aggregate.Aggregation.all_levels`, ``levels``).
+    cuts : dict
+        The cuts of each role of ``binned``.
+    color_range : list of float or None
+        The range of a gradient's color column.
+    axis_levels : dict of str to list of str
+        The levels of each categorical axis column.
+    nonpositive : list of list of str
+        The role and the name of each column on a log axis with a value not
+        positive (`ddviz.compute.aggregate.Aggregation.nonpositive`).
+    boxes, smooths, hists, bars, ref_stats : list
+        The elements of each pair aggregated with the same settings; a pair
+        left out has its own aggregated again.
+    """
+
+    x_auto: list[list[float]]
+    y_auto: list[list[float]]
+    all_levels: dict[str, list]
+    levels: dict[str, list]
+    cuts: dict[str, dict]
+    color_range: list[float] | None
+    axis_levels: dict[str, list[str]]
+    nonpositive: list[list[str]]
+    boxes: list[Boxes] = field(default_factory=list)
+    smooths: list[Smooths] = field(default_factory=list)
+    hists: list[Hists] = field(default_factory=list)
+    bars: list[Bars] = field(default_factory=list)
+    ref_stats: list[RefStats] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class Selection:
     """Rows chosen by a box drawn on one panel of a scatter plot.
 
@@ -841,6 +889,10 @@ class ScatterSpec:
         cuts, which are then found among the rows of the local filter but
         those (`ddviz.compute.plotscan.row_sets`); what is drawn and its
         statistics keep every row of the filter. None to leave none out.
+    carried : Carried or None
+        For the overview, what an open result of the same reads found
+        (`ddviz.server.derive.carried`): the worker takes it in place of
+        finding it again. Ignored with a view.
     """
 
     files: dict[str, list[str]]
@@ -888,6 +940,7 @@ class ScatterSpec:
     kept_cuts: dict[str, dict] = field(default_factory=dict)
     ref_stats: list[RefStat] = field(default_factory=list)
     range_exclude: str | None = None
+    carried: Carried | None = None
 
     def levels_of_filter(self) -> list[str]:
         """Return the roles whose levels depend on the rows of the local filter.
@@ -1214,6 +1267,7 @@ class ScatterSpec:
         smooth = data.get("smooth")
         hist = data.get("hist")
         bar = data.get("bar")
+        carried = data.get("carried")
         return cls(
             **{
                 **data,
@@ -1222,6 +1276,9 @@ class ScatterSpec:
                 "smooth": Smoothing(**smooth) if smooth is not None else None,
                 "hist": Histogram(**hist) if hist is not None else None,
                 "bar": BarSpec(**bar) if bar is not None else None,
+                "carried": Carried(**{**carried, **_elements(carried)})
+                if carried is not None
+                else None,
                 "filters": [filter_from_dict(f) for f in data.get("filters", [])],
                 "binned": {
                     role: Binning(**b) for role, b in data.get("binned", {}).items()
@@ -1237,7 +1294,7 @@ def _view(data: dict) -> View:
 
 
 def _elements(data: dict) -> dict:
-    """Return the elements of a dict of `View`, as `ScatterSpec.to_dict` makes it, built again."""
+    """Return the elements of a dict of `View` or `Carried`, as `ScatterSpec.to_dict` makes it, built again."""
     return {
         "boxes": [Boxes(**b) for b in data.get("boxes", [])],
         "smooths": [Smooths(**s) for s in data.get("smooths", [])],

@@ -240,6 +240,71 @@ def test_the_page_reads_the_default_limit_of_levels(client: TestClient) -> None:
 BINNED = {"x": ["x"], "y": ["y"], "color": "y"}
 
 
+# A plot whose ranges, levels, cuts and log axes not positive an open
+# result of the same filter carries (`ddviz.server.derive.carried`).
+CARRIED = {
+    "encoding": {**BINNED, "col": "facet"},
+    **SIZE,
+    **HIDE_NULLS,
+    "color_bins": {"n": 4, "by": "rows"},
+    "axis_scales": {"x": {"x": "log"}},
+}
+# What a plot draws of what it found.
+FOUND_META = (
+    "x_ranges",
+    "y_ranges",
+    "x_auto",
+    "y_auto",
+    "x_shown_auto",
+    "y_shown_auto",
+    "nonpositive",
+    "series",
+    "color",
+    "cuts",
+    "ncol",
+)
+
+
+def _found_meta(client: TestClient, filters: list[dict], shape_size: int) -> dict:
+    """Draw `CARRIED` with a filter and a point size, and return what its meta tells of what was found."""
+    response = client.post(
+        "/api/plot", json={**CARRIED, "filters": filters, "shape_size": shape_size}
+    )
+    assert response.status_code == 200, response.text
+    meta = response.json()["meta"]
+    return {key: meta[key] for key in FOUND_META}
+
+
+def test_a_plot_that_looks_otherwise_carries_what_was_found(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another point size draws over the ranges, intervals and levels of the result open, which the worker is given; another filter draws those of its own rows, as a plot of it alone does."""
+    run = TaskBroker.run
+    tasks: list[object] = []
+
+    async def kept(self: TaskBroker, task: object, pool: str = "plot") -> object:
+        """Keep the tasks run."""
+        tasks.append(task)
+        return await run(self, task, pool)
+
+    monkeypatch.setattr(TaskBroker, "run", kept)
+    first = [{"column": "y", "range": [-2, 2]}]
+    second = [{"column": "y", "range": [-1, 3]}]
+    with serve([scatter_path]) as client:
+        drawn = _found_meta(client, first, 5)
+        assert drawn["nonpositive"] == [["x", "x"]]
+        assert _found_meta(client, first, 7) == drawn
+        other = _found_meta(client, second, 9)
+    # The intervals of the color are of the rows of the filter.
+    assert other["color"] != drawn["color"]
+    plots = [t.spec for t in tasks if isinstance(t, PlotTask)]
+    assert [s.carried is not None for s in plots] == [False, True, False]
+    with serve([scatter_path]) as alone:
+        assert other == _found_meta(alone, second, 9)
+
+
 @pytest.mark.parametrize(("limit", "good"), [(100, [2, 7, 100]), (12, [2, 4, 12])])
 def test_color_bins_take_integers_up_to_the_limit_and_refuse_the_rest(
     serve: Callable[..., AbstractContextManager[TestClient]],
