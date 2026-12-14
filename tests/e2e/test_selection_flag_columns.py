@@ -13,7 +13,11 @@ from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_line_element import at
 from tests.e2e.test_scatter import wait_idle, watch_errors
-from tests.e2e.test_selection_table import selected_rows, selection_item
+from tests.e2e.test_selection_table import (
+    expect_table_columns,
+    selected_rows,
+    selection_item,
+)
 from tests.e2e.test_undo import REDO, UNDO, plots, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -80,6 +84,15 @@ def make_from_menu(page: Page) -> int:
     expect(row).to_have_attribute("data-name", "selection")
     expect(row.locator(".flag")).to_have_attribute("title", "Selection (1 step)")
     return rows
+
+
+def test_the_table_of_the_selection_shows_the_flag_made_from_it(app_page: Page) -> None:
+    """The table of the selected rows shows the flag made from its ⋮ menu last, without a new box, its rows still selected (Issue #730)."""
+    page = app_page
+    x_and_y(page)
+    rows = make_from_menu(page)
+    expect_table_columns(page, 3, "selection")
+    expect(page.locator("#table .table-title")).to_have_text(f"{rows} rows selected")
 
 
 @pytest.mark.parametrize("desktop", [True])

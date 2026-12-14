@@ -70,6 +70,17 @@ def table_headers(page: Page) -> list[str]:
     return headers.all_text_contents()
 
 
+def expect_table_columns(page: Page, count: int, last: str) -> None:
+    """Wait until the table holds `count` columns of the data, `last` the last of them.
+
+    The table draws the headers of the columns in view only, so it is
+    scrolled to its right end before the last header is read.
+    """
+    expect(page.locator("#table .dt-large-grid")).to_have_attribute("aria-colcount", str(count + 1))
+    page.locator("#table .dt-large-scroll").evaluate("(scroll) => { scroll.scrollLeft = scroll.scrollWidth; }")
+    expect(page.locator("#table .dt-large-colhead .dt-large-name").last).to_have_text(last)
+
+
 def selected_title(rows: int) -> str:
     """Return the title of the table's bar for `rows` selected rows (Issue #662)."""
     return f"{rows:,} {'row' if rows == 1 else 'rows'} selected"

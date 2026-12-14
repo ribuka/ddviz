@@ -17,6 +17,7 @@ from polars.testing import assert_frame_equal
 
 from tests.e2e.test_axis_format import open_dialog
 from tests.e2e.test_scatter import drawn_task, place
+from tests.e2e.test_selection_table import expect_table_columns
 
 pytestmark = pytest.mark.e2e
 
@@ -166,6 +167,18 @@ def test_a_join_by_keys_lists_the_joined_columns_marked_and_they_draw(
     drawn_task(page)
     expect(page.locator("#status")).to_contain_text("row")
     expect(page.locator("#empty")).to_be_hidden()
+
+
+def test_the_table_shown_follows_a_join(loaded_page: Page, join_paths: list[Path]) -> None:
+    """With the table of every row Load opens shown, the joined columns come last in it once the join is done, without opening the table again (Issue #730)."""
+    page = loaded_page
+    expect_table_columns(page, 5, "facet")
+    page.wait_for_function("window.ddvizCanJoin()")
+    page.evaluate("window.ddvizOpenJoin()")
+    read_source(page, join_paths)
+    pick(page, 0, 0, "lab", "label")
+    run_join(page)
+    expect_table_columns(page, 5 + len(ADDED), ADDED[-1])
 
 
 def test_a_refused_read_or_join_tells_why_and_the_join_is_done_once(

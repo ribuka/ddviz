@@ -11,11 +11,13 @@ import polars as pl
 import pytest
 from playwright.sync_api import Locator, Page, expect
 
+from tests.e2e.test_all_rows_table import press_table
 from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_favorites import close_menu, rows, save
 from tests.e2e.test_favorites import open_menu as open_favorites
 from tests.e2e.test_scatter import place, wait_idle, watch_errors
+from tests.e2e.test_selection_table import expect_table_columns
 from tests.e2e.test_undo import chip_names, plots, x_and_y
 
 pytestmark = pytest.mark.e2e
@@ -174,6 +176,38 @@ def test_a_flag_in_use_is_removed_once_confirmed(app_page: Page) -> None:
     expect(listed(page).filter(has_text="Temperature_ge_5")).to_have_count(0)
     expect(confirm).not_to_be_visible()
     assert errors == []
+
+
+def test_the_table_shown_follows_a_flag_made_and_removed(loaded_page: Page) -> None:
+    """With the table of every row Load opens shown, a flag made comes last in it and a flag removed leaves it, without opening the table again (Issue #730)."""
+    page = loaded_page
+    errors = watch_errors(page)
+    expect_table_columns(page, 5, "day")
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    expect_table_columns(page, 6, FLAG)
+
+    open_menu(page, FLAG)
+    item(page, "Delete flag").click()
+    expect(listed(page).filter(has_text=FLAG)).to_have_count(0)
+    expect_table_columns(page, 5, "day")
+    assert errors == []
+
+
+def test_a_flag_made_while_the_table_is_hidden_reads_it_once_shown(app_page: Page) -> None:
+    """With the table hidden, a flag made sends no request of the table; the table opened next has the flag last (Issue #730)."""
+    page = app_page
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if "/api/table/" in request.url else None)
+    create(page, "Temperature", "10")
+    made(page, FLAG)
+    # The page follows the flag made once the column list is read again,
+    # before the next frame.
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => done()))")
+    assert asked == []
+
+    press_table(page)
+    expect_table_columns(page, 6, FLAG)
 
 
 @pytest.mark.parametrize("desktop", [True])
