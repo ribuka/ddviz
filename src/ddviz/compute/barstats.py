@@ -10,19 +10,18 @@ and the same value as the box's median, without sorting every row.
 A bar of the mean can have an error bar about it: the standard error, the
 standard deviation (unbiased, ddof 1, as polars' `std` and the reference
 lines of `ddviz.compute.refstats`), or the 95 % confidence interval of the
-mean, from the quantile of Student's t distribution (`t_quantile`), found
-here without scipy.
+mean, from the quantile of Student's t distribution
+(`ddviz.compute.tdist.t_quantile`).
 """
 
 from __future__ import annotations
 
 import math
-from functools import lru_cache
-from statistics import NormalDist
 
 import polars as pl
 
 from ddviz.compute.boxes import GROUP, VALUE, group_quantiles
+from ddviz.compute.tdist import t_quantile
 
 # What the error bars span (`ddviz.shared.scatter.BAR_ERRORS`) but "none".
 ERRORS = ("se", "sd", "ci95")
@@ -129,110 +128,3 @@ def error_ends(
         "ci95": lambda: t_quantile(CI95_QUANTILE, n - 1) * sd / math.sqrt(n),
     }[error]()
     return mean - half, mean + half
-
-
-# The bars of many groups of the same size share their quantile.
-@lru_cache(maxsize=4096)
-def t_quantile(p: float, df: float) -> float:
-    """Return the quantile `p` of Student's t distribution with `df` degrees of freedom.
-
-    Newton's method on the distribution function (`_t_cdf`, from the
-    regularized incomplete beta function), started from the normal
-    quantile and kept inside a bracket of the root by bisection.
-
-    Parameters
-    ----------
-    p : float
-        The probability, in (0, 1).
-    df : float
-        The degrees of freedom, above 0.
-
-    Returns
-    -------
-    float
-        The value `t` whose distribution function is `p`.
-
-    Raises
-    ------
-    ValueError
-        For `p` outside (0, 1) or `df` not above 0.
-    """
-    if not 0 < p < 1 or not df > 0:
-        raise ValueError(f"t_quantile needs 0 < p < 1 and df > 0: p={p}, df={df}")
-    if p < 0.5:
-        return -t_quantile(1 - p, df)
-    if p == 0.5:
-        return 0.0
-    lo, hi = 0.0, 1.0
-    while _t_cdf(hi, df) < p:
-        lo, hi = hi, hi * 2
-    t = min(max(NormalDist().inv_cdf(p), lo), hi)
-    for _ in range(200):
-        miss = _t_cdf(t, df) - p
-        if miss > 0:
-            hi = t
-        else:
-            lo = t
-        step = miss / _t_pdf(t, df)
-        nxt = t - step
-        if not lo < nxt < hi:
-            nxt = (lo + hi) / 2
-        if abs(nxt - t) <= 1e-14 * max(1.0, abs(t)):
-            return nxt
-        t = nxt
-    return t
-
-
-def _t_cdf(t: float, df: float) -> float:
-    """Return the distribution function of Student's t at ``t >= 0``."""
-    return 1 - 0.5 * _beta_inc(df / 2, 0.5, df / (df + t * t))
-
-
-def _t_pdf(t: float, df: float) -> float:
-    """Return the density of Student's t at `t`."""
-    log_norm = math.lgamma((df + 1) / 2) - math.lgamma(df / 2) - 0.5 * math.log(df * math.pi)
-    return math.exp(log_norm - (df + 1) / 2 * math.log1p(t * t / df))
-
-
-def _beta_inc(a: float, b: float, x: float) -> float:
-    """Return the regularized incomplete beta function ``I_x(a, b)``.
-
-    Its continued fraction (`_beta_fraction`), on the side of `x` where it
-    converges fast.
-    """
-    if x <= 0:
-        return 0.0
-    if x >= 1:
-        return 1.0
-    front = math.exp(
-        math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b)
-        + a * math.log(x) + b * math.log1p(-x)
-    )
-    if x < (a + 1) / (a + b + 2):
-        return front * _beta_fraction(a, b, x) / a
-    return 1 - front * _beta_fraction(b, a, 1 - x) / b
-
-
-def _beta_fraction(a: float, b: float, x: float) -> float:
-    """Return the continued fraction of the incomplete beta function, by the modified Lentz method."""
-    tiny = 1e-300
-
-    def nonzero(v: float) -> float:
-        return v if abs(v) >= tiny else tiny
-
-    c = 1.0
-    d = 1 / nonzero(1 - (a + b) * x / (a + 1))
-    h = d
-    for m in range(1, 10_000):
-        even = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m))
-        d = 1 / nonzero(1 + even * d)
-        c = nonzero(1 + even / c)
-        h *= d * c
-        odd = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))
-        d = 1 / nonzero(1 + odd * d)
-        c = nonzero(1 + odd / c)
-        delta = d * c
-        h *= delta
-        if abs(delta - 1) < 1e-15:
-            break
-    return h
