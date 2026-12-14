@@ -10,7 +10,8 @@ import numpy as np
 import polars as pl
 import pytest
 
-from ddviz.compute.aggregate import COUNT, aggregate
+from ddviz.compute import aggregate as aggregate_module
+from ddviz.compute.aggregate import COUNT, Aggregation, aggregate
 from ddviz.compute.tasks.plot import run_plot
 from ddviz.server.derive import box_selection, selection_spec
 from ddviz.shared.axisscale import NoPositiveValuesError
@@ -132,6 +133,106 @@ def _view_of(agg: object) -> View:
         y_ranges=[list(r) for r in agg.y_ranges],
         levels=agg.all_levels,
     )
+
+
+NOT_POSITIVE = {
+    "x": ([-1.0, 0.0], [1.0, 2.0]),
+    "y": ([1.0, 2.0], [0.0, -3.0]),
+    "both": ([0.0, 5.0], [7.0, -2.0]),
+    "none": ([1.0, 2.0], [3.0, 4.0]),
+}
+
+
+def _chunked_spec(tmp_path: Path, case: str) -> ScatterSpec:
+    """Return a spec of x × y, both on log axes, read in parts of four rows: positive values, null, inf and those of the case."""
+    xs, ys = NOT_POSITIVE[case]
+    frame = pl.DataFrame(
+        {
+            "x": [0.5, 3.0, 40.0, None, 700.0, math.inf, 9.0, 120.0, *xs],
+            "y": [2.0, None, 30.0, 6.0, math.inf, 0.8, 250.0, 15.0, *ys],
+            "c": ["a", "b"] * 5,
+        }
+    )
+    path = tmp_path / "chunked.parquet"
+    frame.write_parquet(path, row_group_size=4)
+    return ScatterSpec(
+        files={c: [str(path)] for c in frame.columns},
+        x=["x"],
+        y=["y"],
+        color="c",
+        row=None,
+        col=None,
+        width=300,
+        height=200,
+        hover=["x", "y", "c"],
+        log_x=["x"],
+        log_y=["y"],
+    )
+
+
+def _zoomed(spec: ScatterSpec, agg: Aggregation, **fields: object) -> ScatterSpec:
+    """Return the spec of a view of the middle half of each axis of a result, carrying its automatic ranges and its axes with a value not positive."""
+
+    def half(ranges: list) -> list:
+        return [[lo + (hi - lo) / 4, hi - (hi - lo) / 4] for lo, hi in ranges]
+
+    view = View(
+        x_ranges=half(agg.x_auto),
+        y_ranges=half(agg.y_auto),
+        levels=agg.all_levels,
+        x_auto=[list(r) for r in agg.x_auto],
+        y_auto=[list(r) for r in agg.y_auto],
+        nonpositive=[list(p) for p in agg.nonpositive],
+    )
+    return replace(spec, view=replace(view, **fields))
+
+
+def _without_log_pass(spec: ScatterSpec) -> Aggregation:
+    """Aggregate a spec; a pass over the log axes fails the test."""
+
+    def no_pass(spec: ScatterSpec) -> None:
+        raise AssertionError("the log axes were scanned")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(aggregate_module, "log_axes", no_pass)
+        return aggregate(spec)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("x", [("x", "x")]),
+        ("y", [("y", "y")]),
+        ("both", [("x", "x"), ("y", "y")]),
+        ("none", []),
+    ],
+)
+def test_a_view_that_carries_the_log_axes_draws_what_it_would_find(
+    tmp_path: Path, case: str, expected: list
+) -> None:
+    """A view carrying the automatic ranges and the axes with a value not positive does not scan the log axes, and draws and flags what it would by scanning."""
+    spec = _chunked_spec(tmp_path, case)
+    overview = aggregate(spec)
+    assert overview.nonpositive == expected
+    carrying = _without_log_pass(_zoomed(spec, overview))
+    finding = aggregate(_zoomed(spec, overview, nonpositive=None))
+    assert carrying.nonpositive == finding.nonpositive == expected
+    assert carrying.bins.equals(finding.bins)
+    assert carrying.bins[COUNT].sum() > 0
+    assert carrying.x_ranges == finding.x_ranges
+    assert carrying.y_ranges == finding.y_ranges
+
+
+def test_a_view_without_the_automatic_ranges_finds_them_over_the_log_axes(
+    tmp_path: Path,
+) -> None:
+    """A view that carries the axes with a value not positive but not the automatic range of x scans the log axes: it finds the overview's ranges and axes."""
+    spec = _chunked_spec(tmp_path, "both")
+    overview = aggregate(spec)
+    found = aggregate(_zoomed(spec, overview, x_auto=None))
+    assert found.x_auto == overview.x_auto
+    assert found.y_auto == overview.y_auto
+    assert found.nonpositive == overview.nonpositive
 
 
 @pytest.mark.parametrize(

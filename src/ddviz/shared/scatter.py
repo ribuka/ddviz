@@ -482,6 +482,13 @@ class View:
     find_empty_levels : bool
         Whether the worker finds ``empty_levels`` over the rows of the
         local filter.
+    nonpositive : list of list of str or None
+        The roles and columns of the log axes with a finite value not
+        positive among the rows of the local filter
+        (`ddviz.compute.aggregate.Aggregation.nonpositive`), known from a
+        result of that filter; None to find them again. With the automatic
+        ranges (``x_auto``, ``y_auto``) the worker reads the log axes no
+        more (`ddviz.compute.aggregate.aggregate`).
     """
 
     x_ranges: list[list[float] | None]
@@ -505,6 +512,7 @@ class View:
     range_levels: dict[str, list[str]] = field(default_factory=dict)
     empty_levels: dict[str, list[int]] | None = None
     find_empty_levels: bool = False
+    nonpositive: list[list[str]] | None = None
 
 
 @dataclass(frozen=True)

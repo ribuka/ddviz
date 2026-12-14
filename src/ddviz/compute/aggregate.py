@@ -561,16 +561,26 @@ def aggregate(
 def _log_axes(spec: ScatterSpec, selection_only: bool) -> LogAxes:
     """Return what the rows of the local filter hold for the log axes (`ddviz.compute.foundranges.log_axes`).
 
-    None for a selection's layer, which keeps the ranges of its result; an
+    None for a selection's layer, which keeps the ranges of its result. An
     overview that carries what an open result found
-    (`ddviz.shared.scatter.ScatterSpec.carried`) takes the axes with a
-    value not positive from it, and needs no positive range: its automatic
-    ranges are carried too (`ddviz.compute.found.find`).
+    (`ddviz.shared.scatter.ScatterSpec.carried`), and a view that carries
+    both the axes with a value not positive
+    (`ddviz.shared.scatter.View.nonpositive`) and the automatic ranges,
+    take those axes from it and need no positive range: the automatic
+    ranges are not found again (`ddviz.compute.found.find`).
     """
     if selection_only:
         return LogAxes({}, [])
-    if spec.view is None and spec.carried is not None:
+    view = spec.view
+    if view is None and spec.carried is not None:
         return LogAxes({}, [(role, column) for role, column in spec.carried.nonpositive])
+    if (
+        view is not None
+        and view.nonpositive is not None
+        and view.x_auto is not None
+        and view.y_auto is not None
+    ):
+        return LogAxes({}, [(role, column) for role, column in view.nonpositive])
     return log_axes(spec)
 
 
