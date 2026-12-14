@@ -1229,6 +1229,35 @@ def test_plot_data_keeps_the_parts_it_reads_in_a_full_cache(
         assert pl.read_parquet(io.BytesIO(narrowed.content))["index"].to_list() == expected
 
 
+def _parts(cache: Path) -> set[Path]:
+    """Return the column parts of every input in the cache."""
+    return set(cache.glob("*/f*/c*.parquet"))
+
+
+def test_only_a_conversion_cleans_the_full_column_cache(
+    serve: Callable[..., AbstractContextManager[TestClient]],
+    scatter_path: Path,
+    tmp_path: Path,
+) -> None:
+    """With no room in the column cache, a part of another input stays through plots and views that convert nothing, and goes once a plot converts columns; the drawn columns stay."""
+    cache = tmp_path / "cache"
+    xy = {"x": ["x"], "y": ["y"]}
+    with serve([scatter_path], settings=Settings(cache=CacheSettings(max_gb=0))) as limited:
+        _plot(limited, encoding=xy)
+        drawn = _parts(cache)
+        stranger = cache / ("0" * 16) / f"f{'0' * 16}" / f"c{'0' * 16}.parquet"
+        stranger.parent.mkdir(parents=True)
+        stranger.write_bytes(b"0")
+        zoom = {**SIZE, "x_ranges": [[-1, 1]], "y_ranges": [[-1, 1]]}
+        assert limited.post("/api/view", json=zoom).status_code == 200
+        _plot(limited, encoding=xy)
+        assert _parts(cache) == {*drawn, stranger}
+        _plot(limited)
+        left = _parts(cache)
+    assert stranger not in left
+    assert drawn < left
+
+
 def test_plot_data_writes_the_rows_asked_of_an_overview_replaced_while_it_prepares(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, scatter_frame: pl.DataFrame
 ) -> None:

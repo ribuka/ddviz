@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -119,6 +120,26 @@ def test_evict_removes_unused_then_least_recently_used(
     removed = evict(tmp_path / "cache", 20, 30, keep=[kept], now=now)
     assert removed == [old, lru]
     assert kept.exists() and recent.exists()
+
+
+def test_evict_keeps_the_parts_of_the_cache_even_with_no_room(tmp_path: Path, folder: Path) -> None:
+    """The parts `ColumnCache.parts` gives stay at a size limit of 0; the others go."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    _fill(cache, "a", {0: (1, 0.0), 1: (1, 0.0), 2: (1, 0.0)})
+    _fill(cache, "b", {0: (1, 0.0)})
+    kept = cache.parts("a", "Float64")
+    assert evict(tmp_path / "cache", 0, 30, keep=kept) == [cache.parts("b", "Float64")[0]]
+    assert all(p.exists() for p in kept)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' file names ignore case")
+def test_evict_keeps_a_part_named_in_another_case(tmp_path: Path, folder: Path) -> None:
+    """On Windows a part to keep given in another case is the same file, so it stays."""
+    cache = ColumnCache(tmp_path / "cache", [folder], _files(folder))
+    _fill(cache, "a", {0: (1, 0.0)})
+    part = cache.parts("a", "Float64")[0]
+    assert evict(tmp_path / "cache", 0, 30, keep=[Path(str(part).upper())]) == []
+    assert part.exists()
 
 
 def test_touch_marks_a_column_as_used(tmp_path: Path, folder: Path) -> None:
