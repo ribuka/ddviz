@@ -1233,13 +1233,15 @@ class ScatterSpec:
 
 def _view(data: dict) -> View:
     """Build a view from its dict, as `ScatterSpec.to_dict` makes it."""
-    return View(
-        **{
-            **data,
-            "boxes": [Boxes(**b) for b in data.get("boxes", [])],
-            "smooths": [Smooths(**s) for s in data.get("smooths", [])],
-            "hists": [Hists(**h) for h in data.get("hists", [])],
-            "bars": [Bars(**b) for b in data.get("bars", [])],
-            "ref_stats": [RefStats(**r) for r in data.get("ref_stats", [])],
-        }
-    )
+    return View(**{**data, **_elements(data)})
+
+
+def _elements(data: dict) -> dict:
+    """Return the elements of a dict of `View`, as `ScatterSpec.to_dict` makes it, built again."""
+    return {
+        "boxes": [Boxes(**b) for b in data.get("boxes", [])],
+        "smooths": [Smooths(**s) for s in data.get("smooths", [])],
+        "hists": [Hists(**h) for h in data.get("hists", [])],
+        "bars": [Bars(**b) for b in data.get("bars", [])],
+        "ref_stats": [RefStats(**r) for r in data.get("ref_stats", [])],
+    }

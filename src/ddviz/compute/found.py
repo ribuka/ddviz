@@ -69,7 +69,7 @@ class Found:
     known_ref_stats: list[RefStats]
 
 
-def find(  # noqa: PLR0915
+def find(
     spec: ScatterSpec,
     roles: dict[str, str | None],
     logs: foundranges.LogAxes,
@@ -106,6 +106,16 @@ def find(  # noqa: PLR0915
     Found
         The ranges, levels, cuts, and boxes and lines known.
     """
+    return _scanned(spec, roles, logs, progress)
+
+
+def _scanned(  # noqa: PLR0915
+    spec: ScatterSpec,
+    roles: dict[str, str | None],
+    logs: foundranges.LogAxes,
+    progress: Callable[[str], None],
+) -> Found:
+    """Return the ranges and levels of the overview, or of a view, found over the data but for what the view knows (`find`)."""
     view = spec.view
     numeric = numeric_roles(spec)
     if view is not None:
