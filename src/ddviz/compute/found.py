@@ -12,6 +12,7 @@ from ddviz.shared.scatter import (
     ONE_BAND,
     Bars,
     Boxes,
+    Carried,
     Hists,
     RefStats,
     ScatterSpec,
@@ -69,7 +70,7 @@ class Found:
     known_ref_stats: list[RefStats]
 
 
-def find(  # noqa: PLR0915
+def find(
     spec: ScatterSpec,
     roles: dict[str, str | None],
     logs: foundranges.LogAxes,
@@ -88,7 +89,9 @@ def find(  # noqa: PLR0915
     unless it knows them, and the levels the spec asks for again
     (`View.find_levels`, `View.find_axis_levels`). A categorical axis spans
     the bands of its levels. Raises `NoPositiveValuesError` when a log axis
-    has no positive value among every row.
+    has no positive value among every row. An overview whose spec carries
+    what an open result found (`ddviz.shared.scatter.ScatterSpec.carried`)
+    takes it, with no pass over the data (`_carried`).
 
     Parameters
     ----------
@@ -106,6 +109,18 @@ def find(  # noqa: PLR0915
     Found
         The ranges, levels, cuts, and boxes and lines known.
     """
+    if spec.view is None and spec.carried is not None:
+        return _carried(spec.carried)
+    return _scanned(spec, roles, logs, progress)
+
+
+def _scanned(  # noqa: PLR0915
+    spec: ScatterSpec,
+    roles: dict[str, str | None],
+    logs: foundranges.LogAxes,
+    progress: Callable[[str], None],
+) -> Found:
+    """Return the ranges and levels of the overview, or of a view, found over the data but for what the view knows (`find`)."""
     view = spec.view
     numeric = numeric_roles(spec)
     if view is not None:
@@ -209,6 +224,29 @@ def find(  # noqa: PLR0915
         known_hists=known_hists,
         known_bars=known_bars,
         known_ref_stats=known_ref_stats,
+    )
+
+
+def _carried(carried: Carried) -> Found:
+    """Return what an open result of the same reads found, as the overview finds it: its ranges are the automatic ones."""
+    x_auto = [(lo, hi) for lo, hi in carried.x_auto]
+    y_auto = [(lo, hi) for lo, hi in carried.y_auto]
+    color_range = carried.color_range
+    return Found(
+        x_ranges=x_auto,
+        y_ranges=y_auto,
+        x_auto=x_auto,
+        y_auto=y_auto,
+        all_levels=carried.all_levels,
+        levels=carried.levels,
+        cuts=carried.cuts,
+        color_range=None if color_range is None else (color_range[0], color_range[1]),
+        axis_levels=carried.axis_levels,
+        known_boxes=carried.boxes,
+        known_smooths=carried.smooths,
+        known_hists=carried.hists,
+        known_bars=carried.bars,
+        known_ref_stats=carried.ref_stats,
     )
 
 

@@ -1,4 +1,4 @@
-"""Specs of new tasks derived from a drawn result: another view, size, filter or selection.
+"""Specs of new tasks derived from a drawn result: another view, size, filter or selection, or what a new plot carries from it.
 
 A drawn result's manifest holds its spec and what its overview found (the
 levels, the cuts, the color range); a derived spec reuses them, so that the
@@ -14,11 +14,15 @@ scale and the cuts are those of the rows of the filter but those flagged
 out of them (`ddviz.shared.scatter.ScatterSpec.range_exclude`): a result
 of another filter, or that left out other rows (another flag, its parts
 painted over since, or none), leaves them for the worker to find again.
+
+A new plot whose spec differs from an open result's only in how it is
+drawn (`LOOKS`) carries what that result found (`carried`): the worker
+finds again only the elements whose settings differ.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, replace
 
 from ddviz.shared.axisscale import positions
 from ddviz.shared.layout import (
@@ -28,7 +32,48 @@ from ddviz.shared.layout import (
     left_margin,
 )
 from ddviz.shared.manifest import PlotManifest
-from ddviz.shared.scatter import ONE_BAND, LocalFilter, ScatterSpec, Selection, View
+from ddviz.shared.scatter import (
+    ONE_BAND,
+    Carried,
+    LocalFilter,
+    RefStats,
+    ScatterSpec,
+    Selection,
+    View,
+    filter_columns,
+)
+
+# The fields of a spec that `ddviz.compute.found.find` does not read: how
+# the plot is drawn and which elements it aggregates, not the ranges and
+# levels it finds. A spec that differs from an open result's only in these
+# carries what that result found (`carried`); a field not listed, a new
+# one included, carries nothing when it differs.
+LOOKS = frozenset(
+    {
+        "width",
+        "height",
+        "margin_left",
+        "margin_bottom",
+        "hover",
+        "hover_bytes",
+        "colors",
+        "view",
+        "selection",
+        "wrap_cols",
+        "points",
+        "box",
+        "smooth",
+        "hist",
+        "bar",
+        "line_width",
+        "line_aggregation",
+        "shape_size",
+        "shape_sizes",
+        "level_shapes",
+        "ref_stats",
+        "carried",
+    }
+)
 
 
 def facets_of(manifest: PlotManifest) -> dict:
@@ -459,6 +504,8 @@ def resized_spec(
     cuts = cuts or {}
     return replace(
         new,
+        # The overview's own carries no other result's.
+        carried=None,
         # A scale kept that is the filter's own is none kept.
         color_scale=color_scale if numeric and color_scale != own else None,
         kept_cuts={r: c for r, c in cuts.items() if c != own_cuts.get(r)},
@@ -606,4 +653,92 @@ def selection_spec(manifest: PlotManifest, selection: Selection) -> ScatterSpec:
             role_cuts=drawn_cuts(manifest),
         ),
         selection=selection,
+        carried=None,
     )
+
+
+def _found_key(spec: ScatterSpec) -> dict:
+    """Return what `ddviz.compute.found.find` reads of a spec: its fields but `LOOKS`, and of ``files`` and ``temporal`` only those of the columns it reads.
+
+    Those are the axis columns, the roles', the filter's and the flag of
+    the rows left out of the automatic ranges; a column's parts follow its
+    values (a flag painted over has other parts).
+    """
+    read = [
+        *spec.x,
+        *spec.y,
+        spec.color,
+        spec.symbol,
+        spec.row,
+        spec.col,
+        *filter_columns(spec.filters),
+        spec.range_exclude,
+    ]
+    columns = [c for c in dict.fromkeys(read) if c in spec.files]
+    key = {f.name: getattr(spec, f.name) for f in fields(spec) if f.name not in LOOKS}
+    key["files"] = {c: spec.files[c] for c in columns}
+    key["temporal"] = {c: k for c, k in spec.temporal.items() if c in columns}
+    return key
+
+
+def carried(
+    spec: ScatterSpec, results: list[PlotManifest | None]
+) -> Carried | None:
+    """Return what the overview of `spec` carries from an open result that read the same (`_found_key`).
+
+    The first of `results` that did gives its automatic ranges, levels,
+    cuts, color scale, levels of the axes and log axes with a value not
+    positive; and its elements aggregated with the same settings: every
+    box plot (they have no setting), the smoothing lines and the
+    histograms of the same settings, every bar chart (the worker
+    aggregates again those of another statistic or error bar), and the
+    statistics of the reference lines of the columns that ask for the
+    same ones (the n of the standard deviations only widens the range
+    shown).
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The spec of a new plot.
+    results : list of PlotManifest or None
+        Manifests of the open results, in the order to try them (the
+        overview, then the view); None for one not open.
+
+    Returns
+    -------
+    Carried or None
+        What the spec carries; None when no result read the same.
+    """
+    key = _found_key(spec)
+    manifest = next(
+        (m for m in results if m is not None and _found_key(m.spec) == key), None
+    )
+    if manifest is None:
+        return None
+    drawn = manifest.spec
+    return Carried(
+        x_auto=manifest.x_auto,
+        y_auto=manifest.y_auto,
+        all_levels=manifest.all_levels,
+        levels=manifest.levels,
+        cuts=manifest.cuts,
+        color_range=manifest.color_range,
+        axis_levels=manifest.axis_levels,
+        nonpositive=manifest.nonpositive,
+        boxes=manifest.boxes,
+        smooths=manifest.smooths if spec.smooth == drawn.smooth else [],
+        hists=manifest.hists if spec.hist == drawn.hist else [],
+        bars=manifest.bars,
+        ref_stats=_carried_ref_stats(spec, manifest),
+    )
+
+
+def _carried_ref_stats(spec: ScatterSpec, manifest: PlotManifest) -> list[RefStats]:
+    """Return the statistics of the reference lines of a result whose column asks for the same mean and deviation and percentiles in `spec`."""
+    asked = {r.column: (r.moments, r.quantiles) for r in manifest.spec.ref_stats}
+    same = {
+        r.column
+        for r in spec.ref_stats
+        if asked.get(r.column) == (r.moments, r.quantiles)
+    }
+    return [s for s in manifest.ref_stats if (s.x if s.role == "x" else s.y) in same]

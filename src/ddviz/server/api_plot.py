@@ -13,6 +13,10 @@ the selection and the table of a result follow its filter. It also says
 whether the rows flagged out of the automatic ranges are left out of them
 (`range_exclude`); the spec holds that flag while there is one
 (`ddviz.shared.scatter.ScatterSpec.range_exclude`).
+
+A plot that differs from an open result only in how it is drawn carries
+the ranges, levels and elements that result found
+(`ddviz.server.derive.carried`), which the worker does not find again.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from ddviz.server.broker import TaskBroker
-from ddviz.server.derive import excluded_spec, resized_spec, unchanged
+from ddviz.server.derive import carried, excluded_spec, resized_spec, unchanged
 from ddviz.server.encoding import Encoding
 from ddviz.server.errors import ensure_done
 from ddviz.server.figure import build_figure
@@ -366,6 +370,9 @@ def plot_router(  # noqa: C901, PLR0915
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
         spec = excluded_spec(spec, exclude)
+        # What an open result of the same reads found is not found again.
+        opened = [None if r is None else r.manifest for r in (results.overview, results.view)]
+        spec = replace(spec, carried=carried(spec, opened))
         try:
             index, timing = await run_plot(spec, current.hover.max_temp_bytes)
         except _LevelsRefused as error:

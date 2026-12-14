@@ -8,6 +8,7 @@ import pytest
 
 from ddviz.server.derive import (
     box_selection,
+    carried,
     drawn_cuts,
     resized_spec,
     selection_spec,
@@ -17,14 +18,20 @@ from ddviz.shared.keys import BinGrid
 from ddviz.shared.layout import MARGIN_TOP, WRAP_GAP, AxisGrid, facet_grid, grid_layout
 from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.scatter import (
+    RANGE_EXCLUDED,
     Bars,
     BarSpec,
     Binning,
     Boxes,
+    Carried,
     Filter,
     Histogram,
     Hists,
+    RefStat,
+    RefStats,
     ScatterSpec,
+    Smoothing,
+    Smooths,
 )
 
 
@@ -726,3 +733,136 @@ def test_another_filter_finds_the_levels_of_its_rows(banded: PlotManifest) -> No
     assert taken.view.find_axis_levels == []
     assert taken.view.levels["col"] == ["q"]
     assert taken.view.axis_levels == {"color": ["b"]}
+
+
+@pytest.fixture
+def drawn(manifest: PlotManifest) -> PlotManifest:
+    """Return `manifest` of a spec with a filter, rows left out of the automatic ranges, a hover column of its own and elements."""
+    spec = replace(
+        manifest.spec,
+        files={
+            **manifest.spec.files,
+            "label": ["label-1.parquet"],
+            RANGE_EXCLUDED: ["flag-1.parquet"],
+            "extra": ["extra-1.parquet"],
+        },
+        filters=[Filter(column="label", levels=["r1"])],
+        range_exclude=RANGE_EXCLUDED,
+        hover=["x", "extra"],
+        smooth=Smoothing("gcv"),
+        hist=Histogram(),
+        ref_stats=[RefStat("x", moments=True), RefStat("y", quantiles=[50.0])],
+    )
+    return replace(
+        manifest,
+        spec=spec,
+        boxes=[Boxes("x", "y", [[0, 0, 0, 0, 3, 1, 2, 3, 4, 5]])],
+        smooths=[Smooths("x", "y", [[0, 0, 0, [0.0, 1.0], [1.0, 2.0]]])],
+        hists=[Hists("x", "y", "x", [0.0, 1.0], None, [[0, 0, 0, [3]]])],
+        bars=[Bars("x", "y", "mean", "none", [[0, 0, 0, 0, 3, 2.0, None, None]])],
+        ref_stats=[
+            RefStats("x", "y", "x", [[0, 0, 3, 1.0, 0.5, []]]),
+            RefStats("x", "y", "y", [[0, 0, 3, None, None, [[50.0, 2.0]]]]),
+        ],
+        nonpositive=[["x", "x"]],
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"filters": [Filter(column="label", levels=["r2"])]},
+        {"range_exclude": None},
+        {"x": ["y"]},
+        {"color": "label"},
+        {"binned": {"color": Binning(3)}},
+        {"log_x": ["x"]},
+        {"null_roles": ["color"]},
+        {"keep_unfiltered_color_levels": True},
+        {"keep_unfiltered_axis_levels": ["x"]},
+        {"color_scale": {"range": [0.0, 1.0]}},
+        {"kept_cuts": {"col": {"breaks": [0.0], "values": [0, 1]}}},
+        {"max_levels": 5},
+    ],
+)
+def test_a_spec_that_reads_otherwise_carries_nothing(
+    drawn: PlotManifest, change: dict
+) -> None:
+    """A field the worker finds the ranges and levels by that differs leaves them to be found again."""
+    assert carried(replace(drawn.spec, **change), [drawn, None]) is None
+
+
+@pytest.mark.parametrize("column", [RANGE_EXCLUDED, "label"])
+def test_other_parts_of_a_column_read_carry_nothing(
+    drawn: PlotManifest, column: str
+) -> None:
+    """The flag of the rows left out of the automatic ranges, or a filter column, painted over since (other parts) leaves them to be found again."""
+    spec = replace(drawn.spec, files={**drawn.spec.files, column: ["other.parquet"]})
+    assert carried(spec, [drawn, None]) is None
+
+
+def test_a_spec_that_looks_otherwise_carries_what_was_found(drawn: PlotManifest) -> None:
+    """Another point size and other parts of a hover column alone carry the result's ranges, levels, cuts, scale and log axes not positive."""
+    spec = replace(
+        drawn.spec,
+        shape_size=9,
+        files={**drawn.spec.files, "extra": ["extra-2.parquet"]},
+    )
+    found = carried(spec, [drawn, None])
+    assert found == Carried(
+        x_auto=drawn.x_auto,
+        y_auto=drawn.y_auto,
+        all_levels=drawn.all_levels,
+        levels=drawn.levels,
+        cuts=drawn.cuts,
+        color_range=drawn.color_range,
+        axis_levels=drawn.axis_levels,
+        nonpositive=[["x", "x"]],
+        boxes=drawn.boxes,
+        smooths=drawn.smooths,
+        hists=drawn.hists,
+        bars=drawn.bars,
+        ref_stats=drawn.ref_stats,
+    )
+
+
+def test_only_the_elements_of_the_same_settings_are_carried(drawn: PlotManifest) -> None:
+    """Smoothing lines and histograms of other settings, and the reference lines of a column asking for other statistics, are left to be found again; the box plots and bar charts are carried (the worker checks the bars' statistic)."""
+    spec = replace(
+        drawn.spec,
+        smooth=Smoothing("ols"),
+        hist=Histogram(bins=20),
+        bar=BarSpec("median"),
+        ref_stats=[RefStat("x", moments=True, sigma=2.0), RefStat("y", quantiles=[10.0])],
+    )
+    found = carried(spec, [drawn, None])
+    assert found is not None
+    assert (found.smooths, found.hists) == ([], [])
+    assert (found.boxes, found.bars) == (drawn.boxes, drawn.bars)
+    # The n of the standard deviations does not change the statistics.
+    assert found.ref_stats == [drawn.ref_stats[0]]
+
+
+def test_the_view_is_carried_when_the_overview_reads_otherwise(
+    drawn: PlotManifest,
+) -> None:
+    """With the overview of another filter, a view of the spec's filter gives what it found; with neither open, nothing is carried."""
+    view = replace(drawn, x_auto=[[0.0, 1.0]], levels={**drawn.levels, "col": ["q"]})
+    other = replace(drawn, spec=replace(drawn.spec, filters=[]))
+    found = carried(drawn.spec, [other, view])
+    assert found is not None
+    assert found.x_auto == [[0.0, 1.0]]
+    assert found.levels["col"] == ["q"]
+    assert carried(drawn.spec, [None, None]) is None
+
+
+def test_derived_specs_carry_nothing_of_a_carried_result(drawn: PlotManifest) -> None:
+    """The overview's spec of another size or range, and a selection's, leave out what the result's spec carried: it may be stale for them."""
+    stale = carried(drawn.spec, [drawn, None])
+    result = replace(drawn, spec=replace(drawn.spec, carried=stale))
+    resized = resized_spec(
+        result, 800, 600, [], {}, result.x_ranges, result.y_ranges
+    )
+    assert resized.carried is None
+    selection = box_selection(result, 0, (0.0, 1.0), (0.0, 1.0))
+    assert selection_spec(result, selection).carried is None

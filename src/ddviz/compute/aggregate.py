@@ -465,8 +465,7 @@ def aggregate(
     }
     used = list(dict.fromkeys(c for c in roles.values() if c is not None))
 
-    # A selection's layer keeps the ranges of its result.
-    logs = LogAxes({}, []) if selection_only else log_axes(spec)
+    logs = _log_axes(spec, selection_only)
     found = find(spec, roles, logs, progress)
     drawn = _drawn(spec, found, logs, used)
     boxes = _all_boxes(drawn, progress)
@@ -559,6 +558,22 @@ def aggregate(
     )
 
 
+def _log_axes(spec: ScatterSpec, selection_only: bool) -> LogAxes:
+    """Return what the rows of the local filter hold for the log axes (`ddviz.compute.foundranges.log_axes`).
+
+    None for a selection's layer, which keeps the ranges of its result; an
+    overview that carries what an open result found
+    (`ddviz.shared.scatter.ScatterSpec.carried`) takes the axes with a
+    value not positive from it, and needs no positive range: its automatic
+    ranges are carried too (`ddviz.compute.found.find`).
+    """
+    if selection_only:
+        return LogAxes({}, [])
+    if spec.view is None and spec.carried is not None:
+        return LogAxes({}, [(role, column) for role, column in spec.carried.nonpositive])
+    return log_axes(spec)
+
+
 def _shown_auto(
     spec: ScatterSpec, found: Found, ref_stats: list[RefStats], bars: list[Bars]
 ) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
@@ -646,8 +661,7 @@ def _all_boxes(drawn: _Drawn, progress: Callable[[str], None]) -> list[Boxes]:
     known_boxes_of = {(b.x, b.y): b for b in drawn.found.known_boxes}
     boxes = []
     pairs_with_boxes = spec.box_pairs()
-    if pairs_with_boxes:
-        progress("boxes")
+    started = False
     for y_col in spec.y:
         for x_col in spec.x:
             if (x_col, y_col) not in pairs_with_boxes:
@@ -655,6 +669,9 @@ def _all_boxes(drawn: _Drawn, progress: Callable[[str], None]) -> list[Boxes]:
             if (x_col, y_col) in known_boxes_of:
                 boxes.append(known_boxes_of[x_col, y_col])
                 continue
+            if not started:
+                progress("boxes")
+                started = True
             value = pl.col(y_col).cast(pl.Float64)
             frame = (
                 plot_scan(spec, _kept_columns(spec, [x_col, y_col, *drawn.used]))
@@ -724,8 +741,7 @@ def _all_smooths(drawn: _Drawn, progress: Callable[[str], None]) -> list[Smooths
     known_smooths_of = {(k.x, k.y): k for k in drawn.found.known_smooths}
     smooths = []
     pairs_with_smooths = spec.smooth_pairs()
-    if pairs_with_smooths:
-        progress("smooth")
+    started = False
     for y_col in spec.y:
         for xi, x_col in enumerate(spec.x):
             if (x_col, y_col) not in pairs_with_smooths:
@@ -733,6 +749,9 @@ def _all_smooths(drawn: _Drawn, progress: Callable[[str], None]) -> list[Smooths
             if (x_col, y_col) in known_smooths_of:
                 smooths.append(known_smooths_of[x_col, y_col])
                 continue
+            if not started:
+                progress("smooth")
+                started = True
             if spec.smooth.method in LINE_METHODS:
                 smooths.append(_straight_lines(drawn, x_col, y_col))
                 continue
