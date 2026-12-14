@@ -1348,11 +1348,40 @@ body.filter-reordering * {
 /* A long column name or level ends in "…" in the side pane; the tooltip
    has it whole (docs/spec/ui.md, "最悪のデータでの表示"). */
 .legend-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin: 2px 4px 4px;
   font-weight: 600;
+}
+
+.legend-title-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Intervals fewer than asked for (js/legend.js, `fewerIntervals`): the
+   footer's warning triangle (.notice-warning::before) at the title's right
+   end, sized to its text. It never shrinks, and is lower than the title's
+   line, so that it changes neither the name's room nor the row's height. */
+.legend-warning {
+  flex: none;
+  width: 14px;
+  height: 12px;
+  margin-left: auto;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: var(--warning);
+  color: var(--text-on-color);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+.legend-warning::before {
+  content: "!";
 }
 
 .legend-name {
