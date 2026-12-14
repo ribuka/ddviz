@@ -59,6 +59,25 @@ def test_same_size_compares_the_four_fields(js_page: Page) -> None:
     assert result == [False, False, False, True, False]
 
 
+def test_margin_only_needs_the_same_area_and_another_margin(js_page: Page) -> None:
+    """Sizes of the same width and height with another left, bottom or both margins changed only the margin; null, equal sizes and another width or height did not."""
+    result = _call(
+        js_page,
+        """const a = { width: 800, height: 600, margin_left: 60, margin_bottom: 50 };
+        return [
+          m.marginOnly(null, a),
+          m.marginOnly(a, null),
+          m.marginOnly(a, { ...a }),
+          m.marginOnly(a, { ...a, margin_left: 81 }),
+          m.marginOnly(a, { ...a, margin_bottom: 70 }),
+          m.marginOnly(a, { ...a, margin_left: 81, margin_bottom: 70 }),
+          m.marginOnly(a, { ...a, width: 790, margin_left: 81 }),
+          m.marginOnly(a, { ...a, height: 590 }),
+        ];""",
+    )
+    assert result == [False, False, False, True, True, True, False, False]
+
+
 def test_with_ranges_sets_each_panels_axes_and_keeps_the_rest(js_page: Page) -> None:
     """Each panel's x and y axis takes the range of its columns; the other keys of the layout and the axes stay."""
     result = _call(

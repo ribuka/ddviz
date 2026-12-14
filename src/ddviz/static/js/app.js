@@ -77,6 +77,7 @@ import { PlotOptions } from "./plotoptions.js";
 import {
   axisCoordinates,
   figureKey,
+  marginOnly,
   rangeUpdate,
   sameAxes,
   sameRanges,
@@ -1693,16 +1694,20 @@ async function followBandTicks() {
 // A new size of the plot area (the window, or a pane beside it) aggregates
 // the shown range again, once the size has stopped changing. Meanwhile the
 // drawn images stand in, faded; a grid that fits the area is stretched to it
-// when the size settles, and a scrolled grid keeps its size.
+// when the size settles, and a scrolled grid keeps its size. A new margin
+// alone (the tick labels changed, at the same width and height) is aggregated
+// at once: it is one change, not a drag whose end must be waited for, and a
+// figure already of the area's size is not relaid out to that same size.
 const RESIZE_SETTLE_MS = 300;
 let resizeTimer = null;
 // The least width and height plotly draws a figure at (the minimum of
 // `layout.width` and `layout.height`). A narrower or lower area (a narrow
 // window leaves the plot area 0 wide) is neither relaid out nor aggregated:
-// the figure drawn stays, and once the area can be drawn again, its size is
-// relaid out and aggregated even if it is the size asked for last. A width
-// of 0 would make `Plotly.relayout` go back to the size of autosize, which a
-// figure drawn at a set size lacks: a TypeError (Issue #302).
+// the figure drawn stays, and once the area can be drawn again, it is
+// relaid out to the area (if of another size) and aggregated even if the
+// area is the size asked for last. A width of 0 would make
+// `Plotly.relayout` go back to the size of autosize, which a figure drawn at
+// a set size lacks: a TypeError (Issue #302).
 const MIN_PLOT_PX = 10;
 let tooSmall = false;
 
@@ -1717,6 +1722,10 @@ function onResize() {
   }
   hideHover();
   setPending(true);
+  if (!tooSmall && marginOnly(stageSize(), requestedSize)) {
+    onResizeSettled();
+    return;
+  }
   resizeTimer = setTimeout(onResizeSettled, RESIZE_SETTLE_MS);
 }
 
@@ -1725,7 +1734,10 @@ async function onResizeSettled() {
   const { width, height } = stageSize();
   tooSmall = width < MIN_PLOT_PX || height < MIN_PLOT_PX;
   if (tooSmall) return;
-  if (!current.scroll) {
+  // A figure that fits, of another size than the area, is stretched to it;
+  // one of the area's size already (a new margin alone) keeps its panels,
+  // and so the margin measured.
+  if (!current.scroll && (gd._fullLayout.width !== width || gd._fullLayout.height !== height)) {
     // The figure no longer matches a result of its size.
     drawnKey = null;
     await Plotly.relayout(gd, { width, height });

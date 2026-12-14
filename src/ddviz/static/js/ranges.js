@@ -21,6 +21,18 @@ export function sameSize(a, b) {
   );
 }
 
+// Whether two sizes of the graph have the same width and height but another
+// left or bottom margin: the labels changed, not the area. Null is no size.
+export function marginOnly(a, b) {
+  return (
+    a !== null &&
+    b !== null &&
+    a.width === b.width &&
+    a.height === b.height &&
+    (a.margin_left !== b.margin_left || a.margin_bottom !== b.margin_bottom)
+  );
+}
+
 // Returns what the coordinates of the axis column `index` of `role` of
 // `meta` mean: its scale, temporal kind, and the levels of a categorical
 // axis (the order of its bands), or the one band of a figure without x, or
