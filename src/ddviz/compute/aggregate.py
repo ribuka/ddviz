@@ -71,6 +71,10 @@ INDEX = "__idx"
 # on 200M in one query, against 1.53GB and 1.57GB 25M rows at a time, in
 # about the same time (2.2s and 1.9s on 200M rows). 10M rows at a time
 # peaked a little lower (1.50GB on 200M) but reads the files in more passes.
+# The values of the representative rows are read as many rows at a time
+# (`_rows_of`): the hover of x, y and three roles on 100M rows peaked at
+# 5.7GB in one query, against 2.6GB 25M rows at a time, in about the same
+# time (Issue #728).
 ROWS_PER_PASS = 25_000_000
 
 
@@ -328,6 +332,39 @@ class _RowCount:
         return self._rows
 
 
+def _rows_of(
+    spec: ScatterSpec, columns: list[str], index: pl.DataFrame, n_rows: _RowCount
+) -> pl.DataFrame:
+    """Return the values of `columns` in the rows `index` names, `ROWS_PER_PASS` rows of the plot at a time.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The plot.
+    columns : list of str
+        The columns to read; one given twice is read once.
+    index : polars.DataFrame
+        The rows to read: their row index `INDEX`, one column.
+    n_rows : _RowCount
+        The rows of the plot.
+
+    Returns
+    -------
+    polars.DataFrame
+        `INDEX` and `columns` of the rows, in no particular order.
+    """
+    columns = list(dict.fromkeys(columns))
+    parts = [
+        plot_scan(spec, columns, INDEX)
+        .slice(start, ROWS_PER_PASS)
+        .join(index.lazy(), on=INDEX, how="semi")
+        .select(INDEX, *columns)
+        .collect(engine="streaming")
+        for start in range(0, max(n_rows(), 1), ROWS_PER_PASS)
+    ]
+    return pl.concat(parts)
+
+
 def _drawn(spec: ScatterSpec, found: Found, logs: LogAxes, used: list[str]) -> _Drawn:
     """Return the panels of the drawn levels and the expressions of each row's panel and series."""
     levels = found.levels
@@ -460,13 +497,7 @@ def aggregate(
             filter_reads(spec.filters),
         )
         progress("rows")
-        hover = list(dict.fromkeys(spec.hover))
-        rows = (
-            plot_scan(spec, hover, INDEX)
-            .join(bins.lazy().select(INDEX), on=INDEX, how="semi")
-            .select(INDEX, *hover)
-            .collect(engine="streaming")
-        )
+        rows = _rows_of(spec, spec.hover, bins.select(INDEX), n_rows)
         bins = bins.join(rows, on=INDEX, how="left", maintain_order="left")
     selected = selected_rows = None
     selected_hists = []
@@ -481,11 +512,7 @@ def aggregate(
         selected = _all_pairs(drawn, boxes_of, n_rows, conditions, columns)
         if spec.gradient:
             # The top selected row of each bin colors it, as in the result.
-            colors = (
-                plot_scan(spec, [spec.color], INDEX)
-                .join(selected.lazy().select(INDEX), on=INDEX, how="semi")
-                .collect(engine="streaming")
-            )
+            colors = _rows_of(spec, [spec.color], selected.select(INDEX), n_rows)
             selected = selected.join(
                 colors, on=INDEX, how="left", maintain_order="left"
             )

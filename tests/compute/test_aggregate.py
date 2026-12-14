@@ -518,6 +518,83 @@ def test_selection_in_slices_matches_one_pass(
     assert sliced.selected_rows == whole.selected_rows
 
 
+# 100 rows, each in a bin of its own: 14 slices of 7 rows and a last one of
+# 2. h is null in every 9th row; s is null in every 11th, and not ASCII.
+ROWS = pl.DataFrame(
+    {
+        "x": [float(i) for i in range(100)],
+        "y": [float(i % 3) for i in range(100)],
+        "h": [None if i % 9 == 0 else (i - 50) / 4 for i in range(100)],
+        "s": [None if i % 11 == 0 else f"行{i}-é-😀" for i in range(100)],
+    }
+)
+
+
+def _rows_spec(tmp_path: Path, **fields: object) -> ScatterSpec:
+    """Return a spec of x × y over `ROWS`, written in row groups of 10, hovering every column."""
+    path = tmp_path / "rows.parquet"
+    ROWS.write_parquet(path, row_group_size=10)
+    return ScatterSpec(
+        **{
+            "files": {c: [str(path)] for c in ROWS.columns},
+            "x": ["x"],
+            "y": ["y"],
+            "color": None,
+            "row": None,
+            "col": None,
+            "width": 400,
+            "height": 300,
+            "hover": ["x", "y", "h", "s"],
+            **fields,
+        }
+    )
+
+
+def _of_rows(found: pl.DataFrame, columns: list[str]) -> pl.DataFrame:
+    """Return the rows of `ROWS` at the row index of `found`, in its order."""
+    indexed = ROWS.with_row_index(INDEX).with_columns(pl.col(INDEX).cast(found[INDEX].dtype))
+    return found.select(INDEX).join(indexed, on=INDEX, how="left", maintain_order="left").select(INDEX, *columns)
+
+
+def test_the_hover_values_read_in_slices_are_those_of_the_representative_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read 7 rows at a time, each bin holds the values of its own row, on and across the slices' boundaries and in the last short slice."""
+    monkeypatch.setattr(aggregate_module, "ROWS_PER_PASS", 7)
+    bins = aggregate(_rows_spec(tmp_path)).bins
+    assert sorted(bins[INDEX].to_list()) == list(range(100))
+    columns = ["x", "y", "h", "s"]
+    assert bins.select(INDEX, *columns).equals(_of_rows(bins, columns))
+
+
+def test_the_selected_colors_read_in_slices_are_those_of_their_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read 7 rows at a time, each selected bin of a gradient holds the color of its own row; the rows of a null color are left out."""
+    spec = _rows_spec(tmp_path, color="h", gradient=True)
+    overview = aggregate(spec)
+    spec = replace(
+        spec,
+        view=View(
+            x_ranges=[list(r) for r in overview.x_ranges],
+            y_ranges=[list(r) for r in overview.y_ranges],
+            levels=overview.levels,
+            color_range=list(overview.color_range),
+        ),
+        selection=Selection(
+            x="x",
+            y="y",
+            x_range=list(overview.x_ranges[0]),
+            y_range=list(overview.y_ranges[0]),
+        ),
+    )
+    monkeypatch.setattr(aggregate_module, "ROWS_PER_PASS", 7)
+    selected = aggregate(spec, selection_only=True).selected
+    kept = [i for i in range(100) if i % 9]
+    assert sorted(selected[INDEX].to_list()) == kept
+    assert selected.select(INDEX, "h").equals(_of_rows(selected, ["h"]))
+
+
 def test_range_skips_nan_inf_and_null(tmp_path: Path) -> None:
     """The range of a column is that of its finite values; one without any has none."""
     path = tmp_path / "r.parquet"
