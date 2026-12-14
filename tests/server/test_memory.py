@@ -61,7 +61,7 @@ def test_the_backend_sums_this_process_and_waiting_and_working_workers(
         try:
             pool.submit({"kind": "schema", "paths": []})
             working = pool._running.process.pid
-            waiting = pool._standby.pid
+            (waiting,) = (process.pid for process in pool._standbys)
             meter = MemoryMeter(None)
             meter.job = job
             backend = meter.backend()

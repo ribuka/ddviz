@@ -34,11 +34,13 @@ class _FakePool:
         command: list[str] | None = None,
         *,
         reuse: bool = False,
+        standbys: int = 1,
     ) -> None:
         self.root = root
         self.on_event = on_event
         self.command = command
         self.reuse = reuse
+        self.standbys = standbys
         self.next_id = 0
         self.cancelled = 0
         self.released = 0
@@ -79,8 +81,10 @@ def _started(
     """Return a broker started on fake pools (letting heavy tasks in with `admission`), and the pools by name."""
     pools: dict[str, _FakePool] = {}
 
-    def make(root: Path, on_event: Callable, *rest: object, reuse: bool = False) -> _FakePool:
-        pools[root.name] = _FakePool(root, on_event, *rest, reuse=reuse)
+    def make(
+        root: Path, on_event: Callable, *rest: object, reuse: bool = False, standbys: int = 1
+    ) -> _FakePool:
+        pools[root.name] = _FakePool(root, on_event, *rest, reuse=reuse, standbys=standbys)
         return pools[root.name]
 
     broker = TaskBroker(tmp_path)
@@ -97,6 +101,22 @@ def test_only_the_table_reads_pool_reuses_its_worker(tmp_path: Path) -> None:
             assert {name for name, pool in pools.items() if pool.reuse} == {"tableread"}
             assert pools["tableread"].command[-1] == REUSE
             assert all(REUSE not in pool.command for name, pool in pools.items() if name != "tableread")
+        finally:
+            broker.close()
+
+    asyncio.run(main())
+
+
+def test_only_the_plot_pool_keeps_two_standby_workers(tmp_path: Path) -> None:
+    """The plot pool (output folder ``tasks``) keeps two standby workers; every other pool keeps one."""
+
+    async def main() -> None:
+        broker, pools = _started(tmp_path)
+        try:
+            assert len(pools) == 7
+            assert {name: pool.standbys for name, pool in pools.items() if pool.standbys != 1} == {
+                "tasks": 2
+            }
         finally:
             broker.close()
 

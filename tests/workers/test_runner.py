@@ -453,3 +453,47 @@ def test_releasing_a_reusing_pool_leaves_the_running_task(answering: Callable) -
     running = workers.submit({"sleep": 1})
     workers.release()
     assert _until_end(events, running)["type"] == "done"
+
+
+def test_a_pool_starts_one_standby_by_default(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """Without ``standbys``, a new pool starts one worker, its standby."""
+    answering()
+    assert len(started) == 1
+
+
+def test_a_pool_with_two_standbys_hands_two_tasks_to_them_oldest_first(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """With ``standbys=2``, the two workers started with the pool answer the next two tasks, in the order they started.
+
+    So a task submitted right after another goes to a worker started before
+    the first task, not to the one started when it was submitted. A worker
+    exits once it answered: the one that exits tells which worker answered
+    (the answer's process id is not the started one's where Python starts
+    through a launcher).
+    """
+    workers, events = answering(standbys=2)
+    assert len(started) == 2
+    assert _until_end(events, workers.submit({}))["type"] == "done"
+    assert started[0].wait(TIMEOUT) == 0
+    assert started[1].poll() is None
+    assert _until_end(events, workers.submit({}))["type"] == "done"
+    assert started[1].wait(TIMEOUT) == 0
+    assert all(p.poll() is None for p in started[2:])
+
+
+def test_a_pool_with_two_standbys_keeps_two_and_close_ends_every_worker(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """Each task starts one worker, so two standbys stay waiting; ``close`` ends every worker the pool started."""
+    workers, events = answering(standbys=2)
+    _until_end(events, workers.submit({}))
+    assert len(started) == 3
+    workers.submit({"sleep": 30})
+    assert len(started) == 4
+    waiting = started[2:]
+    assert all(p.poll() is None for p in waiting)
+    workers.close()
+    assert all(p.wait(TIMEOUT) is not None for p in started)
