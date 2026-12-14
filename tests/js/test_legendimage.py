@@ -48,3 +48,37 @@ def test_a_level_without_rows_is_struck_through_without_a_note(js_page: Page) ->
     assert rect["height"] == 1
     assert rect["width"] == pytest.approx(result["nameWidth"])
     assert abs(rect["y"] + rect["height"] / 2 - result["middle"]) <= 1
+
+
+def test_the_warning_mark_of_fewer_intervals_is_left_out_of_the_image(js_page: Page) -> None:
+    """A color title with a warning (Issue #720) is laid out and drawn as one without: the same rows, size and drawing calls."""
+    result = js_page.evaluate(
+        """async () => {
+          const { drawLegend, legendLayout } = await import("/static/js/legendimage.js");
+          const item = (i, text) => ({
+            type: "item", legend: "color", i, text, color: "#123456", kernel: null, inactive: false, empty: false,
+          });
+          const draw = (warning) => {
+            const ctx = document.createElement("canvas").getContext("2d");
+            const calls = [];
+            for (const name of ["fillText", "fillRect", "arc", "drawImage"]) {
+              const call = ctx[name].bind(ctx);
+              ctx[name] = (...args) => {
+                calls.push([name, ...args.filter((a) => typeof a !== "object")]);
+                call(...args);
+              };
+            }
+            const entries = [
+              { type: "title", text: "c", legend: "color", scale: true, warning },
+              item(0, "[0, 1)"),
+              item(1, "[1, 12]"),
+            ];
+            const layout = legendLayout(ctx, entries);
+            drawLegend(ctx, layout, 0, 0);
+            return { width: layout.width, height: layout.height, texts: layout.rows.map((r) => r.text), calls };
+          };
+          return { warned: draw("Only 2 of 5 intervals: tied values"), plain: draw(null) };
+        }"""
+    )
+    assert result["warned"] == result["plain"]
+    assert "Only" not in str(result["warned"]["calls"])

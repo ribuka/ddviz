@@ -1,4 +1,4 @@
-"""JS: legend.js starts every level active again for other series, and keeps their state for the same ones."""
+"""JS: legend.js starts every level active again for other series and keeps their state for the same ones, and warns of fewer intervals than asked for."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def test_point_order_puts_the_missing_level_behind_the_series_of_the_same_activi
             series,
             symbol: shapes > 1 ? { column: "s", levels: [...Array(shapes).keys()].map(String), kernels: Array(shapes).fill([[1]]) } : null,
             colors: series.map(() => "#123456"),
-            color: { column: "g", kind, shapes, range: [0, 1] },
+            color: { column: "g", kind, shapes, range: [0, 1], bins: { n: 2, by: "rows" }, scale: { breaks: [0, 1, 2], values: false } },
             images: Array(series.length * shapes).fill({}),
             line_images: [],
             panels: [],
@@ -158,3 +158,79 @@ def test_the_marks_of_the_levels_without_rows_are_the_overviews_or_found_for_ano
     assert [i["empty"] for i in result["items"]] == [False, False, True, False, True]
     assert [i["text"] for i in result["items"]] == ["a", "b", "c", "p", "q"]
     assert result["items"][2]["title"] == "c\nNo rows to draw in the whole range"
+
+
+def test_fewer_intervals_than_asked_for_have_a_warning_text(js_page: Page) -> None:
+    """`fewerIntervals` tells k of n and why for 1 <= k < n intervals, and is null for n intervals, no interval, a gradient and levels (Issue #720)."""
+    result = js_page.evaluate(
+        """async () => {
+          const { fewerIntervals } = await import("/static/js/legend.js");
+          const bins = (breaks, n, by = "rows") => ({ kind: "bins", bins: { n, by }, scale: { breaks, values: false } });
+          return {
+            tied: fewerIntervals(bins([0, 1, 12], 5)),
+            equal: fewerIntervals(bins([3, 3], 4, "values")),
+            tiedOne: fewerIntervals(bins([3, 3], 5)),
+            all: fewerIntervals(bins([0, 1, 2, 3, 4, 5], 5)),
+            none: fewerIntervals(bins([], 5)),
+            gradient: fewerIntervals({ kind: "gradient", bins: null, scale: { range: [0, 1] } }),
+            levels: fewerIntervals({ kind: "levels", bins: null, scale: null }),
+          };
+        }"""
+    )
+    assert result["tied"] == "Only 2 of 5 intervals: tied values"
+    assert result["equal"] == "Only 1 of 4 intervals: all values are equal"
+    assert result["tiedOne"] == "Only 1 of 5 intervals: tied values"
+    assert result["all"] is None
+    assert result["none"] is None
+    assert result["gradient"] is None
+    assert result["levels"] is None
+
+
+def test_the_color_title_shows_the_warning_mark_of_fewer_intervals(js_page: Page) -> None:
+    """With fewer intervals, the color legend's title holds a mark whose tooltip and label tell k of n, the missing level not counted; the title keeps its tooltip, a right click on the mark opens the scale's menu, and the symbol's title and n intervals have no mark."""
+    result = js_page.evaluate(
+        """async () => {
+          const { Legend } = await import("/static/js/legend.js");
+          const { MISSING } = await import("/static/js/names.js");
+          const meta = (series, breaks) => ({
+            series,
+            symbol: { column: "s", levels: ["p", "q"], kernels: [[[1]], [[1]]] },
+            colors: series.map(() => "#123456"),
+            color: { column: "c", kind: "bins", shapes: 2, bins: { n: 5, by: "rows" }, scale: { breaks, values: false } },
+            images: Array(series.length * 2).fill({}),
+            line_images: [],
+            panels: [],
+            grid: { n_series: series.length * 2 },
+          });
+          const element = document.createElement("div");
+          document.body.append(element);
+          let menus = 0;
+          const legend = new Legend(element, () => {}, () => { menus += 1; }, () => {});
+          legend.set(meta(["[0, 1)", "[1, 12]", MISSING], [0, 1, 12]));
+          const titles = [...element.querySelectorAll(".legend-title")];
+          const marks = titles.map((title) => title.querySelectorAll(".legend-warning").length);
+          const mark = titles[0].querySelector(".legend-warning");
+          mark.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+          const fewer = {
+            marks,
+            tip: mark.title,
+            label: mark.getAttribute("aria-label"),
+            role: mark.getAttribute("role"),
+            name: titles[0].querySelector(".legend-title-name").textContent,
+            titleTip: titles[0].title,
+            menus,
+          };
+          legend.set(meta(["[0, 1)", "[1, 2)", "[2, 3)", "[3, 4)", "[4, 5]", MISSING], [0, 1, 2, 3, 4, 5]));
+          const all = element.querySelectorAll(".legend-warning").length;
+          element.remove();
+          return { fewer, all };
+        }"""
+    )
+    fewer = result["fewer"]
+    assert fewer["marks"] == [1, 0]
+    assert fewer["tip"] == fewer["label"] == "Only 2 of 5 intervals: tied values"
+    assert fewer["role"] == "img"
+    assert fewer["name"] == "c"
+    assert fewer["titleTip"] == "c\nRight-click to change the coloring"
+    assert fewer["menus"] == 1
+    assert result["all"] == 0

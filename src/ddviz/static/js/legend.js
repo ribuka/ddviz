@@ -22,7 +22,9 @@
 // A numeric color column shows its scale instead (colorscale.js): a color
 // bar for a gradient, or its intervals in colors spread over the scale. A
 // right click on the bar, on the title or on an interval's marker opens the
-// scale's menu, which also has the size of the markers.
+// scale's menu, which also has the size of the markers. Intervals fewer than
+// asked for (`fewerIntervals`) put a warning mark at the right end of the
+// title, whose tooltip tells how many and why.
 //
 // The missing level (`MISSING`, names.js: the rows of a null or NaN value,
 // drawn with "Show null rows") is the last item of either legend, shown as
@@ -90,6 +92,21 @@ export function emptyLevels(meta, overview) {
   if (overview !== null && sameLevels(meta, overview)) return drawnNothing(overview);
   const found = meta.empty_levels ?? { color: [], symbol: [] };
   return { color: new Set(found.color), shape: new Set(found.symbol) };
+}
+
+// Returns the text of the warning on a numeric color column's intervals
+// (its meta's `color`) when they are fewer than the `n` asked for: cuts of
+// the same value are one (ddviz.compute.cuts), so tied values at the rows'
+// quantiles, or a column of one finite value, leave fewer. The missing level
+// is not an interval. Null when they are `n`, for another coloring, and
+// without a finite value (no breaks), which has no interval at all.
+export function fewerIntervals(color) {
+  if (color.kind !== "bins") return null;
+  const { n, by } = color.bins;
+  const k = color.scale.breaks.length - 1;
+  if (k < 1 || k >= n) return null;
+  const reason = by === "values" ? "all values are equal" : "tied values";
+  return `Only ${k} of ${n} intervals: ${reason}`;
 }
 
 export class Legend {
@@ -168,8 +185,10 @@ export class Legend {
   // Returns what the legend shows, from the top: the page draws it as
   // elements (`render`), a copied graph image on a canvas (`legendimage.js`).
   // Each entry is one of
-  // - `{type: "title", text, legend: "color" | "shape", scale}`: a legend's
-  //   title; `scale` for a numeric color column's;
+  // - `{type: "title", text, legend: "color" | "shape", scale, warning}`: a
+  //   legend's title; `scale` for a numeric color column's, `warning` the
+  //   text of its mark (`fewerIntervals`) or null. A copied image leaves the
+  //   mark out: it guides the use of the page, and is not of the figure;
   // - `{type: "item", legend, i, text, color, kernel, inactive, empty}`: a
   //   level's item, its marker a disc of `color` or the shape `kernel`;
   // - `{type: "bar", stops, ticks, inactive}`: a gradient's color bar, the
@@ -200,11 +219,12 @@ export class Legend {
     const items = this.shapes.map((name, i) =>
       this.itemEntry("shape", i, levelText(name, this.shapes), { kernel: kernels[i] }),
     );
-    return [{ type: "title", text: column, legend: "shape", scale: false }, ...items];
+    return [{ type: "title", text: column, legend: "shape", scale: false, warning: null }, ...items];
   }
 
   titleEntry() {
-    return { type: "title", text: this.title, legend: "color", scale: this.color.kind !== "levels" };
+    const scale = this.color.kind !== "levels";
+    return { type: "title", text: this.title, legend: "color", scale, warning: fewerIntervals(this.color) };
   }
 
   itemEntry(legend, i, text, marker) {
@@ -240,12 +260,25 @@ export class Legend {
     return this.barNode(entry);
   }
 
-  // The title; for a numeric column, a right click opens the scale's menu.
-  titleNode({ text, legend, scale }) {
+  // The title; for a numeric column, a right click opens the scale's menu
+  // (on the warning mark too). A long name ends in "…" before the mark,
+  // which keeps its size.
+  titleNode({ text, legend, scale, warning }) {
     const title = document.createElement("div");
     title.className = "legend-title";
     title.classList.toggle("shapes", legend === "shape");
-    title.textContent = text;
+    const name = document.createElement("span");
+    name.className = "legend-title-name";
+    name.textContent = text;
+    title.append(name);
+    if (warning) {
+      const mark = document.createElement("span");
+      mark.className = "legend-warning";
+      mark.setAttribute("role", "img");
+      mark.setAttribute("aria-label", warning);
+      mark.title = warning;
+      title.append(mark);
+    }
     title.title = text;
     if (scale) {
       title.classList.add("scale");
