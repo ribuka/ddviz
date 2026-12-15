@@ -7,7 +7,7 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.test_column_menu import item, open_menu
 from tests.e2e.test_kept_ranges import settle, shown, zoom
@@ -143,4 +143,31 @@ def test_the_dialog_making_or_painting_over_the_flag_plots_again(app_page: Page)
     page.locator(".plot-menu").get_by_role("button", name="Reset axes").click()
     settle(page)
     assert shown(page, "yaxis") == pytest.approx(WHOLE)
+    assert errors == []
+
+
+def test_a_table_read_reaching_the_server_after_the_new_plot_logs_no_error(app_page: Page) -> None:
+    """The server forgets the selection when the new plot is made, before the page hides the table: a read the table sent just before and that arrives then is dropped without a console error (not 409)."""
+    page = app_page
+    errors = watch_errors(page)
+    x_and_y(page)
+    held: list[Route] = []
+    page.route("**/api/table/read*", lambda route: held.append(route))
+    with page.expect_request("**/api/table/read*"):
+        assert select(page, *AROUND_OUTLIER) == 1
+    menu_entry(page).click()
+    root = page.locator("#selection-flag")
+    root.get_by_role("textbox", name="Name").fill("range_excluded")
+    root.get_by_role("textbox", name="Other rows").fill("included")
+    root.get_by_role("textbox", name="Selected rows").fill("excluded")
+    with page.expect_response("**/api/plot"):
+        root.get_by_role("textbox", name="Selected rows").press("Enter")
+    assert held
+    answered = [route.fetch() for route in held]
+    assert [r.status for r in answered] == [200] * len(held)
+    assert all(r.json().get("cancelled") for r in answered)
+    for route, response in zip(held, answered, strict=True):
+        route.fulfill(response=response)
+    dialog_done(page, "Created flag column: range_excluded")
+    settle(page)
     assert errors == []

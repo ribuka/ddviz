@@ -199,6 +199,16 @@ async def _json(request: Request) -> object:
         raise ValueError(f"the body is not JSON: {error}") from error
 
 
+async def _seq(request: Request) -> int:
+    """Return the ``seq`` of a read or summary request's body, 0 when it has none."""
+    try:
+        body = await _json(request)
+    except ValueError:
+        return 0
+    seq = body.get("seq") if isinstance(body, dict) else None
+    return seq if isinstance(seq, int) and not isinstance(seq, bool) else 0
+
+
 def _table_id(request: Request) -> str:
     """Return the table that sent a request: the ``table`` of its URL, empty without one."""
     return request.query_params.get("table", "")
@@ -293,6 +303,22 @@ class TableAnswers:
         if params.get("mode") == "all":
             return await self.every_row(params.get("generation"))
         return self.selection()
+
+    async def shown_or_gone(self, request: Request) -> Shown | dict:
+        """Return the table of a read or a summary, or ``{"seq", "cancelled": true}`` when the selection it reads has ended.
+
+        The server forgets the selection when a new plot is made (`Results.set_plot`),
+        before the page hides its table, so a request the table sent just before
+        arrives to no selection. The page drops the table at once and the large
+        table drops a cancelled answer without an error, as for a request that
+        a new plot ends while it runs (`run`); a 409 would make it log one.
+        """
+        try:
+            return await self.shown(request)
+        except HTTPException as refused:
+            if refused.detail != "no selection":
+                raise
+            return _cancelled(await _seq(request))
 
     def current(self, shown: Shown) -> bool:
         """Whether the server still shows what `shown` shows."""
@@ -475,7 +501,9 @@ class TableAnswers:
 
     async def _read(self, request: Request) -> dict | JSONResponse:
         """Return the answer of `read`."""
-        table = await self.shown(request)
+        table = await self.shown_or_gone(request)
+        if isinstance(table, dict):
+            return table
         order = await self.order(table)
         try:
             asked = ReadRequest.from_json(await _json(request))
@@ -501,7 +529,9 @@ class TableAnswers:
 
     async def _stats(self, request: Request) -> dict | JSONResponse:
         """Return the answer of `stats`."""
-        table = await self.shown(request)
+        table = await self.shown_or_gone(request)
+        if isinstance(table, dict):
+            return table
         order = await self.order(table)
         try:
             asked = ColumnStatsRequest.from_json(await _json(request))
