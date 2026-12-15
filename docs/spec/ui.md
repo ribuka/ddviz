@@ -1,5 +1,5 @@
 # 画面の配置と表示
-D&D の画面の配置、ステータスバーとフッター、エラーの出し方、画面の動きと言語と色、最悪のデータでの表示と、その計測をまとめる。
+D&D の画面の配置、ステータスバーとフッター、エラーの出し方、画面の動きと言語と色、最悪のデータでの表示、ページの読み込みと、その計測をまとめる。
 
 ### D&D の画面の配置
 
@@ -404,6 +404,23 @@ D&D の後の描画（`/api/plot`）が失敗したら、操作の前の配置�
   - 確かめていないこと：exe（PyInstaller）での起動と、`LongPathsEnabled` が 0 の PC。開発環境（uv の python.exe）では 402 文字のパスが開けた。PyInstaller 6.22.3 の既定の manifest（`PyInstaller/utils/win32/winmanifest.py`）にも `longPathAware` が true で入っていることは確かめた。`LongPathsEnabled` が 0 なら、Python の open は 260 文字を超えるパスで失敗するはず（未確認。設定は変えていない）。
 - 見つけて直した不具合：色の列が無いとき、ホバーのラベルが「このピクセル: 110 行（None: 110 行）」と出ていた。サーバーが系列の名前を `str(None)` で渡していたため。色の列が無いときは系列の名前を出さない（`static/js/hover.js` の `seriesName`）。E2E（`tests/e2e/test_scatter.py`）で、色の列が無い図のホバーが「このピクセル: N 行」だけになることを確かめる。
 
+### ページの読み込み（2026-12-15 決定・実装。Issue #737。計測は「ページの読み込み」）
+
+- 同梱の plotly.js は basic の部分バンドル（公式の配布物 `plotly.js-basic-dist-min` の `plotly-basic.min.js`。scatter・bar・pie だけを登録する。1,191,749 バイト）で、版は 4.1.1（`src/ddviz/static/vendor/plotly-basic-4.1.1.min.js`。入手元とハッシュは `release.md`）。
+  - 理由：フルのバンドル（4.8MB。47 種類のトレース）は、コンパイルと実行に 550〜752ms かかり（basic は 78〜99ms）、最初の表示と列リストを待たせていた。ページが plotly で使うものは basic の中にすべてある。
+  - ビルド工程の無い素の JS の方針（`overview.md`「技術スタック」）に合い、入手元とハッシュで確かめられる。scatter だけの自前のビルドは node とビルドの手順が要り、減るのは bar と pie の分だけなので、しない。
+- ページが使う plotly の機能（`tests/js/test_plotly_bundle.py` が、`index.html` の読むバンドルで確かめる）：
+  - トレースは `type: "scatter"`（`mode: "markers"`）の空のトレースだけ（`ddviz.server.figure.build_figure`。点や線は plotly のトレースではなく自前の canvas に描く。`rendering.md`）。
+  - API は `Plotly.newPlot`・`Plotly.react`・`Plotly.relayout`・`Plotly.purge`、`Plotly.toImage`（`format: "svg"`。`static/js/plotimage.js`。グラフ画像のコピーとお気に入りのサムネイル）、`Plotly.Icons` の `zoombox`・`pan`・`selectbox`・`disk`（`static/js/plotbar.js`）。
+  - レイアウトは date・log・category の軸、`annotations`、`shapes`、`selections`、`dragmode`（zoom・pan・select）。
+- basic に無いトレース（heatmap・image・scattergl など）を使う変更は、その変更の中で同梱のバンドルを替える（ファイル名・`NOTICE.txt`・`release.md` の項も直す）。
+- `index.html` は plotly を `<head>` の中で `defer` を付けて読み、`<script type="module" src="/static/js/app.js">` より前に置く。
+  - `defer` の classic script と module script は、文書の順に、解析の終わった後で実行される（HTML の仕様）。そのため、`app.js` とそれが import するモジュールが走る時点で `window.Plotly` はある。
+  - 理由：同期の `<script>` では、plotly のコンパイルと実行が終わるまで HTML の解析が止まり、最初の描画（タイトルバー・列リストの枠）とモジュールの取得が待たされる。
+  - 苦手な場合：`<body>` の中の普通の script や inline の script が `Plotly` を同期で使うと動かない。今の `preferences.js`・`/common/caption.js`・`titlebar.js` は使わない。
+- ES モジュールに `<link rel="modulepreload">` は付けない。試作では basic の同期の読み込みに足して約 60〜100ms 早くなったが、`defer` でもほぼ同じだけ早くなる。約 100 個のモジュールの一覧を HTML に持つと、モジュールを足すたびに直す所が増える。苦手な場合：import の段が深くなると、段ごとの往復が残る。
+- 静的ファイルに `Cache-Control` は付けない。窓のポートは起動のたびに OS が選ぶ（`architecture.md`「窓」）。HTTP のキャッシュと V8 のコードキャッシュは URL（ポートを含む）ごとなので、WebView2 のユーザーデータを残していても次の起動では当たらない。同じ起動の中ではページは 1 回しか読まない。
+
 ## 計測結果
 
 ### 部分一致のキーワード照合の集約（2026-11-13。Issue #174）
@@ -476,3 +493,28 @@ Windows 11 の実際の WebView2 の窓（開発環境の `uv run` で起動し�
 - 取得 1 回の時間（ページから見た `/api/memory` の Resource Timing の duration、集約中を含む 40 件）：中央値 4.4ms、95 パーセンタイル 12.5ms、最大 15.5ms。
 - 取得は同時に 1 件まで：Resource Timing で、どの要求も前の要求の応答が終わってから始まっていた（重なり 0 件）。
 - 描画済みのグラフで 10 秒待つ間（取得 10 回）、`#plot` の DOM の変更は 0 件、`plotly_afterplot` は 0 回で、取得のたびにグラフは描き直されなかった。
+
+### ページの読み込み（2026-12-15。Issue #737）
+
+同梱の plotly をフルのバンドルの同期の読み込みから basic の部分バンドルの `defer` の読み込みに替えた前後の、ページを開いてから列リストが出るまで（「ページの読み込み」）。
+
+- データ：3 列（float64 の x・y と 5 水準の文字列 g）、1,000 行の Parquet ファイル。
+- サーバー：`uv run -m ddviz <ファイル> --port <N>`。変更前は、同じ作業ツリーで `PYTHONPATH` を main（d8f1899）の `src` に向けて起動した。2 つを続けて測った。
+- ブラウザ：playwright の Chrome（`channel="chrome"`、158.0.8127.109。ヘッドレス）。トークンの URL を 1 回開いて列のキャッシュを作り、その 1 回は捨てた。その後、1 回ごとに新しい context を作り、トークンの cookie を入れて `/` を開いた。
+- 測った値：`first-contentful-paint` の `startTime`（FCP）、`navigation` の `domContentLoadedEventEnd`（DCL）、最初の `#columns .column` が DOM に入った時刻（init script の `MutationObserver` で `performance.now()` を記録）。5 回。
+- マシン：Windows 11 Pro、AMD Ryzen 5 7600X3D。
+- 値は [FCP, DCL, 列リスト] ms。
+
+| 版 | 5 回の値 | 中央値 |
+| --- | --- | --- |
+| 変更前（フル、同期） | [844, 991, 1019]、[736, 868, 887]、[792, 913, 930]、[688, 832, 860]、[720, 816, 836] | FCP 736、DCL 868、列リスト 887 |
+| 変更後（basic、`defer`） | [92, 245, 267]、[80, 230, 254]、[188, 232, 254]、[72, 224, 247]、[76, 210, 233] | FCP 80、DCL 230、列リスト 254 |
+
+- 列リストが出るまでは約 630ms、FCP は約 650ms 早くなった。
+- 試作の値（Issue #737 の起票時。main 6921f02 のサーバーに、playwright の route で `/` の HTML だけを書き換えて比べた。同じマシン、同じ Chrome、同じデータ。各 5 回の中央値。[FCP, DCL, 列リスト] ms）：
+  - フル（同期）[692, 800, 823]。フルを `defer` [128, 687, 706]。basic（同期）[176, 320, 343]。basic を `defer` [88, 217, 235]。
+  - basic と全モジュールの `modulepreload`（同期）[260, 206, 246]。フルと `modulepreload` [776, 750, 768]。
+- plotly だけの読み込みの試作（別の空のページに `<script>` 1 つを置いて、127.0.0.1 の HTTP サーバーから読ませた。各 10 回）：フルは取得 44〜66ms、コンパイルと実行 550〜752ms。basic は取得 6〜26ms、コンパイルと実行 78〜99ms。
+- 試作で確かめた basic の機能：`Plotly.PlotSchema.get().traces` は `scatter`・`bar`・`pie`。date・log・category の軸、annotations、shapes（rect と line）、selections を持つ図の `newPlot`・`relayout`・`react` と、`toImage` の SVG と PNG が動いた。`doubleClickDelay` の既定は 500（`axes.md`）のまま。
+- アプリの窓（WebView2）では測っていない。
+- スクリプトとデータは `tmp/issue-737/`（作業後に削除）。

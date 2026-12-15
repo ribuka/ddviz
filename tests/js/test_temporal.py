@@ -103,7 +103,7 @@ def test_a_range_within_milliseconds_reads_back_the_same(js_page: Page) -> None:
           if (!window.Plotly) {
             await new Promise((resolve, reject) => {
               const script = document.createElement("script");
-              script.src = "/static/vendor/plotly-4.1.1.min.js";
+              script.src = "/static/vendor/plotly-basic-4.1.1.min.js";
               script.onload = resolve;
               script.onerror = reject;
               document.head.append(script);
