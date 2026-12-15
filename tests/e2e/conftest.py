@@ -262,10 +262,25 @@ def loaded_page(page: Page, app_url: str) -> Iterator[Page]:
     page.close()
 
 
+def wait_columns_counted(page: Page) -> None:
+    """Wait until the column list shows its non-null rows counted (or failed to be): the list stops moving.
+
+    While they are counted, the count above the list ends in "(counting
+    non-null rows)", which wraps to a second line in the pane on Windows.
+    When the counts come (the list asks again a second later), the line goes
+    and the list moves up 16px: a column pressed just before then starts the
+    drag of the column below it, or none (Issue #749).
+    """
+    count = page.locator("#columns .column-count")
+    expect(count).to_contain_text(" column")
+    expect(count).not_to_contain_text("counting")
+
+
 @pytest.fixture
 def app_page(loaded_page: Page) -> Page:
-    """Return `loaded_page` with the table Load opens hidden (`close_start_table`): the page on the graph, as before Issue #629."""
+    """Return `loaded_page` with the table Load opens hidden (`close_start_table`): the page on the graph, as before Issue #629, with the column list no longer moving (`wait_columns_counted`)."""
     close_start_table(loaded_page)
+    wait_columns_counted(loaded_page)
     return loaded_page
 
 

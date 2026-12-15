@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 from playwright.sync_api import ConsoleMessage, Locator, Page, Request, Route, expect
 
-from tests.e2e.conftest import TOKEN, close_start_table
+from tests.e2e.conftest import TOKEN, close_start_table, wait_columns_counted
 
 pytestmark = pytest.mark.e2e
 
@@ -1690,6 +1690,36 @@ def test_the_column_list_keeps_its_items_while_the_shares_are_counted(
     zone = page.locator('.zone[data-role="y"]')
     source.drag_to(zone)
     expect(zone.locator(".chip-name")).to_have_text("y")
+
+
+def test_the_page_of_the_tests_waits_for_the_counts_of_the_column_list(
+    loaded_page: Page,
+) -> None:
+    """`wait_columns_counted` (which `app_page` calls) returns only after the answer with the counts, past every pending one: the list then asks no more and stops moving.
+
+    The count's note while they are counted wraps in the pane on Windows, and
+    the list moved up under a column pressed then (Issue #749).
+    """
+    page = loaded_page
+    answers: list[str] = []
+
+    def pending_twice(route: Route) -> None:
+        found = route.fetch().json()
+        if len(answers) < 2:
+            found["shares"] = "pending"
+            for column in found["columns"]:
+                column["nonnull"] = None
+                column["share"] = None
+        answers.append(found["shares"])
+        route.fulfill(json=found)
+
+    page.route("**/api/columns?*", pending_twice)
+    page.reload()
+    close_start_table(page)
+    wait_columns_counted(page)
+    assert answers[:2] == ["pending", "pending"]
+    assert answers[-1] == "done"
+    expect(page.locator("#columns .column-count")).not_to_contain_text("(")
 
 
 # Records whether the notice of a pending aggregation shows from now on.
