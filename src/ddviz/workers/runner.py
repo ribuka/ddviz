@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO
@@ -116,10 +117,13 @@ class _Running:
 
 
 class WorkerPool:
-    """Keeps one standby worker and runs at most one task at a time.
+    """Keeps standby workers and runs at most one task at a time.
 
     Submitting a task kills the running one, hands the task to the standby
-    worker, which has imported polars already, and starts the next standby.
+    worker started first, which has most likely imported polars already,
+    and starts a new standby, so that the pool keeps the same number of
+    them. With two standbys, a task submitted right after another does not
+    wait for the import of the standby started for that other.
     Once closed, the pool starts no worker: a task submitted then ends
     cancelled at once.
 
@@ -147,6 +151,8 @@ class WorkerPool:
         Whether a worker that answered a task (``done`` or ``error``) takes
         the next one. False (the default) leaves it to exit and hands every
         task to a new worker.
+    standbys : int, optional
+        Number of standby workers, 1 or more; 1 by default.
     """
 
     def __init__(
@@ -158,6 +164,7 @@ class WorkerPool:
         command: list[str],
         *,
         reuse: bool = False,
+        standbys: int = 1,
     ) -> None:
         self._root = root
         self._on_event = on_event
@@ -169,7 +176,10 @@ class WorkerPool:
         self._next_id = 0
         self._running: _Running | None = None
         self._closed = False
-        self._standby = self._spawn()
+        # Oldest first: the next task goes to the head.
+        self._standbys: deque[subprocess.Popen] = deque()
+        for _ in range(standbys):
+            self._standbys.append(self._spawn())
 
     def _spawn(self) -> subprocess.Popen:
         """Start a standby worker inside the job."""
@@ -242,7 +252,10 @@ class WorkerPool:
             out = self._root / str(task_id)
             process = self._answered()
             if process is None:
-                process, self._standby = self._standby, self._spawn()
+                # Start the next standby before handing the task: a start
+                # that fails then fails before any task is handed.
+                self._standbys.append(self._spawn())
+                process = self._standbys.popleft()
             running = _Running(task_id, out, process)
             self._running = running
             _hand(process, {**task, "out": str(out)})
@@ -289,10 +302,10 @@ class WorkerPool:
             )
 
     def close(self) -> None:
-        """Kill the standby worker and the last task's (running, or kept to be reused); later tasks end cancelled."""
+        """Kill the standby workers and the last task's (running, or kept to be reused); later tasks end cancelled."""
         with self._lock:
             self._closed = True
-            for process in (self._standby, self._running and self._running.process):
+            for process in (*self._standbys, self._running and self._running.process):
                 if process is not None and process.poll() is None:
                     process.kill()
                     process.wait()

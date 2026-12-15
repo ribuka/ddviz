@@ -17,6 +17,11 @@ answered a read answers the next one with the reader it keeps
 it, or `release` stops it (`ddviz.server.tableidle`). The other pools hand
 every task to a new worker.
 
+The ``plot`` pool keeps two standby workers (`STANDBYS`), the others one:
+within one request the plot pool runs tasks back to back (a conversion,
+then the plot), and the second would otherwise wait for the import of the
+standby started for the first.
+
 A task of the plot, table, tableread and tablestats pools is heavy: it waits
 for a machine-wide slot and for free memory first
 (`ddviz.server.admission.Admission`). A newer task
@@ -56,6 +61,8 @@ DIRS: dict[Pool, str] = {
 }
 #: The pools whose worker runs task after task.
 REUSED: frozenset[Pool] = frozenset({"tableread"})
+#: The number of standby workers of the pools that keep more than one.
+STANDBYS: dict[Pool, int] = {"plot": 2}
 ENDS = ("done", "error", "cancelled")
 
 
@@ -142,7 +149,7 @@ class TaskBroker:
             Where the workers' stderr goes.
         make_pool : callable, optional
             Builds a pool like `WorkerPool`, given the command of its workers
-            and its keyword ``reuse``.
+            and its keywords ``reuse`` and ``standbys``.
         admission : Admission, optional
             Lets the heavy tasks in; None lets every task in at once.
         """
@@ -157,6 +164,7 @@ class TaskBroker:
                 log,
                 [*command, REUSE] if pool in REUSED else command,
                 reuse=pool in REUSED,
+                standbys=STANDBYS.get(pool, 1),
             )
             for pool, name in DIRS.items()
         }

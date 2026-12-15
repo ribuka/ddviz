@@ -90,11 +90,17 @@ def test_the_table_keeps_the_selection_out_of_sight(client: TestClient, scatter_
     assert stats.json()["rows"] == selected["rows"]
 
 
-def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
-    """No selection is 409; a body of another shape, and a filter or column the table does not show, are 400 with the reason."""
+def test_a_read_or_summary_without_a_selection_is_cancelled_not_refused(client: TestClient) -> None:
+    """A read or a summary of a selection that has ended (a new plot forgets it before the page hides the table) is answered ``cancelled`` with its ``seq``, which the large table drops without a console error; a 409 would log one."""
+    assert _read(client, seq=7).json() == {"seq": 7, "cancelled": True}
+    assert client.post("/api/table/stats", json={"seq": 8, "column": 0}).json() == {"seq": 8, "cancelled": True}
+    assert client.post("/api/table/read", content=b"not json").json() == {"seq": 0, "cancelled": True}
     assert client.get("/api/table/info").status_code == 409
-    assert _read(client).status_code == 409
-    assert client.post("/api/table/stats", json={"seq": 1, "column": 0}).status_code == 409
+
+
+def test_the_table_refuses_what_it_cannot_answer(client: TestClient) -> None:
+    """No selection is 409 for the columns; a body of another shape, and a filter or column the table does not show, are 400 with the reason."""
+    assert client.get("/api/table/info").status_code == 409
     _select(client)
     for refused in (
         client.post("/api/table/read", json={"seq": "one"}),
