@@ -22,8 +22,8 @@ _internal\pythonnet\runtime) from NETStandard.Library.NETFramework
 licensed under the MIT license in LICENSE-NETStandard.txt. Its third-party
 notices are in THIRD-PARTY-NOTICES-NETStandard.txt.
 
-This package includes plotly.js 4.1.1 (plotly-4.1.1.min.js) from Plotly,
-Inc., licensed under the MIT license:
+This package includes plotly.js 4.1.1 (plotly-basic-4.1.1.min.js, the basic
+partial bundle) from Plotly, Inc., licensed under the MIT license:
 
 Copyright 2012-2026, Plotly, Inc.
 
