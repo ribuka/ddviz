@@ -131,13 +131,17 @@ def _binary_as_hex(value: pl.Expr, dtype: pl.DataType) -> pl.Expr:
 
 
 def _csv_value(name: str, dtype: pl.DataType) -> pl.Expr | None:
-    """Return the texts a CSV holds for the values of a nested or binary column, or None for a column of another type.
+    """Return the texts a CSV holds for the values of a nested, binary or duration column, or None for a column of another type.
 
     A binary value is its lowercase hexadecimal text (`_binary_as_hex`); a
     list, an array or a struct is its JSON, as polars encodes a struct,
     with its binaries as those texts (polars cannot encode a binary inside).
-    A null value stays null: an empty cell.
+    A duration is its ISO 8601 text (``PT2.5S``, ``-P1DT1H1M1.001S``):
+    polars writes no duration to a CSV. A null value stays null: an empty
+    cell.
     """
+    if isinstance(dtype, pl.Duration):
+        return pl.col(name).dt.to_string().alias(name)
     if not (dtype == pl.Binary or isinstance(dtype, (pl.List, pl.Array, pl.Struct))):
         return None
     value = _binary_as_hex(pl.col(name), dtype)

@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from polars.testing import assert_frame_equal
 
-from ddviz.server.plotdata import JOIN_ROWS, SELECTED, file_name
+from ddviz.server.plotdata import JOIN_ROWS, SELECTED, STATISTICS, file_name
 from tests.server.test_source_columns import (
     plot_body,
     selected_table,
@@ -25,7 +25,8 @@ MOMENT = datetime(2026, 10, 30, 9, 5, 7, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
-    ("kind", "suffix"), [("", ""), (SELECTED, "_selected"), (JOIN_ROWS, "_join_rows")]
+    ("kind", "suffix"),
+    [("", ""), (SELECTED, "_selected"), (JOIN_ROWS, "_join_rows"), (STATISTICS, "_statistics")],
 )
 @pytest.mark.parametrize(
     ("source", "expected"),

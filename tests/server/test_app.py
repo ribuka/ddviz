@@ -1227,6 +1227,81 @@ def test_plot_data_reads_a_filter_column_the_overview_does_not(
     assert table["index"].to_list() == expected
 
 
+BOX_ENCODING = {"x": ["color"], "y": ["y"], "elements": ["box"]}
+
+
+def _save_statistics(client: TestClient, task: int, **body: object) -> Response:
+    """Write the statistics of a plot (Parquet, no filter unless asked) and fetch the file."""
+    request = {"format": "parquet", "filters": [], "export": "t", **body}
+    written = client.post(f"/api/plot-data/{task}/statistics", json=request)
+    assert written.status_code == 200, written.text
+    return client.get(f"/api/plot-data/file/{written.json()['file']}")
+
+
+def _box_counts(frame: pl.DataFrame, *conditions: pl.Expr) -> list[tuple[str, int]]:
+    """Return the rows of each color level of a box plot of y by color among the rows of `conditions`."""
+    rows = frame.filter(pl.col("color").is_not_null(), pl.col("y").is_finite(), *conditions)
+    return rows.group_by("color").len().sort("color").rows()
+
+
+def test_statistics_data_saves_the_statistics_of_the_box_plots(
+    client: TestClient, scatter_frame: pl.DataFrame
+) -> None:
+    """A plot of box plots saves a row of statistics for each box, as Parquet or CSV, whatever the zoom, under a name of its own (Issue #750)."""
+    plotted = client.post("/api/plot", json={"encoding": BOX_ENCODING, **SIZE, **HIDE_NULLS}).json()
+    meta = plotted["meta"]
+    assert meta["statistics"] is True
+    response = _save_statistics(client, meta["task"])
+    assert re.fullmatch(
+        r'attachment; filename="scatter_statistics_\d{8}-\d{6}\.parquet"',
+        response.headers["content-disposition"],
+    )
+    table = pl.read_parquet(io.BytesIO(response.content))
+    assert table.columns[:3] == ["color", "y_column", "n"]
+    assert table.select("color", "n").rows() == _box_counts(scatter_frame)
+    assert table["median"].to_list() == [b[5] for b in meta["panels"][0]["boxes"]]
+
+    view = {**SIZE, "x_ranges": [[0.5, 2.5]], "y_ranges": meta["y_ranges"]}
+    assert client.post("/api/view", json=view).status_code == 200
+    csv = _save_statistics(client, meta["task"], format="csv")
+    assert csv.headers["content-disposition"].endswith('.csv"')
+    assert pl.read_csv(io.BytesIO(csv.content)).equals(table)
+
+
+def test_statistics_data_follow_the_filters_asked_not_the_overview(
+    client: TestClient, scatter_frame: pl.DataFrame
+) -> None:
+    """The statistics saved are of the request's filters, though the overview was drawn with others: those of a filter added while zoomed, and of one taken away."""
+    facet_p = {"column": "facet", "levels": ["p"]}
+    body = {"encoding": BOX_ENCODING, **SIZE, **HIDE_NULLS, "filters": [facet_p]}
+    meta = client.post("/api/plot", json=body).json()["meta"]
+    view = {**SIZE, "x_ranges": [[0.5, 2.5]], "y_ranges": [None], "filters": [facet_p, UPPER_Y]}
+    assert client.post("/api/view", json=view).status_code == 200
+
+    def counts(filters: list[dict]) -> list[tuple[str, int]]:
+        table = pl.read_parquet(io.BytesIO(_save_statistics(client, meta["task"], filters=filters).content))
+        return table.select("color", "n").rows()
+
+    in_p = pl.col("facet") == "p"
+    assert counts([facet_p]) == _box_counts(scatter_frame, in_p)
+    assert counts([facet_p, UPPER_Y]) == _box_counts(
+        scatter_frame, in_p, pl.col("y").is_between(0, 5)
+    )
+    assert counts([]) == _box_counts(scatter_frame)
+
+
+def test_statistics_data_refuses_a_plot_without_them_and_bad_requests(client: TestClient) -> None:
+    """A plot of points alone has no statistics (409); a result no longer drawn is 404; a missing filter or a field of the rows is 422."""
+    task = _plot(client)["meta"]["task"]
+    good = {"format": "csv", "filters": [], "export": "t"}
+    response = client.post(f"/api/plot-data/{task}/statistics", json=good)
+    assert (response.status_code, response.json()["detail"]) == (409, "no statistics")
+    task = client.post("/api/plot", json={"encoding": BOX_ENCODING, **SIZE}).json()["meta"]["task"]
+    assert client.post(f"/api/plot-data/{task + 99}/statistics", json=good).status_code == 404
+    for bad in ({**good, "rows": "drawn"}, {k: v for k, v in good.items() if k != "filters"}):
+        assert client.post(f"/api/plot-data/{task}/statistics", json=bad).status_code == 422
+
+
 def test_selection_data_saves_the_selected_rows(
     tmp_path: Path, client: TestClient, scatter_frame: pl.DataFrame
 ) -> None:

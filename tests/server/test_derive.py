@@ -202,7 +202,9 @@ def test_a_wrapped_grid_changes_with_the_size(wrapped: PlotManifest) -> None:
 
 def test_boxes_are_kept_for_the_same_filter_only(manifest: PlotManifest) -> None:
     """A view and a selection reuse the boxes; another filter finds them again."""
-    boxes = Boxes(x="color", y="y", stats=[[0, 0, 0, 0, 3, 0.0, 1.0, 2.0, 3.0, 4.0]])
+    boxes = Boxes(
+        x="color", y="y", stats=[[0, 0, 0, 0, 3, 0.0, 1.0, 2.0, 3.0, 4.0, 0, 0.0, 4.0, 2.0]]
+    )
     boxed = replace(
         manifest,
         spec=replace(manifest.spec, x=["color"], categorical=["color"], box=True),

@@ -118,3 +118,41 @@ def with_numbers(frame: pl.LazyFrame) -> pl.LazyFrame:
         if temporal_kind(dtype) is not None and not is_as_read(name)
     ]
     return frame.with_columns(numbers) if numbers else frame
+
+
+def from_number(value: pl.Expr, dtype: pl.DataType) -> pl.Expr:
+    """Return numbers of a temporal column (`as_number`) as values of its kind: the inverse of `as_number`.
+
+    Parameters
+    ----------
+    value : polars.Expr
+        The numbers, Float64: milliseconds for a datetime, date or time,
+        seconds for a duration.
+    dtype : polars.DataType
+        The column's type, temporal (`temporal_kind`).
+
+    Returns
+    -------
+    polars.Expr
+        A datetime of the column's unit and time zone (its wall-clock
+        time), a datetime of milliseconds for a date (a statistic of dates,
+        such as a median between two, need not be a whole day), a time, or
+        a duration of the column's unit; rounded to the unit.
+    """
+    kind = temporal_kind(dtype)
+    if kind == "datetime":
+        unit = dtype.time_unit
+        moment = (value * _PER_MS[unit]).round().cast(pl.Int64).cast(pl.Datetime(unit))
+        if dtype.time_zone is None:
+            return moment
+        return moment.dt.replace_time_zone(
+            dtype.time_zone, ambiguous="earliest", non_existent="null"
+        )
+    if kind == "date":
+        return value.round().cast(pl.Int64).cast(pl.Datetime("ms"))
+    if kind == "time":
+        return (value * _PER_MS["ns"]).round().cast(pl.Int64).cast(pl.Time)
+    if kind == "duration":
+        unit = dtype.time_unit
+        return (value * (_PER_MS[unit] * 1_000)).round().cast(pl.Int64).cast(pl.Duration(unit))
+    raise ValueError(f"not a temporal type: {dtype}")

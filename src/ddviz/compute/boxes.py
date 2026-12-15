@@ -1,6 +1,10 @@
 """Box plots of a numeric column by the levels of a categorical axis: exact quartiles, Tukey's whiskers and the outliers.
 
 A box is the rows of one group (a facet cell, an x level and a series).
+Beside what is drawn, a box holds the number of its outliers, its smallest
+and largest value and its mean, found in the passes the drawn values take
+(`box_stats`), for the file of the statistics
+(`ddviz.compute.statstable`).
 Its quartiles are exact, found without sorting every row (`group_quantiles`,
 which the reference lines of a quantile use too, `ddviz.compute.refstats`): a pass counts the
 rows of each group in `CELLS` cells of its value range, which tells the cell
@@ -27,7 +31,7 @@ import polars as pl
 
 from ddviz.compute.bands import level_index
 from ddviz.shared.keys import Arithmetic
-from ddviz.shared.scatter import BAND
+from ddviz.shared.scatter import BAND, BOX_STATS
 
 # Columns of the frame `box_stats` reads: the group of a row and its value.
 GROUP = "__group"
@@ -119,6 +123,9 @@ BOX = 0.8
 OUTLIER_SPREAD = 0.125
 # Quartiles of a box.
 QUARTILES = (0.25, 0.5, 0.75)
+# Where in a box (`box_stats`) the values the outliers' fences and the
+# whiskers take are.
+LOW, Q1, Q3, HIGH, OUTLIERS = (BOX_STATS.index(k) for k in ("low", "q1", "q3", "high", "outliers"))
 
 
 def slot_center(series: pl.Expr | int, n_series: int) -> pl.Expr | float:
@@ -377,7 +384,7 @@ def fences(stats: dict[int, list[float]], n_groups: int) -> tuple[pl.Series, pl.
     Parameters
     ----------
     stats : dict of int to list of float
-        Each group's ``[n, low, q1, median, q3, high]`` (`box_stats`).
+        Each group's box (`box_stats`).
     n_groups : int
         Number of groups.
 
@@ -389,7 +396,8 @@ def fences(stats: dict[int, list[float]], n_groups: int) -> tuple[pl.Series, pl.
     """
     lo = [math.nan] * n_groups
     hi = [math.nan] * n_groups
-    for g, (_, _, q1, _, q3, _) in stats.items():
+    for g, box in stats.items():
+        q1, q3 = box[Q1], box[Q3]
         lo[g] = q1 - WHISKER * (q3 - q1)
         hi[g] = q3 + WHISKER * (q3 - q1)
     return pl.Series(lo, dtype=pl.Float64), pl.Series(hi, dtype=pl.Float64)
@@ -430,17 +438,22 @@ def box_stats(frame: pl.LazyFrame) -> dict[int, list[float]]:
     Returns
     -------
     dict of int to list of float
-        For each group with rows, ``[n, low, q1, median, q3, high]``: the
-        rows, the quartiles (linear between ranks, as numpy's), and the
-        ends of the whiskers, the furthest values within `WHISKER`
-        interquartile ranges of the box.
+        For each group with rows, ``[n, low, q1, median, q3, high,
+        outliers, min, max, mean]`` (`BOX_STATS`): the rows, the quartiles
+        (linear between ranks, as numpy's), the ends of the whiskers (the
+        furthest values within `WHISKER` interquartile ranges of the box),
+        the rows beyond them (the outliers), and the smallest, the largest
+        and the mean of every value. The page draws the first six alone.
     """
+    # The smallest and largest values are those the quartiles search
+    # within; the mean comes in the same pass.
     groups = (
         frame.group_by(GROUP)
         .agg(
             pl.len().alias("n"),
             pl.col(VALUE).min().alias("lo"),
             pl.col(VALUE).max().alias("hi"),
+            pl.col(VALUE).mean().alias("mean"),
         )
         .collect(engine="streaming")
     )
@@ -448,8 +461,12 @@ def box_stats(frame: pl.LazyFrame) -> dict[int, list[float]]:
         return {}
     sizes = dict(zip(groups[GROUP].to_list(), groups["n"].to_list(), strict=True))
     bounds = {g: (lo, hi) for g, lo, hi in groups.select(GROUP, "lo", "hi").iter_rows()}
+    means = dict(zip(groups[GROUP].to_list(), groups["mean"].to_list(), strict=True))
     quartiles = group_quantiles(frame, sizes, bounds, QUARTILES)
-    stats = {g: [sizes[g], math.nan, *q, math.nan] for g, q in quartiles.items()}
+    stats = {
+        g: [sizes[g], math.nan, *q, math.nan, 0, *bounds[g], means[g]]
+        for g, q in quartiles.items()
+    }
     n_groups = max(stats) + 1
     lo, hi = fences(stats, n_groups)
     group, value = pl.col(GROUP), pl.col(VALUE)
@@ -459,9 +476,17 @@ def box_stats(frame: pl.LazyFrame) -> dict[int, list[float]]:
             pl.when(value <= pl.lit(hi).gather(group)).then(value).alias("high"),
         )
         .group_by(GROUP)
-        .agg(pl.col("low").min(), pl.col("high").max())
+        .agg(
+            pl.col("low").min(),
+            pl.col("high").max(),
+            # The rows below the lower fence and those above the upper one,
+            # apart as the fences are in order: the outliers, counted with
+            # no column more.
+            pl.col("low").null_count().alias("below"),
+            pl.col("high").null_count().alias("above"),
+        )
         .collect(engine="streaming")
     )
-    for g, low, high in whiskers.iter_rows():
-        stats[g][1], stats[g][5] = low, high
+    for g, low, high, below, above in whiskers.iter_rows():
+        stats[g][LOW], stats[g][HIGH], stats[g][OUTLIERS] = low, high, below + above
     return stats

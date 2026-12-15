@@ -31,6 +31,7 @@ from ddviz.shared.tasks import (
     SelectionFlagTask,
     SelectionTask,
     SourceFiles,
+    StatisticsTask,
     SummaryTask,
     Task,
     task_from_dict,
@@ -162,6 +163,7 @@ def _every_task(spec: ScatterSpec) -> list[Task]:
             "token",
             spec,
         ),
+        StatisticsTask("parquet", "token", spec),
     ]
 
 

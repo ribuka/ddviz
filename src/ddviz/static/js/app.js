@@ -468,7 +468,7 @@ const plotBar = new PlotBar(document.getElementById("plot-bar"), gd, {
   openData: (button) =>
     openDataMenu(
       button,
-      () => (overview ? { task: overview.meta.task, filters } : null),
+      () => (overview ? { task: overview.meta.task, filters, statistics: overview.meta.statistics } : null),
       saves,
       selectionFlagState,
     ),
@@ -572,7 +572,14 @@ function setOverview(next) {
   const old = overview?.bitmaps;
   overview = next;
   showNoRows(next.meta);
+  showSaveTitle();
   releaseImages(old);
+}
+
+// Titles the plot bar's save button by the selection and the overview
+// (`PlotBar.showSave`).
+function showSaveTitle() {
+  plotBar.showSave(boxSelection.state !== null, overview?.meta.statistics ?? false);
 }
 
 // Tells, over the plot, that its whole result has no rows: the filter's
@@ -1167,7 +1174,7 @@ const boxSelection = new BoxSelection({
   busy: () => ({ plotting: plotting !== 0, waiting }),
   showRows,
   changed: () => {
-    plotBar.showSelection(boxSelection.state !== null);
+    showSaveTitle();
     showTableButton();
   },
 });
@@ -1847,6 +1854,7 @@ function clearPlot() {
   showImages(null, null);
   const old = overview?.bitmaps;
   overview = null;
+  showSaveTitle();
   releaseImages(old);
   current = null;
   autoMeta = null;

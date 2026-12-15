@@ -479,3 +479,63 @@ def test_the_save_of_the_selected_rows_waits_for_an_export_and_says_a_lost_selec
     expect(lost).to_have_count(1)
     expect(lost).to_have_class(re.compile(r"\bnotice-error\b"))
     page.unroute(SELECTION_DATA)
+
+
+# The items of the menu of the statistics, in a browser: no radios.
+STATISTICS_MENU = ["Save statistics", "CSV", "Parquet", "Save history…"]
+
+
+def test_the_save_of_a_box_plot_writes_its_statistics(
+    app_page: Page, scatter_frame: pl.DataFrame
+) -> None:
+    """A plot of box plots saves a row of statistics for each box, from a menu without radios; a selection saves its rows, and the points alone save theirs again (Issue #750)."""
+    page = app_page
+    place(page, "color", "x")
+    place(page, "y", "y")
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save data (CSV / Parquet)")
+    element = page.locator('#elements .element[data-element="box"]')
+    element.click()
+    expect(element).to_have_attribute("aria-pressed", "true")
+    wait_idle(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save statistics (CSV / Parquet)")
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("aria-label", "Save statistics (CSV / Parquet)")
+    menu = open_menu(page)
+    expect(menu.locator(".scale-menu-heading, .scale-menu-item")).to_have_text(STATISTICS_MENU)
+    expect(menu.get_by_role("radio")).to_have_count(0)
+    with page.expect_download() as info:
+        menu.get_by_role("button", name="CSV").click()
+    name = info.value.suggested_filename
+    assert re.search(r"_statistics_\d{8}-\d{6}\.csv$", name)
+    saved = pl.read_csv(info.value.path())
+    assert saved.columns == [
+        "color",
+        "y_column",
+        "n",
+        "outliers",
+        "min",
+        "whisker_low",
+        "q1",
+        "median",
+        "q3",
+        "whisker_high",
+        "max",
+        "mean",
+    ]
+    rows = scatter_frame.filter(pl.col("color").is_not_null(), pl.col("y").is_finite())
+    counts = rows.group_by("color").agg(pl.len(), pl.col("y").median()).sort("color")
+    assert saved.select("color", "n").rows() == counts.select("color", "len").rows()
+    assert saved["median"].to_list() == pytest.approx(counts["y"].to_list(), rel=1e-12)
+    assert set(saved["y_column"]) == {"y"}
+
+    box_select(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save selected rows (CSV / Parquet)")
+    expect(open_menu(page).locator(".scale-menu-heading").first).to_have_text("Save selected rows")
+    page.keyboard.press("Escape")
+    end_selection(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save statistics (CSV / Parquet)")
+
+    element.click()
+    expect(element).to_have_attribute("aria-pressed", "false")
+    wait_idle(page)
+    expect(page.locator(SAVE_BUTTON)).to_have_attribute("title", "Save data (CSV / Parquet)")
+    expect(open_menu(page).locator(".scale-menu-heading").first).to_have_text("Save data")

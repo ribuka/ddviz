@@ -457,14 +457,7 @@ def aggregate(
         (`ddviz.compute.foundlevels.check_levels`); `FilteredLevelsError` for a column past a limit
         among the rows of the filter (`ddviz.compute.foundlevels.found_levels`).
     """
-    roles = {
-        "color": spec.color,
-        "symbol": spec.symbol,
-        "row": spec.row,
-        "col": spec.col,
-    }
-    used = list(dict.fromkeys(c for c in roles.values() if c is not None))
-
+    roles, used = _roles(spec)
     logs = _log_axes(spec, selection_only)
     found = find(spec, roles, logs, progress)
     drawn = _drawn(spec, found, logs, used)
@@ -556,6 +549,77 @@ def aggregate(
         if selection_only
         else empty_levels(spec, roles, found.all_levels, progress),
     )
+
+
+@dataclass(frozen=True)
+class Statistics:
+    """Result of `statistics`.
+
+    Parameters
+    ----------
+    levels, all_levels, cuts : dict
+        As in `Aggregation`: the drawn levels the indices of the boxes and
+        bars point into, the levels of the roles, and the cuts of the
+        binned roles.
+    axis_levels : dict
+        The levels of each categorical axis column, as text, the x levels
+        of the boxes and bars point into.
+    boxes : list of Boxes
+        The box plots of each pair that has them.
+    bars : list of Bars
+        The bar charts of each pair that has them.
+    """
+
+    levels: dict[str, list]
+    all_levels: dict[str, list]
+    cuts: dict[str, dict]
+    axis_levels: dict[str, list[str]]
+    boxes: list[Boxes]
+    bars: list[Bars]
+
+
+def statistics(spec: ScatterSpec, progress: Callable[[str], None] = lambda _: None) -> Statistics:
+    """Return the box plots and bar charts of a plot, as `aggregate` finds them, and the levels they are of; nothing else is aggregated.
+
+    Those of an overview that carries what an open result found
+    (`ddviz.shared.scatter.ScatterSpec.carried`) are that result's, not
+    found again.
+
+    Parameters
+    ----------
+    spec : ScatterSpec
+        The plot, without a view.
+    progress : callable
+        Called with the name of each stage as it starts.
+
+    Returns
+    -------
+    Statistics
+        The boxes and bars, with their levels.
+    """
+    roles, used = _roles(spec)
+    logs = _log_axes(spec, selection_only=False)
+    found = find(spec, roles, logs, progress)
+    drawn = _drawn(spec, found, logs, used)
+    return Statistics(
+        levels=found.levels,
+        all_levels=found.all_levels,
+        cuts=found.cuts,
+        axis_levels=found.axis_levels,
+        boxes=_all_boxes(drawn, progress),
+        bars=_all_bars(drawn, progress),
+    )
+
+
+def _roles(spec: ScatterSpec) -> tuple[dict[str, str | None], list[str]]:
+    """Return the column of the color, symbol, row and col roles (None without one), and the columns of them, once each."""
+    roles = {
+        "color": spec.color,
+        "symbol": spec.symbol,
+        "row": spec.row,
+        "col": spec.col,
+    }
+    return roles, list(dict.fromkeys(c for c in roles.values() if c is not None))
 
 
 def _log_axes(spec: ScatterSpec, selection_only: bool) -> LogAxes:
