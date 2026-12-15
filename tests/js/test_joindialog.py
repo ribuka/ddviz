@@ -236,8 +236,8 @@ def test_the_texts_and_when_it_may_join(js_page: Page) -> None:
         "noneEqual": "Joined 1 column.",
         "columnsPicked": "Joined 1 column.",
         "comparing": [
-            "Comparing columns with the same name (1 / 10): temp",
-            "Comparing columns with the same name (1200 / 1200): lot id",
+            "Comparing columns with the same name (1 / 10)",
+            "Comparing columns with the same name (1200 / 1200)",
         ],
         "picked": [False, False, True, False, True, False, False],
         "ready": [False, True, True, False, False],

@@ -14,6 +14,7 @@ import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } fro
 import { columnSettings, KEEPING_ROLES, loadWaiting, savedWaiting, setColumnSettings } from "./columnsettings.js";
 import { openColumnMenu } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
+import { convertingText, showJoining, showProgress } from "./converting.js";
 import { openDataMenu } from "./datamenu.js";
 import { droppedText, holdsKind, reconcile, referencedColumns } from "./drawfile.js";
 import { ElementBar } from "./elements.js";
@@ -165,20 +166,13 @@ const converting = document.getElementById("converting");
 // Whether the join of a file of the drawing settings runs, under the overlay
 // (`joinInitialDraw`): a progress of another stage leaves it shown.
 let joiningInitialDraw = false;
-const convertingText = document.getElementById("converting-text");
-const convertingBar = document.getElementById("converting-bar");
 
 // While a worker converts columns into the cache, or compares the columns a
-// join may leave out, only its progress (`text`) shows; the cover takes every
-// click, so the plot cannot be edited.
-function showConverting(
-  message,
-  text = `Converting columns on first use (${message.done + 1} / ${message.total}): ${message.column}`,
-) {
+// join may leave out, only its progress (`text`, then the column) shows; the
+// cover takes every click, so the plot cannot be edited.
+function showConverting(message, text) {
   converting.hidden = false;
-  convertingText.textContent = text;
-  convertingBar.max = message.total;
-  convertingBar.value = message.done;
+  showProgress(converting, message, text);
 }
 
 // What each stage of a plot pool's task does, as the status shows it while
@@ -213,7 +207,7 @@ events.onmessage = (event) => {
     return;
   }
   if (message.stage === "convert") {
-    showConverting(message);
+    showConverting(message, convertingText(message));
     return;
   }
   if (message.stage === "compare") {
@@ -2508,8 +2502,7 @@ async function joinInitialDraw(join) {
   await sourceRead;
   // Joined already (the page loaded again): its columns are listed.
   if (joined === true) return;
-  convertingText.textContent = "Joining…";
-  convertingBar.removeAttribute("value");
+  showJoining(converting);
   converting.hidden = false;
   joiningInitialDraw = true;
   try {
