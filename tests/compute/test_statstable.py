@@ -379,8 +379,8 @@ def test_the_task_writes_the_table_as_a_csv_or_parquet_file(
             pl.Date,
             [date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 5)],
             pl.Datetime("ms"),
-            datetime(2026, 1, 2),
-            datetime(2026, 1, 2, 16),
+            datetime(2026, 1, 2),  # noqa: DTZ001 - a datetime without a zone
+            datetime(2026, 1, 2, 16),  # noqa: DTZ001 - a datetime without a zone
         ),
         (
             pl.Time,
