@@ -26,7 +26,10 @@ export function wholeText(text, value, levels) {
 // Returns the tick label plotly drew for a categorical axis of a grid that
 // fits whose box holds a point (client coordinates), as `{axis, panel,
 // value}` (as `StickyLabels.tickAt`), or null. A point in a panel's plot
-// area is the panel's (`labelAt` in `axishit.js`).
+// area is the panel's (`labelAt` in `axishit.js`). plotly draws the labels
+// of the outer panels' axes only (`ddviz.server.figure`): the x axis of the
+// bottom panel of each panel column, the y axis of each panel of the left
+// column. Only those are looked in, as each look walks the figure's DOM.
 function plotTickAt(clientX, clientY, gd, meta) {
   const full = gd._fullLayout;
   const origin = gd.getBoundingClientRect();
@@ -38,12 +41,14 @@ function plotTickAt(clientX, clientY, gd, meta) {
     bottom: origin.top + area.bottom,
   });
   if (areas.some((area) => inArea(onPage(area), clientX, clientY))) return null;
-  for (const panel of meta.panels) {
-    for (const [axis, id] of [
-      ["x", panel.xaxis],
-      ["y", panel.yaxis],
+  const { ncol } = meta;
+  const count = meta.panels.length;
+  for (const [p, panel] of meta.panels.entries()) {
+    for (const [axis, id, outer] of [
+      ["x", panel.xaxis, p + ncol >= count],
+      ["y", panel.yaxis, p % ncol === 0],
     ]) {
-      if (!axisLevels(meta, axis, panel[axis])) continue;
+      if (!outer || !axisLevels(meta, axis, panel[axis])) continue;
       for (const text of gd.querySelectorAll(`.${id}tick text`)) {
         if (!inArea(text.getBoundingClientRect(), clientX, clientY)) continue;
         // plotly binds each label to its tick ({x, text}).

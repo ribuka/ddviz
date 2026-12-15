@@ -6,6 +6,9 @@
 // labels at the top and on the right, following the scroll and the axes.
 // Unscrolled, the strips lie on the figure's margins, where a grid that fits
 // has its labels. plotly draws none of them (`ddviz.server.figure`).
+// The labels are made on a change of the axes or of the result only; a
+// scroll moves each strip's track, which holds them, and makes none
+// (`docs/spec/rendering.md`).
 import { axisKey } from "./axiskey.js";
 import { axisLevels } from "./bandticks.js";
 import { inArea } from "./panelarea.js";
@@ -30,19 +33,26 @@ export class StickyLabels {
     this.root.className = "sticky-labels";
     this.root.hidden = true;
     this.strips = {};
+    // The labels of each strip, in figure pixels less the strip's origin,
+    // moved by the scroll (`follow`).
+    this.tracks = {};
     for (const side of ["top", "bottom", "left", "right"]) {
       const strip = document.createElement("div");
       strip.className = `sticky-strip ${side}`;
+      const track = document.createElement("div");
+      track.className = "sticky-track";
+      strip.append(track);
       this.root.append(strip);
       this.strips[side] = strip;
+      this.tracks[side] = track;
     }
     // Under the table and the notices that later siblings of the scroller hold.
     scroller.after(this.root);
-    scroller.addEventListener("scroll", () => this.draw(), { passive: true });
+    scroller.addEventListener("scroll", () => this.follow(), { passive: true });
   }
 
-  // Redraws on every change of the axes (also during a pan drag). Call after
-  // each `Plotly.newPlot`, which drops plotly's handlers.
+  // Makes the labels anew on every change of the axes (also during a pan
+  // drag). Call after each `Plotly.newPlot`, which drops plotly's handlers.
   attach() {
     const draw = () => this.draw();
     for (const event of ["plotly_afterplot", "plotly_relayout", "plotly_relayouting"]) {
@@ -162,17 +172,18 @@ export class StickyLabels {
     return room;
   }
 
-  draw() {
+  // Places the strips on the scroller's edges and moves their tracks by the
+  // scroll, making no label; hides the strips when the grid does not
+  // scroll. Returns whether they are shown.
+  follow() {
     const { meta } = this;
     const full = this.gd._fullLayout;
     const on = Boolean(meta?.scroll && full);
     this.root.hidden = !on;
-    if (!on) return;
+    if (!on) return false;
     const { l, r, t, b } = full.margin;
     const width = this.scroller.clientWidth;
     const height = this.scroller.clientHeight;
-    const sx = this.scroller.scrollLeft;
-    const sy = this.scroller.scrollTop;
     const place = (strip, left, top, w, h) => {
       Object.assign(strip.style, { left: `${left}px`, top: `${top}px`, width: `${w}px`, height: `${h}px` });
     };
@@ -181,10 +192,25 @@ export class StickyLabels {
     place(bottom, 0, height - b, width, b);
     place(left, 0, t, l, height - t - b);
     place(right, width - r, t, r, height - t - b);
+    const across = `translateX(${-this.scroller.scrollLeft}px)`;
+    const down = `translateY(${-this.scroller.scrollTop}px)`;
+    this.tracks.top.style.transform = across;
+    this.tracks.bottom.style.transform = across;
+    this.tracks.left.style.transform = down;
+    this.tracks.right.style.transform = down;
+    return true;
+  }
 
+  // Makes the labels of the strips from the axes and the meta, and places
+  // the strips as `follow` does; hides them when the grid does not scroll.
+  draw() {
+    if (!this.follow()) return;
+    const { meta } = this;
+    const full = this.gd._fullLayout;
+    const { t } = full.margin;
     const ncol = meta.ncol;
     const count = meta.panels.length;
-    // Positions inside a strip: figure pixels less the scroll and the strip's origin.
+    // Positions inside a track: figure pixels less the strip's origin.
     const yTicks = [];
     const xTicks = [];
     meta.panels.forEach((panel, p) => {
@@ -196,7 +222,7 @@ export class StickyLabels {
         for (const tick of ya?._vals ?? []) {
           // Minor ticks (the axis dialog's) have no labels.
           if (tick.minor) continue;
-          const y = ya._offset + ya.l2p(tick.x) - sy - t;
+          const y = ya._offset + ya.l2p(tick.x) - t;
           yTicks.push(tickLabel("y", tick, yTickStyle(y, angle), p, { measured, categorical }));
         }
       }
@@ -208,7 +234,7 @@ export class StickyLabels {
         const categorical = axisLevels(meta, "x", panel.x) !== null;
         for (const tick of xa?._vals ?? []) {
           if (tick.minor) continue;
-          const x = xa._offset + xa.l2p(tick.x) - sx;
+          const x = xa._offset + xa.l2p(tick.x);
           const marks = { measured: angle !== null, categorical };
           xTicks.push(tickLabel("x", tick, xTickStyle(x, angle), p, marks));
         }
@@ -219,13 +245,14 @@ export class StickyLabels {
     const rows = [];
     for (const a of meta.facet_labels) {
       if (a.textangle === 90) {
-        const y = size.t + (1 - a.y) * size.h - sy - t;
+        const y = size.t + (1 - a.y) * size.h - t;
         rows.push(facetLabel("facet row", a, { left: "4px", top: `${y}px` }));
       } else {
-        const x = size.l + a.x * size.w - sx;
+        const x = size.l + a.x * size.w;
         cols.push(facetLabel("facet col", a, { left: `${x}px`, bottom: "2px" }));
       }
     }
+    const { top, bottom, left, right } = this.tracks;
     left.replaceChildren(...yTicks);
     bottom.replaceChildren(...xTicks);
     top.replaceChildren(...cols);

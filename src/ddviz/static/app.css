@@ -2457,7 +2457,14 @@ html.desktop #toasts {
   font-variant-numeric: tabular-nums;
 }
 
-.sticky-strip > span {
+/* A strip's labels (sticky.js), moved by the scroll. The size of its strip,
+   so that a label set from the right or the bottom keeps its place. */
+.sticky-track {
+  position: absolute;
+  inset: 0;
+}
+
+.sticky-track > span {
   position: absolute;
   white-space: nowrap;
 }
