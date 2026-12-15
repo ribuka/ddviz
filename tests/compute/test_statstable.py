@@ -289,6 +289,28 @@ def test_durations_give_durations_but_the_counts(tmp_path: Path) -> None:
     )
 
 
+def test_a_csv_of_durations_holds_their_iso_texts(tmp_path: Path) -> None:
+    """A CSV holds a duration as its ISO 8601 text, a Parquet file as a duration; the counts stay numbers."""
+    frame = pl.DataFrame(
+        {"k": ["a", "a", "a", "b"], "d": pl.Series([1000, 2000, 6500, 5000]).cast(pl.Duration("ms"))}
+    )
+    spec = _spec(tmp_path, frame, x=["k"], y=["d"], categorical=["k"], bar=BarSpec("mean", error="sd"))
+    for file_format in ("csv", "parquet"):
+        out = tmp_path / file_format
+        out.mkdir()
+        run_statistics(StatisticsTask(file_format, "t", spec), out, lambda _: None)
+        path = out / read_manifest(out)["file"]
+        if file_format == "parquet":
+            assert pl.read_parquet(path).schema["mean"] == pl.Duration("ms")
+            continue
+        assert path.read_text(encoding="utf-8-sig").splitlines() == [
+            "k,y_column,n,mean,sd_low,sd_high",
+            # The standard deviation of 1, 2 and 6.5 seconds is 2.9297 seconds.
+            "a,d,3,PT3.167S,PT0.237S,PT6.096S",
+            "b,d,1,PT5S,,",
+        ]
+
+
 def test_a_column_on_two_roles_is_one_key_column_and_the_statistics_make_way(
     tmp_path: Path,
 ) -> None:

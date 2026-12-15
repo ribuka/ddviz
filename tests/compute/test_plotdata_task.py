@@ -1111,6 +1111,25 @@ def test_binary_values_are_written_as_hexadecimal(
     ]
 
 
+@pytest.mark.parametrize("read_from", ["source", "cache"])
+def test_durations_are_written_as_iso_texts(tmp_path: Path, read_from: str) -> None:
+    """A duration is its ISO 8601 text in a CSV, which polars cannot write a duration to; a null value is an empty cell (Issue #750)."""
+    frame = pl.DataFrame(
+        {
+            "x": [0.0, 1.0, 2.0],
+            "y": [1.0] * 3,
+            "d": pl.Series([2500, None, -90061001]).cast(pl.Duration("ms")),
+        }
+    )
+    content = _export_csv(tmp_path, frame, read_from)
+    assert content.decode().splitlines() == [
+        "index,x,y,d",
+        "0,0.0,1.0,PT2.5S",
+        "1,1.0,1.0,",
+        "2,2.0,1.0,-P1DT1H1M1.001S",
+    ]
+
+
 def test_nan_and_infinity_inside_a_nested_value_are_null(tmp_path: Path) -> None:
     """A NaN or an infinity inside a list is null in its JSON."""
     frame = pl.DataFrame(
