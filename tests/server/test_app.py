@@ -1581,6 +1581,21 @@ def test_log_axes_plot_zoom_select_and_refuse(client: TestClient) -> None:
     assert empty["x_ranges"] == empty["x_auto"] == meta["x_ranges"]
 
 
+def test_a_zoom_keeps_the_warning_of_its_filter_on_a_log_axis(client: TestClient) -> None:
+    """A view of the overview's filter warns of the values not positive of the log y as the overview does; a view of a filter without such rows warns of none, and so does the next one."""
+    meta = _plot(client, axis_scales={"y": {"y": "log"}})["meta"]
+    assert meta["nonpositive"] == [["y", "y"]]
+    body = {**SIZE, "x_ranges": [[-1, 1]], "y_ranges": [[0.1, 1]]}
+    zoomed = client.post("/api/view", json=body).json()["meta"]
+    assert zoomed["nonpositive"] == [["y", "y"]]
+    filters = [{"column": "y", "range": [0.5, 10]}]
+    narrowed = client.post("/api/view", json={**body, "filters": filters}).json()["meta"]
+    assert narrowed["nonpositive"] == []
+    # The next view of that filter takes it from the view before.
+    body = {**body, "y_ranges": [[0.5, 2]], "filters": filters}
+    assert client.post("/api/view", json=body).json()["meta"]["nonpositive"] == []
+
+
 @pytest.mark.parametrize(
     "scales",
     [

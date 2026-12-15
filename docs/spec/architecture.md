@@ -171,7 +171,7 @@ RDP の共有サーバーで、1 人の上限（`workers.max_memory_ratio`）は
 
 - `Encoding`（`src/ddviz/server/encoding.py`）：グラフの役割ごとに置いた列。x と y は列のリストで、2 つ目からが第 n 軸。color、symbol、row（Facet row）、col（Facet column）、wrap（折り返しの facet）は列を 1 つか無し。1 つの列を複数の役割に置いてよい（color と col に同じ列など）。JSON では x と y をリストで、ほかを文字列か null で表す。
 - 変換層（`src/ddviz/server/plan.py`）：`Encoding` から、子プロセスが集約する `ScatterSpec`（`src/ddviz/shared/scatter.py`）を作る。今描くのは、すべての x と y（第 n 軸を含む。「第 n 軸」）、color、symbol（「symbol」。2026-10-30 から。それまでは置いたまま描かず、描かなかった役割の名前 `symbol` を返していた）、row、col。読む列とホバーに出す列は、描く役割の列だけ。
-- `ScatterSpec` は `PlotSpec` の後継。x と y は列のリスト。ズームした範囲の集約に要る 3 つ（x と y の列ごとの範囲、全体図の水準）は、一緒にしか意味が無いので `View` にまとめた。
+- `ScatterSpec` は `PlotSpec` の後継。x と y は列のリスト。ズームした範囲の集約に要る 3 つ（x と y の列ごとの範囲、全体図の水準）は、一緒にしか意味が無いので `View` にまとめた。2026-12-15（Issue #735）から、`View` は同じフィルタの結果の、対数の軸の 0 以下の値の有無（`nonpositive`）も運ぶ（axes.md「軸の対数表示」）。
 - `ScatterSpec.carried`（`Carried`）は、見た目だけを変えた描き直しに、開いている結果が求めた水準・範囲・区間・要素の集計を渡す（2026-12-15。Issue #734。「見た目だけの編集の集約」）。`View` と違って範囲を与えず、全体図として集約する。点の範囲は表示の自動範囲を求め直す。
 - 画面は、役割が変わるたびに `Encoding` を丸ごと `POST /api/plot` に送る（`{"encoding": {...}, "width", "height"}`）。UI のサーバーは、役割の形と列の名前を確かめ（違えば 400）、描く列を変換してから集約する。応答の meta に、受け取った `encoding` と描かなかった役割（`undrawn`）を返す。理由：送るのは数列の名前だけで、差分の受け渡しを考えずに済む。ズーム・パンと大きさの変更は、今までどおり全体図の `ScatterSpec` を使い回す。
 - ローカルフィルタの条件は `Encoding` に入れず、`ScatterSpec.filters` に持つ。画面は要求のたびに条件を `filters` として送る（「ローカルフィルタ」。2026-10-29）。

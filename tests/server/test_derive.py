@@ -444,6 +444,49 @@ def test_a_selection_keeps_the_automatic_ranges_of_its_result(
     assert spec.view.y_auto == manifest.y_auto
 
 
+LABELS = [Filter(column="label", levels=["r1"])]
+
+
+@pytest.mark.parametrize(
+    ("filters", "exclude", "known", "expected"),
+    [
+        ([], None, False, [["y", "y"]]),
+        ([], EXCLUDED, False, [["y", "y"]]),
+        (LABELS, None, False, None),
+        (LABELS, None, True, [["x", "x"]]),
+    ],
+    ids=["same filter", "other rows left out", "other filter", "known of the filter"],
+)
+def test_a_view_carries_the_log_axes_with_a_value_not_positive_of_its_filter(
+    manifest: PlotManifest,
+    filters: list[Filter],
+    exclude: tuple | None,
+    known: bool,
+    expected: list | None,
+) -> None:
+    """A view takes the axes with a value not positive from the overview or `known`, whichever is of its filter, whatever rows they leave out of the automatic ranges; another filter leaves them to the worker (None)."""
+    logged = replace(
+        manifest,
+        spec=replace(manifest.spec, log_x=["x"], log_y=["y"]),
+        nonpositive=[["y", "y"]],
+    )
+    other = replace(
+        logged, spec=replace(logged.spec, filters=LABELS), nonpositive=[["x", "x"]]
+    )
+    spec = resized_spec(
+        logged,
+        400,
+        300,
+        filters,
+        {"label": ["label.parquet"]} if filters else {},
+        [[0, 1]],
+        [[0, 1]],
+        known=other if known else None,
+        exclude=exclude,
+    )
+    assert spec.view.nonpositive == expected
+
+
 @pytest.fixture
 def gradient(manifest: PlotManifest) -> PlotManifest:
     """Return the overview of `manifest` colored by a gradient of x over 0 to 10, every row."""

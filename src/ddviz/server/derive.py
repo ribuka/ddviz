@@ -201,6 +201,7 @@ def _view(
     range_levels: dict[str, list[str]] | None = None,
     empty_levels: dict[str, list[int]] | None = None,
     find_empty_levels: bool = False,
+    nonpositive: list[list[str]] | None = None,
 ) -> View:
     """Return the view of the given ranges with the result's levels, cuts, color range, boxes, smoothing lines, histograms, bar charts and statistics of the reference lines.
 
@@ -245,7 +246,10 @@ def _view(
     the bars stay where they are.
     The levels without rows of the roles that keep the levels of every row
     are `empty_levels`, or found by the worker with `find_empty_levels`
-    (`ddviz.shared.scatter.View.empty_levels`).
+    (`ddviz.shared.scatter.View.empty_levels`). The log axes with a value
+    not positive among the rows of the view's filter are `nonpositive`,
+    from a result of that filter, or None for the worker to find
+    (`ddviz.shared.scatter.View.nonpositive`).
     """
     levels = manifest.all_levels
     cuts, color_range = manifest.cuts, manifest.color_range
@@ -321,6 +325,7 @@ def _view(
         empty_levels=empty_levels,
         find_empty_levels=find_empty_levels,
         range_levels=dict(range_levels or {}),
+        nonpositive=None if nonpositive is None else [list(p) for p in nonpositive],
     )
 
 
@@ -418,7 +423,11 @@ def resized_spec(
     symbol roles that keep the levels of every row
     (`ddviz.shared.scatter.View.empty_levels`): those of `known`, or else
     found by the worker. The legend marks them; the overview's own marks
-    are of the levels it draws nothing of (``static/js/legend.js``).
+    are of the levels it draws nothing of (``static/js/legend.js``). The
+    log axes with a value not positive among the rows of the filter
+    (`ddviz.shared.scatter.View.nonpositive`) are those of the overview or
+    `known`, whichever is of the filter, whatever rows they leave out of
+    the automatic ranges; else the worker finds them.
 
     Parameters
     ----------
@@ -482,9 +491,14 @@ def resized_spec(
     filter_levels = None
     auto = manifest if same_rows else None
     known_empty = None
+    # Whether a value is not positive is of every row of the filter, those
+    # left out of the automatic ranges too.
+    nonpositive = manifest.nonpositive if same else None
     if known is not None and known.spec.filters == filters:
         filter_levels = {r: known.all_levels[r] for r in spec.levels_of_filter()}
         known_empty = known.empty_levels
+        if nonpositive is None:
+            nonpositive = known.nonpositive
         if range_rows(known.spec) == rows:
             auto = known
     other_view = zoomed and not same
@@ -527,6 +541,7 @@ def resized_spec(
             range_levels,
             known_empty if other_view else None,
             other_view and known_empty is None and bool(spec.kept_level_roles()),
+            nonpositive,
         ),
     )
 
