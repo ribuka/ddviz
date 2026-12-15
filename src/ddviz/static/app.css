@@ -1996,16 +1996,38 @@ html.desktop #toasts {
   display: none;
 }
 
+/* A fixed width, so that the box keeps its size while the text changes with
+   each column; a line too long is cut with an ellipsis (Issue #751). */
 #converting .box {
+  box-sizing: border-box;
+  width: min(400px, calc(100vw - 48px));
   padding: 16px 24px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--bg);
 }
 
+#converting-text,
+#converting-column {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+
+#converting-text {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keeps its line when there is no column (`Joining…`). */
+#converting-column {
+  min-height: 20px;
+}
+
 #converting progress {
   display: block;
-  width: 320px;
+  box-sizing: border-box;
+  width: 100%;
   margin-top: 8px;
 }
 

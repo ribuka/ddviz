@@ -65,10 +65,11 @@ export function joinedText(answer, kind, sameNames) {
   return `${text} Did not keep ${count} with the same name as in the original table.`;
 }
 
-// The overlay's text of a progress of the comparison of the columns named
-// like the input's (`{done, total, column}`, stage `"compare"`).
+// The overlay's first line of a progress of the comparison of the columns
+// named like the input's (`{done, total}`, stage `"compare"`); the column's
+// name goes on the line below it (`converting.js`).
 export function comparingText(message) {
-  return `Comparing columns with the same name (${message.done + 1} / ${message.total}): ${message.column}`;
+  return `Comparing columns with the same name (${message.done + 1} / ${message.total})`;
 }
 
 // The most sets of keys matching none a dry run lists per table

@@ -375,3 +375,5 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 - 結合の後 の項（2026-12-15 まで。Issue #730 の前）：「ページは列のスキーマを持たない（…）ので、読み直すのは列リストだけ。」出ている表は作り直さず、結合した列は表を開き直すまで表に出なかった。
 
 - Issue #344 では、確認と確定の 2 段にするとやめたときに作った対応表が無駄になるとして、`Join` の 1 段にし、結合できた行の割合は結合した後のトーストで知らせていた。
+
+- 変換中の覆い の項（2026-12-16 まで。Issue #751 の前）：「文は `Comparing columns with the same name (<done + 1> / <total>): <column>`」。列の変換の文も `Converting columns on first use (<done + 1> / <total>): <column>` の 1 行で、小窓の幅が列名の長さで変わった（`ui.md` の「変換中の覆いの小窓」）。
