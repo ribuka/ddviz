@@ -34,6 +34,9 @@
 // A card that ticks levels has one button for them all: "Clear all" while any
 // level or the (null) row is ticked, else "Select all", which ticks the levels
 // it lists and the (null) row and sends the conditions at once (Issue #678).
+// A right-click on a level's row (or the (null) row) of such a card ticks
+// that level alone, or unticks them all when it is the only one ticked
+// already, as on a legend's item (Issue #752).
 //
 // A column with too many levels to list but few enough to search (the server
 // says, `GET /api/filter-levels`) gets a card of candidates: a search of its
@@ -226,6 +229,15 @@ function levelRow(level, count, checked, toggle, missing = false) {
     label.append(num);
   }
   return label;
+}
+
+// Makes a right-click on a row of a level (or the (null) row) call `isolate`
+// in place of the browser's menu (Issue #752).
+function onRightClick(row, isolate) {
+  row.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    isolate();
+  });
 }
 
 // Returns a number short enough for the pane.
@@ -1567,6 +1579,27 @@ export class FilterPane {
     return row;
   }
 
+  // The right-click on a level's row of a card that ticks levels (`level`
+  // null for the (null) row), as on a legend's item: it ticks that level
+  // alone, unticking every other (those the search or the candidates hide
+  // too), or, when it is already the only one ticked, unticks them all, as
+  // "Clear all". It takes the card's stash off, calls `after` (which shows
+  // the ticks, the rows and the count again) and sends the conditions at
+  // once, as "Select all" and "Clear all".
+  isolate(card, level, after) {
+    this.unstash(card);
+    const kind = cardKind(card);
+    const alone =
+      level === null
+        ? card.levels.size === 0 && card.nulls[kind]
+        : card.levels.size === 1 && card.levels.has(level) && !card.nulls[kind];
+    card.levels.clear();
+    card.nulls[kind] = !alone && level === null;
+    if (!alone && level !== null) card.levels.add(level);
+    after();
+    this.commit();
+  }
+
   levelBody(card, body) {
     const { levels } = card.summary;
     card.refresh = null;
@@ -1600,10 +1633,12 @@ export class FilterPane {
           }),
         hasNulls(card),
       );
+      onRightClick(label, () => this.isolate(card, level, redraw));
       labels.set(level, label);
     }
     // The missing rows' row, the last in either order and whatever the search.
     const nullRow = hasNulls(card) ? this.nullRow(card, () => update()) : null;
+    if (nullRow) onRightClick(nullRow, () => this.isolate(card, null, redraw));
     // The levels the search matches, which "Select all" ticks.
     let matched = levels;
     // Puts the rows of the levels the search matches in the card's order,
@@ -1644,16 +1679,21 @@ export class FilterPane {
       counter.textContent = pickedText(size, levels.length, nulls, `${counted(levels.length, "level")} (select to filter)`);
       show(size > 0 || nulls, selectable());
     };
+    // Shows the card's ticks again after a change of many at once: the
+    // boxes, the rows under "Selected" and the count.
+    const redraw = () => {
+      for (const [level, label] of labels) label.querySelector("input").checked = card.levels.has(level);
+      if (nullRow) nullRow.querySelector("input").checked = card.nulls.listed;
+      card.arrange();
+      update();
+    };
     toggle.addEventListener("click", () => {
       this.unstash(card);
       const ticked = card.levels.size > 0 || keepsNulls(card);
       if (ticked) card.levels.clear();
       else for (const [level] of matched) card.levels.add(level);
       card.nulls.listed = !ticked && nullRow !== null;
-      for (const [level, label] of labels) label.querySelector("input").checked = card.levels.has(level);
-      if (nullRow) nullRow.querySelector("input").checked = card.nulls.listed;
-      card.arrange();
-      update();
+      redraw();
       this.commit();
     });
     update();
@@ -1728,24 +1768,33 @@ export class FilterPane {
       counter.textContent = pickedText(size, total, nulls, `${counted(total, "level")} (search to filter)`);
       show(size > 0 || nulls, selectable());
     };
+    // Returns a row of the level `level` (null for the (null) row) that a
+    // right-click ticks alone (`isolate`), building the rows again.
+    const isolating = (row, level) => {
+      onRightClick(row, () => this.isolate(card, level, () => card.refresh()));
+      return row;
+    };
     // A ticked level the candidates do not list, to untick.
     const showPicked = () => {
       const listed = new Set(card.candidates.levels.map(([level]) => level));
       const outside = [...card.levels].filter((level) => !listed.has(level));
       pickedList.replaceChildren(
         ...outside.map((level) =>
-          levelRow(
+          isolating(
+            levelRow(
+              level,
+              null,
+              true,
+              () => {
+                this.unstash(card);
+                card.levels.delete(level);
+                showPicked();
+                count();
+                this.commitSoon();
+              },
+              hasNulls(card),
+            ),
             level,
-            null,
-            true,
-            () => {
-              this.unstash(card);
-              card.levels.delete(level);
-              showPicked();
-              count();
-              this.commitSoon();
-            },
-            hasNulls(card),
           ),
         ),
       );
@@ -1764,9 +1813,12 @@ export class FilterPane {
       const missing = hasNulls(card);
       list.replaceChildren(
         ...levels.map(([level, n]) =>
-          levelRow(level, n, card.levels.has(level), (checked) => this.tickLevel(card, level, checked, count), missing),
+          isolating(
+            levelRow(level, n, card.levels.has(level), (checked) => this.tickLevel(card, level, checked, count), missing),
+            level,
+          ),
         ),
-        ...(missing ? [this.nullRow(card, count)] : []),
+        ...(missing ? [isolating(this.nullRow(card, count), null)] : []),
       );
       hideEmptyList(card, list);
       more.hidden = !truncated;

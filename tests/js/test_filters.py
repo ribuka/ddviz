@@ -1869,12 +1869,14 @@ UNSTASHING = {
     "contains": ("t", "const i = el.querySelector('.filter-contains input'); i.value = 'yz'; i.dispatchEvent(new Event('change'))", False, {"column": "t", "contains": "yz"}),
     "mode": ("id", "el.querySelector('.filter-mode [data-mode=\"contains\"]').click()", False, {"column": "id", "contains": "q"}),
     "expression": ("expr", "window.pane.takeExpression({ card: window.card('expr'), expr: \"pl.col('n') < 9\", columns: ['n'] })", False, {"expr": "pl.col('n') < 9"}),
+    "right-click": ("g", "[...el.querySelectorAll('.filter-level')].find((l) => l.textContent.startsWith('b')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))", False, {"column": "g", "levels": ["b"]}),
+    "right-click-candidate": ("id", "el.querySelector('.filter-levels .filter-level').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))", False, {"column": "id", "levels": ["v1"]}),
 }
 
 
 @pytest.mark.parametrize("change", list(UNSTASHING))
 def test_a_change_of_the_condition_takes_the_stash_off(js_page: Page, change: str) -> None:
-    """A tick, (null), Clear all, Select all, an untick under Selected, a bound typed, Full range, the text, the mode or the expression of a stashed card takes its stash off: the conditions sent last have its condition after the change."""
+    """A tick, (null), Clear all, Select all, an untick under Selected, a right-click on a level, a bound typed, Full range, the text, the mode or the expression of a stashed card takes its stash off: the conditions sent last have its condition after the change."""
     page = js_page
     page.evaluate(STASH)
     name, action, settles, condition = UNSTASHING[change]
@@ -1995,3 +1997,120 @@ def test_a_stash_that_sends_nothing_reaches_a_result_waited_for(js_page: Page) -
     )
     shown = {"stashed": True, "marked": True, "item": True}
     assert result == {"committed": True, "back": True, "applied": shown, "sends": 0}
+
+
+# Right-clicks the row of the level `level` ("(null)": the (null) row) of the
+# card `name` of `STASH` (Issue #752), then returns whether the browser's
+# menu was kept off, the levels whose rows are ticked (under "Selected" too),
+# the levels under "Selected" (null when it is hidden), the card's condition
+# (null: none), the conditions sent since the last call (`window.sent`, sent
+# at once, without waiting for the ticks to settle) and the text of the
+# card's button.
+RIGHT_CLICK = """([name, level]) => {
+  const el = window.card(name).element;
+  const named = (l) => l.querySelector(".filter-level-name").textContent;
+  const row = [...el.querySelectorAll(".filter-level")].find((l) => named(l) === level);
+  const prevented = !row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  const part = el.querySelector(".filter-picked");
+  const out = {
+    prevented,
+    ticked: [...el.querySelectorAll(".filter-level")].filter((l) => l.querySelector("input").checked).map(named),
+    picked: part.hidden ? null : [...part.querySelectorAll(".filter-level")].map(named),
+    condition: window.pane.conditions().find((c) => c.column === name) ?? null,
+    sent: window.sent.map((conditions) => conditions.find((c) => c.column === name) ?? null),
+    button: el.querySelector(".filter-note .filter-reset").textContent,
+  };
+  window.sent = [];
+  return out;
+}"""
+
+
+def _right_click(page: Page, name: str, level: str) -> dict:
+    """Right-click the row of `level` of the card `name` of `STASH`, as `RIGHT_CLICK` says."""
+    return page.evaluate(RIGHT_CLICK, [name, level])
+
+
+def _click_level(page: Page, name: str, level: str) -> None:
+    """Click the box of the level `level` of the card `name` of `STASH`, then send the conditions and forget them."""
+    page.evaluate(
+        """([name, level]) => {
+          [...window.card(name).element.querySelectorAll(".filter-level")]
+            .find((l) => l.querySelector(".filter-level-name").textContent === level)
+            .querySelector("input")
+            .click();
+          window.pane.commit();
+          window.sent = [];
+        }""",
+        [name, level],
+    )
+
+
+def test_a_right_click_ticks_the_level_alone_and_again_unticks_all(js_page: Page) -> None:
+    """A right-click on a level of a card of levels ticks it alone and sends at once; on the level ticked alone it unticks all, as Clear all; the browser's menu stays off."""
+    page = js_page
+    page.evaluate(STASH)
+    page.evaluate("() => window.card('g').element.querySelector('.filter-note .filter-reset').click()")
+    page.evaluate("() => { window.sent = []; }")
+    alone = _right_click(page, "g", "b")
+    again = _right_click(page, "g", "b")
+    b = {"column": "g", "levels": ["b"]}
+    assert alone == {"prevented": True, "ticked": ["b"], "picked": None, "condition": b, "sent": [b], "button": "Clear all"}
+    assert again == {"prevented": True, "ticked": [], "picked": None, "condition": None, "sent": [None], "button": "Select all"}
+
+
+def test_a_right_click_unticks_the_other_levels(js_page: Page) -> None:
+    """From a and c ticked, a right-click on b ticks b alone; from b alone, one on a ticks a alone."""
+    page = js_page
+    page.evaluate(STASH)
+    _click_level(page, "g", "c")
+    from_two = _right_click(page, "g", "b")
+    to_other = _right_click(page, "g", "a")
+    assert [from_two["ticked"], from_two["condition"]] == [["b"], {"column": "g", "levels": ["b"]}]
+    assert [to_other["ticked"], to_other["condition"]] == [["a"], {"column": "g", "levels": ["a"]}]
+
+
+def test_a_right_click_unticks_the_levels_under_selected(js_page: Page) -> None:
+    """With a and c ticked under Selected as the search lists b alone, a right-click on b ticks it alone and hides Selected; the words stay."""
+    page = js_page
+    page.evaluate(STASH)
+    _click_level(page, "g", "c")
+    page.evaluate(
+        """() => {
+          const input = window.card("g").element.querySelector(".filter-search input");
+          input.value = "b";
+          input.dispatchEvent(new Event("input"));
+        }"""
+    )
+    picked = page.evaluate("() => [...window.card('g').element.querySelectorAll('.filter-picked .filter-level-name')].map((e) => e.textContent)")
+    result = _right_click(page, "g", "b")
+    words = page.evaluate("() => [window.card('g').levelQuery, window.card('g').element.querySelector('.filter-search input').value]")
+    assert picked == ["a", "c"]
+    assert [result["ticked"], result["picked"], result["condition"]] == [["b"], None, {"column": "g", "levels": ["b"]}]
+    assert words == ["b", "b"]
+
+
+def test_a_right_click_on_the_null_row_ticks_it_alone(js_page: Page) -> None:
+    """A right-click on (null) unticks the levels and ticks (null) alone; again it unticks all; one on a level then unticks (null)."""
+    page = js_page
+    page.evaluate(STASH)
+    alone = _right_click(page, "g", "(null)")
+    again = _right_click(page, "g", "(null)")
+    _right_click(page, "g", "(null)")
+    level = _right_click(page, "g", "a")
+    nulls = {"column": "g", "nulls": True}
+    assert alone == {"prevented": True, "ticked": ["(null)"], "picked": None, "condition": nulls, "sent": [nulls], "button": "Clear all"}
+    assert [again["ticked"], again["condition"], again["sent"]] == [[], None, [None]]
+    assert [level["ticked"], level["condition"]] == [["a"], {"column": "g", "levels": ["a"]}]
+
+
+def test_a_right_click_on_a_candidate_unticks_those_apart(js_page: Page) -> None:
+    """On Select levels, a right-click on a candidate unticks the ticked levels the candidates lack and ticks it alone; again it unticks all."""
+    page = js_page
+    page.evaluate(STASH)
+    before = page.evaluate("() => [...window.card('id').element.querySelectorAll('.filter-picked .filter-level-name')].map((e) => e.textContent)")
+    alone = _right_click(page, "id", "v2")
+    again = _right_click(page, "id", "v2")
+    v2 = {"column": "id", "levels": ["v2"]}
+    assert before == ["v9"]
+    assert alone == {"prevented": True, "ticked": ["v2"], "picked": None, "condition": v2, "sent": [v2], "button": "Clear all"}
+    assert again == {"prevented": True, "ticked": [], "picked": None, "condition": None, "sent": [None], "button": "Select all"}
