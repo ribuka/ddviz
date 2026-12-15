@@ -1,7 +1,9 @@
 """Routes that write the plot's data to a file and hand it to the page.
 
 ``POST /api/plot-data/{task}`` writes the rows of the overview (the whole
-plot whatever the zoom), ``POST /api/plot-data/selection`` the selected
+plot whatever the zoom), ``POST /api/plot-data/{task}/statistics`` the
+statistics of its box plots and bar charts (`ddviz.compute.statstable`),
+``POST /api/plot-data/selection`` the selected
 rows, ``POST /api/plot-data/table`` every column of every row or of the rows
 the local filter keeps, with no plot, and ``POST /api/plot-data/join-rows``
 the rows of both tables of the last dry run of a join
@@ -20,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
@@ -27,22 +30,37 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
 from ddviz.server.broker import TaskBroker, TaskEnd
-from ddviz.server.derive import filtered_spec
+from ddviz.server.derive import carried, filtered_spec
 from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
+from ddviz.server.hover import HoverIndex
 from ddviz.server.models import (
     ExportCancel,
     JoinRowsRequest,
     PlotDataRequest,
     SelectionDataRequest,
+    StatisticsDataRequest,
     TableDataRequest,
 )
-from ddviz.server.plotdata import FORMATS, JOIN_ROWS, SELECTED, TABLE, file_name
+from ddviz.server.plotdata import (
+    FORMATS,
+    JOIN_ROWS,
+    SELECTED,
+    STATISTICS,
+    TABLE,
+    file_name,
+)
 from ddviz.server.results import Results
 from ddviz.server.source import Source
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec, filter_columns
-from ddviz.shared.tasks import JoinRowsTask, PlotDataTask, Task, every_row_spec
+from ddviz.shared.tasks import (
+    JoinRowsTask,
+    PlotDataTask,
+    StatisticsTask,
+    Task,
+    every_row_spec,
+)
 
 
 def export_router(  # noqa: C901, PLR0915
@@ -95,7 +113,11 @@ def export_router(  # noqa: C901, PLR0915
         )
 
     async def export(
-        request: PlotDataRequest | SelectionDataRequest | TableDataRequest | JoinRowsRequest,
+        request: PlotDataRequest
+        | StatisticsDataRequest
+        | SelectionDataRequest
+        | TableDataRequest
+        | JoinRowsRequest,
         make: Callable[[], Awaitable[Task]],
         kind: str,
     ) -> dict | JSONResponse:
@@ -193,6 +215,41 @@ def export_router(  # noqa: C901, PLR0915
 
         return await export(request, make, JOIN_ROWS)
 
+    def overview_of(task: int) -> HoverIndex:
+        """Return the overview drawn, which must be of `task`: 404 ``stale`` otherwise."""
+        index = results.overview
+        if index is None or index.out.name != str(task):
+            raise HTTPException(404, "stale")
+        return index
+
+    @router.post("/api/plot-data/{task}/statistics", response_model=None)
+    async def statistics_data(task: int, request: StatisticsDataRequest) -> dict | JSONResponse:
+        """Write the statistics of the box plots and bar charts of the overview as a CSV or Parquet file (`ddviz.compute.statstable`) and return its id and name.
+
+        Of the whole plot, whatever the zoom, and of the request's local
+        filter, as ``POST /api/plot-data/{task}`` picks its rows: under the
+        overview's filter, the overview's boxes and bars as they are
+        (`ddviz.server.derive.carried`); under another, found again as a
+        new overview of that filter would find them. 409 ``no statistics``
+        for a plot that draws no box plot nor bar chart. Otherwise as
+        ``POST /api/plot-data/{task}``.
+        """
+        index = overview_of(task)
+        drawn = index.manifest.spec
+        if not drawn.box_pairs() and not drawn.bar_pairs():
+            raise HTTPException(409, "no statistics")
+        filters = await source.filters(request.filters)
+        filter_files = {c: source.parts(c) for c in filter_columns(filters)}
+        spec = replace(filtered_spec(drawn, filters, filter_files), view=None, selection=None)
+        spec = replace(spec, carried=carried(spec, [index.manifest]))
+
+        async def make() -> StatisticsTask:
+            """Return the task writing the statistics, once the columns it reads are in the column cache."""
+            await source.convert([c for c in spec.files if c not in PSEUDO_COLUMNS], "table")
+            return StatisticsTask(request.format, request.export, spec)
+
+        return await export(request, make, STATISTICS)
+
     @router.post("/api/plot-data/{task}", response_model=None)
     async def plot_data(task: int, request: PlotDataRequest) -> dict | JSONResponse:
         """Write the rows of the overview as a CSV or Parquet file (`ddviz.compute.tasks.plotdata`) and return its id and name.
@@ -207,11 +264,8 @@ def export_router(  # noqa: C901, PLR0915
         page's ``export``; the page then fetches it from
         ``/api/plot-data/file/{id}``.
         """
-        index = results.overview
-        if index is None or index.out.name != str(task):
-            raise HTTPException(404, "stale")
         # Taken now: a newer overview may replace it meanwhile.
-        drawn = index.manifest.spec
+        drawn = overview_of(task).manifest.spec
         filters = await source.filters(request.filters)
         # The filter's parts, which `plot_task` writes if missing.
         filter_files = {c: source.parts(c) for c in filter_columns(filters)}
@@ -222,7 +276,7 @@ def export_router(  # noqa: C901, PLR0915
 
     @router.get("/api/plot-data/file/{key}")
     async def plot_data_file(key: str) -> FileResponse:
-        """Return a file of the plot's data written by ``POST /api/plot-data/{task}``, ``/selection`` or ``/table``, once; its name comes in ``Content-Disposition``."""
+        """Return a file of the plot's data written by ``POST /api/plot-data/{task}``, ``/{task}/statistics``, ``/selection`` or ``/table``, once; its name comes in ``Content-Disposition``."""
         found = exports.pop(key, None)
         if found is None:
             raise HTTPException(404, "unknown file")

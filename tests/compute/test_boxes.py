@@ -21,11 +21,23 @@ from ddviz.shared.scatter import Filter, ScatterSpec, Selection, View
 
 
 def _expected(values: np.ndarray) -> list[float]:
-    """Return ``[n, low, q1, median, q3, high]`` of `values` worked out in numpy."""
-    q1, median, q3 = np.quantile(values, [0.25, 0.5, 0.75])
+    """Return ``[n, low, q1, median, q3, high, outliers, min, max, mean]`` of `values` worked out in numpy: the outliers are the values beyond the fences of 1.5 interquartile ranges."""
+    q1, median, q3 = np.percentile(values, [25, 50, 75])
     iqr = q3 - q1
-    inside = values[(values >= q1 - 1.5 * iqr) & (values <= q3 + 1.5 * iqr)]
-    return [len(values), inside.min(), q1, median, q3, inside.max()]
+    kept = (values >= q1 - 1.5 * iqr) & (values <= q3 + 1.5 * iqr)
+    inside = values[kept]
+    return [
+        len(values),
+        inside.min(),
+        q1,
+        median,
+        q3,
+        inside.max(),
+        int((~kept).sum()),
+        values.min(),
+        values.max(),
+        values.mean(),
+    ]
 
 
 def _groups(n: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
@@ -51,7 +63,9 @@ def test_box_stats_match_numpy(monkeypatch: pytest.MonkeyPatch, cell_rows: int) 
     assert sorted(stats) == [0, 1, 2, 3, 4]
     for g, found in stats.items():
         assert found == pytest.approx(_expected(value[group == g]), rel=1e-12)
-    assert stats[4] == [50, 7.0, 7.0, 7.0, 7.0, 7.0]
+    assert stats[4] == [50, 7.0, 7.0, 7.0, 7.0, 7.0, 0, 7.0, 7.0, 7.0]
+    # The 20 rows of 1e9 are outliers of their groups.
+    assert sum(found[6] for found in stats.values()) >= 20
 
 
 def test_box_stats_match_numpy_after_cutting_twice(
@@ -157,11 +171,15 @@ def test_a_view_keeps_the_boxes_and_another_filter_finds_them_again(
         axis_levels=overview.axis_levels,
         boxes=overview.boxes,
     )
-    known = replace(overview.boxes[0], stats=[[0, 0, 0, 0, 1, 0, 0, 0, 0, 0]])
+    known = replace(overview.boxes[0], stats=[[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
     zoomed = aggregate(replace(box_spec, view=replace(view, boxes=[known])))
     assert zoomed.boxes == [known]
-    again = aggregate(replace(box_spec, view=replace(view, boxes=[])))
-    assert again.boxes == overview.boxes
+    (again,) = aggregate(replace(box_spec, view=replace(view, boxes=[]))).boxes
+    (first,) = overview.boxes
+    # The mean is a sum of the streaming engine, whose order may change its
+    # last digits; the other values are exact.
+    assert [b[:-1] for b in again.stats] == [b[:-1] for b in first.stats]
+    assert [b[-1] for b in again.stats] == pytest.approx([b[-1] for b in first.stats], rel=1e-12)
 
 
 def test_a_selection_without_points_takes_the_rows_of_the_bands_it_covers(

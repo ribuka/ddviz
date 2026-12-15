@@ -25,7 +25,14 @@ from ddviz.shared.layout import (
 )
 from ddviz.shared.manifest import PlotManifest
 from ddviz.shared.missing import shown_level
-from ddviz.shared.scatter import BAND, ONE_BAND, PSEUDO_COLUMNS, Hists, ScatterSpec
+from ddviz.shared.scatter import (
+    BAND,
+    BOX_DRAWN,
+    ONE_BAND,
+    PSEUDO_COLUMNS,
+    Hists,
+    ScatterSpec,
+)
 from ddviz.shared.shapes import SHAPES, kernel
 from ddviz.shared.temporal import DATE_KINDS
 
@@ -322,12 +329,12 @@ def _symbol(manifest: PlotManifest) -> dict | None:
 
 
 def _panel_boxes(manifest: PlotManifest) -> dict[tuple, list[list[float]]]:
-    """Return the box plots of each pair of axis columns and facet cell, as the page draws them."""
+    """Return the box plots of each pair of axis columns and facet cell, as the page draws them: up to the ends of the whiskers (`BOX_DRAWN`), not the values of the file of the statistics alone."""
     boxes: dict[tuple, list[list[float]]] = {}
     for pair in manifest.boxes:
-        for row, col, *box in pair.stats:
+        for row, col, level, series, *box in pair.stats:
             boxes.setdefault((pair.x, pair.y, int(row), int(col)), []).append(
-                [int(box[0]), int(box[1]), *box[2:]]
+                [int(level), int(series), *box[:BOX_DRAWN]]
             )
     return boxes
 
@@ -697,6 +704,10 @@ class FigureMeta(TypedDict):
     # dialog nor menu (``static/js/axisranges.js``), as the counts' axis of
     # `hist_only`.
     bar_fill: bool
+    # Whether the plot draws a box plot or a bar chart: the save of its data
+    # writes their statistics instead of its rows
+    # (``POST /api/plot-data/{task}/statistics``, ``static/js/datamenu.js``).
+    statistics: bool
     # The kind of each temporal column (`ddviz.shared.temporal.KINDS`): a
     # datetime, date or time axis is plotly's date axis over milliseconds.
     temporal: dict[str, str]
@@ -1038,6 +1049,7 @@ def _meta(
         bar_position=spec.bar.position if spec.bar is not None else None,
         bar_error=spec.bar.error if spec.bar is not None else None,
         bar_fill=filled,
+        statistics=bool(spec.box_pairs() or spec.bar_pairs()),
         temporal=spec.temporal,
         ref_stats_asked={
             r.column: {

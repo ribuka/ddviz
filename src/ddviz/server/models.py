@@ -95,6 +95,16 @@ class PlotDataRequest(BaseModel):
     export: str
 
 
+class StatisticsDataRequest(BaseModel):
+    """Body of ``POST /api/plot-data/{task}/statistics``: the file's format, the page's local filter the statistics are of (`ddviz.server.plan.parse_filters`), and the page's token for the progress (`ddviz.shared.tasks.StatisticsTask`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["csv", "parquet"]
+    filters: list[dict]
+    export: str
+
+
 class SelectionDataRequest(BaseModel):
     """Body of ``POST /api/plot-data/selection``: the file's format and columns, and the page's token for the progress (`PlotDataRequest`); the rows are the selected ones."""
 

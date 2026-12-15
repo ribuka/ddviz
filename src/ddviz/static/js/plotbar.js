@@ -1,7 +1,8 @@
 // The plot bar at the top of the right column (`#side`), in place of
 // plotly's mode bar: Zoom, Pan and Box Select, the drag modes of the plot,
-// then Reset axes and the button that saves the plot's data (`datamenu.js`),
-// or the selected rows while there is a selection (Issue #662).
+// then Reset axes and the button that saves the plot's data (`datamenu.js`):
+// the statistics of its box plots and bar charts when it draws either, or
+// the selected rows while there is a selection (Issue #662).
 // The drag mode in use shows as its button pressed, whatever set it (a
 // button, the plot's menu, a new draw), so that it is always in sight. The
 // bar shows only while there is a figure. The icons are plotly's own
@@ -14,8 +15,13 @@ const MODES = [
   ["select", "Box Select", "selectbox"],
 ];
 export const DRAG_MODES = MODES.map(([mode, name]) => [mode, name]);
-// The save button's title, without and with a selection.
-const SAVE_TITLES = { plot: "Save data (CSV / Parquet)", selection: "Save selected rows (CSV / Parquet)" };
+// The save button's title by what it saves: the plot's rows, the statistics
+// of its box plots and bar charts, or the selected rows.
+const SAVE_TITLES = {
+  plot: "Save data (CSV / Parquet)",
+  statistics: "Save statistics (CSV / Parquet)",
+  selection: "Save selected rows (CSV / Parquet)",
+};
 const SVG = "http://www.w3.org/2000/svg";
 
 // Returns the SVG of a plotly icon (`{width, height | ascent, descent, path,
@@ -63,10 +69,12 @@ export class PlotBar {
     this.sync();
   }
 
-  // Titles the save button by what it saves: the selected rows while there
-  // is a selection (`selected`), the plot's rows otherwise.
-  showSelection(selected) {
-    const title = selected ? SAVE_TITLES.selection : SAVE_TITLES.plot;
+  // Titles the save button by what it saves (`datamenu.js`): the selected
+  // rows while there is a selection (`selected`), the statistics of a plot
+  // that draws box plots or bar charts (`statistics`), the plot's rows
+  // otherwise.
+  showSave(selected, statistics) {
+    const title = SAVE_TITLES[selected ? "selection" : statistics ? "statistics" : "plot"];
     this.save.title = title;
     this.save.setAttribute("aria-label", title);
   }

@@ -1,6 +1,8 @@
 // The menus that save rows of the plot (`ddviz.compute.tasks.plotdata`) as a
 // CSV or a Parquet file: the plot bar's save button saves the plot's rows,
-// or the selected rows while there is a selection (Issue #662), and the join
+// the statistics of its box plots and bar charts when it draws either
+// (`ddviz.compute.statstable`, no radios), or the selected rows while there
+// is a selection (Issue #662), and the join
 // dialog's save button the rows of both tables of its dry run (its own
 // radios of the columns, `joindialog.js`). Radios pick the rows (drawn, or
 // every row the filter keeps; not while there is a selection) and the
@@ -93,7 +95,7 @@ function menuNote(text) {
 }
 
 // Returns a new menu with its heading, the radios of `choices` (their values
-// in `picked`) and a separator, then a button of each format, which closes
+// in `picked`) and a separator after them, then a button of each format, which closes
 // the menu and calls `start(format)`. The formats are disabled, and a note
 // says why, when `blocked` tells why the rows cannot be saved, and while an
 // export runs.
@@ -105,7 +107,8 @@ function saveMenu(heading, choices, picked, saves, start, blocked = "") {
   const head = document.createElement("div");
   head.className = "scale-menu-heading";
   head.textContent = heading;
-  menu.append(head, ...choices.map((choice) => radioGroup(choice, picked)), separator());
+  menu.append(head, ...choices.map((choice) => radioGroup(choice, picked)));
+  if (choices.length > 0) menu.append(separator());
   for (const [format, text] of FORMATS) {
     const button = document.createElement("button");
     button.type = "button";
@@ -123,9 +126,10 @@ function saveMenu(heading, choices, picked, saves, start, blocked = "") {
   return menu;
 }
 
-// Returns the menu of the plot's rows: `drawn` returns `{task, filters}`,
-// the task of the overview drawn and the page's local filter, or null
-// without a plot; the rows are chosen by that filter, not the overview's,
+// Returns the menu of the plot's rows: `drawn` returns `{task, filters,
+// statistics}`, the task of the overview drawn, the page's local filter and
+// whether the plot draws box plots or bar charts, or null without a plot;
+// the rows are chosen by that filter, not the overview's,
 // which is older while zoomed or under the lock of the axes, and until the
 // overview of a new filter comes (Issue #438).
 function plotRowsMenu(drawn, saves) {
@@ -135,6 +139,20 @@ function plotRowsMenu(drawn, saves) {
       plot === null
         ? { error: "No graph" }
         : { url: `/api/plot-data/${plot.task}`, fields: { ...picked, filters: plot.filters } };
+    saves.start(format, request);
+  });
+}
+
+// Returns the menu of the statistics of the plot's box plots and bar charts
+// (`POST /api/plot-data/{task}/statistics`): no radios. `drawn` is
+// `plotRowsMenu`'s; the statistics are of the page's local filter too.
+function statisticsMenu(drawn, saves) {
+  return saveMenu("Save statistics", [], picked, saves, (format) => {
+    const plot = drawn();
+    const request =
+      plot === null
+        ? { error: "No graph" }
+        : { url: `/api/plot-data/${plot.task}/statistics`, fields: { filters: plot.filters } };
     saves.start(format, request);
   });
 }
@@ -152,15 +170,22 @@ function selectedRowsMenu(selection, saves) {
   return saveMenu("Save selected rows", columns, picked, saves, start, blocked);
 }
 
-// Opens the menu under `anchor` (the plot bar's button): of the selected
-// rows while there is a selection, of the plot's rows otherwise.
-// `selection()` returns `{selected, gathering, rows}`, whether there is a
+// Returns the menu of the plot bar's button: of the selected rows while there
+// is a selection (`state`), of the statistics of a plot that draws box plots
+// or bar charts, of the plot's rows otherwise.
+function plotMenu(state, drawn, saves) {
+  if (state.selected) return selectedRowsMenu(state, saves);
+  return drawn()?.statistics ? statisticsMenu(drawn, saves) : plotRowsMenu(drawn, saves);
+}
+
+// Opens the menu under `anchor` (the plot bar's button), as `plotMenu` picks
+// it. `selection()` returns `{selected, gathering, rows}`, whether there is a
 // selection, whether its rows are gathered and how many there are
-// (`selectionFlagState`); `drawn` is `plotRowsMenu`'s. `saves` runs the
+// (`selectionFlagState`); `drawn` is `plotRowsMenu`'s, whose `statistics`
+// tells whether the plot draws box plots or bar charts. `saves` runs the
 // saves (`saves.js`).
 export function openDataMenu(anchor, drawn, saves, selection) {
-  const state = selection();
-  const menu = state.selected ? selectedRowsMenu(state, saves) : plotRowsMenu(drawn, saves);
+  const menu = plotMenu(selection(), drawn, saves);
   if (!saves.desktop) {
     const history = document.createElement("button");
     history.type = "button";

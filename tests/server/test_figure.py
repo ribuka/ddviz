@@ -519,6 +519,27 @@ def test_the_error_bars_lie_in_the_bars_of_their_panels(
     assert _figure(replace(spec, bar=None), tmp_path / "none")["meta"]["bar_error"] is None
 
 
+def test_the_meta_tells_whether_the_plot_draws_box_plots_or_bar_charts(
+    tmp_path: Path, scatter_spec: ScatterSpec
+) -> None:
+    """A plot of box plots or bar charts saves their statistics (Issue #750); points alone, or box plots of no categorical x, do not."""
+    boxes = replace(
+        scatter_spec, x=["color"], color=None, categorical=["color"], hover=["y"], box=True
+    )
+    bars = replace(boxes, box=False, bar=BarSpec("sum"))
+    numeric_x = replace(scatter_spec, box=True)
+    found = {
+        name: _figure(spec, tmp_path / name)["meta"]["statistics"]
+        for name, spec in [
+            ("boxes", boxes),
+            ("bars", bars),
+            ("points", scatter_spec),
+            ("numeric_x", numeric_x),
+        ]
+    }
+    assert found == {"boxes": True, "bars": True, "points": False, "numeric_x": False}
+
+
 def test_box_plots_lie_in_the_meta_of_their_panels(
     tmp_path: Path, scatter_spec: ScatterSpec
 ) -> None:

@@ -59,7 +59,7 @@ def test_one_band_holds_a_box_per_series(
     assert (pair.x, pair.y) == (ONE_BAND, "y")
     rows = _drawn(scatter_frame)
     assert [b[:4] for b in pair.stats] == [[0, 0, 0, s] for s in range(3)]
-    for *_, series, n, low, q1, median, q3, high in pair.stats:
+    for _, _, _, series, n, low, q1, median, q3, high, *_ in pair.stats:
         values = rows.filter(pl.col("color") == ["a", "b", "c"][series])["y"]
         q = np.quantile(values.to_numpy(), [0.25, 0.5, 0.75])
         assert n == len(values)

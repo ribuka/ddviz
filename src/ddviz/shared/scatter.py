@@ -148,6 +148,14 @@ class Binning:
     values_up_to: int = 0
 
 
+# What a box of `Boxes` holds after its facet cell, x level and series
+# (`ddviz.compute.boxes.box_stats`). The page draws them up to ``high``
+# (`BOX_DRAWN`); the others go to the file of the statistics alone
+# (`ddviz.compute.statstable`).
+BOX_STATS = ("n", "low", "q1", "median", "q3", "high", "outliers", "min", "max", "mean")
+BOX_DRAWN = BOX_STATS.index("high") + 1
+
+
 @dataclass(frozen=True)
 class Boxes:
     """Box plots of a pair of axis columns: a categorical x and a numeric y (`ddviz.compute.boxes`).
@@ -158,11 +166,13 @@ class Boxes:
         The pair's x and y columns.
     stats : list of list of float
         One box per facet cell, x level and series with rows:
-        ``[row, col, level, series, n, low, q1, median, q3, high]``, where
-        ``row`` and ``col`` index the drawn facet levels
+        ``[row, col, level, series, n, low, q1, median, q3, high, outliers,
+        min, max, mean]`` (`BOX_STATS` after the first four), where ``row``
+        and ``col`` index the drawn facet levels
         (`ddviz.compute.aggregate.Aggregation.levels`), ``level`` the x
-        level, ``n`` counts the rows, and ``low`` and ``high`` are the ends
-        of the whiskers.
+        level, ``n`` counts the rows, ``low`` and ``high`` are the ends of
+        the whiskers, ``outliers`` counts the rows beyond them, and
+        ``min``, ``max`` and ``mean`` are of every value of the box.
     """
 
     x: str

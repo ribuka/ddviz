@@ -36,6 +36,7 @@ from ddviz.shared.tasks import (
     SchemaTask,
     SelectionFlagTask,
     SelectionTask,
+    StatisticsTask,
     SummaryTask,
     Task,
     task_from_dict,
@@ -98,6 +99,13 @@ def _plot_data() -> dict[type, Runner]:
     from ddviz.compute.tasks.plotdata import run_plot_data
 
     return {PlotDataTask: run_plot_data}
+
+
+def _statistics() -> dict[type, Runner]:
+    """Import the saving of the statistics of a plot's box plots and bar charts."""
+    from ddviz.compute.statstable import run_statistics
+
+    return {StatisticsTask: run_statistics}
 
 
 def _flags() -> dict[type, Runner]:
@@ -169,6 +177,7 @@ RUNNERS: dict[type, Loader] = {
     LevelSearchTask: _levels,
     LargeTableTask: _large_table,
     PlotDataTask: _plot_data,
+    StatisticsTask: _statistics,
     FlagTask: _flags,
     FlagCheckTask: _flag_expressions,
     FlagExpressionTask: _flag_expressions,

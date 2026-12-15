@@ -670,6 +670,29 @@ class PlotDataTask:
 
 
 @dataclass(frozen=True)
+class StatisticsTask:
+    """Write the statistics of a plot's box plots and bar charts as a file to save (`ddviz.compute.statstable`).
+
+    Parameters
+    ----------
+    file_format : str
+        ``"csv"`` or ``"parquet"``.
+    export : str
+        Token the page gave, carried by the progress messages.
+    spec : ScatterSpec
+        The overview's spec with the page's local filter, as the server had
+        it when asked; it carries the overview's result
+        (`ScatterSpec.carried`) when the filter is the overview's. The
+        worker reads no result's directory.
+    """
+
+    KIND: ClassVar[str] = "statistics"
+    file_format: str
+    export: str
+    spec: ScatterSpec
+
+
+@dataclass(frozen=True)
 class JoinRowsTask:
     """Write the rows of both tables of a join by keys, as a full outer join with the state of each row, as a file to save (`ddviz.compute.joinrows`).
 
@@ -742,6 +765,7 @@ Task = (
     | LevelIndexTask
     | LevelSearchTask
     | PlotDataTask
+    | StatisticsTask
     | JoinRowsTask
 )
 TASKS: dict[str, type[Task]] = {
@@ -767,6 +791,7 @@ TASKS: dict[str, type[Task]] = {
         LevelIndexTask,
         LevelSearchTask,
         PlotDataTask,
+        StatisticsTask,
         JoinRowsTask,
     )
 }
