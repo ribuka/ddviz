@@ -22,6 +22,7 @@ from ddviz.server.settings import PlotSettings, Settings
 from tests.e2e.test_app_menu import ask_dialog, calls, in_window, open_item
 from tests.e2e.test_color_levels import box, tick
 from tests.e2e.test_column_menu import item, open_menu
+from tests.e2e.test_flag_columns import create, made
 from tests.e2e.test_kept_ranges import shown, zoom
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
 from tests.e2e.test_selection_table import drag_box
@@ -684,6 +685,31 @@ def test_a_file_of_the_same_data_opens_in_a_new_tab(tabs_page: Page) -> None:
     # The flag is the data's: the other tabs list it too.
     show(page, "Graph 2")
     expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(1)
+    assert errors == []
+
+
+def test_a_flag_removed_and_made_again_by_a_file_is_applied(tabs_page: Page) -> None:
+    """A file whose flag was removed on the page makes it again, and its new tab holds the flag where the file placed it."""
+    page = tabs_page
+    errors = watch_errors(page)
+    create(page, "x", "0")
+    made(page, "x_ge_0")
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "x_ge_0", "color")
+    answer = file_tab(page)
+    open_menu(page, "x_ge_0")
+    item(page, "Delete flag").click()
+    with page.expect_request("**/api/plot"):
+        page.locator("#flag-delete .flag-delete").click()
+    wait_idle(page)
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(0)
+    page.evaluate("(answer) => { window.pickAnswer = { tab: answer }; }", answer)
+    open_item(page, "File", "Open files…")
+    expect(tab(page, "saved")).to_have_attribute("aria-selected", "true")
+    wait_idle(page)
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(1)
+    assert chip_names(page, "color") == ["x_ge_0"]
     assert errors == []
 
 

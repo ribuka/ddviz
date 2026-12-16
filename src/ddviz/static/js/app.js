@@ -2664,12 +2664,15 @@ async function joinInitialDraw(join) {
 // refused are taken out as any column the data lacks. The transformations
 // are made only while the server has none: a page loaded again finds them
 // made (docs/spec/flags.md, "列の置き換え"). The transformations made are read
-// again (`readSource`), for a favorite saved next to keep them.
+// again (`readSource`), for a favorite saved next to keep them. Returns
+// those refused (`createFlags`).
 async function flagInitialDraw(flags) {
   const transforms = ((await readSource())?.transforms ?? []).length === 0;
-  for (const refused of await createFlags(flags, transforms)) statusLine.error(refusedFlagText(refused));
+  const refused = await createFlags(flags, transforms);
+  for (const flag of refused) statusLine.error(refusedFlagText(flag));
   await readSource();
   await columnList.refresh();
+  return refused;
 }
 
 // ---- the flag columns (docs/spec/flags.md, "フラグ列") ----
@@ -3377,7 +3380,9 @@ function tabFiltered(tab) {
 // `pick_open`, `{settings, columns, flags, name, path, file}`) in a new tab
 // at the end of the row, which is shown, named after the file and keeping
 // it as its file. The flag columns of the file the data lacks are made
-// first (`flagInitialDraw`), for every tab; the settings the data lacks,
+// first (`flagInitialDraw`), for every tab, and those made are no longer
+// ones removed on this page (`forgetDeleted`, as `flagCreated`): a flag
+// removed and made again by the file is applied; the settings the data lacks,
 // or holds with another kind, are taken out with a warning (`reconcile`);
 // the rest is applied as an edit by hand, whose result is the tab's first
 // step (`editedPage`). At the limit of the tabs it does not open.
@@ -3389,7 +3394,10 @@ async function openDrawTab(opened) {
   }
   let checked;
   try {
-    if (opened.flags.length) await flagInitialDraw(opened.flags);
+    if (opened.flags.length) {
+      const refused = new Set((await flagInitialDraw(opened.flags)).map((flag) => flag.name));
+      for (const { name } of opened.flags) if (!refused.has(name)) await forgetDeleted(name);
+    }
     checked = reconcile(opened.settings, opened.columns, await columnKinds(referencedColumns(opened.settings)));
   } catch (error) {
     console.error(error);
