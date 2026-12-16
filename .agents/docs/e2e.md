@@ -37,8 +37,6 @@ uv run scripts/e2e_durations.py tmp/<task-name>/e2e-durations.txt
 
 ## Wait for the layout to settle before the next drag
 
-- Before the first drag, wait until the column list shows its non-null counts: `app_page` does (`wait_columns_counted` in `tests/e2e/conftest.py`). When a new test drags right after a reload, or from `loaded_page`, call it there too.
-  - Why: until the counts come, the count above the list ends in "(counting non-null rows)", which wraps to two lines on Windows. When the counts come, the list moves up 16px, and Chrome starts the drag of the column below the one pressed (Issue #749).
 - After a drop, wait until what it starts has finished (drawing, a filter card's summary) before the next drag: `place` waits with `wait_idle`, and `drop_on_filters` waits for the card and its summary.
 - When a drag's press lands on another element that moved there (`... intercepts pointer events` in the trace, then `retrying move and down action`), Playwright presses again without releasing the button, and Chrome starts no drag from that press: the drop is lost and the test fails later on a count.
   - Past failure: PR #160 (`docs/spec/development.md`, the E2E section, `drop_on_filters`): a filter card's summary made the pane taller while the next column was being grabbed, and the press hit the pane's resize handle.

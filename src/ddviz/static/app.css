@@ -889,11 +889,16 @@ body.filter-reordering * {
   cursor: default;
 }
 
+/* One line whatever the text, cut with an ellipsis (its title holds it all):
+   when it wrapped, the list below moved under a pressed column (Issue #758). */
 .column-count {
   padding: 0 8px 4px;
   color: var(--text-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .column-list {
