@@ -1,11 +1,17 @@
 """Routes that draw: a plot, its zoomed view, its overview at another size, and hovers.
 
-The hover files of the open results (the overview and the view), and of
-replaced ones a worker still reads (`Results.hold`), keep within
-``max_hover_bytes`` together: a new result gets what the results
+Every request names its graph tab (`ddviz.server.tabheader`), whose
+results it reads and replaces (`ddviz.server.results.TabResults`). The
+hover files of the tab's open results (the overview and the view) keep
+within ``max_hover_bytes`` together: a new result gets what the results
 open while it is written leave, those it replaces included, as they go only
 once it is open (`ddviz.compute.hoverfit`); its figure tells the page which
-hover columns were left out. A result's answer does not wait for its
+hover columns were left out. Once a new result is kept, the results of the
+tabs not shown are dropped, the tab shown longest ago first, until the
+hover files of every tab keep within ``max_hover_bytes``
+(`ddviz.server.results.TabResults.evict`). ``POST /api/tabs/{tab}/show``
+tells of the tab the page shows, which may ask for nothing else (no
+figure); ``DELETE /api/tabs/{tab}`` drops the results of a tab closed. A result's answer does not wait for its
 columns to be marked as used in the column cache
 (`ddviz.server.source.Source.touch_later`).
 
@@ -56,9 +62,10 @@ from ddviz.server.plotoptions import (
     parse_range_levels,
     spec_color_kind,
 )
-from ddviz.server.results import Results, drop
+from ddviz.server.results import Results, TabResults, drop
 from ddviz.server.settings import Settings
 from ddviz.server.source import Source
+from ddviz.server.tabheader import Tab
 from ddviz.shared.axisscale import NoPositiveValuesError, axis_positions
 from ddviz.shared.manifest import IMAGES
 from ddviz.shared.palette import DEFAULT_COLORS
@@ -107,7 +114,7 @@ async def _exclusion(source: Source, asked: bool) -> tuple[str, list[str]] | Non
 
 def plot_router(  # noqa: C901, PLR0915
     source: Source,
-    results: Results,
+    tabs: TabResults,
     broker: TaskBroker,
     settings: Callable[[], Settings],
 ) -> APIRouter:
@@ -117,8 +124,8 @@ def plot_router(  # noqa: C901, PLR0915
     ----------
     source : Source
         The file plotted.
-    results : Results
-        The drawn results, which the routes replace.
+    tabs : TabResults
+        The drawn results of each graph tab, which the routes replace.
     broker : TaskBroker
         Runs the plot tasks.
     settings : callable
@@ -144,9 +151,9 @@ def plot_router(  # noqa: C901, PLR0915
     latest = 0
 
     async def run_plot(
-        spec: ScatterSpec, max_hover_bytes: int
+        results: Results, spec: ScatterSpec, max_hover_bytes: int
     ) -> tuple[HoverIndex | None, dict]:
-        """Run a plot task beside the open results, whose hover files take at most `max_hover_bytes` with theirs; return its result, or None when a newer task killed it."""
+        """Run a plot task beside the open results of a tab, whose hover files take at most `max_hover_bytes` with theirs; return its result, or None when a newer task killed it."""
         opened = (results.overview, results.view)
         used = sum(i.manifest.hover_bytes for i in opened if i is not None)
         spec = replace(spec, hover_bytes=max(max_hover_bytes - used, 0))
@@ -170,11 +177,11 @@ def plot_router(  # noqa: C901, PLR0915
         return index, timing
 
     async def run_again(
-        spec: ScatterSpec, max_hover_bytes: int
+        results: Results, spec: ScatterSpec, max_hover_bytes: int
     ) -> tuple[HoverIndex | None, dict]:
-        """Run a plot task of the current plot (`run_plot`); None when it was cancelled or the plot changed."""
+        """Run a plot task of the current plot of a tab (`run_plot`); None when it was cancelled or the plot changed."""
         plot_id = results.plot_id
-        index, timing = await run_plot(spec, max_hover_bytes)
+        index, timing = await run_plot(results, spec, max_hover_bytes)
         if index is None or results.plot_id != plot_id:
             drop(index)
             return None, {}
@@ -205,12 +212,13 @@ def plot_router(  # noqa: C901, PLR0915
         return JSONResponse(result)
 
     async def respec(
+        results: Results,
         request: SizeRequest,
         x_ranges: list | None = None,
         y_ranges: list | None = None,
         range_levels: object = None,
     ) -> ScatterSpec:
-        """Return the overview's spec for a request's size, filter and ranges (by default the automatic ranges of the filter).
+        """Return the spec of a tab's overview for a request's size, filter and ranges (by default the automatic ranges of the filter).
 
         `range_levels` are the levels the ranges of the categorical axes are
         positions among, as the page sends them
@@ -277,28 +285,31 @@ def plot_router(  # noqa: C901, PLR0915
         )
 
     async def aggregate_again(
+        results: Results,
         spec: ScatterSpec,
         shown: HoverIndex | None,
         keep: Callable[[HoverIndex], None],
     ) -> JSONResponse:
-        """Return the figure of `spec` aggregated again, or of `shown` when it already is (`unchanged`); `keep` takes a new result."""
+        """Return the figure of `spec` aggregated again for a tab, or of `shown` when it already is (`unchanged`); `keep` takes a new result."""
         max_hover_bytes = settings().hover.max_temp_bytes
         if unchanged(shown.manifest if shown is not None else None, spec):
             # A task for another size must not replace the result drawn now.
             await broker.cancel()
             return figure(shown, {"task_seconds": 0.0}, max_hover_bytes)
         try:
-            index, timing = await run_again(spec, max_hover_bytes)
+            index, timing = await run_again(results, spec, max_hover_bytes)
         except _LevelsRefused as error:
             return error.response()
         if index is None:
             return JSONResponse({"cancelled": True}, status_code=409)
         keep(index)
+        tabs.evict(max_hover_bytes)
         return figure(index, timing, max_hover_bytes)
 
     @router.post("/api/plot")
-    async def plot(request: PlotRequest) -> JSONResponse:  # noqa: C901
+    async def plot(request: PlotRequest, tab: Tab = "") -> JSONResponse:  # noqa: C901
         nonlocal latest
+        results = tabs.of(tab)
         latest += 1
         mine = latest
         # One snapshot of the settings for the whole plot.
@@ -376,7 +387,7 @@ def plot_router(  # noqa: C901, PLR0915
         opened = [None if r is None else r.manifest for r in (results.overview, results.view)]
         spec = replace(spec, carried=carried(spec, opened))
         try:
-            index, timing = await run_plot(spec, current.hover.max_temp_bytes)
+            index, timing = await run_plot(results, spec, current.hover.max_temp_bytes)
         except _LevelsRefused as error:
             return error.response()
         if index is not None and mine != latest:
@@ -385,6 +396,7 @@ def plot_router(  # noqa: C901, PLR0915
         if index is None:
             return JSONResponse({"cancelled": True}, status_code=409)
         results.set_plot(index)
+        tabs.evict(current.hover.max_temp_bytes)
         return figure(
             index,
             {
@@ -397,13 +409,14 @@ def plot_router(  # noqa: C901, PLR0915
         )
 
     @router.post("/api/view")
-    async def view(request: ViewRequest) -> JSONResponse:
+    async def view(request: ViewRequest, tab: Tab = "") -> JSONResponse:
         """Aggregate the zoomed view of the overview.
 
         The ranges are of the values themselves: those of a log axis become
         its positions here (`ddviz.shared.axisscale.axis_positions`). A
         null range is the column's automatic range of the request's filter.
         """
+        results = tabs.of(tab)
         if results.overview is None:
             raise HTTPException(409, "no plot")
         drawn = results.overview.manifest.spec
@@ -412,22 +425,24 @@ def plot_router(  # noqa: C901, PLR0915
             y_ranges = axis_positions(request.y_ranges, drawn.y, drawn.log_y)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        spec = await respec(request, x_ranges, y_ranges, request.range_levels)
-        return await aggregate_again(spec, results.view, results.set_view)
+        spec = await respec(results, request, x_ranges, y_ranges, request.range_levels)
+        return await aggregate_again(results, spec, results.view, results.set_view)
 
     @router.post("/api/overview")
-    async def overview(request: SizeRequest) -> JSONResponse:
+    async def overview(request: SizeRequest, tab: Tab = "") -> JSONResponse:
         """Aggregate the overview again at another size of the plot area, or for another filter.
 
         It spans the automatic ranges of the request's filter: those of a
         result of that filter, or else found by the worker.
         """
-        spec = await respec(request)
-        return await aggregate_again(spec, results.overview, results.set_overview)
+        results = tabs.of(tab)
+        spec = await respec(results, request)
+        return await aggregate_again(results, spec, results.overview, results.set_overview)
 
     @router.get("/api/images/{task}")
-    async def images(task: int) -> FileResponse:
-        """Return the PNGs of a result or a selection layer one after another (its ``images`` slices it)."""
+    async def images(task: int, tab: Tab = "") -> FileResponse:
+        """Return the PNGs of a result or a selection layer of a tab one after another (its ``images`` slices it); 404 ``stale`` for one the tab no longer holds."""
+        results = tabs.of(tab)
         index = results.opened(task)
         if index is not None:
             out = index.out
@@ -447,17 +462,34 @@ def plot_router(  # noqa: C901, PLR0915
         sy: float,
         order: str = "",
         hidden: str = "",
+        tab: Tab = "",
     ) -> dict:
         """Return the row under the cursor in a result, or that the result is gone.
 
         `order` lists the series from the top drawn layer down; `hidden`
         the series drawn invisible (inactive at opacity 0), which never answer.
         """
-        index = results.opened(task)
+        index = tabs.of(tab).opened(task)
         if index is None:
             return {"stale": True}
         series = [int(s) for s in order.split(",") if s]
         skip = frozenset(int(s) for s in hidden.split(",") if s)
         return {"hit": index.lookup(panel, fx, fy, sx, sy, series, skip)}
+
+    @router.post("/api/tabs/{tab}/show")
+    async def show_tab(tab: str) -> dict:
+        """Take the graph tab `tab` as the tab shown (`TabResults.of`), which drops its results whose data changed since.
+
+        The page tells of every tab it shows: a tab without a figure asks for
+        nothing else, and the data may change while it is shown.
+        """
+        tabs.of(tab)
+        return {}
+
+    @router.delete("/api/tabs/{tab}")
+    async def close_tab(tab: str) -> dict:
+        """Drop the results of a graph tab closed (`TabResults.close_tab`)."""
+        tabs.close_tab(tab)
+        return {}
 
     return router

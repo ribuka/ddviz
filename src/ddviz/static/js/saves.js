@@ -19,6 +19,7 @@
 // browser the plot bar's save menu (`datamenu.js`).
 import { counted } from "./plural.js";
 import { Popup } from "./popup.js";
+import { tabHeaders } from "./tabrequest.js";
 import { waitingText } from "./waiting.js";
 
 const FORMATS = { csv: "CSV", parquet: "Parquet" };
@@ -195,7 +196,7 @@ export class Saves {
       if (request.error) throw new Error(request.error);
       const response = await fetch(request.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: tabHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ format, ...request.fields, export: save.id }),
       });
       if (response.status === 409 && (await response.clone().json().catch(() => ({}))).cancelled) {

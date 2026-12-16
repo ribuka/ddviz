@@ -50,6 +50,7 @@ import {
 import { openHistMenu } from "./histmenu.js";
 import { SettingsHistory } from "./history.js";
 import { committedOf, replaceFilters, tabPage } from "./tabpage.js";
+import { setRequestTab, tabHeaders } from "./tabrequest.js";
 import { GraphTabs } from "./tabs.js";
 import { TabStrip } from "./tabstrip.js";
 import { attachHover } from "./hover.js";
@@ -694,7 +695,7 @@ async function postRetried(path, makeBody, mine) {
   for (;;) {
     const response = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: tabHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(makeBody()),
     });
     if (response.status !== 409 || mine !== generation) return response;
@@ -837,7 +838,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
 // superseded it. `restoring` plots the committed graph again after a
 // failure, leaving the error shown; `keep` (`keptView`) is the view and the
 // selection it draws again.
-async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa: C901, PLR0912, PLR0915
+async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa: C901
   if (!restoring) statusLine.release();
   const size = stageSize();
   plottedEncoding = encoding;
@@ -877,55 +878,17 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     if (plotting === mine) plotting = 0;
     markBusy();
   };
-  const started = performance.now();
-  let response, text;
-  try {
-    ({ response, text } = await postPlot(body, mine));
-  } catch (error) {
-    console.error(error);
-    settled();
-    if (mine !== generation) return null;
-    // The answer was lost: the server may have taken the plot.
-    serverAhead = true;
-    return plotFailed(`The plot request failed (${error.message})`, askedSize, restoring);
-  }
-  // Superseded by a newer request. The server drops a plot that a newer plot
-  // superseded while it ran (409), but not one it finished before. Its
-  // conversion's overlay goes with it when nothing else is awaited (the
-  // figure was removed, or another graph tab with none shown): no answer
-  // would take it away.
-  if (mine !== generation) {
-    if (response.ok) supersededDone(text);
-    if (plotting === 0 && !waiting && !joiningInitialDraw) converting.hidden = true;
-    return null;
-  }
-  if (!response.ok) {
-    settled();
-    // A cancel that no newer request of this page made is a failure too.
-    return plotFailed(response.status === 409 ? "The plot was interrupted" : errorText(text), askedSize, restoring);
-  }
-  converting.hidden = true;
-  // The server's results are this plot's until it is drawn.
-  serverAhead = true;
-  let figure, meta;
-  try {
-    ({ figure, meta } = readPlot(text, started));
-  } catch (error) {
-    console.error(error);
-    settled();
-    return plotFailed(`Could not read the plot response (${error.message})`, askedSize, restoring);
-  }
-  // The images come before the drawn figure changes: a failure keeps it.
-  const bitmaps = await fetchImages(meta);
-  if (mine !== generation) {
-    // A newer request decides; the server holds this result (`serverAhead`).
-    releaseImages(bitmaps);
-    return null;
-  }
-  if (!bitmaps) {
-    settled();
-    return plotFailed("Could not load the plot images", askedSize, restoring);
-  }
+  const reuse = keptToDraw && sameSize(keptToDraw.size, size) ? keptToDraw : null;
+  keptToDraw = null;
+  const failed = (message) => plotFailed(message, askedSize, restoring);
+  // A graph tab shown again draws the result it kept, which the server
+  // holds; else, or when the server no longer does, or the area changed
+  // size since (the result is aggregated for its size), the plot is asked for.
+  const answer =
+    (reuse && (await keptPlot(reuse, mine))) ??
+    (mine === generation ? await askPlot(body, mine, settled, failed) : { done: null });
+  if ("done" in answer) return answer.done;
+  const { figure, meta, bitmaps } = answer;
   const kept = keptView();
   // The ranges zoomed of the axes this edit kept, read just before the switch.
   const carried = keep ? null : carriedView(meta);
@@ -955,6 +918,115 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   else if (!sameSize(stageSize(), size)) onResize();
   else boxSelection.follow();
   return meta;
+}
+
+// Asks for the plot of the request `body` (`postPlot`) and fetches its
+// images: returns `{figure, meta, bitmaps}`, or `{done}` with what `plot`
+// returns when a newer request superseded it or it failed (`failed` tells
+// of the failure and returns what `plot` does; `settled` ends the plot in
+// flight first).
+async function askPlot(body, mine, settled, failed) {
+  const started = performance.now();
+  let response, text;
+  try {
+    ({ response, text } = await postPlot(body, mine));
+  } catch (error) {
+    console.error(error);
+    settled();
+    if (mine !== generation) return { done: null };
+    // The answer was lost: the server may have taken the plot.
+    serverAhead = true;
+    return { done: failed(`The plot request failed (${error.message})`) };
+  }
+  // Superseded by a newer request. The server drops a plot that a newer plot
+  // superseded while it ran (409), but not one it finished before. Its
+  // conversion's overlay goes with it when nothing else is awaited (the
+  // figure was removed, or another graph tab with none shown): no answer
+  // would take it away.
+  if (mine !== generation) {
+    if (response.ok) supersededDone(text);
+    if (plotting === 0 && !waiting && !joiningInitialDraw) converting.hidden = true;
+    return { done: null };
+  }
+  if (!response.ok) {
+    settled();
+    // A cancel that no newer request of this page made is a failure too.
+    return { done: failed(response.status === 409 ? "The plot was interrupted" : errorText(text)) };
+  }
+  converting.hidden = true;
+  // The server's results are this plot's until it is drawn.
+  serverAhead = true;
+  let figure, meta;
+  try {
+    ({ figure, meta } = readPlot(text, started));
+  } catch (error) {
+    console.error(error);
+    settled();
+    return { done: failed(`Could not read the plot response (${error.message})`) };
+  }
+  // The images come before the drawn figure changes: a failure keeps it.
+  return withImages(figure, meta, await fetchImages(meta), mine, settled, failed);
+}
+
+// Returns the result `{figure, meta, bitmaps}` of a plot whose images came,
+// or `{done}` as `askPlot` does when a newer request came meanwhile or the
+// images did not.
+function withImages(figure, meta, bitmaps, mine, settled, failed) {
+  if (mine !== generation) {
+    // A newer request decides; the server holds this result (`serverAhead`).
+    releaseImages(bitmaps);
+    return { done: null };
+  }
+  if (!bitmaps) {
+    settled();
+    return { done: failed("Could not load the plot images") };
+  }
+  return { figure, meta, bitmaps };
+}
+
+// ---- the results a graph tab keeps (docs/spec/ui-state.md, "グラフのタブ") ----
+
+// The result kept by the graph tab being shown (`enterPage`), which its
+// plot draws instead of asking for it (`plot`), or null.
+let keptToDraw = null;
+
+// Returns what the tab shown keeps of its figure while another tab is shown,
+// to draw it again without a worker: the overview drawn (its figure, meta
+// and size), with the step of undo and redo and the rows left out of the
+// automatic ranges it was drawn for. The server keeps its results, which
+// its images and its view are read from again. Null while the figure is not
+// settled: no figure, a plot or a view in flight, or a result of the server
+// not drawn (`serverAhead`).
+function keptResult() {
+  if (!overview || plotting !== 0 || waiting || serverAhead || settingsHistory.index < 0) return null;
+  const { figure, meta, size } = overview;
+  return { step: settingsHistory.steps[settingsHistory.index], rangeExclude: rangeExcludeOn, figure, meta, size };
+}
+
+// Returns the result `{figure, meta, bitmaps}` a tab kept (`keptResult`)
+// with its images, read from the server again; `{done: null}` when a newer
+// request came meanwhile; null when the server no longer holds it (it
+// dropped it for the limit of the hover files, or its data changed): the
+// plot is asked for then. Its timings are a plot's without a request.
+async function keptPlot(kept, mine) {
+  const started = performance.now();
+  let bitmaps;
+  try {
+    bitmaps = await loadImages(kept.meta);
+  } catch {
+    return null;
+  }
+  timings.fetch = 0;
+  timings.task = 0;
+  timings.convert = 0;
+  timings.images = Math.round(performance.now() - started);
+  if (mine !== generation) {
+    releaseImages(bitmaps);
+    return { done: null };
+  }
+  // The server's results are this plot's until it is drawn.
+  serverAhead = true;
+  return { figure: structuredClone(kept.figure), meta: kept.meta, bitmaps };
 }
 
 // Returns the view and the selection drawn now, for a plot of the same
@@ -3131,14 +3203,17 @@ function showUndo() {
 // ---- the graph tabs (docs/spec/ui-state.md, "グラフのタブ") ----
 
 // Each graph tab keeps the state of the page of its graph (`tabpage.js`)
-// while another is shown; the page has the figure of the tab shown alone,
-// and a tab shown again is aggregated again with its settings, at its view.
+// while another is shown; the page has the figure of the tab shown alone.
+// A tab shown again draws the result it kept (`keptResult`), which the
+// server keeps for it, at its view; one whose result is gone, or that was
+// left while plotting, is aggregated again with its settings.
 
 // Returns the state of the page of the tab shown (`tabpage.js`), to show it
 // again (`enterPage`): its history of undo and redo, the edit not committed
 // yet (`pending`, with the step of undo or redo it goes to), the view and
 // the selection (`keptView`), the lock and the axes set by hand, the
-// legend's inactive levels, the table's drawer and the zones' history.
+// legend's inactive levels, the table's drawer, the zones' history, and the
+// result it keeps (`keptResult`).
 function pageNow() {
   const inFlight = plotting !== 0 && !plottingRestore;
   const edited = inFlight || builder.uncommitted() || waiting;
@@ -3152,6 +3227,7 @@ function pageNow() {
     legend: legend.state(),
     table: table.place(),
     zoneHistory: builder.history,
+    kept: edited ? null : keptResult(),
   };
 }
 
@@ -3174,7 +3250,9 @@ function leaveFigure() {
 // Shows the state of the page of a tab (`pageNow`, `tabPage`): its history
 // and zones' history, its lock and inactive levels, then its edit not
 // committed as an edit by hand, or else its step of undo and redo, drawn
-// again at its view and selection; its table's drawer follows. The summaries
+// again at its view and selection: from the result it kept (`keptResult`)
+// when that is of the step shown and of the rows left out of the automatic
+// ranges now; its table's drawer follows. The summaries
 // of its filter cards load first (`FilterPane.prepare`). The settings of its
 // step shown are committed first: a failed plot goes back to them
 // (`plotFailed`), not to the tab left.
@@ -3197,8 +3275,14 @@ async function enterPage(page) {
   applyOthers(committed);
   builder.load(committed.zones);
   builder.commit();
-  if (pending || index < 0) applySettings(pending ?? committed, page.pendingIndex, page.view);
-  else applyStep(settingsHistory.target(index), page.view);
+  if (pending || index < 0) {
+    applySettings(pending ?? committed, page.pendingIndex, page.view);
+  } else {
+    const kept = page.kept;
+    keptToDraw = kept?.step === settingsHistory.steps[index] && kept.rangeExclude === rangeExcludeOn ? kept : null;
+    applyStep(settingsHistory.target(index), page.view);
+    keptToDraw = null;
+  }
   table.putPlace(page.table, filters);
 }
 
@@ -3211,6 +3295,11 @@ async function showTab(tab, keepLeft = true) {
     graphTabs.shown = tab.id;
     tabStrip.render();
     leaveFigure();
+    setRequestTab(tab.id);
+    // The server learns of the tab shown even when it asks for nothing (no
+    // figure): a result of another tab whose data changes meanwhile is then
+    // dropped once that tab is shown again.
+    fetch(`/api/tabs/${tab.id}/show`, { method: "POST" }).catch((error) => console.error(error));
     await enterPage(tab.page);
   } finally {
     showingTab = false;
@@ -3236,11 +3325,13 @@ function duplicateTab(id) {
   if (tab) showTab(tab, false);
 }
 
-// Closes the tab `id`; the tab shown after it, if it was shown, is drawn.
+// Closes the tab `id`, whose results the server drops; the tab shown after
+// it, if it was shown, is drawn.
 function closeTab(id) {
   const shown = id === graphTabs.shown;
   const next = graphTabs.close(id);
   if (next === null) return;
+  fetch(`/api/tabs/${id}`, { method: "DELETE" }).catch((error) => console.error(error));
   if (shown) showTab(next, false);
   else tabStrip.render();
 }
@@ -3428,6 +3519,7 @@ if (titlebarMenu) {
   });
   favoritesMenu.placeAfter(undoControls.redo);
   graphTabs = new GraphTabs(null, null);
+  setRequestTab(graphTabs.shown);
   tabStrip = new TabStrip(document.querySelector("#titlebar .titlebar-tabs"), graphTabs, {
     show: (id) => showTab(graphTabs.get(id)),
     add: addTab,

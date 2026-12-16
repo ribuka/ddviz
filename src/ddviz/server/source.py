@@ -91,6 +91,7 @@ from ddviz.shared.joined import (
 )
 from ddviz.shared.names import joined_names
 from ddviz.shared.scatter import (
+    PSEUDO_COLUMNS,
     RANGE_EXCLUDED,
     LocalFilter,
     ScatterSpec,
@@ -468,6 +469,18 @@ class Source:
     def parts(self, column: str) -> list[str]:
         """Return the column's parts in the cache, one per source file: those of its last transformation for a column transformed."""
         return [str(p) for p in self.cache.parts(column, self._key(column))]
+
+    def reads_same(self, files: dict[str, list[str]]) -> bool:
+        """Return whether the columns of a spec's `files` (`ScatterSpec.files`) have those parts still.
+
+        A column transformed, restored or deleted since, or a flag painted
+        or made again, has other parts, or none: the spec's result is of
+        data that changed (docs/spec/ui-state.md, "グラフのタブ").
+        """
+        try:
+            return all(self.parts(c) == parts for c, parts in files.items() if c not in PSEUDO_COLUMNS)
+        except KeyError:
+            return False
 
     def _base_parts(self, column: str) -> list[str]:
         """Return the parts of a column of the input or of a join before any transformation, one per source file."""

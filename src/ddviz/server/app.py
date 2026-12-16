@@ -45,7 +45,7 @@ from ddviz.server.exporting import Exporting
 from ddviz.server.history import SearchHistory, history_file
 from ddviz.server.memory import FrontendPids, MemoryMeter
 from ddviz.server.page import index_page
-from ddviz.server.results import Results
+from ddviz.server.results import TabResults
 from ddviz.server.settings_store import SettingsStore
 from ddviz.server.source import Source
 from ddviz.shared.inputs import input_label
@@ -133,7 +133,7 @@ def create_app(
         broker,
         root / "transform-types",
     )
-    results = Results()
+    tabs = TabResults(lambda spec: source.reads_same(spec.files))
     exporting = Exporting()
     meter = MemoryMeter(frontend_pids)
     history = SearchHistory(
@@ -166,7 +166,7 @@ def create_app(
             broker.close()
             await source.clear_table_caches()
             job.close()
-            results.close()
+            tabs.close()
             log.close()
             shutil.rmtree(root, ignore_errors=True)
 
@@ -193,7 +193,7 @@ def create_app(
 
     app.include_router(source_router(source, lambda: settings.current.columns.max_listed))
     app.include_router(join_router(source, lambda: settings.current.columns.max_listed))
-    app.include_router(flags_router(source, results))
+    app.include_router(flags_router(source, tabs))
     app.include_router(transforms_router(source))
     app.include_router(history_router(history))
     app.include_router(drawfile_router(source, initial_draw))
@@ -201,16 +201,16 @@ def create_app(
     app.include_router(
         plot_router(
             source,
-            results,
+            tabs,
             broker,
             lambda: settings.current,
         )
     )
-    app.include_router(export_router(source, results, broker, exporting))
+    app.include_router(export_router(source, tabs, broker, exporting))
     app.include_router(events_router(broker))
-    app.include_router(selection_router(source, results, broker))
+    app.include_router(selection_router(source, tabs, broker))
     app.include_router(
-        table_router(source, results, broker, exporting, lambda: settings.current.table.idle_minutes)
+        table_router(source, tabs, broker, exporting, lambda: settings.current.table.idle_minutes)
     )
     if saves is not None:
         app.include_router(saves_router(saves))

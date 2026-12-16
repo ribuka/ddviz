@@ -10,6 +10,7 @@ import { Composites, compositeKey } from "./composite.js";
 import { drawEcdfs } from "./ecdf.js";
 import { HIST_OPACITY, HIST_SELECTED_OPACITY, drawHists, histOrder } from "./hist.js";
 import { drawSmooths } from "./smooth.js";
+import { tabHeaders } from "./tabrequest.js";
 
 // Opacity of every row while rows are selected; the selected rows are drawn
 // again at full opacity. Above the legend's default inactive opacity (0.1),
@@ -27,7 +28,7 @@ const SELECTION_DIM = 0.25;
 // over points (`source.outlier_images`) as `outliers`, per series, as they
 // are.
 export async function loadImages(source, meta = source) {
-  const response = await fetch(`/api/images/${source.task}`);
+  const response = await fetch(`/api/images/${source.task}`, { headers: tabHeaders() });
   if (!response.ok) throw new Error(`images of task ${source.task}: ${response.status}`);
   const buffer = await response.arrayBuffer();
   const blob = (span) =>

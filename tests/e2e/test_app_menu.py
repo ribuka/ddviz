@@ -196,11 +196,19 @@ def test_the_page_is_first_drawn_with_the_windows_geometry(page: Page, app_page:
 
 
 def test_without_the_geometry_the_page_shows_with_the_defaults(page: Page, app_page: Page) -> None:
-    """A window that never tells the geometry gets the page drawn with the defaults after a second."""
+    """A window that never tells the geometry gets the page drawn with the defaults after a second.
+
+    The clock is paused: the reload of the E2E page, whose every request
+    passes the test's route, can take over a second by itself.
+    """
+    page.clock.install(time=0)
+    page.clock.pause_at(1000)
     page.reload()
     body = page.locator("body")
+    page.clock.run_for(999)
     assert body.evaluate("(e) => getComputedStyle(e).visibility") == "hidden"
-    page.wait_for_function("getComputedStyle(document.body).visibility === 'visible'")
+    page.clock.run_for(1)
+    assert body.evaluate("(e) => getComputedStyle(e).visibility") == "visible"
     assert page.locator("#titlebar").evaluate("(e) => e.getBoundingClientRect().height") == 30
 
 

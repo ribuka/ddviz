@@ -14,6 +14,7 @@ import { fitAt, fitText } from "./fithover.js";
 import { GRADIENT_BAR, barAt, histAt, histOrder } from "./hist.js";
 import { MISSING, MISSING_TEXT, levelText } from "./names.js";
 import { counted } from "./plural.js";
+import { tabHeaders } from "./tabrequest.js";
 import { linearRange } from "./temporal.js";
 import { formatValue } from "./valuetext.js";
 
@@ -243,7 +244,7 @@ export function attachHover(gd, getMeta, legend, onTiming, histogram) {
       hidden: [...hidden].join(","),
     });
     const started = performance.now();
-    const response = await fetch(`/api/hover?${query}`);
+    const response = await fetch(`/api/hover?${query}`, { headers: tabHeaders() });
     const body = await response.json();
     onTiming?.(performance.now() - started);
     const hit = body.hit;

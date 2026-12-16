@@ -6,22 +6,23 @@ import { SettingsHistory } from "./history.js";
 import { ZoneHistory } from "./zonehistory.js";
 
 // The table's drawer of a new tab: hidden, at its height.
-const NO_TABLE = { hidden: true, kind: "selection", state: "open", started: false, height: "", scroll: null };
+const NO_TABLE = { hidden: true, kind: "selection", state: "open", started: false, height: "", scroll: null, all: null };
 
 // Returns the state of the page of a new tab whose first step of undo and
 // redo is `settings`, with a copy of the view, the lock, the legend's
 // inactive levels and the table's drawer of the state `from`, or none (the
 // whole figure, unlocked, every level active, no table). Its edit not
-// committed is none, and its zones' history empty.
+// committed is none, its zones' history empty, and it keeps no result.
 //
 // The state of a tab is `{history, shownOverride, pending, pendingIndex,
-// view, axisRanges, legend, table, zoneHistory}`: its `SettingsHistory` and
+// view, axisRanges, legend, table, zoneHistory, kept}`: its `SettingsHistory` and
 // the settings shown of a step applied without the flag columns removed
 // (app.js's `shownOverride`), its edit not committed (drawing settings, or
 // null) with the step of undo or redo it goes to (or null), its view and
 // selection (app.js's `keptView`), the lock and the axes set by hand
 // (`AxisRanges.snapshot`), the legend's inactive levels (`Legend.state`),
-// the table's drawer (`SelectionTable.place`) and its `ZoneHistory`.
+// the table's drawer (`SelectionTable.place`), its `ZoneHistory`, and the
+// result it keeps to draw again (app.js's `keptResult`, or null).
 export function tabPage(settings, from = null) {
   const history = new SettingsHistory();
   history.push(settings);
@@ -33,8 +34,10 @@ export function tabPage(settings, from = null) {
     view: structuredClone(from?.view ?? null),
     axisRanges: from ? structuredClone(from.axisRanges) : { frozen: false, manual: new Set() },
     legend: from?.legend ? structuredClone(from.legend) : null,
-    table: { ...(from?.table ?? NO_TABLE) },
+    // The table of every row registered is the tab copied's on the server.
+    table: { ...(from?.table ?? NO_TABLE), all: null },
     zoneHistory: new ZoneHistory(),
+    kept: null,
   };
 }
 

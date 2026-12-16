@@ -9,6 +9,7 @@ import { errorText } from "./notice.js";
 import { counted } from "./plural.js";
 import { resultRowsKey } from "./rangeexclude.js";
 import { boxOf, panelKey, sameBox, samePanels } from "./selectionbox.js";
+import { tabHeaders } from "./tabrequest.js";
 
 // The selection of rows with a box on a panel of the drawn result, its
 // layer over every panel and the table of its rows.
@@ -209,7 +210,7 @@ export class BoxSelection {
     try {
       const response = await fetch("/api/selection", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: tabHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify(body),
       });
       if (mine !== this.#generation || !this.#state) return;
@@ -282,7 +283,7 @@ export class BoxSelection {
     this.changed();
     if (server) {
       if (this.gd?.layout?.selections?.length) Plotly.relayout(this.gd, { selections: [] });
-      fetch("/api/selection", { method: "DELETE" });
+      fetch("/api/selection", { method: "DELETE", headers: tabHeaders() });
       const meta = this.current();
       if (meta) this.showRows(meta);
     }
