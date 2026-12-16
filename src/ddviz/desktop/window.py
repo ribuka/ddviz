@@ -27,6 +27,7 @@ from webview.dom import DOMEventHandler
 from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
 from ddviz.desktop.downloads import Downloads
 from ddviz.desktop.jsapi import after_this_thread
+from ddviz.desktop.memorylevel import MemoryLevel
 from ddviz.desktop.offline import OfflineGuard
 from ddviz.desktop.ports import browsable_socket
 from ddviz.desktop.runlog import RunLog
@@ -1038,6 +1039,8 @@ def _run(
     # page opens, shows or cancels the saves through the server.
     downloads = Downloads()
     downloads.attach(window)
+    # While minimized, WebView2 gives back memory; the page is not seen.
+    MemoryLevel().attach(window)
     app = _App(
         window,
         paths,
