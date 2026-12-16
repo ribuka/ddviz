@@ -1,0 +1,111 @@
+/* The list of what was opened recently (js/recentlist.js), on the chooser and
+   in the graph's `More…` dialog: the rows scroll inside a height of their
+   own. The colours are written here because the chooser has no app.css. */
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  font: 13px "Segoe UI", sans-serif;
+}
+
+.recent-filter {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  font: inherit;
+}
+
+.recent-rows {
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+}
+
+.recent-rows > li[hidden] {
+  display: none;
+}
+
+.recent-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  color: #222;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recent-row:hover,
+.recent-row:focus-visible {
+  background: #e8f0fe;
+  outline: none;
+}
+
+.recent-name,
+.recent-path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.recent-detail {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: #777;
+}
+
+.recent-path {
+  flex: 1;
+  min-width: 0;
+}
+
+.recent-time {
+  flex: none;
+}
+
+/* Not found when it was last picked: grayed, and still pressed to try again. */
+.recent-row.missing,
+.recent-row.missing .recent-detail {
+  color: #a0a0a0;
+}
+
+.recent-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(640px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  box-sizing: border-box;
+  padding: 16px 20px;
+  background: #fff;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  color: #222;
+  font: 13px "Segoe UI", sans-serif;
+}
+
+.recent-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.recent-buttons {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.recent-buttons button {
+  min-width: 80px;
+  padding: 5px 12px;
+  font: inherit;
+}

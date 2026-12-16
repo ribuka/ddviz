@@ -176,6 +176,18 @@
   right: 10px;
 }
 
+/* A submenu without an enabled item has the focus itself (titlebar.js,
+   `openSubmenu`); its items show that nothing can be chosen. */
+.titlebar-popup:focus {
+  outline: none;
+}
+
+/* An item of `File → Open Recent` not found when it was last picked: grayed,
+   and still pressed to try again. */
+.titlebar-item.missing:not(:disabled) {
+  color: #a0a0a0;
+}
+
 /* The shortcut of an item, on its right (`Data → Join…`). */
 .titlebar-shortcut {
   float: right;

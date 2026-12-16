@@ -164,6 +164,7 @@ def main() -> int:
             has_parquet_files,
             Preferences(settings),
             DrawFileIO(),
+            lambda: (settings.current.recent.max_entries, settings.current.recent.max_days),
             settings.current.server.max_users,
         )
 

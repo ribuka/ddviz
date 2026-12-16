@@ -77,6 +77,15 @@ max_memory_ratio = 0.5
 # start a process.
 idle_minutes = 5
 
+[recent]
+# Number of items kept in the list of recently opened data and drawing settings files
+# (File > Open Recent, and the list on the Parquet file selection). A positive integer.
+# Beyond it, the items opened longest ago are removed.
+max_entries = 1000
+# Days an item is kept in that list after it was last opened or saved. A positive
+# integer. Older items are removed.
+max_days = 183
+
 [server]
 # Number of Windows users who can use ddviz at the same time. ddviz does not start in
 # another session of the same account. Takes effect at the next start.

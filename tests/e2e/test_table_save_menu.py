@@ -13,7 +13,7 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 from polars.testing import assert_frame_equal
 
-from tests.e2e.test_app_menu import GEOMETRY, open_item, popups
+from tests.e2e.test_app_menu import FILE_ITEMS, GEOMETRY, open_item, popups
 from tests.e2e.test_preferences import _CHOOSER, _LOADING, _serve_page
 
 pytestmark = pytest.mark.e2e
@@ -46,14 +46,15 @@ def saved(page: Page, dialog: Locator) -> pl.DataFrame:
 def test_the_table_is_saved_from_the_menu_while_it_covers_the_builder(
     loaded_page: Page, scatter_frame: pl.DataFrame
 ) -> None:
-    """With the table of every row over the whole builder, `File` has the item below `Save drawing settings…`; its dialog picks `All filtered rows` first, and either choice writes a Parquet file of every column."""
+    """With the table of every row over the whole builder, `File` has the item below `Save drawing settings as…`; its dialog picks `All filtered rows` first, and either choice writes a Parquet file of every column."""
     page = loaded_page
     page.add_init_script(GEOMETRY)
     page.reload()
     expect(page.locator("#table")).to_be_visible()
     expect(page.locator("#activity .activity-table")).to_have_attribute("aria-pressed", "true")
     open_item(page, "File")
-    assert popups(page)[1] == ["New", "Save drawing settings…", SAVE_TABLE, "Quit"]
+    assert popups(page)[1] == FILE_ITEMS
+    assert FILE_ITEMS[-2] == SAVE_TABLE
     expect(page.locator(".titlebar-popup .titlebar-item").filter(has_text=SAVE_TABLE)).to_be_enabled()
     page.keyboard.press("Escape")
     page.keyboard.press("Escape")

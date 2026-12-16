@@ -20,7 +20,14 @@ from playwright.sync_api import Page, Route, expect
 from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.drawfile import parse
 from tests.e2e.conftest import TOKEN, close_start_table, make_app, served
-from tests.e2e.test_app_menu import FAKE_API, GEOMETRY, open_item, popups
+from tests.e2e.test_app_menu import (
+    FAKE_API,
+    FILE_ITEMS,
+    GEOMETRY,
+    menu_item,
+    open_item,
+    popups,
+)
 from tests.e2e.test_column_menu import item as column_item
 from tests.e2e.test_column_menu import open_menu as open_column_menu
 from tests.e2e.test_favorites import set_line
@@ -40,8 +47,8 @@ from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
 
 pytestmark = pytest.mark.e2e
 
-# The title bar's `File` item, in the window.
-SAVE_MENU_ITEM = "Save drawing settings…"
+# The title bar's `File` item, in the window, as `popups` reads it with its shortcut.
+SAVE_MENU_ITEM = "Save drawing settings"
 # Stands in for the window's `save_draw_file`: records the file's content.
 FAKE_SAVE = """
 window.savedDrawFiles = [];
@@ -478,7 +485,7 @@ def test_a_join_that_fails_opens_the_file_without_it(
 
 @pytest.mark.parametrize("desktop", [True])
 def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> None:
-    """`File` has `Save drawing settings…` below `New`, disabled on the empty graph; once drawn it hands the file to the window."""
+    """`File` has `Save drawing settings` below `Open Recent`, disabled on the empty graph; once drawn it hands the file to the window."""
     page.add_init_script(GEOMETRY)
     page.add_init_script(FAKE_API)
     page.add_init_script(FAKE_SAVE)
@@ -486,8 +493,8 @@ def test_the_window_saves_the_file_from_its_menu(page: Page, app_page: Page) -> 
     close_start_table(page)
     expect(page.locator("#columns .column").first).to_be_visible()
     open_item(page, "File")
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", SAVE_MENU_ITEM, "Save table as Parquet…", "Quit"]]
-    expect(page.locator(".titlebar-popup .titlebar-item").filter(has_text=SAVE_MENU_ITEM)).to_be_disabled()
+    assert popups(page) == [["File", "Edit", "Data", "Help"], FILE_ITEMS]
+    expect(menu_item(page.locator(".titlebar-popup").nth(1), SAVE_MENU_ITEM)).to_be_disabled()
     page.keyboard.press("Escape")
     page.keyboard.press("Escape")
 

@@ -30,6 +30,7 @@ from ddviz.desktop.jsapi import after_this_thread
 from ddviz.desktop.memorylevel import MemoryLevel
 from ddviz.desktop.offline import OfflineGuard
 from ddviz.desktop.ports import browsable_socket
+from ddviz.desktop.recent import KINDS, RecentFiles
 from ddviz.desktop.runlog import RunLog
 from ddviz.desktop.single_instance import Outcome, claim, record_window
 from ddviz.desktop.splash import close_splash
@@ -61,6 +62,10 @@ _TITLEBAR_JS = embedded_script() + (_STATIC / "js" / "titlebar.js").read_text(en
 # server's page has it.
 _PREFERENCES_CSS = (_STATIC / "preferences.css").read_text(encoding="utf-8")
 _PREFERENCES_JS = (_STATIC / "js" / "preferences.js").read_text(encoding="utf-8")
+# The list of what was opened recently, which the chooser shows and the title
+# bar's `More…` opens, as the UI server's page has it.
+_RECENT_CSS = (_STATIC / "recentlist.css").read_text(encoding="utf-8")
+_RECENT_JS = (_STATIC / "js" / "recentlist.js").read_text(encoding="utf-8")
 
 
 def _page(screen: str, style: str, body: str) -> str:
@@ -84,8 +89,9 @@ def _page(screen: str, style: str, body: str) -> str:
     return (
         f'<!doctype html><html lang="en" class="desktop" data-screen="{screen}">'
         f'<head><meta charset="utf-8"><title>{TITLE}</title>'
-        f"<style>{_TITLEBAR_CSS}{_PREFERENCES_CSS}{style}</style></head>"
-        f"<body><script>{_PREFERENCES_JS}</script><script>{_TITLEBAR_JS}</script>"
+        f"<style>{_TITLEBAR_CSS}{_PREFERENCES_CSS}{_RECENT_CSS}{style}</style></head>"
+        f"<body><script>{_PREFERENCES_JS}</script><script>{_RECENT_JS}</script>"
+        f"<script>{_TITLEBAR_JS}</script>"
         f"{body}</body></html>"
     )
 
@@ -131,6 +137,12 @@ _CLOSING = _waiting("Closing the previous data…")
 # until other data is picked for the settings or they are dropped ("Don't use
 # the drawing settings"). When the table joined to it is not found, it tells
 # that too, with "Open without the join" to open the data without the join.
+# Below the notes, the recently opened list (`static/js/recentlist.js`), read
+# from the window when the page loads and after an item is pressed, opens an
+# item as the buttons open what they pick (`_App.open_recent`); without items,
+# it is not shown. The title bar's `File` opens through the same calls
+# (`window.ddvizChooserChoose`, `window.ddvizChooserOpenRecent`) and reads
+# the list again after `Clear Recent` (`window.ddvizRecentChanged`).
 # Once an input is to open, `_App._open_chosen` calls `window.ddvizOpening`,
 # which covers `#drop` with the spinner and stops the page; nothing removes
 # the cover, since the window never comes back to the page: `_App._open`
@@ -145,7 +157,10 @@ border:3px solid transparent}
 #drop.dragging{background:#e8f0fe;border:3px dashed #1a73e8}
 main{display:flex;flex-direction:column;gap:14px;padding:28px 36px;
 background:#fff;border:1px solid #ddd;border-radius:6px;min-width:320px}
-h1{font-size:16px;margin:0 0 4px}main button{font-size:14px;padding:8px 14px}
+h1{font-size:16px;margin:0 0 4px}.row button{font-size:14px;padding:8px 14px}
+main{max-width:640px;max-height:calc(100% - 40px);box-sizing:border-box;overflow:auto}
+#recent{display:flex;flex-direction:column;gap:6px}#recent[hidden]{display:none}
+#recent h2{font-size:14px;margin:4px 0 0}
 .row{display:flex;gap:10px}label,p{font-size:13px}p{margin:0;color:#666}
 #error{color:#c5221f}#error:empty{display:none}
 #pending{color:#333;max-width:520px;overflow-wrap:anywhere}
@@ -162,7 +177,8 @@ font-size:14px;color:#555}#opening[hidden]{display:none}"""
 <p id="error" role="alert"></p>
 <p id="pending" role="status" hidden><span id="pending-text"></span>
 <a href="#" id="forget-join" hidden>Open without the join</a>
-<a href="#" id="forget">Don't use the drawing settings</a></p></main>
+<a href="#" id="forget">Don't use the drawing settings</a></p>
+<section id="recent" hidden><h2>Recently opened</h2><div id="recent-list"></div></section></main>
 <div id="opening" hidden>"""
     + _SPINNER
     + """<span role="status">Opening…</span></div></div>
@@ -177,8 +193,23 @@ async function call(name, ...args) {
   try { await window.pywebview.api[name](...args); }
   finally { for (const b of buttons) b.disabled = false; }
 }
-document.getElementById("file").onclick = () => call("choose", "file", false);
-document.getElementById("folder").onclick = () => call("choose", "folder", recursive.checked);
+window.ddvizChooserChoose = (kind) => call("choose", kind, kind === "folder" && recursive.checked);
+document.getElementById("file").onclick = () => window.ddvizChooserChoose("file");
+document.getElementById("folder").onclick = () => window.ddvizChooserChoose("folder");
+const recent = document.getElementById("recent");
+async function readRecent() {
+  const entries = await window.pywebview.api.recent();
+  recent.hidden = entries.length === 0;
+  const list = window.ddvizRecentList.build(entries, (entry) => window.ddvizChooserOpenRecent(entry));
+  document.getElementById("recent-list").replaceChildren(list);
+}
+window.ddvizRecentChanged = readRecent;
+window.ddvizChooserOpenRecent = async (entry) => {
+  await call("open_recent", entry);
+  await readRecent();
+};
+if (window.pywebview?.api?.recent) readRecent();
+else window.addEventListener("pywebviewready", readRecent, { once: true });
 window.ddvizDropError = (text) => { error.textContent = text; };
 const pending = document.getElementById("pending");
 const forgetJoin = document.getElementById("forget-join");
@@ -257,6 +288,72 @@ def no_parquet_message(path: str, recursive: bool) -> str:
     """
     where = f'"{path}" or its subfolders' if recursive else f'"{path}"'
     return f"No .parquet files in {where}."
+
+
+def _folder_name(path: str) -> str:
+    """Return a folder's name; a drive's root, which has none, is named by its path."""
+    return Path(path).name or path
+
+
+def recent_name(kind: str, paths: list[str], recursive: bool, label: Callable[[list[str]], str]) -> str:
+    """Return the name of an item of the recently opened list, as the menu and the lists show it.
+
+    Parameters
+    ----------
+    kind : str
+        ``"files"``, ``"folder"`` or ``"draw"`` (`ddviz.desktop.recent.KINDS`).
+    paths : list of str
+        The item's paths.
+    recursive : bool
+        For a folder, whether its subfolders are read.
+    label : callable
+        Names Parquet files as the window's title does (`input_label`).
+
+    Returns
+    -------
+    str
+        Parquet files as the title names them; a folder's name, followed by
+        `` (with subfolders)`` when they are read; a file of the drawing
+        settings' name.
+    """
+    if kind == "folder":
+        return _folder_name(paths[0]) + (" (with subfolders)" if recursive else "")
+    if kind == "draw":
+        return Path(paths[0]).name
+    return label(paths)
+
+
+def open_name(paths: list[str], recursive: bool, label: Callable[[list[str]], str]) -> str:
+    """Return the name of data the graph's page is to open, for `open_confirm`: a folder's says whether its subfolders are read."""
+    if len(paths) == 1 and Path(paths[0]).is_dir():
+        return _folder_name(paths[0]) + (" (with subfolders)" if recursive else " (without subfolders)")
+    return label(paths)
+
+
+def open_confirm(name: str) -> str:
+    """Return the question asked before the graph's page leaves the graph to open `name`."""
+    return f"This discards the current graph settings and filters and opens {name}."
+
+
+def missing_paths(kind: str, paths: list[str]) -> list[str]:
+    """Return the paths of an item of the recently opened list that are not there: neither a file nor a folder, or for a file of the drawing settings, no file."""
+    if kind == "draw":
+        return [] if Path(paths[0]).is_file() else [paths[0]]
+    return [p for p in paths if not Path(p).exists()]
+
+
+def _recent_item(entry: dict) -> tuple[str, list[str], bool]:
+    """Return the kind, paths and subfolders of an item of the recently opened list sent by a page.
+
+    Raises
+    ------
+    ValueError
+        When it is not an item's shape.
+    """
+    kind, paths = entry.get("kind"), entry.get("paths")
+    if kind not in KINDS or not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        raise ValueError(f"not an item of the recently opened list: {entry!r}")
+    return kind, list(paths), bool(entry.get("recursive"))
 
 
 #: The kinds of files of the chooser's dialog.
@@ -366,7 +463,11 @@ class _App:
     `New` (`new`) stops the server of the open input and shows the chooser
     again in the same window, for another input. A file of the drawing
     settings picked on the chooser opens its data with them
-    (`_read_draw_file`).
+    (`_read_draw_file`). The graph's `Open files…`, `Open folder…` and
+    `Open Recent` pick what to open first (`pick_open`, `pick_recent`),
+    then, once confirmed, go back to the chooser and open it there
+    (`open_picked`). Each input opened, and each file of the drawing settings
+    opened or saved, goes first in the recently opened list (`RecentFiles`).
     """
 
     def __init__(
@@ -378,6 +479,7 @@ class _App:
         label: Callable[[list[str]], str],
         has_parquet: Callable[[list[str], bool], bool],
         draw_files: DrawFiles,
+        recent: RecentFiles,
     ) -> None:
         self._window = window
         self._paths = paths
@@ -386,6 +488,7 @@ class _App:
         self._label = label
         self._has_parquet = has_parquet
         self._draw_files = draw_files
+        self._recent = recent
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._closing = False
@@ -409,13 +512,20 @@ class _App:
         # Their `source.join` holds the paths of the table joined as found
         # or picked (`_with_join`).
         self._pending: dict | None = None
-        # The file's name, which the chooser's messages name, and the paths
-        # of its table joined found at none of their paths.
-        self._pending_name = ""
+        # The file, whose name the chooser's messages name, and the paths of
+        # its table joined found at none of their paths.
+        self._pending_path: Path | None = None
         self._join_missing: list[str] = []
         # The input of the settings, picked or found, while the table joined
         # to it is not found: the data picked next is that table.
         self._waiting: tuple[list[str], bool] | None = None
+        # The file of the drawing settings the open input opened with or last
+        # saved to, which `save_draw_file` writes without asking; None when
+        # the input opened without one.
+        self._draw_path: Path | None = None
+        # What the graph's page picked to open, until it is confirmed
+        # (`open_picked`) or not (`forget_picked`): opens it on the chooser.
+        self._picked_open: Callable[[], None] | None = None
         # The port of the input's server while the window shows its page or
         # opens it; the only one the window may navigate to (`OfflineGuard`).
         self.port: int | None = None
@@ -470,6 +580,8 @@ class _App:
                 return
             if kind == "folder":
                 self._picked([chosen[0]], recursive)
+                if self._serving:
+                    self._recent.set_last_recursive(recursive)
             elif any(is_draw_file(p) for p in chosen):
                 if len(chosen) > 1:
                     self._show_error(CHOOSE_ONE_DRAW_FILE)
@@ -528,19 +640,34 @@ class _App:
             The file picked or dropped.
         """
         try:
-            draw = self._draw_files.read(json_path)
+            draw = self._checked_draw_file(json_path)
         except ValueError as error:
             self._show_error(str(error))
             return
+        self._use_draw_file(json_path, draw)
+
+    def _checked_draw_file(self, json_path: Path) -> OpenedDrawFile:
+        """Read the file of the drawing settings `json_path` and find its data (`DrawFiles.read`).
+
+        Raises
+        ------
+        ValueError
+            With the message to show: the file cannot be read, or its data
+            found is a folder without a Parquet file to read.
+        """
+        draw = self._draw_files.read(json_path)
         if not draw.missing and not self._has_parquet(draw.found, draw.recursive):
-            self._show_error(no_parquet_message(draw.found[0], draw.recursive))
-            return
+            raise ValueError(no_parquet_message(draw.found[0], draw.recursive))
+        return draw
+
+    def _use_draw_file(self, json_path: Path, draw: OpenedDrawFile) -> None:
+        """Keep the drawing settings of the file `json_path` read (`_checked_draw_file`) for the next input, and open their data when it is found."""
         content = draw.content
         if draw.join_found:
             join = content["source"]["join"]
             content = _with_join(content, draw.join_found, join["recursive"])
         self._pending = content
-        self._pending_name = json_path.name
+        self._pending_path = json_path
         self._join_missing = list(draw.join_missing)
         self._waiting = None
         if draw.missing:
@@ -578,10 +705,10 @@ class _App:
             self._join_missing = []
             self._open_chosen(opened, opened_recursive)
             return
-        if self._pending is not None and self._join_missing:
+        if self._pending_path is not None and self._join_missing:
             self._waiting = (paths, recursive)
             text = (
-                f'Data to join for the drawing settings "{self._pending_name}" was not found: '
+                f'Data to join for the drawing settings "{self._pending_path.name}" was not found: '
                 f"{', '.join(self._join_missing)}. Choose the data to join."
             )
             self._window.run_js(f"window.ddvizPendingDraw({json.dumps(text)}, true)")
@@ -638,6 +765,7 @@ class _App:
     def forget_draw(self) -> None:
         """Drop the drawing settings kept for the next input (the chooser's "Don't use the drawing settings"), and the input waiting for its table joined."""
         self._pending = None
+        self._pending_path = None
         self._join_missing = []
         self._waiting = None
 
@@ -660,7 +788,7 @@ class _App:
             self._choosing.release()
 
     def save_draw_file(self, text: str) -> dict | None:
-        """Save a file of the drawing settings where the user picks with the OS dialog.
+        """Save the drawing settings to the open input's file of them without asking; without one, as `save_draw_file_as`.
 
         Parameters
         ----------
@@ -675,22 +803,193 @@ class _App:
             ``{"saved": <file name>}``, ``{"error": <reason>}`` when it could
             not be written, or None when the dialog was closed.
         """
+        if self._draw_path is None:
+            return self.save_draw_file_as(text)
+        return self._write_draw_file(json.loads(text), self._draw_path)
+
+    def save_draw_file_as(self, text: str) -> dict | None:
+        """Save a file of the drawing settings where the user picks with the OS dialog.
+
+        The dialog starts at the open input's file of them, if any; else in
+        the folder of the input's first path, with its default name.
+
+        Parameters
+        ----------
+        text : str
+            The file's content, as `save_draw_file` takes it.
+
+        Returns
+        -------
+        dict or None
+            As `save_draw_file`.
+        """
         content = json.loads(text)
-        first = Path(content["source"]["paths"][0])
+        if self._draw_path is not None:
+            folder, name = self._draw_path.parent, self._draw_path.name
+        else:
+            first = Path(content["source"]["paths"][0])
+            folder, name = first.parent, self._draw_files.default_name(first)
         chosen = self._window.create_file_dialog(
             webview.FileDialog.SAVE,
-            directory=str(first.parent),
-            save_filename=self._draw_files.default_name(first),
+            directory=str(folder),
+            save_filename=name,
             file_types=("Drawing settings (*.json)",),
         )
         if not chosen:
             return None
-        target = Path(chosen if isinstance(chosen, str) else chosen[0])
+        return self._write_draw_file(content, Path(chosen if isinstance(chosen, str) else chosen[0]))
+
+    def _write_draw_file(self, content: dict, target: Path) -> dict:
+        """Write the file of the drawing settings at `target`; once written, it is the open input's file of them and goes first in the recently opened list."""
         try:
             self._draw_files.write(content, target)
         except OSError as error:
             return {"error": error.strerror or str(error)}
+        self._draw_path = target
+        self._recent.add("draw", [str(target.resolve())], False)
         return {"saved": target.name}
+
+    def recent(self) -> list[dict]:
+        """Return the recently opened list, newest first, each item with its ``name`` (`recent_name`)."""
+        return [
+            {**e, "name": recent_name(e["kind"], e["paths"], e["recursive"], self._label)}
+            for e in self._recent.entries()
+        ]
+
+    def clear_recent(self) -> None:
+        """Empty the recently opened list (`File → Open Recent → Clear Recent`)."""
+        self._recent.clear()
+
+    def open_recent(self, entry: dict) -> None:
+        """Open an item of the recently opened list on the chooser, as the chooser opens what it picks.
+
+        An item not found opens nothing: it is marked in the list, and the
+        chooser tells which paths were not found.
+
+        Parameters
+        ----------
+        entry : dict
+            The item's ``kind``, ``paths`` and ``recursive`` (`recent`).
+        """
+        if not self._choosing.acquire(blocking=False):
+            return
+        try:
+            kind, paths, recursive = _recent_item(entry)
+            gone = self._gone(kind, paths, recursive)
+            if gone is not None:
+                self._show_error(gone)
+            elif kind == "draw":
+                self._read_draw_file(Path(paths[0]))
+            else:
+                self._picked(paths, recursive)
+        finally:
+            self._choosing.release()
+
+    def _gone(self, kind: str, paths: list[str], recursive: bool) -> str | None:
+        """Return why an item of the recently opened list cannot open, marking it in the list; None when all its paths are there."""
+        gone = missing_paths(kind, paths)
+        if not gone:
+            return None
+        self._recent.mark_missing(kind, paths, recursive)
+        name = recent_name(kind, paths, recursive, self._label)
+        return f'"{name}" was not found: {", ".join(gone)}.'
+
+    def pick_open(self, kind: str) -> dict | None:
+        """Ask for what the graph's `Open files…` or `Open folder…` opens with the OS dialog, and check it before the graph is left.
+
+        A folder's subfolders are read as the last folder opened with
+        `Open folder…` (`RecentFiles.last_recursive`).
+
+        Parameters
+        ----------
+        kind : str
+            ``"file"`` (Parquet files, or one file of the drawing settings)
+            or ``"folder"``.
+
+        Returns
+        -------
+        dict or None
+            ``{"confirm": <text>}`` to ask before `open_picked`,
+            ``{"error": <text>}`` when it cannot open, or None when the dialog
+            was closed.
+        """
+        if kind == "folder":
+            chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+            if not chosen:
+                return None
+            return self._pick_data([chosen[0]], self._recent.last_recursive())
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.OPEN, allow_multiple=True, file_types=OPEN_FILE_TYPES
+        )
+        if not chosen:
+            return None
+        if any(is_draw_file(p) for p in chosen):
+            if len(chosen) > 1:
+                return {"error": CHOOSE_ONE_DRAW_FILE}
+            return self._pick_draw(Path(chosen[0]))
+        return self._pick_data(list(chosen), False)
+
+    def pick_recent(self, entry: dict) -> dict:
+        """Check an item of the recently opened list that the graph's page opens, before the graph is left (`pick_open`).
+
+        An item not found is marked in the list.
+
+        Parameters
+        ----------
+        entry : dict
+            The item's ``kind``, ``paths`` and ``recursive`` (`recent`).
+
+        Returns
+        -------
+        dict
+            ``{"confirm": <text>}`` or ``{"error": <text>}``.
+        """
+        kind, paths, recursive = _recent_item(entry)
+        gone = self._gone(kind, paths, recursive)
+        if gone is not None:
+            return {"error": gone}
+        if kind == "draw":
+            return self._pick_draw(Path(paths[0]))
+        return self._pick_data(paths, recursive)
+
+    def _pick_data(self, paths: list[str], recursive: bool) -> dict:
+        """Keep data for `open_picked`; a folder without a Parquet file to read is refused."""
+        if not self._has_parquet(paths, recursive):
+            return {"error": no_parquet_message(paths[0], recursive)}
+        self._picked_open = lambda: self._picked(paths, recursive)
+        return {"confirm": open_confirm(open_name(paths, recursive, self._label))}
+
+    def _pick_draw(self, json_path: Path) -> dict:
+        """Keep a file of the drawing settings, read now, for `open_picked`; one that cannot be read is refused."""
+        try:
+            draw = self._checked_draw_file(json_path)
+        except ValueError as error:
+            return {"error": str(error)}
+        self._picked_open = lambda: self._use_draw_file(json_path, draw)
+        return {"confirm": open_confirm(json_path.name)}
+
+    def forget_picked(self) -> None:
+        """Drop what the graph's page picked to open: the user did not confirm it."""
+        self._picked_open = None
+
+    def open_picked(self) -> None:
+        """Open what the graph's page picked (`pick_open`, `pick_recent`) once confirmed.
+
+        As `New`, stops the open input's server and shows the chooser; then
+        opens it there as the chooser opens what it picks: the chooser's
+        cover, then the input's page, or the chooser's message that asks for
+        the data of the drawing settings or the table to join.
+        """
+        if not self._renewing.acquire(blocking=False):
+            return
+        try:
+            opening, self._picked_open = self._picked_open, None
+            if opening is None or not self._close_input():
+                return
+            with self._choosing:
+                opening()
+        finally:
+            self._renewing.release()
 
     def watch_drops(self) -> None:
         """Receive drops on the chooser; pywebview calls this when a page has loaded.
@@ -740,31 +1039,42 @@ class _App:
         if not self._renewing.acquire(blocking=False):
             return
         try:
-            if not self._serving:
-                return
-            self._serving = False
-            self.port = None
-            self._window.load_html(_CLOSING)
-            server, thread = self._server, self._thread
-            self._server = None
-            server.should_exit = True
-            thread.join()
-            if self._closing:
-                return
-            self._thread = None
-            self._paths = None
-            self._window.title = TITLE
-            self._chooser_loads += 1
-            self._opened.release()
-            self._window.load_html(_CHOOSER)
+            self._close_input()
         finally:
             self._renewing.release()
+
+    def _close_input(self) -> bool:
+        """Stop the open input's server and show the chooser again; return whether the chooser is shown.
+
+        Shows nothing while no input's page is shown, or once the window is
+        closing.
+        """
+        if not self._serving:
+            return False
+        self._serving = False
+        self.port = None
+        self._window.load_html(_CLOSING)
+        server, thread = self._server, self._thread
+        self._server = None
+        server.should_exit = True
+        thread.join()
+        if self._closing:
+            return False
+        self._thread = None
+        self._paths = None
+        self._draw_path = None
+        self._window.title = TITLE
+        self._chooser_loads += 1
+        self._opened.release()
+        self._window.load_html(_CHOOSER)
+        return True
 
     def _open(self, paths: list[str], recursive: bool) -> None:
         """Start the server for an input and show it in the window; only the first call does."""
         if not self._opened.acquire(blocking=False):
             return
         initial_draw, self._pending = self._pending, None
+        draw_path, self._pending_path = self._pending_path, None
         self._join_missing, self._waiting = [], None
         try:
             paths = list(dict.fromkeys(str(Path(p).resolve()) for p in paths))
@@ -789,11 +1099,22 @@ class _App:
                 _log.info("serving on port %d", port)
                 self._serving = True
                 self.port = port
+                self._remember(paths, recursive, draw_path)
                 self._show(f"http://127.0.0.1:{port}/?token={token}")
         except Exception:  # noqa: BLE001 - logged; the run fails and the window closes
             _log.exception("failed to start")
             self.failed = True
             self._window.destroy()
+
+    def _remember(self, paths: list[str], recursive: bool, draw_path: Path | None) -> None:
+        """Put the input opened first in the recently opened list, or the file of the drawing settings it opened with, which `save_draw_file` then writes."""
+        self._draw_path = draw_path
+        if draw_path is not None:
+            self._recent.add("draw", [str(draw_path.resolve())], False)
+        elif len(paths) == 1 and Path(paths[0]).is_dir():
+            self._recent.add("folder", paths, recursive)
+        else:
+            self._recent.add("files", paths, False)
 
     def _show(self, url: str) -> None:
         """Load the input's page at `url`; in a call from the chooser's JS API, once its thread has ended (`answering`)."""
@@ -852,6 +1173,7 @@ def run_window(
     has_parquet: Callable[[list[str], bool], bool],
     preferences: Preferences,
     draw_files: DrawFiles,
+    recent_limits: Callable[[], tuple[int, int]],
     max_users: int,
 ) -> int:
     """Run the app in its own window until the window closes.
@@ -885,6 +1207,10 @@ def run_window(
         Reads the files of the drawing settings opened on the chooser and
         writes those saved from the app menu
         (`ddviz.shared.drawfile.DrawFileIO`; the window does not import it).
+    recent_limits : callable
+        Returns the most items of the recently opened list and the days an
+        item is kept (``recent.max_entries`` and ``recent.max_days`` in
+        effect; the window does not import the settings).
     max_users : int
         Most Windows users who may use the app at once (``server.max_users``).
 
@@ -917,7 +1243,8 @@ def run_window(
                 "If the problem continues, send this log to the developer."
             )
         _log.info("using %s", runtime)
-        if not _run(paths, recursive, make_app, label, has_parquet, preferences, draw_files):
+        recent = RecentFiles(app_dir() / "recent.json", recent_limits)
+        if not _run(paths, recursive, make_app, label, has_parquet, preferences, draw_files, recent):
             return 1
         log.finish()
         return 0
@@ -939,9 +1266,11 @@ def _record(window: webview.Window) -> None:
 class _Api:
     """What the window's pages may call through pywebview's JS API, and nothing else of `_App`.
 
-    The chooser calls `choose`, `forget_draw` and `forget_join`; the title
-    bar's app menu (`static/js/titlebar.js`) calls `new`, `quit`, `version`,
-    `settings` and `save_settings` on every page, and `save_draw_file` and
+    The chooser calls `choose`, `forget_draw`, `forget_join`, `recent` and
+    `open_recent`; the title bar's app menu (`static/js/titlebar.js`) calls
+    `new`, `quit`, `version`, `settings`, `save_settings`, `recent` and
+    `clear_recent` on every page, and `pick_open`, `pick_recent`,
+    `open_picked`, `forget_picked`, `save_draw_file`, `save_draw_file_as` and
     `choose_join` (for the join dialog, `static/js/joindialog.js`) on the
     graph's.
 
@@ -969,9 +1298,42 @@ class _Api:
         with self.app.answering():
             self.app.forget_join()
 
+    def recent(self) -> list[dict]:
+        """Return the recently opened list (`_App.recent`)."""
+        return self.app.recent()
+
+    def clear_recent(self) -> None:
+        """Empty the recently opened list (`_App.clear_recent`)."""
+        self.app.clear_recent()
+
+    def open_recent(self, entry: dict) -> None:
+        """Open an item of the recently opened list on the chooser (`_App.open_recent`); an input it opens loads once this call is answered."""
+        with self.app.answering():
+            self.app.open_recent(entry)
+
+    def pick_open(self, kind: str) -> dict | None:
+        """Pick with the OS dialog what the graph's page opens, and check it (`_App.pick_open`)."""
+        return self.app.pick_open(kind)
+
+    def pick_recent(self, entry: dict) -> dict:
+        """Check an item of the recently opened list that the graph's page opens (`_App.pick_recent`)."""
+        return self.app.pick_recent(entry)
+
+    def open_picked(self) -> None:
+        """Open what the graph's page picked (`_App.open_picked`), once this call is answered, as `new`."""
+        after_this_thread(self.app.open_picked, "open")
+
+    def forget_picked(self) -> None:
+        """Drop what the graph's page picked (`_App.forget_picked`)."""
+        self.app.forget_picked()
+
     def save_draw_file(self, text: str) -> dict | None:
-        """Save a file of the drawing settings with the OS dialog (`_App.save_draw_file`)."""
+        """Save a file of the drawing settings to the open input's file of them, or with the OS dialog (`_App.save_draw_file`)."""
         return self.app.save_draw_file(text)
+
+    def save_draw_file_as(self, text: str) -> dict | None:
+        """Save a file of the drawing settings with the OS dialog (`_App.save_draw_file_as`)."""
+        return self.app.save_draw_file_as(text)
 
     def choose_join(self, kind: str) -> list[str] | None:
         """Open the OS dialog for the table to join (`_App.choose_join`)."""
@@ -1016,6 +1378,7 @@ def _run(
     has_parquet: Callable[[list[str], bool], bool],
     preferences: Preferences,
     draw_files: DrawFiles,
+    recent: RecentFiles,
 ) -> bool:
     """Show the window until it closes; return whether everything went well."""
     webview.settings["SHOW_DEFAULT_MENUS"] = False
@@ -1049,6 +1412,7 @@ def _run(
         label,
         has_parquet,
         draw_files,
+        recent,
     )
     api.app = app
     # Before the window shows: nothing it shows reaches outside ddviz.

@@ -314,6 +314,22 @@ class WorkersSettings:
 
 
 @dataclass(frozen=True)
+class RecentSettings:
+    """Limits of the list of what was opened recently (`ddviz.desktop.recent`).
+
+    Parameters
+    ----------
+    max_entries : int
+        Most items the list keeps, newest first.
+    max_days : int
+        Days an item is kept after it was last opened or saved.
+    """
+
+    max_entries: int = _setting(1000, positive_int)
+    max_days: int = _setting(183, positive_int)
+
+
+@dataclass(frozen=True)
 class ServerSettings:
     """Sharing of the machine among its users (`docs/spec/architecture.md`, "重い処理の枠と空きメモリの確認").
 
@@ -359,6 +375,8 @@ class Settings:
         When the table's resident worker stops.
     workers : WorkersSettings
         Limit of the worker processes.
+    recent : RecentSettings
+        Limits of the list of what was opened recently.
     server : ServerSettings
         Sharing of the machine among its users.
     """
@@ -369,6 +387,7 @@ class Settings:
     columns: ColumnsSettings = ColumnsSettings()
     table: TableSettings = TableSettings()
     workers: WorkersSettings = WorkersSettings()
+    recent: RecentSettings = RecentSettings()
     server: ServerSettings = ServerSettings()
 
 

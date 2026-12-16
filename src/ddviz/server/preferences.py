@@ -16,7 +16,7 @@ from ddviz.server.settings import IMAGE_COPY_DPIS, values_of
 from ddviz.server.settings_store import SettingsStore
 
 #: The groups of the dialog, in their order.
-GROUPS = ("Graph", "Column list", "Table", "Workers", "Cache", "Hover")
+GROUPS = ("Graph", "Column list", "Table", "Workers", "Cache", "Hover", "Recently opened")
 
 #: The message of a save that failed, before its reason.
 SAVE_FAILED = "Could not save the settings: "
@@ -161,6 +161,23 @@ ITEMS = (
         "Takes effect from the next plot; files already made are kept",
         unit="GB",
         above_minimum=True,
+    ),
+    PreferenceItem(
+        "recent.max_entries",
+        "Recently opened",
+        "Maximum recently opened items",
+        "integer",
+        "Takes effect from the next time the list is shown or added to",
+        minimum=1,
+    ),
+    PreferenceItem(
+        "recent.max_days",
+        "Recently opened",
+        "Days to keep recently opened items",
+        "integer",
+        "Takes effect from the next time the list is shown or added to",
+        unit="days",
+        minimum=1,
     ),
 )
 
