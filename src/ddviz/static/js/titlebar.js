@@ -13,10 +13,21 @@
 //
 // `<html data-screen>` says which screen this is: `New` is enabled on
 // "graph" only, `Preferences…` on "chooser" and "graph" (not while starting
-// or closing the data, "loading"). `Save drawing settings…` is enabled on "graph"
-// while the page can save its drawing settings (`window.ddvizCanSaveDrawFile`
-// of app.js: a figure drawn, no plot in flight), whose file the page gives
-// (`window.ddvizDrawFile`) and the window saves where the user picks.
+// or closing the data, "loading"). `Open files…`, `Open folder…` and
+// `Open Recent` (a third level: the newest items of the recently opened
+// list, `More…` with all of them in recentlist.js's dialog, and
+// `Clear Recent`) are enabled on "chooser" and "graph". On the chooser they
+// open as its own buttons and list do (`window.ddvizChooserChoose`,
+// `window.ddvizChooserOpenRecent` of the chooser's page); on the graph the
+// window picks and checks what to open first, the user confirms leaving the
+// graph, and the window opens it from the chooser (`openFromGraph`); what
+// cannot open is told in the page's toast (`window.ddvizShowError` of
+// app.js). `Save drawing settings` (Ctrl+S) and `Save drawing settings as…`
+// (Ctrl+Shift+S, both keys taken by the page, drawfilekeys.js) are enabled on
+// "graph" while the page can save its drawing settings
+// (`window.ddvizCanSaveDrawFile` of app.js: a figure drawn, no plot in
+// flight), whose file the page gives (`window.ddvizDrawFile`); the window
+// writes it to the open input's file of them, or where the user picks.
 // `Save table as Parquet…` is enabled on "graph", where the data is loaded,
 // while the page can open its dialog (`window.ddvizCanSaveTable` of app.js),
 // which it opens (`window.ddvizOpenSaveTable`): the whole table, with or
@@ -49,7 +60,12 @@
       label: "File",
       items: [
         { command: "new", label: "New" },
-        { command: "save-draw-file", label: "Save drawing settings…" },
+        { command: "open-files", label: "Open files…" },
+        { command: "open-folder", label: "Open folder…" },
+        { command: "open-recent", label: "Open Recent", items: () => recentItems() },
+        { separator: true },
+        { command: "save-draw-file", label: "Save drawing settings", shortcut: "Ctrl+S" },
+        { command: "save-draw-file-as", label: "Save drawing settings as…", shortcut: "Ctrl+Shift+S" },
         { command: "save-table", label: "Save table as Parquet…" },
         { command: "quit", label: "Quit" },
       ],
@@ -71,6 +87,11 @@
     "This discards the current graph settings and filters and returns to the Parquet file selection.";
   const NEW_DISCARD = "Discard and Start Over";
   const NEW_CANCEL = "Cancel";
+  const OPEN_DISCARD = "Discard and Open";
+  const CLEAR_CONFIRM = "Clear the list of recently opened items?";
+  const CLEAR = "Clear";
+  // How many of the recently opened items `Open Recent` lists; `More…` has all.
+  const RECENT_SHOWN = 10;
 
   // The window's API, once pywebview has injected it.
   const api = new Promise((resolve) => {
@@ -90,16 +111,22 @@
   window.ddvizChooseJoin = (kind) => call("choose_join", kind);
 
   const onGraph = () => root.dataset.screen === "graph";
+  const onChooserOrGraph = () => onGraph() || root.dataset.screen === "chooser";
+  const canSaveDrawFile = () => onGraph() && Boolean(window.ddvizCanSaveDrawFile?.());
   // When a command is enabled; one not here always is.
   const ENABLED = {
     new: onGraph,
-    "save-draw-file": () => onGraph() && Boolean(window.ddvizCanSaveDrawFile?.()),
+    "open-files": onChooserOrGraph,
+    "open-folder": onChooserOrGraph,
+    "open-recent": onChooserOrGraph,
+    "save-draw-file": canSaveDrawFile,
+    "save-draw-file-as": canSaveDrawFile,
     "save-table": () => onGraph() && Boolean(window.ddvizCanSaveTable?.()),
     join: () => onGraph() && Boolean(window.ddvizCanJoin?.()),
     "flag-expression": () => onGraph() && Boolean(window.ddvizCanFlagExpression?.()),
     "flag-duplicates": () => onGraph() && Boolean(window.ddvizCanFlagDuplicates?.()),
     "range-exclude": () => onGraph() && Boolean(window.ddvizToggleRangeExclude),
-    preferences: () => onGraph() || root.dataset.screen === "chooser",
+    preferences: onChooserOrGraph,
   };
 
   // Returns whether `command` is enabled now.
@@ -107,26 +134,31 @@
     return Object.hasOwn(ENABLED, command) ? ENABLED[command]() : true;
   }
 
-  const bar = document.createElement("header");
-  bar.id = "titlebar";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "titlebar-menu";
-  button.textContent = "…";
-  button.title = "Menu";
-  button.setAttribute("aria-label", "Menu");
-  button.setAttribute("aria-haspopup", "menu");
-  button.setAttribute("aria-expanded", "false");
-  const title = document.createElement("span");
-  title.className = "titlebar-title";
-  title.textContent = document.title;
-  bar.append(button, title);
-  document.body.prepend(bar);
+  // Puts the row first in <body>: `…` and the page's title. Returns `…`.
+  function titleBar() {
+    const bar = document.createElement("header");
+    bar.id = "titlebar";
+    const menuButton = document.createElement("button");
+    menuButton.type = "button";
+    menuButton.className = "titlebar-menu";
+    menuButton.textContent = "…";
+    menuButton.title = "Menu";
+    menuButton.setAttribute("aria-label", "Menu");
+    menuButton.setAttribute("aria-haspopup", "menu");
+    menuButton.setAttribute("aria-expanded", "false");
+    const title = document.createElement("span");
+    title.className = "titlebar-title";
+    title.textContent = document.title;
+    bar.append(menuButton, title);
+    document.body.prepend(bar);
+    return menuButton;
+  }
 
-  // The open menu and submenu (null when closed), and the submenu's parent item.
-  let menu = null;
-  let submenu = null;
-  let parent = null;
+  const button = titleBar();
+
+  // The open menu and its submenus, the menu first: each popup with the item
+  // that opened it (null for the menu). Empty while closed.
+  let levels = [];
 
   // Returns an item; with `checked` (true or false), a check item
   // (`role="menuitemcheckbox"`) with ✓ before its label while checked.
@@ -160,18 +192,51 @@
     return Array.from(element.querySelectorAll(".titlebar-item:not(:disabled)"));
   }
 
+  // Returns the item of `entry` in the popup at `depth`: one that opens its
+  // `items` beside it, or that runs its `command` (a name or a function).
+  // `disabled`, `missing` (grayed) and `title` are those of the recently
+  // opened items.
+  function entryItem(entry, depth) {
+    const disabled = entry.disabled ?? !enabled(entry.command);
+    const item = menuItem(entry.label, disabled, entry.checked?.() ?? null);
+    if (entry.title) item.title = entry.title;
+    if (entry.missing) item.classList.add("missing");
+    if (entry.shortcut) {
+      const keys = document.createElement("span");
+      keys.className = "titlebar-shortcut";
+      keys.textContent = entry.shortcut;
+      item.append(keys);
+    }
+    if (entry.items) {
+      item.classList.add("has-submenu");
+      item.setAttribute("aria-haspopup", "menu");
+      item.setAttribute("aria-expanded", "false");
+      item.addEventListener("click", () => openSubmenu(item, entry.items, depth + 1));
+    } else {
+      item.addEventListener("click", () => run(entry.command));
+    }
+    return item;
+  }
+
+  // Fills the popup at `depth` with `entries` and their separators.
+  function fill(element, entries, depth) {
+    for (const entry of entries) {
+      if (entry.separator) {
+        const line = document.createElement("div");
+        line.className = "titlebar-separator";
+        line.setAttribute("role", "separator");
+        element.append(line);
+      } else {
+        element.append(entryItem(entry, depth));
+      }
+    }
+  }
+
   function openMenu() {
     closeAll(false);
-    menu = panel();
-    for (const entry of MENU) {
-      const item = menuItem(entry.label, entry.items === null);
-      if (entry.items !== null) {
-        item.classList.add("has-submenu");
-        item.setAttribute("aria-haspopup", "menu");
-        item.addEventListener("click", () => openSubmenu(item, entry.items));
-      }
-      menu.append(item);
-    }
+    const menu = panel();
+    levels = [{ element: menu, parent: null }];
+    fill(menu, MENU, 0);
     const box = button.getBoundingClientRect();
     menu.style.left = `${box.left}px`;
     menu.style.top = `${box.bottom}px`;
@@ -179,54 +244,42 @@
     items(menu)[0]?.focus();
   }
 
-  // Opens `entries` beside `item`: on the right, or on the left when the
-  // right has no room.
-  function openSubmenu(item, entries) {
-    closeSubmenu(false);
-    submenu = panel();
-    parent = item;
+  // Opens the popup at `depth` beside `item`, with `entries` or what the
+  // function `entries` resolves to: on the right of its parent popup, or on
+  // the left when the right has no room.
+  async function openSubmenu(item, entries, depth) {
+    closeFrom(depth, false);
+    const list = typeof entries === "function" ? await entries() : entries;
+    // The menu may have closed, or another submenu opened, meanwhile.
+    if (levels.length !== depth || !levels[depth - 1].element.contains(item)) return;
+    const element = panel();
+    levels.push({ element, parent: item });
     item.setAttribute("aria-expanded", "true");
-    for (const entry of entries) {
-      if (entry.separator) {
-        const line = document.createElement("div");
-        line.className = "titlebar-separator";
-        line.setAttribute("role", "separator");
-        submenu.append(line);
-        continue;
-      }
-      const sub = menuItem(entry.label, !enabled(entry.command), entry.checked?.() ?? null);
-      if (entry.shortcut) {
-        const keys = document.createElement("span");
-        keys.className = "titlebar-shortcut";
-        keys.textContent = entry.shortcut;
-        sub.append(keys);
-      }
-      sub.addEventListener("click", () => run(entry.command));
-      submenu.append(sub);
-    }
+    fill(element, list, depth);
     const box = item.getBoundingClientRect();
-    const outer = menu.getBoundingClientRect();
-    const width = submenu.offsetWidth;
+    const outer = levels[depth - 1].element.getBoundingClientRect();
+    const width = element.offsetWidth;
     const left = outer.right + width <= innerWidth ? outer.right : outer.left - width;
-    submenu.style.left = `${Math.max(0, left)}px`;
-    submenu.style.top = `${box.top}px`;
-    items(submenu)[0]?.focus();
+    element.style.left = `${Math.max(0, left)}px`;
+    element.style.top = `${box.top}px`;
+    items(element)[0]?.focus();
   }
 
-  function closeSubmenu(focusParent) {
-    if (submenu === null) return;
-    submenu.remove();
-    submenu = null;
-    parent.setAttribute("aria-expanded", "false");
-    if (focusParent) parent.focus();
-    parent = null;
+  // Closes the popups from `depth` down; with `focusParent`, the focus goes
+  // to the item that opened the first of them.
+  function closeFrom(depth, focusParent) {
+    if (levels.length <= depth) return;
+    const closed = levels.splice(depth);
+    for (const level of closed) {
+      level.element.remove();
+      level.parent?.setAttribute("aria-expanded", "false");
+    }
+    if (focusParent) closed[0].parent?.focus();
   }
 
   function closeAll(focusButton) {
-    closeSubmenu(false);
-    if (menu !== null) {
-      menu.remove();
-      menu = null;
+    if (levels.length > 0) {
+      closeFrom(0, false);
       button.setAttribute("aria-expanded", "false");
     }
     if (focusButton) button.focus();
@@ -241,25 +294,25 @@
   }
 
   button.addEventListener("click", () => {
-    if (menu === null) openMenu();
+    if (levels.length === 0) openMenu();
     else closeAll(true);
   });
 
   document.addEventListener(
     "keydown",
-    (event) => { // noqa: C901
-      if (menu === null) return;
-      const inSubmenu = submenu !== null && submenu.contains(document.activeElement);
-      const current = inSubmenu ? submenu : menu;
+    (event) => {
+      if (levels.length === 0) return;
+      // The popup with the focus: the deepest that has it, else the menu.
+      const depth = Math.max(0, levels.findLastIndex((l) => l.element.contains(document.activeElement)));
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        move(current, event.key === "ArrowDown" ? 1 : -1);
-      } else if (event.key === "ArrowRight" && !inSubmenu) {
+        move(levels[depth].element, event.key === "ArrowDown" ? 1 : -1);
+      } else if (event.key === "ArrowRight") {
         if (!document.activeElement.classList.contains("has-submenu")) return;
         document.activeElement.click();
-      } else if (event.key === "ArrowLeft" && inSubmenu) {
-        closeSubmenu(true);
+      } else if (event.key === "ArrowLeft" && depth > 0) {
+        closeFrom(depth, true);
       } else if (event.key === "Escape") {
-        if (inSubmenu) closeSubmenu(true);
+        if (depth > 0) closeFrom(depth, true);
         else closeAll(true);
       } else if (event.key === "Tab") {
         closeAll(true);
@@ -275,8 +328,8 @@
   document.addEventListener(
     "pointerdown",
     (event) => {
-      if (menu === null) return;
-      const inside = [button, menu, submenu].some((e) => e?.contains(event.target));
+      if (levels.length === 0) return;
+      const inside = [button, ...levels.map((l) => l.element)].some((e) => e.contains(event.target));
       if (!inside) closeAll(false);
     },
     true,
@@ -297,37 +350,107 @@
       const choice = await ask(NEW_CONFIRM, [NEW_DISCARD, NEW_CANCEL], NEW_CANCEL, NEW_DISCARD);
       if (choice === NEW_DISCARD) await call("new");
     },
-    "save-draw-file": () => saveDrawFile(),
+    "open-files": () => openFiles("file"),
+    "open-folder": () => openFiles("folder"),
+    "save-draw-file": () => saveDrawFile("save_draw_file"),
+    "save-draw-file-as": () => saveDrawFile("save_draw_file_as"),
+    "recent-clear": () => clearRecent(),
     "range-exclude": () => window.ddvizToggleRangeExclude(),
     quit: () => call("quit"),
     version: async () => ask(`ddviz ${await call("version")}`, ["OK"], "OK"),
   };
 
-  // Closes the menu and carries out `command`.
+  // Closes the menu and carries out `command`: a name, or a function of an
+  // item made for the moment (the recently opened items).
   async function run(command) {
     closeAll(false);
-    if (Object.hasOwn(PAGE_COMMANDS, command)) {
+    if (typeof command === "function") {
+      await command();
+    } else if (Object.hasOwn(PAGE_COMMANDS, command)) {
       PAGE_COMMANDS[command]();
       return;
-    }
-    if (command === "preferences") {
+    } else if (command === "preferences") {
       await preferences();
       button.focus();
       return;
+    } else {
+      await COMMANDS[command]();
     }
-    await COMMANDS[command]();
     if (document.activeElement === document.body) button.focus();
   }
 
-  // Saves the graph's drawing settings to a file the window asks for with
-  // the OS dialog: the page (app.js) gives the file's content and shows the
-  // result.
-  async function saveDrawFile() {
+  // The items of `Open Recent`, read from the window each time it opens: the
+  // newest items, then `More…` and `Clear Recent`, disabled without items.
+  async function recentItems() {
+    const entries = await call("recent");
+    const shown = entries.slice(0, RECENT_SHOWN).map((entry) => ({
+      label: entry.name,
+      title: entry.paths.join("\n"),
+      missing: entry.missing,
+      disabled: false,
+      command: () => openRecent(entry),
+    }));
+    const none = entries.length === 0;
+    if (none) shown.push({ label: "No recently opened items", disabled: true });
+    return [
+      ...shown,
+      { separator: true },
+      { label: "More…", disabled: none, command: () => moreRecent(entries) },
+      { label: "Clear Recent", disabled: none, command: "recent-clear" },
+    ];
+  }
+
+  // `More…`: all the items in recentlist.js's dialog; the one pressed opens.
+  async function moreRecent(entries) {
+    const entry = await window.ddvizRecentList.dialog(entries);
+    if (entry !== null) await openRecent(entry);
+  }
+
+  // `Clear Recent`, once confirmed; the chooser reads its list again.
+  async function clearRecent() {
+    const choice = await ask(CLEAR_CONFIRM, [CLEAR, NEW_CANCEL], NEW_CANCEL, CLEAR);
+    if (choice !== CLEAR) return;
+    await call("clear_recent");
+    window.ddvizRecentChanged?.();
+  }
+
+  // `Open files…` (`kind` "file") and `Open folder…` ("folder").
+  async function openFiles(kind) {
+    if (root.dataset.screen === "chooser") await window.ddvizChooserChoose(kind);
+    else await openFromGraph(() => call("pick_open", kind));
+  }
+
+  // Opens an item of the recently opened list.
+  async function openRecent(entry) {
+    if (root.dataset.screen === "chooser") await window.ddvizChooserOpenRecent(entry);
+    else await openFromGraph(() => call("pick_recent", entry));
+  }
+
+  // Opens from the graph what `pick` has the window pick and check: nothing
+  // when the OS dialog was closed; what cannot open is told and the graph
+  // stays; else the user confirms leaving the graph before the window opens
+  // it from the chooser.
+  async function openFromGraph(pick) {
+    const picked = await pick();
+    if (picked === null) return;
+    if (picked.error !== undefined) {
+      window.ddvizShowError(picked.error);
+      return;
+    }
+    const choice = await ask(picked.confirm, [OPEN_DISCARD, NEW_CANCEL], NEW_CANCEL, OPEN_DISCARD);
+    await call(choice === OPEN_DISCARD ? "open_picked" : "forget_picked");
+  }
+
+  // Saves the graph's drawing settings through the window's `name`:
+  // `save_draw_file` (to the open input's file of them, else where the user
+  // picks) or `save_draw_file_as` (where the user picks). The page (app.js)
+  // gives the file's content and shows the result.
+  async function saveDrawFile(name) {
     let result;
     try {
       const text = await window.ddvizDrawFile();
       if (text === null) return;
-      result = await call("save_draw_file", text);
+      result = await call(name, text);
     } catch (error) {
       result = { error: error?.message ?? String(error) };
     }
@@ -353,6 +476,9 @@
   }
 
   window.ddvizOpenPreferences = preferences;
+  // Ctrl+S and Ctrl+Shift+S of the graph's page (drawfilekeys.js).
+  window.ddvizSaveDrawFile = () => saveDrawFile("save_draw_file");
+  window.ddvizSaveDrawFileAs = () => saveDrawFile("save_draw_file_as");
 
   // Shows `text` with `labels` as buttons and the focus on `initial`; the
   // button labelled `danger`, if given, is drawn red as an action that cannot

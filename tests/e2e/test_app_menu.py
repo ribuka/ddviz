@@ -30,10 +30,30 @@ LONG_NAME = "W" * 72 + ".parquet"
 FAKE_API = """
 window.desktopCalls = [];
 window.pywebview = { api: {} };
-for (const name of ["new", "quit", "version"]) {
+for (const name of ["new", "quit", "version", "clear_recent", "open_picked", "forget_picked"]) {
   window.pywebview.api[name] = async () => {
     window.desktopCalls.push(name);
     return name === "version" ? "9.9.9" : null;
+  };
+}
+// The recently opened list (`window.recentEntries`, empty by default), read
+// each time `Open Recent` opens and not recorded; what the window answers
+// to a pick from the graph (`window.pickAnswer`, null: the dialog closed).
+window.pywebview.api.recent = async () => window.recentEntries ?? [];
+window.pywebview.api.pick_open = async (kind) => {
+  window.desktopCalls.push(`pick_open:${kind}`);
+  return window.pickAnswer ?? null;
+};
+window.pywebview.api.pick_recent = async (entry) => {
+  window.desktopCalls.push(`pick_recent:${entry.paths.join("|")}`);
+  return window.pickAnswer ?? null;
+};
+// The saves of the drawing settings, with the content's settings.
+for (const name of ["save_draw_file", "save_draw_file_as"]) {
+  window.pywebview.api[name] = async (text) => {
+    window.desktopCalls.push(name);
+    window.savedSettings = JSON.parse(text).settings;
+    return { saved: "graph.ddviz.json" };
   };
 }
 // The join dialog's OS dialog answers `window.joinChosen`.
@@ -109,11 +129,29 @@ def focused(page: Page) -> str:
     return page.evaluate("document.activeElement.textContent")
 
 
+def menu_item(popup: Locator, label: str) -> Locator:
+    """Return the item of `popup` whose label, without its shortcut, is `label`: `Save drawing settings` is not `Save drawing settings as…`."""
+    return popup.locator(".titlebar-item").filter(has_text=re.compile(f"^{re.escape(label)}(Ctrl|$)"))
+
+
 def open_item(page: Page, *labels: str) -> None:
-    """Click `…` and then each item of `labels`, in the menu and its submenu."""
+    """Click `…` and then each item of `labels`, in the menu and its submenus (`menu_item`)."""
     page.locator("#titlebar .titlebar-menu").click()
-    for label in labels:
-        page.locator(".titlebar-popup .titlebar-item").filter(has_text=label).click()
+    for depth, label in enumerate(labels):
+        menu_item(page.locator(".titlebar-popup").nth(depth), label).click()
+
+
+# The items of `File` (Issue #759), as `popups` reads them: a shortcut follows its label.
+FILE_ITEMS = [
+    "New",
+    "Open files…",
+    "Open folder…",
+    "Open Recent",
+    "Save drawing settings\nCtrl+S",
+    "Save drawing settings as…\nCtrl+Shift+S",
+    "Save table as Parquet…",
+    "Quit",
+]
 
 
 @pytest.mark.parametrize("desktop", [False])
@@ -179,9 +217,9 @@ def test_the_menu_works_with_the_mouse(menu_page: Page) -> None:
     page.locator(".titlebar-item").filter(has_text="Help").click()
     assert popups(page) == [["File", "Edit", "Data", "Help"], ["Version"]]
     page.locator(".titlebar-item").filter(has_text="File").click()
-    # Save drawing settings… (Issue #287) is there, disabled without a figure;
-    # Save table as Parquet… (Issue #634) below it.
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Save table as Parquet…", "Quit"]]
+    # The drawing settings' saves (Issue #287, #759) are there, disabled
+    # without a figure; Save table as Parquet… (Issue #634) below them.
+    assert popups(page) == [["File", "Edit", "Data", "Help"], FILE_ITEMS]
     # The submenu opens on the right of the menu.
     menu, submenu = (p.bounding_box() for p in page.locator(".titlebar-popup").all())
     assert submenu["x"] >= menu["x"] + menu["width"] - 1
@@ -227,15 +265,12 @@ def test_the_menu_works_with_the_keyboard(menu_page: Page) -> None:
     keys.press("ArrowUp")
     keys.press("ArrowUp")
     keys.press("Space")
-    assert popups(page) == [["File", "Edit", "Data", "Help"], ["New", "Save drawing settings…", "Save table as Parquet…", "Quit"]]
+    assert popups(page) == [["File", "Edit", "Data", "Help"], FILE_ITEMS]
     assert focused(page) == "New"
-    # Save drawing settings… is disabled without a figure: the arrows skip it.
-    keys.press("ArrowDown")
-    assert focused(page) == "Save table as Parquet…"
-    keys.press("ArrowDown")
-    assert focused(page) == "Quit"
-    keys.press("ArrowDown")
-    assert focused(page) == "New"
+    # The drawing settings' saves are disabled without a figure: the arrows skip them.
+    for label in ["Open files…", "Open folder…", "Open Recent", "Save table as Parquet…", "Quit", "New"]:
+        keys.press("ArrowDown")
+        assert focused(page) == label
     keys.press("Escape")
     assert popups(page) == [["File", "Edit", "Data", "Help"]]
     assert focused(page) == "File"
@@ -519,3 +554,281 @@ def test_data_switches_the_rows_left_out_of_the_automatic_ranges(menu_page: Page
     assert shown(page, "xaxis") == pytest.approx(X_ZOOM)
     assert shown(page, "yaxis") == pytest.approx(whole)
     assert errors == []
+
+
+# ---- File → Open…, Open Recent and the saves of the drawing settings (Issue #759) ----
+
+
+def recent_entries(count: int) -> list[dict]:
+    """Return `count` items of the recently opened list as the window answers them, the third not found."""
+    return [
+        {
+            "kind": "folder",
+            "paths": [f"\\\\server\\share\\lot{i}"],
+            "recursive": i % 2 == 0,
+            "opened_at": f"2026-12-{16 - i % 10:02d}T14:30:05+09:00",
+            "missing": i == 2,
+            "name": f"lot{i}" + (" (with subfolders)" if i % 2 == 0 else ""),
+        }
+        for i in range(count)
+    ]
+
+
+def with_recent(page: Page, entries: list[dict]) -> None:
+    """Make the window answer `entries` as the recently opened list."""
+    page.evaluate("(entries) => { window.recentEntries = entries; }", entries)
+
+
+def test_open_recent_lists_the_newest_ten_in_a_third_level(menu_page: Page) -> None:
+    """`Open Recent` opens a third level right of `File`: the ten newest items with their paths as titles, the one not found grayed, then a separator, `More…` and `Clear Recent`."""
+    page = menu_page
+    entries = recent_entries(12)
+    with_recent(page, entries)
+    open_item(page, "File", "Open Recent")
+    expect(page.locator(".titlebar-popup")).to_have_count(3)
+    third = page.locator(".titlebar-popup").nth(2)
+    assert popups(page)[2] == [e["name"] for e in entries[:10]] + ["More…", "Clear Recent"]
+    expect(third.locator("> *").nth(10)).to_have_attribute("role", "separator")
+    items = third.locator(".titlebar-item")
+    expect(items.nth(0)).to_have_attribute("title", "\\\\server\\share\\lot0")
+    expect(items.nth(2)).to_have_class(re.compile(r"\bmissing\b"))
+    expect(items.nth(2)).to_have_css("color", "rgb(160, 160, 160)")
+    expect(items.nth(2)).to_be_enabled()
+    assert items.nth(0).evaluate("(e) => getComputedStyle(e).color") != "rgb(160, 160, 160)"
+    second, box = (page.locator(".titlebar-popup").nth(i).bounding_box() for i in (1, 2))
+    assert box["x"] >= second["x"] + second["width"] - 1
+    assert focused(page) == "lot0 (with subfolders)"
+
+
+def test_open_recent_opens_on_the_left_without_room(menu_page: Page) -> None:
+    """A third level too wide for the right of `File` opens on its left, from the window's left edge at most, as `File` does beside the menu."""
+    page = menu_page
+    page.set_viewport_size({"width": 800, "height": 600})
+    entries = recent_entries(1)
+    entries[0]["name"] = "W" * 60
+    with_recent(page, entries)
+    open_item(page, "File", "Open Recent")
+    second, third = (page.locator(".titlebar-popup").nth(i).bounding_box() for i in (1, 2))
+    assert third["x"] < second["x"]
+    assert third["x"] >= 0
+
+
+def test_open_recent_without_items_offers_nothing(menu_page: Page) -> None:
+    """An empty list shows `No recently opened items`, `More…` and `Clear Recent`, all disabled."""
+    page = menu_page
+    open_item(page, "File", "Open Recent")
+    third = page.locator(".titlebar-popup").nth(2)
+    assert popups(page)[2] == ["No recently opened items", "More…", "Clear Recent"]
+    for i in range(3):
+        expect(third.locator(".titlebar-item").nth(i)).to_be_disabled()
+
+
+def test_open_recent_works_with_the_keyboard(menu_page: Page) -> None:
+    """→ opens the third level, ↑↓ go round its enabled items, ← and Escape close it back to `Open Recent`."""
+    page = menu_page
+    keys = page.keyboard
+    with_recent(page, recent_entries(2))
+    page.locator("#titlebar .titlebar-menu").click()
+    keys.press("ArrowRight")
+    assert focused(page) == "New"
+    for _ in range(3):
+        keys.press("ArrowDown")
+    assert focused(page) == "Open Recent"
+    keys.press("ArrowRight")
+    expect(page.locator(".titlebar-popup")).to_have_count(3)
+    assert focused(page) == "lot0 (with subfolders)"
+    keys.press("ArrowUp")
+    assert focused(page) == "Clear Recent"
+    keys.press("ArrowUp")
+    assert focused(page) == "More…"
+    keys.press("ArrowLeft")
+    expect(page.locator(".titlebar-popup")).to_have_count(2)
+    assert focused(page) == "Open Recent"
+    keys.press("ArrowRight")
+    expect(page.locator(".titlebar-popup")).to_have_count(3)
+    keys.press("Escape")
+    expect(page.locator(".titlebar-popup")).to_have_count(2)
+    assert focused(page) == "Open Recent"
+    expect(page.locator(".titlebar-item").filter(has_text="Open Recent")).to_have_attribute("aria-expanded", "false")
+    keys.press("Escape")
+    keys.press("Escape")
+    assert popups(page) == []
+    assert calls(page) == []
+
+
+def ask_dialog(page: Page) -> Locator:
+    """Return the title bar's question."""
+    return page.locator(".titlebar-dialog")
+
+
+@pytest.mark.parametrize(("label", "kind"), [("Open files…", "file"), ("Open folder…", "folder")])
+def test_open_from_the_graph_asks_before_leaving_it(menu_page: Page, label: str, kind: str) -> None:
+    """What the window picked is asked about with the focus on Cancel and a red Discard and Open; Cancel and Esc forget it and keep the graph, Discard and Open opens it."""
+    page = menu_page
+    place(page, "x", "x")
+    question = "This discards the current graph settings and filters and opens lot42 (with subfolders)."
+    page.evaluate("(text) => { window.pickAnswer = { confirm: text }; }", question)
+    dialog = ask_dialog(page)
+
+    open_item(page, "File", label)
+    expect(dialog.locator("p")).to_have_text(question)
+    assert dialog.get_by_role("button").all_inner_texts() == ["Discard and Open", "Cancel"]
+    assert focused(page) == "Cancel"
+    expect(dialog.get_by_role("button", name="Discard and Open")).to_have_class(re.compile(r"\bdanger\b"))
+    dialog.get_by_role("button", name="Cancel").click()
+    page.wait_for_function("window.desktopCalls.length === 2")
+
+    open_item(page, "File", label)
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_function("window.desktopCalls.length === 4")
+    assert placed_names(page)["x"] == ["x"]
+
+    open_item(page, "File", label)
+    dialog.get_by_role("button", name="Discard and Open").click()
+    page.wait_for_function("window.desktopCalls.length === 6")
+    assert calls(page) == [f"pick_open:{kind}", "forget_picked"] * 2 + [f"pick_open:{kind}", "open_picked"]
+
+
+def test_what_cannot_open_is_told_in_a_toast_and_the_graph_stays(menu_page: Page) -> None:
+    """An error of the pick is a toast; nothing is asked, and a closed dialog does nothing at all."""
+    page = menu_page
+    place(page, "x", "x")
+    open_item(page, "File", "Open files…")
+    page.wait_for_function("window.desktopCalls.length === 1")
+    expect(ask_dialog(page)).to_have_count(0)
+
+    page.evaluate("window.pickAnswer = { error: 'No .parquet files in \"C:\\\\empty\".' }")
+    open_item(page, "File", "Open folder…")
+    expect(page.locator("#toasts .toast").last).to_contain_text('No .parquet files in "C:\\empty".')
+    expect(ask_dialog(page)).to_have_count(0)
+    assert calls(page) == ["pick_open:file", "pick_open:folder"]
+    assert placed_names(page)["x"] == ["x"]
+
+
+def test_an_item_of_open_recent_opens_from_the_graph(menu_page: Page) -> None:
+    """An item pressed is picked with its paths, then asked about as the dialogs' picks are."""
+    page = menu_page
+    with_recent(page, recent_entries(3))
+    page.evaluate("window.pickAnswer = { confirm: 'This discards the current graph settings and filters and opens lot1.' }")
+    open_item(page, "File", "Open Recent", "lot1")
+    ask_dialog(page).get_by_role("button", name="Discard and Open").click()
+    page.wait_for_function("window.desktopCalls.length === 2")
+    assert calls(page) == ["pick_recent:\\\\server\\share\\lot1", "open_picked"]
+
+
+def test_more_shows_every_item_filtered_by_name_or_path(menu_page: Page) -> None:
+    """`More…` lists every item in a dialog; the box filters them; Escape, Cancel and a press outside close it; a row pressed closes it and opens the item from the graph."""
+    page = menu_page
+    entries = recent_entries(12)
+    with_recent(page, entries)
+    dialog = page.locator(".recent-dialog")
+
+    open_item(page, "File", "Open Recent", "More…")
+    expect(dialog.locator(".recent-title")).to_have_text("Recently opened")
+    expect(dialog.locator(".recent-row .recent-name")).to_have_text([e["name"] for e in entries])
+    expect(dialog.locator(".recent-row").nth(2)).to_have_class(re.compile(r"\bmissing\b"))
+    expect(dialog.locator(".recent-filter")).to_be_focused()
+    page.keyboard.type("LOT1")
+    expect(dialog.locator(".recent-row:visible .recent-name")).to_have_text(["lot1", "lot10 (with subfolders)", "lot11"])
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+
+    open_item(page, "File", "Open Recent", "More…")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    open_item(page, "File", "Open Recent", "More…")
+    page.mouse.click(5, 300)
+    expect(dialog).to_have_count(0)
+    assert calls(page) == []
+
+    open_item(page, "File", "Open Recent", "More…")
+    dialog.locator(".recent-row").nth(11).click()
+    expect(dialog).to_have_count(0)
+    page.wait_for_function("window.desktopCalls.length === 1")
+    assert calls(page) == ["pick_recent:\\\\server\\share\\lot11"]
+
+
+def test_clear_recent_asks_first(menu_page: Page) -> None:
+    """`Clear Recent` asks with Cancel focused and a red Clear; only Clear calls the window."""
+    page = menu_page
+    with_recent(page, recent_entries(2))
+    dialog = ask_dialog(page)
+    open_item(page, "File", "Open Recent", "Clear Recent")
+    expect(dialog.locator("p")).to_have_text("Clear the list of recently opened items?")
+    assert dialog.get_by_role("button").all_inner_texts() == ["Clear", "Cancel"]
+    assert focused(page) == "Cancel"
+    expect(dialog.get_by_role("button", name="Clear")).to_have_class(re.compile(r"\bdanger\b"))
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    assert calls(page) == []
+    open_item(page, "File", "Open Recent", "Clear Recent")
+    dialog.get_by_role("button", name="Clear").click()
+    page.wait_for_function("window.desktopCalls.length === 1")
+    assert calls(page) == ["clear_recent"]
+
+
+# Records whether each Ctrl+S reached the end of the page's handlers with its
+# default prevented (WebView2's own `Save page` not opening).
+SAVE_KEYS_PREVENTED = """
+window.saveKeysPrevented = [];
+window.addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key.toLowerCase() === "s") window.saveKeysPrevented.push(e.defaultPrevented);
+});
+"""
+
+
+def test_ctrl_s_saves_and_ctrl_shift_s_saves_as(menu_page: Page) -> None:
+    """With a figure, Ctrl+S calls the window's `save_draw_file` and Ctrl+Shift+S its `save_draw_file_as`, each with the settings drawn; the toast tells the save."""
+    page = menu_page
+    page.evaluate(SAVE_KEYS_PREVENTED)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    page.wait_for_function("window.ddvizCanSaveDrawFile()")
+    page.locator("body").click(position={"x": 5, "y": 500})
+    page.keyboard.press("Control+s")
+    page.wait_for_function("window.desktopCalls.length === 1")
+    page.keyboard.press("Control+Shift+S")
+    page.wait_for_function("window.desktopCalls.length === 2")
+    assert calls(page) == ["save_draw_file", "save_draw_file_as"]
+    assert page.evaluate("window.savedSettings.zones.encoding.x") == ["x"]
+    expect(page.locator("#toasts .toast").last).to_contain_text("Saved the drawing settings (graph.ddviz.json)")
+    assert page.evaluate("window.saveKeysPrevented") == [True, True]
+
+
+def test_the_save_keys_do_nothing_without_a_figure_or_in_a_field(menu_page: Page) -> None:
+    """Without a figure the keys save nothing but still keep the browser's save away; in the column search box they are left to the field."""
+    page = menu_page
+    page.evaluate(SAVE_KEYS_PREVENTED)
+    page.locator("body").click(position={"x": 5, "y": 500})
+    page.keyboard.press("Control+s")
+    page.keyboard.press("Control+Shift+S")
+    place(page, "x", "x")
+    place(page, "y", "y")
+    page.wait_for_function("window.ddvizCanSaveDrawFile()")
+    page.locator(".column-search").focus()
+    page.keyboard.press("Control+s")
+    page.wait_for_function("window.saveKeysPrevented.length === 3")
+    assert page.evaluate("window.saveKeysPrevented") == [True, True, False]
+    assert calls(page) == []
+
+
+def test_save_and_save_as_are_enabled_with_a_figure(menu_page: Page) -> None:
+    """Both items are enabled once drawn, with their shortcuts beside them, and save through the window."""
+    page = menu_page
+    place(page, "x", "x")
+    place(page, "y", "y")
+    page.wait_for_function("window.ddvizCanSaveDrawFile()")
+    open_item(page, "File")
+    file_menu = page.locator(".titlebar-popup").nth(1)
+    save = file_menu.locator(".titlebar-item").nth(4)
+    save_as = file_menu.locator(".titlebar-item").nth(5)
+    expect(save.locator(".titlebar-shortcut")).to_have_text("Ctrl+S")
+    expect(save_as.locator(".titlebar-shortcut")).to_have_text("Ctrl+Shift+S")
+    expect(save).to_be_enabled()
+    expect(save_as).to_be_enabled()
+    save_as.click()
+    page.wait_for_function("window.desktopCalls.length === 1")
+    open_item(page, "File", "Save drawing settings")
+    page.wait_for_function("window.desktopCalls.length === 2")
+    assert calls(page) == ["save_draw_file_as", "save_draw_file"]

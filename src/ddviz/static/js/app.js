@@ -17,6 +17,7 @@ import { attachColumnList } from "./columns.js";
 import { convertingText, showJoining, showProgress } from "./converting.js";
 import { openDataMenu } from "./datamenu.js";
 import { droppedText, holdsKind, reconcile, referencedColumns } from "./drawfile.js";
+import { attachDrawFileKeys } from "./drawfilekeys.js";
 import { ElementBar } from "./elements.js";
 import { Favorites, FavoritesMenu } from "./favorites.js";
 import {
@@ -2390,6 +2391,13 @@ window.ddvizDrawFileSaved = (result) => {
   if (result.saved) toasts.show(`Saved the drawing settings (${result.saved})`, "success");
   else toasts.show(`Could not save the drawing settings: ${result.error}`);
 };
+// What the window's `File → Open…` cannot open, which leaves the graph as it is.
+window.ddvizShowError = (text) => toasts.show(text);
+// Ctrl+S and Ctrl+Shift+S, in the window only, before the page waits for its
+// data, so that WebView2's own `Save page` does not open meanwhile.
+if (document.documentElement.classList.contains("desktop")) {
+  attachDrawFileKeys(canSaveDrawFile, () => window.ddvizSaveDrawFile(), () => window.ddvizSaveDrawFileAs());
+}
 
 // ---- the join (docs/spec/join.md, "横の結合") ----
 

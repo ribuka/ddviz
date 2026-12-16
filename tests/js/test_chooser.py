@@ -7,6 +7,7 @@ check only whether the page highlights.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterator
 
@@ -24,9 +25,12 @@ STUBS = """
 window.ddvizCaption = [219, 33];
 window.desktopCalls = [];
 window.pywebview = { api: {} };
-for (const name of ["choose", "forget_draw", "forget_join", "new", "quit", "version"]) {
+for (const name of ["choose", "forget_draw", "forget_join", "open_recent", "clear_recent", "new", "quit", "version"]) {
   window.pywebview.api[name] = async (...args) => { window.desktopCalls.push([name, ...args]); };
 }
+// The recently opened list the window answers, read by the chooser when it
+// loads (`window.recentEntries`, empty by default) and not recorded.
+window.pywebview.api.recent = async () => window.recentEntries ?? [];
 """
 # Anything but ASCII and the ellipsis.
 NOT_ENGLISH = re.compile(r"[^\x00-\x7f\u2026]")
@@ -37,11 +41,11 @@ def open_page(browser: Browser) -> Iterator:
     """Return what opens one of the window's pages in a page of its own."""
     pages: list[Page] = []
 
-    def open_html(html: str) -> Page:
+    def open_html(html: str, script: str = "") -> Page:
         page = browser.new_page()
         pages.append(page)
         page.route(f"{ORIGIN}/**", lambda route: _fulfill(route, html))
-        page.add_init_script(STUBS)
+        page.add_init_script(STUBS + script)
         page.goto(f"{ORIGIN}/")
         expect(page.locator("#titlebar")).to_be_visible()
         return page
@@ -174,3 +178,144 @@ def test_opening_covers_the_chooser_and_stops_it(open_page: Callable) -> None:
     assert page.evaluate("window.desktopCalls") == []
     assert not page.locator("#recursive").is_checked()
     assert not _drag_enter(page)
+
+
+# The recently opened list as the window answers it (`_App.recent`).
+RECENT = [
+    {
+        "kind": "folder",
+        "paths": ["\\\\server\\share\\lot42"],
+        "recursive": True,
+        "opened_at": "2026-12-16T14:30:05+09:00",
+        "missing": False,
+        "name": "lot42 (with subfolders)",
+    },
+    {
+        "kind": "files",
+        "paths": ["C:\\data\\a.parquet", "C:\\data\\b.parquet", "C:\\data\\c.parquet"],
+        "recursive": False,
+        "opened_at": "2026-12-15T09:12:44+09:00",
+        "missing": False,
+        "name": "a.parquet and 2 more",
+    },
+    {
+        "kind": "draw",
+        "paths": ["C:\\work\\Lot42.ddviz.json"],
+        "recursive": False,
+        "opened_at": "2026-12-14T17:01:10+09:00",
+        "missing": True,
+        "name": "Lot42.ddviz.json",
+    },
+]
+
+
+def _with_recent(open_page: Callable, entries: list[dict]) -> Page:
+    """Open the chooser with `entries` as the recently opened list."""
+    return open_page(_CHOOSER, f"window.recentEntries = {json.dumps(entries)};")
+
+
+def test_the_recent_list_is_below_the_notes_with_every_item(open_page: Callable) -> None:
+    """Below the notes, the heading, the filter box and one row per item: its name, then its path (the first of several and how many more) and when it was last opened."""
+    page = _with_recent(open_page, RECENT)
+    recent = page.locator("#recent")
+    expect(recent).to_be_visible()
+    expect(recent.locator("h2")).to_have_text("Recently opened")
+    expect(recent.locator(".recent-filter")).to_have_attribute("placeholder", "Filter by name or path")
+    rows = recent.locator(".recent-row")
+    expect(rows.locator(".recent-name")).to_have_text(["lot42 (with subfolders)", "a.parquet and 2 more", "Lot42.ddviz.json"])
+    expect(rows.locator(".recent-path")).to_have_text(
+        ["\\\\server\\share\\lot42", "C:\\data\\a.parquet and 2 more", "C:\\work\\Lot42.ddviz.json"]
+    )
+    expect(rows.locator(".recent-time")).to_have_text(["2026-12-16 14:30", "2026-12-15 09:12", "2026-12-14 17:01"])
+    expect(rows.nth(1)).to_have_attribute("title", "C:\\data\\a.parquet\nC:\\data\\b.parquet\nC:\\data\\c.parquet")
+    notes = page.locator("main > p").nth(1).bounding_box()
+    assert recent.bounding_box()["y"] >= notes["y"] + notes["height"]
+    assert NOT_ENGLISH.findall(page.locator("#drop").inner_text()) == []
+
+
+def test_an_item_not_found_is_grayed(open_page: Callable) -> None:
+    """The item marked not found is gray, the others are not."""
+    page = _with_recent(open_page, RECENT)
+    rows = page.locator(".recent-row")
+    expect(rows.nth(2)).to_have_class(re.compile(r"\bmissing\b"))
+    expect(rows.nth(2).locator(".recent-name")).to_have_css("color", "rgb(160, 160, 160)")
+    expect(rows.nth(0)).not_to_have_class(re.compile(r"\bmissing\b"))
+    assert rows.nth(0).locator(".recent-name").evaluate("(e) => getComputedStyle(e).color") != "rgb(160, 160, 160)"
+
+
+def test_pressing_an_item_calls_the_window_and_reads_the_list_again(open_page: Callable) -> None:
+    """A row pressed calls `open_recent` with its item; the list read again afterwards shows the window's new answer."""
+    page = _with_recent(open_page, RECENT)
+    page.evaluate(f"window.recentEntries = {json.dumps([{**RECENT[0], 'missing': True}])}")
+    page.locator(".recent-row").nth(0).click()
+    page.wait_for_function("window.desktopCalls.length === 1")
+    assert page.evaluate("window.desktopCalls") == [["open_recent", RECENT[0]]]
+    expect(page.locator(".recent-row")).to_have_count(1)
+    expect(page.locator(".recent-row")).to_have_class(re.compile(r"\bmissing\b"))
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("LOT42", ["lot42 (with subfolders)", "Lot42.ddviz.json"]),
+        ("b.parquet", ["a.parquet and 2 more"]),
+        ("share", ["lot42 (with subfolders)"]),
+        ("nothing", []),
+        ("", ["lot42 (with subfolders)", "a.parquet and 2 more", "Lot42.ddviz.json"]),
+    ],
+    ids=["name-any-case", "a-later-path", "a-path", "none", "empty"],
+)
+def test_the_filter_keeps_items_by_name_or_path(open_page: Callable, text: str, names: list[str]) -> None:
+    """Typing in the box keeps the items whose name or any path has the text, whatever the case, without calling the window."""
+    page = _with_recent(open_page, RECENT)
+    page.locator(".recent-filter").fill("x")
+    page.locator(".recent-filter").fill(text)
+    expect(page.locator(".recent-row:visible .recent-name")).to_have_text(names)
+    assert page.evaluate("window.desktopCalls") == []
+
+
+def test_without_items_the_list_is_not_shown(open_page: Callable) -> None:
+    """An empty list shows neither the heading nor the box."""
+    page = _with_recent(open_page, [])
+    expect(page.locator("#recent")).to_be_hidden()
+    assert "Recently opened" not in page.locator("#drop").inner_text()
+
+
+def _menu(page: Page, *labels: str) -> None:
+    """Click `…` and then each item of `labels`, in the menu and its submenus."""
+    page.locator("#titlebar .titlebar-menu").click()
+    for depth, label in enumerate(labels):
+        page.locator(".titlebar-popup").nth(depth).locator(".titlebar-item").filter(
+            has_text=re.compile(f"^{re.escape(label)}(Ctrl|$)")
+        ).click()
+
+
+def test_the_menus_open_items_work_as_the_choosers_own(open_page: Callable) -> None:
+    """On the chooser, `File → Open files…` and `Open folder…` call `choose` as its buttons do, with the subfolders' checkbox as it is, and ask nothing."""
+    page = _with_recent(open_page, RECENT)
+    file_menu = page.locator(".titlebar-popup").nth(1)
+    _menu(page, "File")
+    expect(file_menu.locator(".titlebar-item").filter(has_text="New")).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    _menu(page, "File", "Open files…")
+    page.locator("#recursive").check()
+    _menu(page, "File", "Open folder…")
+    page.wait_for_function("window.desktopCalls.length === 2")
+    assert page.evaluate("window.desktopCalls") == [["choose", "file", False], ["choose", "folder", True]]
+    expect(page.locator(".titlebar-dialog")).to_have_count(0)
+
+
+def test_the_menus_recent_items_open_as_the_list_does(open_page: Callable) -> None:
+    """On the chooser, an item of `Open Recent` calls `open_recent`, and `Clear Recent`, once confirmed, empties the list shown."""
+    page = _with_recent(open_page, RECENT)
+    _menu(page, "File", "Open Recent", "a.parquet and 2 more")
+    page.wait_for_function("window.desktopCalls.length === 1")
+    assert page.evaluate("window.desktopCalls") == [["open_recent", RECENT[1]]]
+
+    _menu(page, "File", "Open Recent", "Clear Recent")
+    page.evaluate("window.recentEntries = []")
+    page.locator(".titlebar-dialog").get_by_role("button", name="Clear").click()
+    page.wait_for_function("window.desktopCalls.length === 2")
+    assert page.evaluate("window.desktopCalls")[1] == ["clear_recent"]
+    expect(page.locator("#recent")).to_be_hidden()

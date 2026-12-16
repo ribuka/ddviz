@@ -20,6 +20,7 @@ import webview
 from fastapi import FastAPI
 
 from ddviz.desktop import ports
+from ddviz.desktop.recent import RecentFiles
 from ddviz.desktop.window import (
     _CHOOSER,
     _CLOSING,
@@ -41,6 +42,11 @@ from ddviz.server.settings_store import SettingsStore
 from ddviz.shared.drawfile import DrawFileIO, build
 from ddviz.shared.inputs import has_parquet_files, input_label
 from tests.shared.test_drawfile import SETTINGS
+
+
+def _recent(folder: Path) -> RecentFiles:
+    """Return a recently opened list in `folder`, with the default limits."""
+    return RecentFiles(folder / "recent.json", lambda: (1000, 183))
 
 
 class _FakeWindow:
@@ -106,7 +112,7 @@ def _hello(
 def test_the_window_shows_the_server_and_closing_stops_it(tmp_path: Path) -> None:
     """The window loads the server's page; stopping after the window closes is no failure."""
     window = _FakeWindow()
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     try:
         assert window.url is not None
@@ -139,7 +145,7 @@ def test_a_port_chrome_refuses_is_not_served(
 
     monkeypatch.setattr(ports, "browsable", first_refused)
     window = _FakeWindow()
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     try:
         assert app.port is not None
@@ -154,7 +160,7 @@ def test_a_port_chrome_refuses_is_not_served(
     assert not app.failed
 
 
-def test_a_server_that_stops_by_itself_closes_the_window() -> None:
+def test_a_server_that_stops_by_itself_closes_the_window(tmp_path: Path) -> None:
     """A server that fails to start fails the run and closes the window."""
 
     def broken(*_: str) -> Callable:
@@ -166,7 +172,7 @@ def test_a_server_that_stops_by_itself_closes_the_window() -> None:
         return app
 
     window = _FakeWindow()
-    app = _App(window, ["data.parquet"], False, broken, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, ["data.parquet"], False, broken, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     app.stop()
     assert app.failed
@@ -174,10 +180,10 @@ def test_a_server_that_stops_by_itself_closes_the_window() -> None:
     assert window.url is None
 
 
-def test_without_an_input_the_chooser_waits() -> None:
+def test_without_an_input_the_chooser_waits(tmp_path: Path) -> None:
     """Without an input, starting opens nothing; cancelling closes the window normally."""
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     assert window.url is None
     assert window.dialogs == []
@@ -187,10 +193,10 @@ def test_without_an_input_the_chooser_waits() -> None:
     assert not app.failed
 
 
-def test_cancelling_the_os_dialog_keeps_the_chooser() -> None:
+def test_cancelling_the_os_dialog_keeps_the_chooser(tmp_path: Path) -> None:
     """Without a file chosen, the window stays on the chooser."""
     window = _FakeWindow(chosen=None)
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("file", True)
     app.stop()
     assert window.dialogs == [(webview.FileDialog.OPEN, True)]
@@ -204,7 +210,7 @@ def test_a_chosen_folder_opens_with_its_subfolders_on_request(tmp_path: Path) ->
     """A folder dialog's choice starts the server once, reading subfolders when ticked."""
     _files(tmp_path, "data.parquet")
     window = _FakeWindow(chosen=[str(tmp_path)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("folder", True)
     try:
         with urllib.request.urlopen(window.url) as response:
@@ -238,7 +244,7 @@ def test_a_folder_without_parquet_files_keeps_the_chooser(
     _files(empty, "notes.txt", "_tmp/a.parquet")
     _files(data, "a.parquet")
     window = _FakeWindow(chosen=[str(empty)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("folder", recursive)
     assert window.url is None
     assert window.scripts == [_error(text.format(empty))]
@@ -264,7 +270,7 @@ def test_several_chosen_files_open_as_one_input(tmp_path: Path) -> None:
     for name in names:
         (tmp_path / name).touch()
     window = _FakeWindow(chosen=[str(tmp_path / n) for n in names])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("file", True)
     try:
         with urllib.request.urlopen(window.url) as response:
@@ -359,7 +365,7 @@ def test_dropped_files_open_as_files_chosen_in_the_dialog_are(tmp_path: Path) ->
     """Valid files open once in natural order, without subfolders; later drops do nothing."""
     files = _files(tmp_path, "data_10.parquet", "data_2.parquet")
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(*files))
     try:
         with urllib.request.urlopen(window.url) as response:
@@ -381,7 +387,7 @@ def test_a_refused_drop_shows_why_and_a_later_drop_opens(tmp_path: Path) -> None
     """A mixed drop opens nothing and tells why on the page; a valid drop after it opens."""
     good, csv = _files(tmp_path, "data.parquet", "data.csv")
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(good, csv))
     assert window.url is None
     assert window.scripts == [f"window.ddvizDropError({json.dumps(DROP_NOT_PARQUET)})"]
@@ -407,7 +413,7 @@ def test_a_drop_while_the_dialog_is_open_is_ignored(tmp_path: Path) -> None:
             return super().create_file_dialog(*args, **kwargs)
 
     window = _Dropping(chosen=None)
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("file", False)
     assert window.url is None
     app.drop(_drop(good))
@@ -452,7 +458,7 @@ def test_only_the_choosers_load_subscribes_to_drops(tmp_path: Path) -> None:
     """The chooser subscribes once, below the title bar; with an input given, nothing subscribes."""
     window = _FakeWindow()
     window.dom = _Dom()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.watch_drops()
     app.watch_drops()
     assert window.dom.selectors == ["#drop"]
@@ -462,16 +468,16 @@ def test_only_the_choosers_load_subscribes_to_drops(tmp_path: Path) -> None:
 
     given = _FakeWindow()
     given.dom = _Dom()
-    _App(given, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO()).watch_drops()
+    _App(given, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path)).watch_drops()
     assert given.dom.selectors == []
     assert given.dom.area.events.drop == []
 
 
-def test_a_page_without_the_drop_area_subscribes_later() -> None:
+def test_a_page_without_the_drop_area_subscribes_later(tmp_path: Path) -> None:
     """A load whose page is not the chooser yet leaves the subscription to the chooser's load."""
     window = _FakeWindow()
     window.dom = _Dom(area=False)
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.watch_drops()
     window.dom.has_area = True
     app.watch_drops()
@@ -507,7 +513,7 @@ def test_new_stops_the_server_and_shows_the_chooser_in_the_same_window(
 ) -> None:
     """`New` shows the closing page, stops the server, then loads the chooser; the window stays."""
     window = _FakeWindow()
-    app = _App(window, [str(tmp_path)], False, _recording(window.log), input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _recording(window.log), input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     first = window.url
     assert _get(first)[0] == [str(tmp_path)]
@@ -534,7 +540,7 @@ def test_after_new_another_input_opens_on_a_new_server(tmp_path: Path) -> None:
     first_input.mkdir()
     _files(other, "data.parquet")
     window = _FakeWindow(chosen=[str(other)])
-    app = _App(window, [str(first_input)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(first_input)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     first = window.url
     _, _, first_token = _get(first)
@@ -565,7 +571,7 @@ def test_the_port_allowed_is_the_open_inputs_server_from_before_its_page_loads(
     ports: list[tuple] = []
     _files(tmp_path, "data.parquet")
     window = Watching(chosen=[str(tmp_path)])
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     assert app.port is None
     app.start()
     app.new()
@@ -582,7 +588,7 @@ def test_the_port_allowed_is_the_open_inputs_server_from_before_its_page_loads(
 def test_new_runs_once_and_only_with_an_input_shown(tmp_path: Path) -> None:
     """`New` before an input, twice in a row, or during another `New` stops and loads once."""
     idle = _FakeWindow()
-    _App(idle, None, False, _hello, input_label, has_parquet_files, DrawFileIO()).new()
+    _App(idle, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path)).new()
     assert idle.log == []
 
     class _Renewing(_FakeWindow):
@@ -591,7 +597,7 @@ def test_new_runs_once_and_only_with_an_input_shown(tmp_path: Path) -> None:
             app.new()  # again, while the first is under way
 
     window = _Renewing()
-    app = _App(window, [str(tmp_path)], False, _recording(window.log), input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _recording(window.log), input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     app.new()
     app.new()
@@ -604,7 +610,7 @@ def test_new_runs_once_and_only_with_an_input_shown(tmp_path: Path) -> None:
 def test_cancelling_the_dialog_after_new_keeps_the_chooser(tmp_path: Path) -> None:
     """After `New`, a cancelled OS dialog starts no server."""
     window = _FakeWindow(chosen=None)
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     first = window.url
     app.new()
@@ -622,7 +628,7 @@ def test_files_dropped_on_the_chooser_after_new_open(tmp_path: Path) -> None:
     (good,) = _files(tmp_path, "data.parquet")
     window = _FakeWindow()
     window.dom = _Dom()
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     app.watch_drops()
     assert window.dom.area.events.drop == []
@@ -643,7 +649,7 @@ def test_files_dropped_on_the_chooser_after_new_open(tmp_path: Path) -> None:
 def test_quit_closes_the_window_as_the_close_button_does(tmp_path: Path) -> None:
     """`Quit` closes the window; stopping afterwards is no failure."""
     window = _FakeWindow()
-    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, [str(tmp_path)], False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.start()
     app.quit()
     app.stop()
@@ -651,21 +657,21 @@ def test_quit_closes_the_window_as_the_close_button_does(tmp_path: Path) -> None
     assert not app.failed
 
 
-def test_the_api_has_no_cancel_and_quit_closes_the_window() -> None:
+def test_the_api_has_no_cancel_and_quit_closes_the_window(tmp_path: Path) -> None:
     """The chooser has no cancel button: the app menu's `Quit` (or the close button) closes the window."""
     assert not hasattr(_Api, "cancel")
     window = _FakeWindow()
     api = _Api(None)
-    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     api.quit()
     api.app.stop()
     assert window.destroyed
     assert not api.app.failed
 
 
-def test_version_is_the_packages_from_the_version_file() -> None:
+def test_version_is_the_packages_from_the_version_file(tmp_path: Path) -> None:
     """`Version` is the installed package's version, which is the repository's VERSION."""
-    app = _App(_FakeWindow(), None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(_FakeWindow(), None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     version = (Path(__file__).parents[2] / "VERSION").read_text(encoding="utf-8")
     assert app.version() == importlib.metadata.version("ddviz") == version.strip()
 
@@ -715,7 +721,7 @@ def test_preferences_saved_on_the_chooser_last_across_loads_and_new(
     store = SettingsStore.load(shared)
     api = _Api(Preferences(store))
     window = _FakeWindow(chosen=[str(first_input)])
-    app = _App(window, None, False, _settings_app(store), input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _settings_app(store), input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     api.app = app
     app.start()
     try:
@@ -794,7 +800,7 @@ def test_a_dropped_draw_file_opens_its_data_with_its_settings(tmp_path: Path) ->
     _files(data, "sub/a.parquet")
     content = _draw_file(tmp_path / "graph.json", [data], recursive=True)
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     try:
         paths, recursive, _ = _get(window.url)
@@ -813,7 +819,7 @@ def test_a_moved_draw_file_finds_its_data_from_where_it_is(tmp_path: Path) -> No
     _draw_file(old / "graph.json", [old / "sub" / "a.parquet", old / "sub" / "b.parquet"])
     old.rename(new)
     window = _FakeWindow(chosen=[str(new / "graph.json")])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("file", False)
     try:
         paths, _, _ = _get(window.url)
@@ -830,7 +836,7 @@ def test_data_not_found_waits_for_other_data_or_is_dropped(tmp_path: Path) -> No
     gone.unlink()
     (other,) = _files(tmp_path, "other.parquet")
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     text = f'Data for the drawing settings "graph.json" was not found: {gone}. Choose the data.'
@@ -844,7 +850,7 @@ def test_data_not_found_waits_for_other_data_or_is_dropped(tmp_path: Path) -> No
     _covered_once(window)
 
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     app.forget_draw()
     assert OPENING_SCRIPT not in window.scripts
@@ -864,7 +870,7 @@ def test_draw_file_data_without_parquet_files_leaves_the_chooser_as_it_was(
     _files(data, "a.parquet")
     _draw_file(tmp_path / "graph.json", [empty])
     window = _FakeWindow(chosen=[str(data)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     assert window.scripts == [_error(no_parquet_message(str(empty), False))]
@@ -887,7 +893,7 @@ def test_a_folder_without_parquet_files_keeps_the_settings_waiting_for_data(
     empty.mkdir()
     _files(data, "a.parquet")
     window = _FakeWindow(chosen=[str(empty)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     shown = len(window.scripts)
     app.choose("folder", False)
@@ -928,7 +934,7 @@ def test_a_moved_draw_file_finds_its_table_joined_from_where_it_is(tmp_path: Pat
     content = _draw_file(old / "graph.json", [old / "a.parquet"], join=[old / "lots" / "b.parquet"])
     old.rename(new)
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(new / "graph.json"))
     try:
         assert _get(window.url)[0] == [str(new / "a.parquet")]
@@ -949,7 +955,7 @@ def test_a_table_joined_not_found_waits_for_the_one_picked(tmp_path: Path) -> No
     lots = tmp_path / "lots"
     _files(lots, "b.parquet")
     window = _FakeWindow(chosen=[str(lots)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     assert window.scripts == [_join_text("graph.json", [gone])]
@@ -973,7 +979,7 @@ def test_a_folder_without_parquet_files_keeps_the_input_waiting_for_its_join(
     empty.mkdir()
     _files(lots, "b.parquet")
     window = _FakeWindow(chosen=[str(empty)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     shown = len(window.scripts)
     app.choose("folder", False)
@@ -998,7 +1004,7 @@ def test_an_input_and_its_table_joined_not_found_are_asked_for_in_turn(tmp_path:
     gone.unlink()
     gone_join.unlink()
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     text = f'Data for the drawing settings "graph.json" was not found: {gone}. Choose the data.'
     assert window.scripts == [f"window.ddvizPendingDraw({json.dumps(text)})"]
@@ -1019,7 +1025,7 @@ def test_without_the_join_the_input_opens_with_no_join(tmp_path: Path) -> None:
     content = _draw_file(tmp_path / "graph.json", [data], join=[gone])
     gone.unlink()
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     assert OPENING_SCRIPT not in window.scripts
@@ -1038,7 +1044,7 @@ def test_forgetting_the_settings_drops_the_input_waiting_for_its_join(tmp_path: 
     _draw_file(tmp_path / "graph.json", [data], join=[gone])
     gone.unlink()
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     app.forget_draw()
     app.forget_join()
@@ -1088,7 +1094,7 @@ def test_files_chosen_through_the_api_load_once_the_call_is_answered(tmp_path: P
     (data,) = _files(tmp_path, "data.parquet")
     window = _FakeWindow(chosen=[str(data)])
     api = _Api(None)
-    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     try:
         assert _answered(window, lambda: api.choose("file", False)) is None
         assert _get(_loaded(window))[0] == [str(data)]
@@ -1107,7 +1113,7 @@ def test_without_the_join_through_the_api_the_input_loads_once_the_call_is_answe
     gone.unlink()
     window = _FakeWindow()
     api = _Api(None)
-    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     api.app.drop(_drop(tmp_path / "graph.json"))
     try:
         assert _answered(window, api.forget_join) is None
@@ -1124,7 +1130,7 @@ def test_another_draw_file_replaces_the_one_waiting_for_its_join(tmp_path: Path)
     gone.unlink()
     second = _draw_file(tmp_path / "second.json", [second_data])
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     app.drop(_drop(tmp_path / "second.json"))
@@ -1156,7 +1162,7 @@ def test_an_unreadable_draw_file_tells_why_and_keeps_the_chooser(
     """A file that cannot be read opens nothing and shows why."""
     (tmp_path / "bad.json").write_text(text, encoding="utf-8")
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "bad.json"))
     assert window.url is None
     (script,) = window.scripts
@@ -1186,7 +1192,7 @@ def test_settings_the_page_cannot_apply_keep_the_chooser(
         place[key] = value
     (tmp_path / "graph.json").write_text(json.dumps(content), encoding="utf-8")
     window = _FakeWindow()
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.drop(_drop(tmp_path / "graph.json"))
     assert window.url is None
     error = f"Could not read the drawing settings file: {reason}"
@@ -1204,7 +1210,7 @@ def test_the_dialog_offers_draw_files_and_takes_one_alone(tmp_path: Path) -> Non
             return super().create_file_dialog(*args, **kwargs)
 
     window = _Kinds(chosen=[str(drawn), str(data)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     app.choose("file", False)
     assert kinds == [("Parquet (*.parquet)", "Drawing settings (*.json)", "All files (*.*)")]
     assert kinds == [OPEN_FILE_TYPES]
@@ -1226,7 +1232,7 @@ def test_saving_a_draw_file_writes_it_with_the_paths_from_it(tmp_path: Path) -> 
             return super().create_file_dialog(*args, **kwargs)
 
     window = _Saving(chosen=[str(target)])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     assert app.save_draw_file(json.dumps(content)) == {"saved": "mine.json"}
     assert window.dialogs == [(webview.FileDialog.SAVE, False)]
     assert asked[0]["save_filename"] == "sales.ddviz.json"
@@ -1236,10 +1242,17 @@ def test_saving_a_draw_file_writes_it_with_the_paths_from_it(tmp_path: Path) -> 
     assert saved["source"]["relative"] == [str(Path("..") / "data" / "sales.parquet")]
     assert saved["settings"] == SETTINGS
 
-    window._chosen = None
+
+def test_a_save_without_a_file_closed_or_failed_writes_nothing(tmp_path: Path) -> None:
+    """Without a file of the drawing settings, a closed dialog writes nothing, and a target that cannot be written tells why."""
+    (data,) = _files(tmp_path, "data/sales.parquet")
+    content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
+    window = _FakeWindow(chosen=None)
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     assert app.save_draw_file(json.dumps(content)) is None
     window._chosen = [str(tmp_path / "missing" / "x.json")]
     assert "error" in app.save_draw_file(json.dumps(content))
+    assert window.dialogs == [(webview.FileDialog.SAVE, False)] * 2
 
 
 @pytest.mark.parametrize(
@@ -1253,7 +1266,7 @@ def test_saving_a_draw_file_writes_it_with_the_paths_from_it(tmp_path: Path) -> 
     ids=["files", "folder", "files-cancelled", "folder-cancelled"],
 )
 def test_the_table_to_join_is_chosen_with_the_os_dialog(
-    kind: str, chosen: list[str] | None, dialog: tuple, paths: list[str] | None
+    kind: str, chosen: list[str] | None, dialog: tuple, paths: list[str] | None, tmp_path: Path
 ) -> None:
     """`choose_join` asks for Parquet files (several, of Parquet only) or a folder, and returns the paths, or None when cancelled (Issue #344)."""
     asked: list[dict] = []
@@ -1265,7 +1278,7 @@ def test_the_table_to_join_is_chosen_with_the_os_dialog(
 
     window = _Joining(chosen=chosen)
     api = _Api(None)
-    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    api.app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     assert api.choose_join(kind) == paths
     assert window.dialogs == [dialog]
     if kind == "files":
@@ -1273,10 +1286,510 @@ def test_the_table_to_join_is_chosen_with_the_os_dialog(
     assert window.url is None
 
 
-def test_another_kind_of_join_dialog_is_refused() -> None:
+def test_another_kind_of_join_dialog_is_refused(tmp_path: Path) -> None:
     """`choose_join` opens no dialog for a kind it does not know."""
     window = _FakeWindow(chosen=["a.parquet"])
-    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO())
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
     with pytest.raises(ValueError, match="unknown kind"):
         app.choose_join("file")
     assert window.dialogs == []
+
+
+# ---- the recently opened list, opening from the graph, and saving to the file (Issue #759) ----
+
+
+def _listed(recent: RecentFiles) -> list[tuple]:
+    """Return the kind, paths and subfolders of each item of the list, newest first."""
+    return [(e["kind"], e["paths"], e["recursive"]) for e in recent.entries()]
+
+
+def test_files_chosen_in_the_dialog_are_recorded(tmp_path: Path) -> None:
+    """Parquet files opened from the chooser's dialog are listed as one item, with their absolute paths in order."""
+    a, b = _files(tmp_path, "data/b.parquet", "data/a.parquet")
+    recent = _recent(tmp_path)
+    window = _FakeWindow(chosen=[str(a), str(b)])
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.choose("file", False)
+    app.stop()
+    assert _listed(recent) == [("files", [str(a.resolve()), str(b.resolve())], False)]
+    assert recent.last_recursive() is False
+
+
+@pytest.mark.parametrize("recursive", [True, False], ids=["subfolders", "folder"])
+def test_a_folder_chosen_is_recorded_with_its_subfolders_choice(tmp_path: Path, recursive: bool) -> None:
+    """A folder opened from the chooser's `Open folder…` is listed with whether its subfolders are read, which `Open folder…` keeps as its last choice."""
+    data = tmp_path / "data"
+    _files(data, "a.parquet", "sub/b.parquet")
+    recent = _recent(tmp_path)
+    recent.set_last_recursive(not recursive)
+    window = _FakeWindow(chosen=[str(data)])
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.choose("folder", recursive)
+    app.stop()
+    assert _listed(recent) == [("folder", [str(data.resolve())], recursive)]
+    assert recent.last_recursive() is recursive
+
+
+def test_a_folder_without_parquet_files_is_not_recorded(tmp_path: Path) -> None:
+    """A folder the chooser refuses opens nothing: neither it nor the subfolders' choice is written."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    recent = _recent(tmp_path)
+    window = _FakeWindow(chosen=[str(empty)])
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.choose("folder", True)
+    app.stop()
+    assert recent.entries() == []
+    assert recent.last_recursive() is False
+
+
+def test_dropped_files_are_recorded(tmp_path: Path) -> None:
+    """Parquet files dropped on the chooser are listed as files chosen in the dialog are."""
+    files = _files(tmp_path, "a.parquet", "b.parquet")
+    recent = _recent(tmp_path)
+    app = _App(_FakeWindow(), None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.drop(_drop(*files))
+    app.stop()
+    assert _listed(recent) == [("files", [str(f.resolve()) for f in files], False)]
+
+
+@pytest.mark.parametrize("recursive", [True, False], ids=["subfolders", "folder"])
+def test_the_command_lines_input_is_recorded_without_the_subfolders_choice(
+    tmp_path: Path, recursive: bool
+) -> None:
+    """A folder given on the command line is listed with its subfolders; `Open folder…`'s last choice stays."""
+    data = tmp_path / "data"
+    _files(data, "a.parquet")
+    recent = _recent(tmp_path)
+    app = _App(_FakeWindow(), [str(data)], recursive, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.start()
+    app.stop()
+    assert _listed(recent) == [("folder", [str(data.resolve())], recursive)]
+    assert recent.last_recursive() is False
+
+
+def test_an_input_that_fails_to_open_is_not_recorded(tmp_path: Path) -> None:
+    """When the server cannot be built, the window closes and nothing is listed."""
+    (data,) = _files(tmp_path, "a.parquet")
+
+    def failing(*_: object) -> object:
+        raise RuntimeError("boom")
+
+    recent = _recent(tmp_path)
+    window = _FakeWindow(chosen=[str(data)])
+    app = _App(window, None, False, failing, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.choose("file", False)
+    app.stop()
+    assert app.failed
+    assert window.destroyed
+    assert recent.entries() == []
+
+
+def test_a_draw_file_opened_is_recorded_alone(tmp_path: Path) -> None:
+    """Data opened with a file of the drawing settings lists the file, not its data."""
+    (data,) = _files(tmp_path, "data/a.parquet")
+    _draw_file(tmp_path / "graph.json", [data])
+    recent = _recent(tmp_path)
+    app = _App(_FakeWindow(), None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.drop(_drop(tmp_path / "graph.json"))
+    app.stop()
+    assert _listed(recent) == [("draw", [str((tmp_path / "graph.json").resolve())], False)]
+
+
+def test_a_draw_file_whose_data_is_picked_again_is_recorded_alone(tmp_path: Path) -> None:
+    """Other data picked for a file whose data is not found opens with it: the file alone is listed, and saving writes it."""
+    (gone,) = _files(tmp_path, "gone.parquet")
+    _draw_file(tmp_path / "graph.json", [gone])
+    gone.unlink()
+    (other,) = _files(tmp_path, "other.parquet")
+    recent = _recent(tmp_path)
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.drop(_drop(tmp_path / "graph.json"))
+    app.drop(_drop(other))
+    try:
+        assert _listed(recent) == [("draw", [str((tmp_path / "graph.json").resolve())], False)]
+        content = build(SETTINGS, {}, [str(other)], False, None, "0.0.0")
+        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
+        assert window.dialogs == []
+    finally:
+        app.stop()
+
+
+def test_a_draw_file_saved_is_recorded(tmp_path: Path) -> None:
+    """A file of the drawing settings saved is listed first; the input stays listed after it."""
+    (data,) = _files(tmp_path, "data/sales.parquet")
+    target = tmp_path / "mine.json"
+    recent = _recent(tmp_path)
+    window = _FakeWindow(chosen=[str(data)])
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.choose("file", False)
+    window._chosen = [str(target)]
+    try:
+        content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
+        assert app.save_draw_file(json.dumps(content)) == {"saved": "mine.json"}
+    finally:
+        app.stop()
+    assert _listed(recent) == [
+        ("draw", [str(target.resolve())], False),
+        ("files", [str(data.resolve())], False),
+    ]
+
+
+def test_a_draw_file_not_saved_is_not_recorded(tmp_path: Path) -> None:
+    """A save that fails lists nothing."""
+    (data,) = _files(tmp_path, "data/sales.parquet")
+    recent = _recent(tmp_path)
+    window = _FakeWindow(chosen=[str(tmp_path / "missing" / "x.json")])
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
+    assert "error" in app.save_draw_file(json.dumps(content))
+    assert recent.entries() == []
+
+
+def test_the_list_names_each_kind_of_item(tmp_path: Path) -> None:
+    """Files are named as the title names them, a folder by its name with its subfolders, a file of the drawing settings by its name."""
+    recent = _recent(tmp_path)
+    recent.add("files", [str(tmp_path / "a.parquet"), str(tmp_path / "b.parquet"), str(tmp_path / "c.parquet")], False)
+    recent.add("folder", [str(tmp_path / "lot42")], True)
+    recent.add("folder", [str(tmp_path / "lot43")], False)
+    recent.add("draw", [str(tmp_path / "lot42.ddviz.json")], False)
+    app = _App(_FakeWindow(), None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    assert [e["name"] for e in app.recent()] == [
+        "lot42.ddviz.json",
+        "lot43",
+        "lot42 (with subfolders)",
+        "a.parquet and 2 more",
+    ]
+    app.clear_recent()
+    assert app.recent() == []
+
+
+def _item(kind: str, paths: list[Path], recursive: bool = False) -> dict:
+    """Return an item of the recently opened list as a page sends it back."""
+    return {"kind": kind, "paths": [str(p) for p in paths], "recursive": recursive, "name": "x"}
+
+
+def test_an_item_opens_on_the_chooser(tmp_path: Path) -> None:
+    """Pressed on the chooser, a folder item opens with its subfolders, as the folder dialog opens it."""
+    data = tmp_path / "data"
+    _files(data, "sub/a.parquet")
+    recent = _recent(tmp_path)
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.open_recent(_item("folder", [data], True))
+    try:
+        assert _get(window.url)[:2] == [[str(data)], True]
+    finally:
+        app.stop()
+    _covered_once(window)
+    assert recent.last_recursive() is False
+
+
+def test_a_draw_item_opens_its_data_on_the_chooser(tmp_path: Path) -> None:
+    """Pressed on the chooser, a file of the drawing settings opens its data with them."""
+    (data,) = _files(tmp_path, "data/a.parquet")
+    content = _draw_file(tmp_path / "graph.json", [data])
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
+    app.open_recent(_item("draw", [tmp_path / "graph.json"]))
+    try:
+        assert _initial_draw(window) == content
+    finally:
+        app.stop()
+
+
+def test_an_item_not_found_on_the_chooser_tells_which_paths_and_is_marked(tmp_path: Path) -> None:
+    """An item with a path gone opens nothing: the chooser names the paths not found, and the item is marked until it opens again."""
+    (a,) = _files(tmp_path, "a.parquet")
+    gone = tmp_path / "gone.parquet"
+    recent = _recent(tmp_path)
+    recent.add("files", [str(a), str(gone)], False)
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.open_recent(_item("files", [a, gone]))
+    assert window.url is None
+    assert window.scripts == [_error(f'"a.parquet and 1 more" was not found: {gone}.')]
+    assert [e["missing"] for e in app.recent()] == [True]
+    gone.touch()
+    app.open_recent(_item("files", [a, gone]))
+    try:
+        assert window.url is not None
+    finally:
+        app.stop()
+    assert [e["missing"] for e in app.recent()] == [False]
+
+
+def test_a_draw_item_not_found_is_marked(tmp_path: Path) -> None:
+    """A file of the drawing settings gone is not found, whatever its data."""
+    gone = tmp_path / "graph.json"
+    recent = _recent(tmp_path)
+    recent.add("draw", [str(gone)], False)
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
+    app.open_recent(_item("draw", [gone]))
+    assert window.scripts == [_error(f'"graph.json" was not found: {gone}.')]
+    assert [e["missing"] for e in recent.entries()] == [True]
+
+
+def _serving(tmp_path: Path, chosen: list[str] | None = None) -> tuple[_FakeWindow, _App, RecentFiles]:
+    """Return a window showing the graph of a folder `first`, its app and its list; the OS dialog answers `chosen`."""
+    first = tmp_path / "first"
+    _files(first, "a.parquet")
+    window = _FakeWindow(chosen=chosen)
+    recent = _recent(tmp_path)
+    app = _App(window, [str(first)], False, _recording(window.log), input_label, has_parquet_files, DrawFileIO(), recent)
+    app.start()
+    return window, app, recent
+
+
+def _still_serving(window: _FakeWindow) -> None:
+    """Assert that the graph shown first is still there: no closing page, its server answers."""
+    assert [kind for kind, *_ in window.log] == ["url"]
+    assert _get(window.url)[0][0].endswith("first")
+
+
+def test_a_dialog_closed_on_the_graph_keeps_the_graph(tmp_path: Path) -> None:
+    """`Open files…` and `Open folder…` whose dialog is closed answer None and leave the graph."""
+    window, app, _ = _serving(tmp_path)
+    try:
+        assert app.pick_open("file") is None
+        assert app.pick_open("folder") is None
+        app.open_picked()
+        _still_serving(window)
+    finally:
+        app.stop()
+
+
+def test_a_pick_not_confirmed_keeps_the_graph(tmp_path: Path) -> None:
+    """Files picked and then cancelled (`forget_picked`) leave the graph; `open_picked` then opens nothing."""
+    (other,) = _files(tmp_path, "other.parquet")
+    window, app, _ = _serving(tmp_path, [str(other)])
+    try:
+        assert app.pick_open("file") == {
+            "confirm": "This discards the current graph settings and filters and opens other.parquet."
+        }
+        app.forget_picked()
+        app.open_picked()
+        _still_serving(window)
+    finally:
+        app.stop()
+
+
+@pytest.mark.parametrize(
+    "case", ["empty-folder", "broken-json", "json-with-parquet", "missing-item"]
+)
+def test_what_cannot_open_is_refused_before_leaving_the_graph(tmp_path: Path, case: str) -> None:
+    """A folder without Parquet files, a file of the drawing settings that cannot be read, one with other files, and an item not found tell why and leave the graph."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    broken, data = _files(tmp_path, "broken.json", "data.parquet")
+    broken.write_text("{", encoding="utf-8")
+    gone = tmp_path / "gone"
+    chosen = {
+        "empty-folder": [str(empty)],
+        "broken-json": [str(broken)],
+        "json-with-parquet": [str(broken), str(data)],
+        "missing-item": None,
+    }[case]
+    window, app, recent = _serving(tmp_path, chosen)
+    try:
+        if case == "empty-folder":
+            assert app.pick_open("folder") == {"error": no_parquet_message(str(empty), False)}
+        elif case == "missing-item":
+            recent.add("folder", [str(gone)], True)
+            found = app.pick_recent(_item("folder", [gone], True))
+            assert found == {"error": f'"gone (with subfolders)" was not found: {gone}.'}
+            assert [e["missing"] for e in recent.entries() if e["paths"] == [str(gone)]] == [True]
+        elif case == "json-with-parquet":
+            assert app.pick_open("file") == {"error": CHOOSE_ONE_DRAW_FILE}
+        else:
+            assert app.pick_open("file")["error"].startswith("Could not read the drawing settings file")
+        app.open_picked()
+        _still_serving(window)
+        assert window.scripts == []
+    finally:
+        app.stop()
+
+
+def test_confirmed_the_graph_closes_and_the_pick_opens(tmp_path: Path) -> None:
+    """Once confirmed, the graph's server stops as with `New`, and the files picked open from the chooser on a new server."""
+    (other,) = _files(tmp_path, "other.parquet")
+    window, app, recent = _serving(tmp_path, [str(other)])
+    first = window.url
+    try:
+        assert "confirm" in app.pick_open("file")
+        app.open_picked()
+        assert [entry[0] for entry in window.log] == ["url", "html", "shutdown", "html", "url"]
+        assert window.log[1:4] == [("html", _CLOSING), ("shutdown", [str(tmp_path / "first")]), ("html", _CHOOSER)]
+        assert window.url != first
+        assert _get(window.url)[0] == [str(other)]
+        assert window.title == "ddviz - other.parquet"
+        assert window.scripts == [OPENING_SCRIPT]
+    finally:
+        app.stop()
+    assert _listed(recent)[0] == ("files", [str(other.resolve())], False)
+
+
+@pytest.mark.parametrize("last", [True, False], ids=["subfolders", "folder"])
+def test_open_folder_on_the_graph_reads_subfolders_as_last_chosen(tmp_path: Path, last: bool) -> None:
+    """The graph's `Open folder…` reads the subfolders as the chooser's last `Open folder…` did, and says so in its question."""
+    data = tmp_path / "lot42"
+    _files(data, "a.parquet", "sub/b.parquet")
+    window, app, recent = _serving(tmp_path, [str(data)])
+    recent.set_last_recursive(last)
+    try:
+        found = app.pick_open("folder")
+        which = "with" if last else "without"
+        assert found == {
+            "confirm": f"This discards the current graph settings and filters and opens lot42 ({which} subfolders)."
+        }
+        app.open_picked()
+        assert _get(window.url)[:2] == [[str(data)], last]
+    finally:
+        app.stop()
+    assert recent.last_recursive() is last
+
+
+def test_a_recent_item_opens_from_the_graph(tmp_path: Path) -> None:
+    """An item of the list opens from the graph once confirmed, with its subfolders."""
+    data = tmp_path / "lot42"
+    _files(data, "sub/a.parquet")
+    window, app, _ = _serving(tmp_path)
+    try:
+        assert app.pick_recent(_item("folder", [data], True)) == {
+            "confirm": "This discards the current graph settings and filters and opens lot42 (with subfolders)."
+        }
+        app.open_picked()
+        assert _get(window.url)[:2] == [[str(data)], True]
+    finally:
+        app.stop()
+
+
+def test_a_draw_file_whose_data_is_gone_asks_for_it_on_the_chooser(tmp_path: Path) -> None:
+    """A file of the drawing settings opened from the graph without its data leaves the graph for the chooser, which asks for the data."""
+    (gone,) = _files(tmp_path, "gone.parquet")
+    _draw_file(tmp_path / "graph.json", [gone])
+    gone.unlink()
+    window, app, _ = _serving(tmp_path, [str(tmp_path / "graph.json")])
+    try:
+        assert app.pick_open("file") == {
+            "confirm": "This discards the current graph settings and filters and opens graph.json."
+        }
+        app.open_picked()
+        assert window.log[-1] == ("html", _CHOOSER)
+        text = f'Data for the drawing settings "graph.json" was not found: {gone}. Choose the data.'
+        assert window.scripts == [f"window.ddvizPendingDraw({json.dumps(text)})"]
+    finally:
+        app.stop()
+
+
+def test_open_picked_through_the_api_runs_once_the_call_is_answered(tmp_path: Path) -> None:
+    """As `new`, the graph's page gets the answer of `open_picked` before its server stops."""
+    (other,) = _files(tmp_path, "other.parquet")
+    window, app, _ = _serving(tmp_path, [str(other)])
+    api = _Api(None)
+    api.app = app
+    first = window.url
+    try:
+        assert "confirm" in api.pick_open("file")
+        assert _answered(window, api.open_picked) == first
+        deadline = time.monotonic() + 10
+        while window.url == first:
+            assert time.monotonic() < deadline, "the picked input did not open"
+            time.sleep(0.01)
+        assert _get(window.url)[0] == [str(other)]
+    finally:
+        app.stop()
+
+
+def _opened_with_draw_file(tmp_path: Path) -> tuple[_FakeWindow, _App, dict, Path]:
+    """Return a window showing data opened with `graph.json` in `drawn`, its app, the content to save, and the file."""
+    (data,) = _files(tmp_path, "data/sales.parquet")
+    json_path = tmp_path / "drawn" / "graph.json"
+    json_path.parent.mkdir()
+    _draw_file(json_path, [data])
+    window = _FakeWindow()
+    app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
+    app.drop(_drop(json_path))
+    content = build(SETTINGS, {"a": "numeric"}, [str(data)], False, None, "0.0.0")
+    return window, app, content, json_path
+
+
+def test_save_overwrites_the_draw_file_opened_without_asking(tmp_path: Path) -> None:
+    """`Save drawing settings` writes the file the data opened with, without a dialog, with the paths from it again."""
+    window, app, content, json_path = _opened_with_draw_file(tmp_path)
+    try:
+        content["settings"]["zones"]["encoding"]["x"] = ["changed"]
+        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
+        assert window.dialogs == []
+        saved = json.loads(json_path.read_text(encoding="utf-8"))
+        assert saved["settings"]["zones"]["encoding"]["x"] == ["changed"]
+        assert saved["source"]["relative"] == [str(Path("..") / "data" / "sales.parquet")]
+    finally:
+        app.stop()
+
+
+def test_save_as_starts_at_the_draw_file_and_then_saves_there(tmp_path: Path) -> None:
+    """`Save drawing settings as…` asks, starting at the file opened; the file saved is the one `Save` writes next."""
+    other = tmp_path / "other.json"
+    asked: list[dict] = []
+
+    window, app, content, json_path = _opened_with_draw_file(tmp_path)
+
+    def dialog(*args: object, **kwargs: object) -> list[str] | None:
+        asked.append(kwargs)
+        return _FakeWindow.create_file_dialog(window, *args, **kwargs)
+
+    window.create_file_dialog = dialog
+    window._chosen = [str(other)]
+    try:
+        assert app.save_draw_file_as(json.dumps(content)) == {"saved": "other.json"}
+        assert asked[0]["directory"] == str(json_path.parent)
+        assert asked[0]["save_filename"] == "graph.json"
+        assert app.save_draw_file(json.dumps(content)) == {"saved": "other.json"}
+        assert len(asked) == 1
+    finally:
+        app.stop()
+
+
+def test_a_save_that_fails_keeps_the_file(tmp_path: Path) -> None:
+    """A `Save as` that cannot write tells why, and `Save` still writes the file opened."""
+    window, app, content, _ = _opened_with_draw_file(tmp_path)
+    window._chosen = [str(tmp_path / "missing" / "x.json")]
+    try:
+        assert "error" in app.save_draw_file_as(json.dumps(content))
+        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
+        assert len(window.dialogs) == 1
+    finally:
+        app.stop()
+
+
+def test_new_forgets_the_draw_file(tmp_path: Path) -> None:
+    """After `New`, data opened without a file of the drawing settings saves with the dialog again, at the data's folder and name."""
+    window, app, content, _ = _opened_with_draw_file(tmp_path)
+    (other,) = _files(tmp_path, "more/other.parquet")
+    try:
+        app.new()
+        window._chosen = [str(other)]
+        app.choose("file", False)
+        window._chosen = None
+        assert app.save_draw_file(json.dumps(content)) is None
+        assert window.dialogs[-1] == (webview.FileDialog.SAVE, False)
+    finally:
+        app.stop()
+
+
+def test_data_opened_without_a_draw_file_saves_with_the_dialog(tmp_path: Path) -> None:
+    """Data opened from the graph without a file of the drawing settings forgets the file the graph had."""
+    window, app, content, _ = _opened_with_draw_file(tmp_path)
+    (other,) = _files(tmp_path, "more/other.parquet")
+    window._chosen = [str(other)]
+    try:
+        assert "confirm" in app.pick_open("file")
+        app.open_picked()
+        window._chosen = None
+        assert app.save_draw_file(json.dumps(content)) is None
+        assert window.dialogs[-1] == (webview.FileDialog.SAVE, False)
+    finally:
+        app.stop()
