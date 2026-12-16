@@ -23,6 +23,10 @@ max_levels = 100
 # placed both in X and in Color or the like must meet both limits. Levels are counted
 # from the rows before the filter, so the filter does not lower them.
 max_axis_levels = 1000000
+# Upper limit on the graph tabs of the window's graph screen. Each tab keeps its
+# hover files and memory for its graph, so the limit bounds what the tabs hold.
+# A change takes effect when the graph screen opens (start or New).
+max_tabs = 5
 
 [plot.legend]
 # Opacity (0–1) of a series made inactive by clicking the legend.

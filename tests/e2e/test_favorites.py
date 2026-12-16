@@ -421,14 +421,14 @@ def test_a_row_without_a_figure_is_committed_at_once(app_page: Page) -> None:
 
 
 def test_the_window_has_the_button_in_its_title_bar(page: Page) -> None:
-    """In the window the star is right of redo and left of the title, out of the caption's drag, and its pull-down opens under it."""
+    """In the window the star is right of redo and left of the graph tabs, out of the caption's drag, and its pull-down opens under it."""
     star = page.locator("#titlebar").get_by_role("button", name=FAVORITES, exact=True)
     redo = page.locator("#titlebar").get_by_role("button", name=REDO).bounding_box()
-    title = page.locator("#titlebar .titlebar-title").bounding_box()
+    tabs = page.locator("#titlebar .titlebar-tabs").bounding_box()
     menu_button = page.locator("#titlebar .titlebar-menu").bounding_box()
     box = star.bounding_box()
     assert redo["x"] + redo["width"] <= box["x"]
-    assert box["x"] + box["width"] <= title["x"]
+    assert box["x"] + box["width"] <= tabs["x"]
     assert star.evaluate("(e) => getComputedStyle(e).appRegion") == "no-drag"
     assert box["height"] == pytest.approx(menu_button["height"])
     assert box["width"] == pytest.approx(menu_button["width"], abs=0.5)

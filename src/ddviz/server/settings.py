@@ -28,6 +28,8 @@ INACTIVE_OPACITY = 0.15
 # Resolutions the graph image copy may use; the first is the default
 # (`docs/spec/ui-state.md`, "グラフ画像のコピー").
 IMAGE_COPY_DPIS = (300, 96)
+# Most graph tabs of the window's graph screen (`docs/spec/ui-state.md`, "グラフのタブ").
+MAX_TABS = 5
 # Bytes of a gigabyte in the sizes of the settings.
 GB = 2**30
 # Name of the file beside ``settings.toml`` whose keys win over its own.
@@ -218,6 +220,8 @@ class PlotSettings:
         or Wrap may have.
     max_axis_levels : int
         Most levels a categorical column on X or Y may have.
+    max_tabs : int
+        Most graph tabs of the window's graph screen, read as it opens.
     legend : LegendSettings
         Looks of the legend's series.
     image_copy : ImageCopySettings
@@ -226,6 +230,7 @@ class PlotSettings:
 
     max_levels: int = _setting(MAX_LEVELS, positive_int)
     max_axis_levels: int = _setting(MAX_AXIS_LEVELS, positive_int)
+    max_tabs: int = _setting(MAX_TABS, positive_int)
     legend: LegendSettings = LegendSettings()
     image_copy: ImageCopySettings = ImageCopySettings()
 

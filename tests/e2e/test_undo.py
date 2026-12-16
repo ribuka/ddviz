@@ -265,16 +265,16 @@ def test_undo_while_plotting_cancels_the_edit(page: Page, app_page: Page) -> Non
 
 @pytest.mark.parametrize("desktop", [True])
 def test_the_window_has_the_buttons_in_its_title_bar(page: Page, app_page: Page) -> None:
-    """In the window the buttons stand right of `…` and left of the title, out of the caption's drag, and undo."""
+    """In the window the buttons stand right of `…` and left of the graph tabs, out of the caption's drag, and undo."""
     in_window(page)
     menu = page.locator("#titlebar .titlebar-menu").bounding_box()
     undo = page.locator("#titlebar").get_by_role("button", name=UNDO)
     redo = page.locator("#titlebar").get_by_role("button", name=REDO)
-    title = page.locator("#titlebar .titlebar-title").bounding_box()
+    tabs = page.locator("#titlebar .titlebar-tabs").bounding_box()
     a, b = undo.bounding_box(), redo.bounding_box()
     assert menu["x"] + menu["width"] <= a["x"]
     assert a["x"] + a["width"] <= b["x"]
-    assert b["x"] + b["width"] <= title["x"]
+    assert b["x"] + b["width"] <= tabs["x"]
     # The two are narrow and touch, so their icons are 14px apart and read as
     # one pair; the gaps outside stay 17px from an icon, as before.
     assert a["width"] == pytest.approx(28, abs=0.5)

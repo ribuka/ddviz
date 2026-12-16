@@ -70,6 +70,132 @@
   outline-offset: -2px;
 }
 
+/* The graph tabs (js/tabstrip.js), in the place titlebar.js leaves on the
+   graph's screen instead of the title: right of the favorites, left of the
+   history of the saves and the right column's button. The tabs and `+` do
+   not drag the window; the room right of `+`, at least 48px, does. Each tab
+   is at most 160px wide and shrinks with the others down to 56px. */
+#titlebar .titlebar-tabs {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+}
+
+#titlebar .titlebar-tablist {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+#titlebar .titlebar-tab {
+  app-region: no-drag;
+  flex: 0 1 160px;
+  min-width: 56px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border-right: 1px solid rgb(0 0 0 / 8%);
+  cursor: default;
+}
+
+#titlebar .titlebar-tab:hover {
+  background: rgb(0 0 0 / 5%);
+}
+
+#titlebar .titlebar-tab[aria-selected="true"] {
+  background: #fff;
+}
+
+#titlebar .titlebar-tab:focus-visible {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -2px;
+}
+
+#titlebar .titlebar-tab.dragging {
+  position: relative;
+  z-index: 1;
+  opacity: 0.85;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+
+#titlebar .titlebar-tab-filter {
+  flex: none;
+  display: grid;
+  color: #2a6fdb;
+}
+
+#titlebar .titlebar-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#titlebar .titlebar-tab-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 2px;
+  font: inherit;
+}
+
+/* × shows on the tab shown and on the one hovered. */
+#titlebar .titlebar-tab-close {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+}
+
+#titlebar .titlebar-tab:not(:hover, [aria-selected="true"]) .titlebar-tab-close {
+  visibility: hidden;
+}
+
+#titlebar .titlebar-tab-close:hover {
+  background: rgb(0 0 0 / 12%);
+}
+
+#titlebar .titlebar-tab-add {
+  app-region: no-drag;
+  flex: none;
+  width: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+#titlebar .titlebar-tab-add:hover:not(:disabled) {
+  background: rgb(0 0 0 / 8%);
+}
+
+#titlebar .titlebar-tab-add:disabled {
+  color: #a0a0a0;
+}
+
+#titlebar .titlebar-tab-add:focus-visible {
+  outline: 2px solid #2a6fdb;
+  outline-offset: -2px;
+}
+
+#titlebar .titlebar-tab-space {
+  app-region: drag;
+  flex: 1 0 48px;
+}
+
 /* The history of the saves of the plot's data (js/saves.js), left of the
    button of the right column; a ring around it shows the saves running
    (Issue #194). Only the graph's page adds it. */

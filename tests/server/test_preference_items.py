@@ -78,6 +78,7 @@ def test_the_settings_the_items_and_the_shipped_file_agree() -> None:
     defined, items, excluded, shipped = _current()
     assert gaps(defined, items, excluded, shipped) == []
     assert sorted(excluded) == [
+        "plot.max_tabs",
         "server.low_memory_action",
         "server.low_memory_wait_seconds",
         "server.max_heavy_jobs",

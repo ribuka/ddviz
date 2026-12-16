@@ -167,6 +167,24 @@ export class Legend {
     this.render();
   }
 
+  // Returns which levels are inactive, with the levels they are of, for a
+  // graph tab left (docs/spec/ui-state.md, "グラフのタブ").
+  state() {
+    return {
+      series: this.series,
+      shapes: this.shapes,
+      off: { color: new Set(this.off.color), shape: new Set(this.off.shape) },
+    };
+  }
+
+  // Takes the inactive levels of `state` (`state()`) back into an empty
+  // legend: the next result of the same levels shows them so (`set`).
+  restoreState(state) {
+    this.series = state.series;
+    this.shapes = state.shapes;
+    this.off = { color: new Set(state.off.color), shape: new Set(state.off.shape) };
+  }
+
   clear() {
     this.series = [];
     this.shapes = [];

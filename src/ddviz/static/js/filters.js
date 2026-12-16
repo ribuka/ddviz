@@ -190,8 +190,9 @@ function closeFilterMenu() {
 }
 
 // Opens the ⋮ menu of the pane's head under `button`, its right edge on the
-// button's; `addExpression` makes a card of an expression.
-function openFilterMenu(button, addExpression) {
+// button's; `addExpression` makes a card of an expression. `tabsAction`
+// (`FilterPane.tabsAction`), when given, adds `Apply filters to all tabs`.
+function openFilterMenu(button, addExpression, tabsAction) {
   const menu = document.createElement("div");
   menu.className = "scale-menu filter-actions";
   menu.setAttribute("role", "menu");
@@ -202,6 +203,19 @@ function openFilterMenu(button, addExpression) {
   item.setAttribute("role", "menuitem");
   item.title = "Add a card that filters rows by an expression";
   menu.append(item);
+  if (tabsAction) {
+    const all = menuItem(
+      "Apply filters to all tabs",
+      () => {
+        closeFilterMenu();
+        tabsAction.apply();
+      },
+      { disabled: !tabsAction.enabled() },
+    );
+    all.setAttribute("role", "menuitem");
+    all.title = "Replace the filters of every other tab with these";
+    menu.append(all);
+  }
   filterMenu.openUnder(menu, button, { align: "right", gap: 2 });
 }
 
@@ -559,6 +573,9 @@ export class FilterPane {
     this.onCards = onCards;
     this.openExpression = openExpression;
     this.cardFlag = cardFlag;
+    // `Apply filters to all tabs` of the ⋮ menu, set by the window's page
+    // (docs/spec/ui-state.md, "グラフのタブ"): `{enabled(), apply()}`, or null.
+    this.tabsAction = null;
     // One card per column, in the order shown (added last at the end, moved
     // by its head): `{name, numeric, summary,
     // range, levels, contains, stashed, element}`; `range` is [lo, hi], `levels` the
@@ -602,7 +619,7 @@ export class FilterPane {
     const menuButton = root.querySelector(".filter-menu");
     menuButton?.addEventListener("click", () => {
       if (closeFilterMenu()) return;
-      openFilterMenu(menuButton, () => this.openExpression(null));
+      openFilterMenu(menuButton, () => this.openExpression(null), this.tabsAction);
     });
     // A drag ended over the pane (Escape) leaves no reason behind.
     document.addEventListener("dragend", () => showDropReason(null));

@@ -182,12 +182,13 @@ def create_app(
 
     @app.get("/api/settings")
     async def page_settings() -> dict:
-        """Return the settings the page draws with: the opacity of the legend's inactive series, the DPI of the copied graph image and the most intervals of a numeric color column."""
+        """Return the settings the page draws with: the opacity of the legend's inactive series, the DPI of the copied graph image, the most intervals of a numeric color column and the most graph tabs."""
         plot = settings.current.plot
         return {
             "inactive_opacity": plot.legend.inactive_opacity,
             "max_levels": plot.max_levels,
             "image_copy_dpi": plot.image_copy.dpi,
+            "max_tabs": plot.max_tabs,
         }
 
     app.include_router(source_router(source, lambda: settings.current.columns.max_listed))

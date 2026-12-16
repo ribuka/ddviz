@@ -83,8 +83,7 @@
     },
     { label: "Help", items: [{ command: "version", label: "Version" }] },
   ];
-  const NEW_CONFIRM =
-    "This discards the current graph settings and filters and returns to the Parquet file selection.";
+  const NEW_CONFIRM = "This discards all tabs and returns to the Parquet file selection.";
   const NEW_DISCARD = "Discard and Start Over";
   const NEW_CANCEL = "Cancel";
   const OPEN_DISCARD = "Discard and Open";
@@ -134,7 +133,10 @@
     return Object.hasOwn(ENABLED, command) ? ENABLED[command]() : true;
   }
 
-  // Puts the row first in <body>: `…` and the page's title. Returns `…`.
+  // Puts the row first in <body>: `…` and the page's title. The graph's
+  // screen shows no title but the place of its tabs (tabstrip.js, which
+  // app.js fills); the data's name stays in the OS window's title and in
+  // the title of `…`. Returns `…`.
   function titleBar() {
     const bar = document.createElement("header");
     bar.id = "titlebar";
@@ -142,13 +144,17 @@
     menuButton.type = "button";
     menuButton.className = "titlebar-menu";
     menuButton.textContent = "…";
-    menuButton.title = "Menu";
+    menuButton.title = onGraph() ? `Menu - ${document.title}` : "Menu";
     menuButton.setAttribute("aria-label", "Menu");
     menuButton.setAttribute("aria-haspopup", "menu");
     menuButton.setAttribute("aria-expanded", "false");
-    const title = document.createElement("span");
-    title.className = "titlebar-title";
-    title.textContent = document.title;
+    const title = document.createElement(onGraph() ? "div" : "span");
+    if (onGraph()) {
+      title.className = "titlebar-tabs";
+    } else {
+      title.className = "titlebar-title";
+      title.textContent = document.title;
+    }
     bar.append(menuButton, title);
     document.body.prepend(bar);
     return menuButton;

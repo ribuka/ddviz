@@ -73,10 +73,10 @@ def write_expression(page: Page, opener: Locator, expr: str, button: str) -> Non
 
 
 def open_add_expression(page: Page) -> Locator:
-    """Open the ⋮ menu of the filter pane's head, and return its item `Add expression filter…`."""
+    """Open the ⋮ menu of the filter pane's head, and return its first item, `Add expression filter…` (the window's menu has `Apply filters to all tabs` after it, Issue #765)."""
     page.locator(".filter-menu").click()
-    item = page.locator(".filter-actions .scale-menu-item")
-    expect(item).to_have_text(["Add expression filter…"])
+    item = page.locator(".filter-actions .scale-menu-item").first
+    expect(item).to_have_text("Add expression filter…")
     return item
 
 
