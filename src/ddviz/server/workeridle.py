@@ -1,13 +1,13 @@
-"""Stops the standby workers of every pool after minutes without a task.
+"""Stops the standby workers the pools share after minutes without a task.
 
-The pools keep standby workers (`ddviz.server.broker.STANDBYS`) so that a
+The pools share standby workers (`ddviz.server.broker.STANDBYS`) so that a
 task does not wait for the start of its worker. They hold memory while they
 wait, and no process may hold memory while the data is not being used
 (`docs/spec/architecture.md`, "プロセス構成"): once no task ran in any pool
 for ``workers.idle_minutes`` minutes since the last one ended (0: never),
 they stop (`TaskBroker.sleep_standbys`). A task counts from the start of
 `TaskBroker.run` to its end, its wait to be let in included. The next task
-of a pool starts that pool's standbys again (`WorkerPool.sleep`).
+starts the standbys again (`ddviz.workers.runner.Standbys.sleep`).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ class WorkerIdle:
     Parameters
     ----------
     stop : callable
-        Stops the standby workers of every pool
+        Stops the standby workers the pools share
         (`TaskBroker.sleep_standbys`); awaited.
     minutes : callable
         Returns ``workers.idle_minutes`` in effect, read when the last task
