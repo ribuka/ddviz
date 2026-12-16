@@ -74,6 +74,13 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     if (jumpable && item && list.contains(item)) onJump(item.dataset.name);
   });
 
+  // The count keeps to one line, cut with an ellipsis (app.css): its title
+  // holds the whole text.
+  function showCount(text) {
+    count.textContent = text;
+    count.title = text;
+  }
+
   async function search() { // noqa: C901
     clearTimeout(timer);
     const mine = ++generation;
@@ -87,7 +94,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     if (!response.ok) {
       const error = await response.text();
       if (mine !== generation) return true;
-      count.textContent = `Error: ${error}`;
+      showCount(`Error: ${error}`);
       return false;
     }
     const found = await response.json();
@@ -95,7 +102,7 @@ export function attachColumnList(root, onMenu, joinLabel = () => "", onJump = ()
     flags = found.flags ?? {};
     const shown = found.matched > found.columns.length ? `, showing the first ${found.columns.length}` : "";
     const shares = { pending: " (counting non-null rows)", failed: " (could not count non-null rows)" }[found.shares] ?? "";
-    count.textContent = `${found.matched.toLocaleString("en-US")} of ${counted(found.total, "column")}${shown}${shares}`;
+    showCount(`${found.matched.toLocaleString("en-US")} of ${counted(found.total, "column")}${shown}${shares}`);
     sharesDone = found.shares === "done";
     hideEmpty.disabled = !sharesDone;
     const countItem = sortMenu.element?.querySelector('[data-order="count"]');

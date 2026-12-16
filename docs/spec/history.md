@@ -52,6 +52,14 @@
 - `# ty: ignore` の行：
   外せない 3 か所（式を読んで polars を呼ぶ `ddviz.compute.polarsexpr` と `ddviz.compute.tableframe` の 2 か所、位置引数が多すぎることを確かめる `tests/server/test_plan.py` の 1 か所）。
 
+### E2E テスト（2026-10-30 決定）
+
+- `app_page` の行数の待ち（2026-12-16 から 2026-12-17 まで。Issue #749 で足し、Issue #758 で画面の件数の欄を 1 行にして外した）：
+  - `app_page` は、列リストの非 null の行数が届くまで待ってから返す（`tests/e2e/conftest.py` の `wait_columns_counted`。件数の欄に` column`が出て、` (counting non-null rows)`が消えるまで。2026-12-16、Issue #749）。直したのはテストの側で、画面は変えていない。
+    - 理由（原因）：行数を数えている間、列リストの上の件数の欄は`10 of 10 columns (counting non-null rows)`のように出て、手元の Windows（列リストの幅 240px、12px の Segoe UI）では 2 行に折り返す。列リストは約 1 秒後に検索し直し（`columns.js` の `PENDING_RETRY_MS`）、行数が届くと注記が消えて欄が 1 行になり、列リストが 16px 上へ動く（列の行の高さは 21px）。Chrome はドラッグを始めるときに、押した位置をその時点で当たり判定し直すので、押してから `dragstart` までの間に列リストが動くと、押した列の 1 つ下の列のドラッグが始まる。押下が動いた要素に遮られれば、playwright は押し直し、ドラッグは始まらない（上の`drop_on_filters`の理由）。Issue の 3 件（`test_axis_tick_angle.py` の 2 件と `test_scatter.py` の 1 件）は、どれも `app_page` の直後の `place` で落ちた。隣の列が置かれる 2 件はこの形をしている。`drag_to` が 30 秒で時間切れになった 1 件は、trace が残っておらず、この動きとの関係は確かめていない。Issue #37 の要素の作り直し（「非 null の割合」、`docs/spec/ui.md`）とは別の原因。
+    - 確かめたこと（2026-12-16、main c6e84ec、手元の Windows 11 Pro、headless の Chrome）：`test_axis_tick_angle.py` のデータで、`app_page` の直後から件数の欄を記録すると、約 0.9 秒で欄が高さ 36px（2 行）になり、約 1.9 秒で 20px（1 行）に戻り、列リストの上端が 153px から 137px へ動いた。行数の答えを止めた間に `small` の中央で `mouse.down` し、答えを通して列リストが動いてから Y へ動かして離すと、`dragstart` は `interest`（`small` の 1 つ下）に出て、Y のチップも `interest` になった。直す前のファイルごとの実行は、負荷の低い時間に 5 回とも通った（Issue の失敗は再現しなかった）。直した後、`test_axis_tick_angle.py` と `test_scatter.py` をファイルごと続けて 5 回流し、5 回とも 49 件が通った（1 回 271〜448 秒。同じ PC でほかの作業のテストも動いていた）。
+    - 回帰のテスト：`test_scatter.py` の `test_the_page_of_the_tests_waits_for_the_counts_of_the_column_list`（最初の 2 つの答えを `pending` にしても、`wait_columns_counted` が行数の届いた答えまで待つ。2 つ目の `expect` を外すと落ちる）。
+
 ### awesome-datatable の大規模用の部品（2026-12-07 決定・実装。Issue #543。計画 #532 の 4-0）
 
 - 列の索引の `setShown`・`describe`・`data-column` を Viewer が使った。

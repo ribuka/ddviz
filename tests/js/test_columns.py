@@ -198,3 +198,67 @@ def test_hiding_the_all_null_columns_asks_for_a_share_of_zero(clock_page: Page) 
         assert asked, ticked
         assert all(q.get("min_share") == (["0"] if ticked else None) for q in asked), asked
     assert queries[0].get("min_share") is None
+
+
+# The count above the list, in a list 240px wide (the left pane): its text,
+# title, height, and whether its text is longer than the box.
+COUNT = """() => {
+  document.getElementById("columns").style.width = "240px";
+  const count = document.querySelector(".column-count");
+  return {
+    text: count.textContent,
+    title: count.title,
+    height: count.getBoundingClientRect().height,
+    cut: count.scrollWidth > count.clientWidth,
+  };
+}"""
+
+
+def test_the_count_keeps_one_line_whatever_its_text(clock_page: Page) -> None:
+    """The count above the list has the same height with its rows counted, still counted, with only the first columns shown, and with an error; a text cut short is whole in its title (Issue #758).
+
+    When the note of the rows still counted wrapped, the list moved up under
+    a pressed column when they came, and the column below it was dragged.
+    """
+    page = clock_page
+    answer: dict = {}
+
+    def columns(route: Route) -> None:
+        if "error" in answer:
+            route.fulfill(status=500, body=answer["error"])
+            return
+        body = {
+            "total": answer["total"],
+            "matched": answer["matched"],
+            "rows": 10,
+            "columns": COLUMNS,
+            "shares": answer["shares"],
+            "flags": {},
+            "transforms": {},
+        }
+        route.fulfill(body=json.dumps(body), content_type="application/json")
+
+    page.route("**/api/columns?*", columns)
+    answer.update(total=2, matched=2, shares="done")
+    page.evaluate(SETUP, INDEX.read_text(encoding="utf-8"))
+    done = page.evaluate(COUNT)
+    assert done == {"text": "2 of 2 columns", "title": "2 of 2 columns", "height": done["height"], "cut": False}
+    cases = [
+        ({"total": 100000, "matched": 2, "shares": "pending"}, "2 of 100,000 columns (counting non-null rows)"),
+        (
+            {"total": 100000, "matched": 25000, "shares": "pending"},
+            "25,000 of 100,000 columns, showing the first 2 (counting non-null rows)",
+        ),
+        ({"total": 100000, "matched": 25000, "shares": "done"}, "25,000 of 100,000 columns, showing the first 2"),
+        (
+            {"error": "the file could not be read: it was moved or deleted while open"},
+            "Error: the file could not be read: it was moved or deleted while open",
+        ),
+    ]
+    for given, text in cases:
+        answer.clear()
+        answer.update(given)
+        # The list throws on an error: the count shows it.
+        page.evaluate("() => list.refresh().catch(() => {})")
+        shown = page.evaluate(COUNT)
+        assert shown == {"text": text, "title": text, "height": done["height"], "cut": True}, given
