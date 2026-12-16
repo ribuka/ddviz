@@ -262,7 +262,10 @@
     const left = outer.right + width <= innerWidth ? outer.right : outer.left - width;
     element.style.left = `${Math.max(0, left)}px`;
     element.style.top = `${box.top}px`;
-    items(element)[0]?.focus();
+    // Without an enabled item (an empty `Open Recent`), the popup itself takes
+    // the focus, so that ← and Escape close it alone.
+    element.tabIndex = -1;
+    (items(element)[0] ?? element).focus();
   }
 
   // Closes the popups from `depth` down; with `focusParent`, the focus goes

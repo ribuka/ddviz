@@ -113,11 +113,21 @@
       backdrop.addEventListener("pointerdown", (event) => {
         if (event.target === backdrop) done(null);
       });
+      // Escape closes; Tab and Shift+Tab go round the filter box, the rows shown
+      // and Cancel, never to the page behind.
       const keys = (event) => {
-        if (event.key !== "Escape") return;
+        if (event.key === "Escape") {
+          done(null);
+        } else if (event.key === "Tab") {
+          const stops = Array.from(box.querySelectorAll("input, button")).filter((e) => !e.closest("[hidden]"));
+          const at = stops.indexOf(document.activeElement);
+          const step = event.shiftKey ? -1 : 1;
+          stops[(at + step + stops.length) % stops.length].focus();
+        } else {
+          return;
+        }
         event.preventDefault();
         event.stopPropagation();
-        done(null);
       };
       document.addEventListener("keydown", keys, true);
       document.body.append(backdrop);

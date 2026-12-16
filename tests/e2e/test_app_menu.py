@@ -656,6 +656,24 @@ def test_open_recent_works_with_the_keyboard(menu_page: Page) -> None:
     assert calls(page) == []
 
 
+@pytest.mark.parametrize("key", ["ArrowLeft", "Escape"])
+def test_an_empty_open_recent_closes_one_level_with_the_keyboard(menu_page: Page, key: str) -> None:
+    """With no item to focus, the empty third level has the focus itself: ← and Escape close it alone, back to `Open Recent`."""
+    page = menu_page
+    keys = page.keyboard
+    page.locator("#titlebar .titlebar-menu").click()
+    keys.press("ArrowRight")
+    for _ in range(3):
+        keys.press("ArrowDown")
+    keys.press("ArrowRight")
+    expect(page.locator(".titlebar-popup")).to_have_count(3)
+    keys.press("ArrowDown")
+    expect(page.locator(".titlebar-popup")).to_have_count(3)
+    keys.press(key)
+    expect(page.locator(".titlebar-popup")).to_have_count(2)
+    assert focused(page) == "Open Recent"
+
+
 def ask_dialog(page: Page) -> Locator:
     """Return the title bar's question."""
     return page.locator(".titlebar-dialog")
@@ -747,6 +765,29 @@ def test_more_shows_every_item_filtered_by_name_or_path(menu_page: Page) -> None
     expect(dialog).to_have_count(0)
     page.wait_for_function("window.desktopCalls.length === 1")
     assert calls(page) == ["pick_recent:\\\\server\\share\\lot11"]
+
+
+def test_more_keeps_the_focus_inside_its_dialog(menu_page: Page) -> None:
+    """Tab and Shift+Tab go round the box, the rows shown and Cancel, never to the page behind."""
+    page = menu_page
+    with_recent(page, recent_entries(2))
+    open_item(page, "File", "Open Recent", "More…")
+    dialog = page.locator(".recent-dialog")
+    inside = "document.querySelector('.recent-dialog').contains(document.activeElement)"
+    expect(dialog.locator(".recent-filter")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(dialog.locator(".recent-filter")).to_be_focused()
+    page.keyboard.type("lot1")
+    seen = []
+    for _ in range(3):
+        page.keyboard.press("Tab")
+        assert page.evaluate(inside)
+        seen.append(page.evaluate("document.activeElement.textContent"))
+    assert seen[0].startswith("lot1")
+    assert seen[1:] == ["Cancel", ""]
+    expect(dialog.locator(".recent-filter")).to_be_focused()
 
 
 def test_clear_recent_asks_first(menu_page: Page) -> None:
