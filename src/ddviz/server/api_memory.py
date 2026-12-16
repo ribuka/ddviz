@@ -18,7 +18,7 @@ def memory_router(meter: MemoryMeter) -> APIRouter:
     Parameters
     ----------
     meter : MemoryMeter
-        Measures the working sets.
+        Measures the private working sets.
 
     Returns
     -------
@@ -29,7 +29,7 @@ def memory_router(meter: MemoryMeter) -> APIRouter:
 
     @router.get("/api/memory")
     async def memory() -> JSONResponse:
-        """Return the working sets; the Win32 calls run off the event loop."""
+        """Return the private working sets; the Win32 calls run off the event loop."""
         return JSONResponse(
             await run_in_threadpool(meter.measure),
             headers={"Cache-Control": "no-store"},

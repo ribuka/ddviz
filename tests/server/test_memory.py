@@ -33,13 +33,13 @@ _HOLDING_WORKER = (
 def spied(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
     """Record the ids each sum is asked for, and still measure them."""
     asked: list[list[int]] = []
-    real = memory.total_working_set
+    real = memory.total_private_working_set
 
     def spy(pids: list[int]) -> int | None:
         asked.append(list(pids))
         return real(pids)
 
-    monkeypatch.setattr(memory, "total_working_set", spy)
+    monkeypatch.setattr(memory, "total_private_working_set", spy)
     return asked
 
 
@@ -86,7 +86,9 @@ def test_each_side_is_unknown_on_its_own(monkeypatch: pytest.MonkeyPatch) -> Non
             return self.pids
 
     monkeypatch.setattr(
-        memory, "total_working_set", lambda pids: None if 666 in pids else 7 * len(pids)
+        memory,
+        "total_private_working_set",
+        lambda pids: None if 666 in pids else 7 * len(pids),
     )
     meter = MemoryMeter(lambda: [10, 11])
     meter.job = _Job([5])
