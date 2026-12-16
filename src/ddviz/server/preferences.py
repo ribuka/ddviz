@@ -198,6 +198,10 @@ EXCLUDED: dict[str, str] = {
         "Set by the administrator of a shared server in settings.toml, so that a user"
         " cannot change from the screen how other users work",
     ),
+    "plot.max_tabs": (
+        "Set by the administrator of a shared server in settings.toml, as each tab keeps"
+        " hover files and memory"
+    ),
 }
 
 

@@ -78,6 +78,24 @@ def test_max_axis_levels_must_be_a_positive_integer(tmp_path: Path, value: str) 
         load_settings(path)
 
 
+def test_max_tabs_is_five_by_default_and_read_from_the_file(tmp_path: Path) -> None:
+    """``plot.max_tabs`` sets the most graph tabs; without it the default is 5, as the shipped file has."""
+    path = tmp_path / "settings.toml"
+    path.write_text("[plot]\nmax_tabs = 1\n", encoding="utf-8")
+    assert load_settings(path).plot.max_tabs == 1
+    assert PlotSettings().max_tabs == 5
+    assert load_settings().plot.max_tabs == 5
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "2.5", "true", '"5"'])
+def test_max_tabs_must_be_a_positive_integer(tmp_path: Path, value: str) -> None:
+    """A max_tabs that is not a positive integer is refused."""
+    path = tmp_path / "settings.toml"
+    path.write_text(f"[plot]\nmax_tabs = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="plot.max_tabs"):
+        load_settings(path)
+
+
 @pytest.mark.parametrize("value", ["0", "2.5", "true", '"50"'])
 def test_max_levels_must_be_a_positive_integer(tmp_path: Path, value: str) -> None:
     """A max_levels that is not a positive integer is refused."""
@@ -408,7 +426,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
     """All the settings, set in the local file over a shared file with others, take the local values."""
     shared = (
         "[cache]\nmax_gb = 1\nmax_unused_days = 1\n"
-        "[plot]\nmax_levels = 1\nmax_axis_levels = 1\n"
+        "[plot]\nmax_levels = 1\nmax_axis_levels = 1\nmax_tabs = 1\n"
         "[plot.legend]\ninactive_opacity = 1\n[plot.image_copy]\ndpi = 300\n"
         "[columns]\nmax_listed = 1\nmax_history = 1\n[hover]\nmax_temp_gb = 1\n"
         "[table]\nidle_minutes = 1\n"
@@ -419,7 +437,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
     )
     local = (
         "[cache]\nmax_gb = 2.5\nmax_unused_days = 0.5\n"
-        "[plot]\nmax_levels = 12\nmax_axis_levels = 34\n"
+        "[plot]\nmax_levels = 12\nmax_axis_levels = 34\nmax_tabs = 8\n"
         "[plot.legend]\ninactive_opacity = 0.25\n[plot.image_copy]\ndpi = 96\n"
         "[columns]\nmax_listed = 56\nmax_history = 7\n[hover]\nmax_temp_gb = 0.25\n"
         "[table]\nidle_minutes = 0\n"
@@ -434,6 +452,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         plot=PlotSettings(
             max_levels=12,
             max_axis_levels=34,
+            max_tabs=8,
             legend=LegendSettings(inactive_opacity=0.25),
             image_copy=ImageCopySettings(dpi=96),
         ),
@@ -446,7 +465,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
     )
     assert settings.cache.max_bytes == int(2.5 * 2**30)
     assert settings.hover.max_temp_bytes == 2**28
-    assert len(setting_keys()) == 19
+    assert len(setting_keys()) == 20
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "1.5", "30"])

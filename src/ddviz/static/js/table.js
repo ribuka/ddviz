@@ -147,6 +147,8 @@ export class SelectionTable {
     this.allParams = null;
     // The large table shown (its handle), or null, and the tables mounted.
     this.large = null;
+    // The scroll the next table mounted goes to (`putPlace`), or null.
+    this.scroll = null;
     this.mounted = 0;
     // Bumped by every new selection, so that late answers are dropped.
     this.generation = 0;
@@ -214,12 +216,51 @@ export class SelectionTable {
 
   // Shows the large table in the drawer, unless it is shown already, the
   // drawer is hidden or folded, or the server has not registered the table
-  // of every row yet.
+  // of every row yet. A scroll kept (`putPlace`) goes on once it is ready.
   mountShown() {
     if (this.large !== null || this.root.hidden || this.state === "collapsed") return;
     const params = this.params();
     if (params === null) return;
-    this.large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`, params));
+    const large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`, params));
+    this.large = large;
+    const scroll = this.scroll;
+    if (!scroll) return;
+    this.scroll = null;
+    large.ready
+      ?.then(() => {
+        const scroller = this.body.querySelector(".dt-large-scroll");
+        if (this.large !== large || !scroller) return;
+        scroller.scrollTop = scroll.top;
+        scroller.scrollLeft = scroll.left;
+      })
+      .catch(() => {});
+  }
+
+  // Returns what the drawer shows and how, for a graph tab left
+  // (docs/spec/ui-state.md, "グラフのタブ"): whether it is hidden, of the
+  // selected rows or of every row, its state and height, and its scroll.
+  place() {
+    const scroller = this.large ? this.body.querySelector(".dt-large-scroll") : null;
+    return {
+      hidden: this.root.hidden,
+      kind: this.kind,
+      state: this.state,
+      started: this.started,
+      height: this.root.style.height,
+      scroll: scroller ? { top: scroller.scrollTop, left: scroller.scrollLeft } : null,
+    };
+  }
+
+  // Puts the drawer back as `place()` had it, once hidden: the table of
+  // every row shows again with `filters`, the table of the selected rows
+  // waits for its selection (`show`). The scroll goes on with the table
+  // mounted next.
+  putPlace(place, filters) {
+    this.root.style.height = place.height;
+    this.scroll = place.scroll;
+    this.setState(place.state);
+    this.started = place.started;
+    if (!place.hidden && place.kind === "all") this.showAll(filters);
   }
 
   // The URL's parameters of the table's requests: none for the selected

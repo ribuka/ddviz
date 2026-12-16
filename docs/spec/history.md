@@ -38,6 +38,11 @@
 - 選択の画面から開く入力のページの読み込み（2026-12-10 決定・実装。Issue #589） の行：
   待つ仕組みは 2026-12-11 に Viewer と共有するため `ddcommon` に移し、2026-12-12 に ddviz に戻した。Issue #609・#649。Viewer は 2026-12-12 に消した）。Viewer のスタート画面の同じ問題は Issue #609 で直した。
 
+### タイトルバー・アプリメニュー（2026-11-13 決定・実装。Issue #125）
+
+- グラフの画面の窓のタイトル（2026-12-17 まで。Issue #765 の前）：グラフの画面の段にも窓のタイトル（`.titlebar-title`、`document.title`）の文字を出し、長いタイトルは `text-overflow: ellipsis` で末尾を省いていた。#765 でグラフのタブをそこに置き、データの名前は OS の窓のタイトルと `…` の `title` に移した。
+- `New` の確認の本文（2026-12-17 まで。Issue #765 の前）：`This discards the current graph settings and filters and returns to the Parquet file selection.`。#765 でグラフのタブを足し、全部のタブを捨てる文にした。
+
 ## development.md
 
 ### パッケージ構成（2026-10-30 決定。2026-12-12 に `ddviz` の 1 つに戻した：Issue #649）

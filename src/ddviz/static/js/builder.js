@@ -256,6 +256,13 @@ export class Builder {
     return this.edits !== this.committed.edits;
   }
 
+  // Takes `history` (a `ZoneHistory`) as the zones' history, committed
+  // too: that of another graph tab shown (docs/spec/ui-state.md, "グラフのタブ").
+  setHistory(history) {
+    this.history = history;
+    this.committed = { ...this.committed, history: history.copy() };
+  }
+
   // Goes back to the committed state, the related state and the zones'
   // history too, without telling `onChange`: nothing is plotted again.
   rollback() {

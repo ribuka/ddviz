@@ -213,12 +213,13 @@ def test_the_page_reads_the_inactive_opacity(
     token: str,
     scatter_path: Path,
 ) -> None:
-    """``GET /api/settings`` gives the page ``plot.legend.inactive_opacity``, ``plot.image_copy.dpi`` and ``plot.max_levels``."""
+    """``GET /api/settings`` gives the page ``plot.legend.inactive_opacity``, ``plot.image_copy.dpi``, ``plot.max_levels`` and ``plot.max_tabs``."""
     settings = Settings(
         plot=PlotSettings(
             legend=LegendSettings(inactive_opacity=0.0),
             image_copy=ImageCopySettings(dpi=96),
             max_levels=12,
+            max_tabs=3,
         )
     )
     with serve([scatter_path], settings=settings, visit=False) as client:
@@ -228,6 +229,7 @@ def test_the_page_reads_the_inactive_opacity(
             "inactive_opacity": 0.0,
             "image_copy_dpi": 96,
             "max_levels": 12,
+            "max_tabs": 3,
         }
 
 

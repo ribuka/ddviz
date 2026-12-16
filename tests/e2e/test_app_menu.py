@@ -162,19 +162,20 @@ def test_a_browser_page_has_no_title_bar(app_page: Page) -> None:
     assert app_page.title() == "ddviz"
 
 
-def test_the_title_bar_shows_the_title_and_leaves_the_buttons_room(menu_page: Page) -> None:
-    """The row shows `…` and the window's title, cut short before the caption buttons at 800 px."""
+def test_the_graphs_title_bar_shows_no_title_but_names_the_data_on_the_menu(menu_page: Page) -> None:
+    """The graph's row shows no title text (its tabs take the place, Issue #765): the data's name stays in the OS window's title and in the title of `…`, and the row ends before the caption buttons at 800 px."""
     page = menu_page
     page.set_viewport_size({"width": 800, "height": 600})
-    title = page.locator("#titlebar .titlebar-title")
-    expect(title).to_have_text(f"ddviz - {LONG_NAME}")
+    expect(page.locator("#titlebar .titlebar-title")).to_have_count(0)
     assert page.title() == f"ddviz - {LONG_NAME}"
-    menu = page.locator("#titlebar .titlebar-menu").bounding_box()
-    box = title.bounding_box()
-    assert menu["x"] + menu["width"] <= box["x"]
-    assert box["x"] + box["width"] <= 800 - BUTTONS
-    assert title.evaluate("(e) => e.scrollWidth > e.clientWidth")
-    assert title.evaluate("(e) => getComputedStyle(e).textOverflow") == "ellipsis"
+    menu = page.locator("#titlebar .titlebar-menu")
+    expect(menu).to_have_attribute("title", f"Menu - ddviz - {LONG_NAME}")
+    expect(menu).to_have_attribute("aria-label", "Menu")
+    tabs = page.locator("#titlebar .titlebar-tabs").bounding_box()
+    box = menu.bounding_box()
+    assert box["x"] + box["width"] <= tabs["x"]
+    side = page.locator("#titlebar .titlebar-side").bounding_box()
+    assert side["x"] + side["width"] <= 800 - BUTTONS
 
 
 def test_the_page_is_first_drawn_with_the_windows_geometry(page: Page, app_page: Page) -> None:
@@ -207,7 +208,8 @@ def test_the_menu_works_with_the_mouse(menu_page: Page) -> None:
     """`…` opens File, Edit, Data and Help; one submenu at a time; commands call the window."""
     page = menu_page
     button = page.locator("#titlebar .titlebar-menu")
-    expect(button).to_have_attribute("title", "Menu")
+    # The graph's screen names its data in the title (Issue #765).
+    expect(button).to_have_attribute("title", f"Menu - ddviz - {LONG_NAME}")
     expect(button).to_have_attribute("aria-label", "Menu")
     button.click()
     assert popups(page) == [["File", "Edit", "Data", "Help"]]
@@ -311,12 +313,7 @@ def test_new_asks_first_and_keeps_the_graph_when_cancelled(menu_page: Page) -> N
 
     open_item(page, "File", "New")
     lines = dialog.locator("p").inner_text().split("\n")
-    assert lines == [
-        (
-            "This discards the current graph settings and filters"
-            " and returns to the Parquet file selection."
-        ),
-    ]
+    assert lines == ["This discards all tabs and returns to the Parquet file selection."]
     assert dialog.get_by_role("button").all_inner_texts() == ["Discard and Start Over", "Cancel"]
     assert focused(page) == "Cancel"
     discard = dialog.get_by_role("button", name="Discard and Start Over")
