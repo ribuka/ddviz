@@ -15,7 +15,7 @@ ddviz の設計の決定と確かめた事実の記録。領域ごとのファ�
 | [rendering.md](rendering.md) | インタラクションの前提、画像の層、ホバー、描画領域、パネル、第 n 軸、凡例、集約のキー | 集約や画像の層、ホバー、パネルの描き方を変えるとき |
 | [zoom-pan.md](zoom-pan.md) | ズーム・パンの方式と、表示範囲の集約 | ズーム・パンや表示範囲の集約し直しを変えるとき |
 | [ui.md](ui.md) | D&D の画面の配置、ステータスバーとフッター、画面の動き・言語・色、最悪のデータでの表示、ページの読み込み（同梱の plotly） | 画面の配置や文言、エラーの出し方、列リストを変えるとき。ページの読み込みや同梱の plotly を変えるとき |
-| [ui-state.md](ui-state.md) | 設定と Preferences、グラフ画像のコピー、Stash、欄の履歴、undo/redo、お気に入り、描画設定のファイル | 設定の項目や、保存・復元する画面の状態を変えるとき |
+| [ui-state.md](ui-state.md) | 設定と Preferences、グラフ画像のコピー、Stash、欄の履歴、undo/redo、お気に入り、描画設定のファイル、グラフのタブ | 設定の項目や、保存・復元する画面の状態を変えるとき |
 | [selection-and-table.md](selection-and-table.md) | 範囲選択、表の常駐の子と表の読み出し、データの保存 | 範囲選択や表、データの保存を変えるとき |
 | [filters.md](filters.md) | ローカルフィルタと、フィルタへの追従 | フィルタや、フィルタ後の範囲・色・水準を変えるとき |
 | [encodings.md](encodings.md) | 数値の列の色と facet、折り返しの facet、symbol、日時の列、水準の順・色・形・欠損、点の大きさ | Color・Symbol・facet や水準の扱いを変えるとき |
