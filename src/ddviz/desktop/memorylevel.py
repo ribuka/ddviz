@@ -50,8 +50,23 @@ class MemoryLevel:
         """Set the level for the window's state on the UI thread; pywebview calls this in a thread of its own."""
         if self._failed:
             return
-        if not on_ui(self._window, self._set, _log, "cannot set the memory usage target of WebView2"):
+        if not on_ui(self._window, self._set_once, _log, "cannot set the memory usage target of WebView2"):
             self._failed = True
+
+    def _set_once(self) -> None:
+        """Set the level unless a setting failed before; on the UI thread, which runs the calls one at a time.
+
+        Events in threads of their own may both pass the check of `_changed`
+        before the first one fails; this check, on the UI thread, keeps the
+        later one from trying again.
+        """
+        if self._failed:
+            return
+        try:
+            self._set()
+        except Exception:
+            self._failed = True
+            raise
 
     def _set(self) -> None:
         """Set the level for the window's state, unless WebView2 is not ready yet; on the UI thread."""
