@@ -79,7 +79,7 @@ extra-paths = ["packaging"]
 
 [tool.ty.analysis]
 # pythonnet's .NET namespaces and PyInstaller's splash exist only at run time.
-allowed-unresolved-imports = ["System", "System.**", "pyi_splash"]
+allowed-unresolved-imports = ["System", "System.**", "Microsoft.Web.WebView2.**", "pyi_splash"]
 
 [tool.ty.rules]
 # These fire hundreds of times on code that works (narrowing `X | None`, untyped
