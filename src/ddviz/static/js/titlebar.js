@@ -89,17 +89,22 @@
   // chosen with the OS dialog, `kind` `"files"` or `"folder"`, or null.
   window.ddvizChooseJoin = (kind) => call("choose_join", kind);
 
+  const onGraph = () => root.dataset.screen === "graph";
+  // When a command is enabled; one not here always is.
+  const ENABLED = {
+    new: onGraph,
+    "save-draw-file": () => onGraph() && Boolean(window.ddvizCanSaveDrawFile?.()),
+    "save-table": () => onGraph() && Boolean(window.ddvizCanSaveTable?.()),
+    join: () => onGraph() && Boolean(window.ddvizCanJoin?.()),
+    "flag-expression": () => onGraph() && Boolean(window.ddvizCanFlagExpression?.()),
+    "flag-duplicates": () => onGraph() && Boolean(window.ddvizCanFlagDuplicates?.()),
+    "range-exclude": () => onGraph() && Boolean(window.ddvizToggleRangeExclude),
+    preferences: () => onGraph() || root.dataset.screen === "chooser",
+  };
+
+  // Returns whether `command` is enabled now.
   function enabled(command) {
-    const screen = root.dataset.screen;
-    if (command === "new") return screen === "graph";
-    if (command === "save-draw-file") return screen === "graph" && Boolean(window.ddvizCanSaveDrawFile?.());
-    if (command === "save-table") return screen === "graph" && Boolean(window.ddvizCanSaveTable?.());
-    if (command === "join") return screen === "graph" && Boolean(window.ddvizCanJoin?.());
-    if (command === "flag-expression") return screen === "graph" && Boolean(window.ddvizCanFlagExpression?.());
-    if (command === "flag-duplicates") return screen === "graph" && Boolean(window.ddvizCanFlagDuplicates?.());
-    if (command === "range-exclude") return screen === "graph" && Boolean(window.ddvizToggleRangeExclude);
-    if (command === "preferences") return screen === "graph" || screen === "chooser";
-    return true;
+    return Object.hasOwn(ENABLED, command) ? ENABLED[command]() : true;
   }
 
   const bar = document.createElement("header");
@@ -285,28 +290,32 @@
     "flag-duplicates": () => window.ddvizOpenFlagDuplicates(),
   };
 
+  // The commands the title bar carries out; it gives the focus back to `…`
+  // after them, unless something else took it.
+  const COMMANDS = {
+    new: async () => {
+      const choice = await ask(NEW_CONFIRM, [NEW_DISCARD, NEW_CANCEL], NEW_CANCEL, NEW_DISCARD);
+      if (choice === NEW_DISCARD) await call("new");
+    },
+    "save-draw-file": () => saveDrawFile(),
+    "range-exclude": () => window.ddvizToggleRangeExclude(),
+    quit: () => call("quit"),
+    version: async () => ask(`ddviz ${await call("version")}`, ["OK"], "OK"),
+  };
+
+  // Closes the menu and carries out `command`.
   async function run(command) {
     closeAll(false);
     if (Object.hasOwn(PAGE_COMMANDS, command)) {
       PAGE_COMMANDS[command]();
       return;
     }
-    if (command === "new") {
-      const choice = await ask(NEW_CONFIRM, [NEW_DISCARD, NEW_CANCEL], NEW_CANCEL, NEW_DISCARD);
-      if (choice === NEW_DISCARD) await call("new");
-    } else if (command === "save-draw-file") {
-      await saveDrawFile();
-    } else if (command === "range-exclude") {
-      window.ddvizToggleRangeExclude();
-    } else if (command === "quit") {
-      await call("quit");
-    } else if (command === "version") {
-      await ask(`ddviz ${await call("version")}`, ["OK"], "OK");
-    } else if (command === "preferences") {
+    if (command === "preferences") {
       await preferences();
       button.focus();
       return;
     }
+    await COMMANDS[command]();
     if (document.activeElement === document.body) button.focus();
   }
 

@@ -528,13 +528,28 @@ class _App:
             The file picked or dropped.
         """
         try:
-            draw = self._draw_files.read(json_path)
+            draw = self._checked_draw_file(json_path)
         except ValueError as error:
             self._show_error(str(error))
             return
+        self._use_draw_file(json_path, draw)
+
+    def _checked_draw_file(self, json_path: Path) -> OpenedDrawFile:
+        """Read the file of the drawing settings `json_path` and find its data (`DrawFiles.read`).
+
+        Raises
+        ------
+        ValueError
+            With the message to show: the file cannot be read, or its data
+            found is a folder without a Parquet file to read.
+        """
+        draw = self._draw_files.read(json_path)
         if not draw.missing and not self._has_parquet(draw.found, draw.recursive):
-            self._show_error(no_parquet_message(draw.found[0], draw.recursive))
-            return
+            raise ValueError(no_parquet_message(draw.found[0], draw.recursive))
+        return draw
+
+    def _use_draw_file(self, json_path: Path, draw: OpenedDrawFile) -> None:
+        """Keep the drawing settings of the file `json_path` read (`_checked_draw_file`) for the next input, and open their data when it is found."""
         content = draw.content
         if draw.join_found:
             join = content["source"]["join"]
@@ -740,25 +755,34 @@ class _App:
         if not self._renewing.acquire(blocking=False):
             return
         try:
-            if not self._serving:
-                return
-            self._serving = False
-            self.port = None
-            self._window.load_html(_CLOSING)
-            server, thread = self._server, self._thread
-            self._server = None
-            server.should_exit = True
-            thread.join()
-            if self._closing:
-                return
-            self._thread = None
-            self._paths = None
-            self._window.title = TITLE
-            self._chooser_loads += 1
-            self._opened.release()
-            self._window.load_html(_CHOOSER)
+            self._close_input()
         finally:
             self._renewing.release()
+
+    def _close_input(self) -> bool:
+        """Stop the open input's server and show the chooser again; return whether the chooser is shown.
+
+        Shows nothing while no input's page is shown, or once the window is
+        closing.
+        """
+        if not self._serving:
+            return False
+        self._serving = False
+        self.port = None
+        self._window.load_html(_CLOSING)
+        server, thread = self._server, self._thread
+        self._server = None
+        server.should_exit = True
+        thread.join()
+        if self._closing:
+            return False
+        self._thread = None
+        self._paths = None
+        self._window.title = TITLE
+        self._chooser_loads += 1
+        self._opened.release()
+        self._window.load_html(_CHOOSER)
+        return True
 
     def _open(self, paths: list[str], recursive: bool) -> None:
         """Start the server for an input and show it in the window; only the first call does."""
