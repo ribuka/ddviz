@@ -20,6 +20,7 @@ import webview
 from fastapi import FastAPI
 
 from ddviz.desktop import ports
+from ddviz.desktop.drawtab import tab_name
 from ddviz.desktop.recent import RecentFiles
 from ddviz.desktop.window import (
     _CHOOSER,
@@ -1233,7 +1234,7 @@ def test_saving_a_draw_file_writes_it_with_the_paths_from_it(tmp_path: Path) -> 
 
     window = _Saving(chosen=[str(target)])
     app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
-    assert app.save_draw_file(json.dumps(content)) == {"saved": "mine.json"}
+    assert app.save_draw_file(json.dumps(content), None) == {"saved": "mine.json", "path": str(target)}
     assert window.dialogs == [(webview.FileDialog.SAVE, False)]
     assert asked[0]["save_filename"] == "sales.ddviz.json"
     assert asked[0]["directory"] == str(data.parent)
@@ -1249,9 +1250,9 @@ def test_a_save_without_a_file_closed_or_failed_writes_nothing(tmp_path: Path) -
     content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
     window = _FakeWindow(chosen=None)
     app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), _recent(tmp_path))
-    assert app.save_draw_file(json.dumps(content)) is None
+    assert app.save_draw_file(json.dumps(content), None) is None
     window._chosen = [str(tmp_path / "missing" / "x.json")]
-    assert "error" in app.save_draw_file(json.dumps(content))
+    assert "error" in app.save_draw_file(json.dumps(content), None)
     assert window.dialogs == [(webview.FileDialog.SAVE, False)] * 2
 
 
@@ -1410,7 +1411,8 @@ def test_a_draw_file_whose_data_is_picked_again_is_recorded_alone(tmp_path: Path
     try:
         assert _listed(recent) == [("draw", [str((tmp_path / "graph.json").resolve())], False)]
         content = build(SETTINGS, {}, [str(other)], False, None, "0.0.0")
-        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
+        assert app.opened_draw_file() == str(tmp_path / "graph.json")
+        assert app.save_draw_file(json.dumps(content), app.opened_draw_file())["saved"] == "graph.json"
         assert window.dialogs == []
     finally:
         app.stop()
@@ -1427,7 +1429,7 @@ def test_a_draw_file_saved_is_recorded(tmp_path: Path) -> None:
     window._chosen = [str(target)]
     try:
         content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
-        assert app.save_draw_file(json.dumps(content)) == {"saved": "mine.json"}
+        assert app.save_draw_file(json.dumps(content), None)["saved"] == "mine.json"
     finally:
         app.stop()
     assert _listed(recent) == [
@@ -1443,7 +1445,7 @@ def test_a_draw_file_not_saved_is_not_recorded(tmp_path: Path) -> None:
     window = _FakeWindow(chosen=[str(tmp_path / "missing" / "x.json")])
     app = _App(window, None, False, _hello, input_label, has_parquet_files, DrawFileIO(), recent)
     content = build(SETTINGS, {}, [str(data)], False, None, "0.0.0")
-    assert "error" in app.save_draw_file(json.dumps(content))
+    assert "error" in app.save_draw_file(json.dumps(content), None)
     assert recent.entries() == []
 
 
@@ -1553,8 +1555,8 @@ def test_a_dialog_closed_on_the_graph_keeps_the_graph(tmp_path: Path) -> None:
     """`Open files…` and `Open folder…` whose dialog is closed answer None and leave the graph."""
     window, app, _ = _serving(tmp_path)
     try:
-        assert app.pick_open("file") is None
-        assert app.pick_open("folder") is None
+        assert app.pick_open("file", None) is None
+        assert app.pick_open("folder", None) is None
         app.open_picked()
         _still_serving(window)
     finally:
@@ -1566,8 +1568,8 @@ def test_a_pick_not_confirmed_keeps_the_graph(tmp_path: Path) -> None:
     (other,) = _files(tmp_path, "other.parquet")
     window, app, _ = _serving(tmp_path, [str(other)])
     try:
-        assert app.pick_open("file") == {
-            "confirm": "This discards the current graph settings and filters and opens other.parquet."
+        assert app.pick_open("file", None) == {
+            "confirm": "This discards all tabs and opens other.parquet."
         }
         app.forget_picked()
         app.open_picked()
@@ -1595,16 +1597,16 @@ def test_what_cannot_open_is_refused_before_leaving_the_graph(tmp_path: Path, ca
     window, app, recent = _serving(tmp_path, chosen)
     try:
         if case == "empty-folder":
-            assert app.pick_open("folder") == {"error": no_parquet_message(str(empty), False)}
+            assert app.pick_open("folder", None) == {"error": no_parquet_message(str(empty), False)}
         elif case == "missing-item":
             recent.add("folder", [str(gone)], True)
-            found = app.pick_recent(_item("folder", [gone], True))
+            found = app.pick_recent(_item("folder", [gone], True), None)
             assert found == {"error": f'"gone (with subfolders)" was not found: {gone}.'}
             assert [e["missing"] for e in recent.entries() if e["paths"] == [str(gone)]] == [True]
         elif case == "json-with-parquet":
-            assert app.pick_open("file") == {"error": CHOOSE_ONE_DRAW_FILE}
+            assert app.pick_open("file", None) == {"error": CHOOSE_ONE_DRAW_FILE}
         else:
-            assert app.pick_open("file")["error"].startswith("Could not read the drawing settings file")
+            assert app.pick_open("file", None)["error"].startswith("Could not read the drawing settings file")
         app.open_picked()
         _still_serving(window)
         assert window.scripts == []
@@ -1618,7 +1620,7 @@ def test_confirmed_the_graph_closes_and_the_pick_opens(tmp_path: Path) -> None:
     window, app, recent = _serving(tmp_path, [str(other)])
     first = window.url
     try:
-        assert "confirm" in app.pick_open("file")
+        assert "confirm" in app.pick_open("file", None)
         app.open_picked()
         assert [entry[0] for entry in window.log] == ["url", "html", "shutdown", "html", "url"]
         assert window.log[1:4] == [("html", _CLOSING), ("shutdown", [str(tmp_path / "first")]), ("html", _CHOOSER)]
@@ -1639,10 +1641,10 @@ def test_open_folder_on_the_graph_reads_subfolders_as_last_chosen(tmp_path: Path
     window, app, recent = _serving(tmp_path, [str(data)])
     recent.set_last_recursive(last)
     try:
-        found = app.pick_open("folder")
+        found = app.pick_open("folder", None)
         which = "with" if last else "without"
         assert found == {
-            "confirm": f"This discards the current graph settings and filters and opens lot42 ({which} subfolders)."
+            "confirm": f"This discards all tabs and opens lot42 ({which} subfolders)."
         }
         app.open_picked()
         assert _get(window.url)[:2] == [[str(data)], last]
@@ -1657,8 +1659,8 @@ def test_a_recent_item_opens_from_the_graph(tmp_path: Path) -> None:
     _files(data, "sub/a.parquet")
     window, app, _ = _serving(tmp_path)
     try:
-        assert app.pick_recent(_item("folder", [data], True)) == {
-            "confirm": "This discards the current graph settings and filters and opens lot42 (with subfolders)."
+        assert app.pick_recent(_item("folder", [data], True), None) == {
+            "confirm": "This discards all tabs and opens lot42 (with subfolders)."
         }
         app.open_picked()
         assert _get(window.url)[:2] == [[str(data)], True]
@@ -1673,8 +1675,8 @@ def test_a_draw_file_whose_data_is_gone_asks_for_it_on_the_chooser(tmp_path: Pat
     gone.unlink()
     window, app, _ = _serving(tmp_path, [str(tmp_path / "graph.json")])
     try:
-        assert app.pick_open("file") == {
-            "confirm": "This discards the current graph settings and filters and opens graph.json."
+        assert app.pick_open("file", None) == {
+            "confirm": "This discards all tabs and opens graph.json."
         }
         app.open_picked()
         assert window.log[-1] == ("html", _CHOOSER)
@@ -1692,7 +1694,7 @@ def test_open_picked_through_the_api_runs_once_the_call_is_answered(tmp_path: Pa
     api.app = app
     first = window.url
     try:
-        assert "confirm" in api.pick_open("file")
+        assert "confirm" in api.pick_open("file", None)
         assert _answered(window, api.open_picked) == first
         deadline = time.monotonic() + 10
         while window.url == first:
@@ -1717,11 +1719,15 @@ def _opened_with_draw_file(tmp_path: Path) -> tuple[_FakeWindow, _App, dict, Pat
 
 
 def test_save_overwrites_the_draw_file_opened_without_asking(tmp_path: Path) -> None:
-    """`Save drawing settings` writes the file the data opened with, without a dialog, with the paths from it again."""
+    """The file the data opened with is the first tab's (`opened_draw_file`); `Save drawing settings` writes it without a dialog, with the paths from it again."""
     window, app, content, json_path = _opened_with_draw_file(tmp_path)
     try:
+        assert app.opened_draw_file() == str(json_path)
         content["settings"]["zones"]["encoding"]["x"] = ["changed"]
-        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
+        assert app.save_draw_file(json.dumps(content), app.opened_draw_file()) == {
+            "saved": "graph.json",
+            "path": str(json_path),
+        }
         assert window.dialogs == []
         saved = json.loads(json_path.read_text(encoding="utf-8"))
         assert saved["settings"]["zones"]["encoding"]["x"] == ["changed"]
@@ -1730,8 +1736,24 @@ def test_save_overwrites_the_draw_file_opened_without_asking(tmp_path: Path) -> 
         app.stop()
 
 
-def test_save_as_starts_at_the_draw_file_and_then_saves_there(tmp_path: Path) -> None:
-    """`Save drawing settings as…` asks, starting at the file opened; the file saved is the one `Save` writes next."""
+def test_each_tab_saves_to_its_own_file(tmp_path: Path) -> None:
+    """The window writes the file of the tab saved, whichever the data opened with: a tab without one asks where."""
+    window, app, content, _ = _opened_with_draw_file(tmp_path)
+    other = tmp_path / "other.json"
+    other.write_text("{}", encoding="utf-8")
+    try:
+        assert app.save_draw_file(json.dumps(content), str(other)) == {"saved": "other.json", "path": str(other)}
+        assert json.loads(other.read_text(encoding="utf-8"))["settings"] == content["settings"]
+        assert window.dialogs == []
+        window._chosen = None
+        assert app.save_draw_file(json.dumps(content), None) is None
+        assert window.dialogs == [(webview.FileDialog.SAVE, False)]
+    finally:
+        app.stop()
+
+
+def test_save_as_starts_at_the_tab_file_and_answers_the_file_saved(tmp_path: Path) -> None:
+    """`Save drawing settings as…` asks, starting at the tab's file; it answers the file saved, which the tab's `Save` writes next without asking."""
     other = tmp_path / "other.json"
     asked: list[dict] = []
 
@@ -1744,52 +1766,198 @@ def test_save_as_starts_at_the_draw_file_and_then_saves_there(tmp_path: Path) ->
     window.create_file_dialog = dialog
     window._chosen = [str(other)]
     try:
-        assert app.save_draw_file_as(json.dumps(content)) == {"saved": "other.json"}
+        saved = app.save_draw_file_as(json.dumps(content), str(json_path))
+        assert saved == {"saved": "other.json", "path": str(other)}
         assert asked[0]["directory"] == str(json_path.parent)
         assert asked[0]["save_filename"] == "graph.json"
-        assert app.save_draw_file(json.dumps(content)) == {"saved": "other.json"}
+        assert app.save_draw_file(json.dumps(content), saved["path"])["saved"] == "other.json"
         assert len(asked) == 1
     finally:
         app.stop()
 
 
-def test_a_save_that_fails_keeps_the_file(tmp_path: Path) -> None:
-    """A `Save as` that cannot write tells why, and `Save` still writes the file opened."""
-    window, app, content, _ = _opened_with_draw_file(tmp_path)
-    window._chosen = [str(tmp_path / "missing" / "x.json")]
-    try:
-        assert "error" in app.save_draw_file_as(json.dumps(content))
-        assert app.save_draw_file(json.dumps(content)) == {"saved": "graph.json"}
-        assert len(window.dialogs) == 1
-    finally:
-        app.stop()
-
-
 def test_new_forgets_the_draw_file(tmp_path: Path) -> None:
-    """After `New`, data opened without a file of the drawing settings saves with the dialog again, at the data's folder and name."""
-    window, app, content, _ = _opened_with_draw_file(tmp_path)
+    """After `New`, data opened without a file of the drawing settings has none for its first tab."""
+    window, app, _, _ = _opened_with_draw_file(tmp_path)
     (other,) = _files(tmp_path, "more/other.parquet")
     try:
         app.new()
         window._chosen = [str(other)]
         app.choose("file", False)
-        window._chosen = None
-        assert app.save_draw_file(json.dumps(content)) is None
-        assert window.dialogs[-1] == (webview.FileDialog.SAVE, False)
+        assert app.opened_draw_file() is None
     finally:
         app.stop()
 
 
-def test_data_opened_without_a_draw_file_saves_with_the_dialog(tmp_path: Path) -> None:
-    """Data opened from the graph without a file of the drawing settings forgets the file the graph had."""
-    window, app, content, _ = _opened_with_draw_file(tmp_path)
+def test_data_opened_without_a_draw_file_has_none(tmp_path: Path) -> None:
+    """Data opened from the graph without a file of the drawing settings forgets the file the graph opened with."""
+    window, app, _, _ = _opened_with_draw_file(tmp_path)
     (other,) = _files(tmp_path, "more/other.parquet")
     window._chosen = [str(other)]
     try:
-        assert "confirm" in app.pick_open("file")
+        assert "confirm" in app.pick_open("file", None)
         app.open_picked()
-        window._chosen = None
-        assert app.save_draw_file(json.dumps(content)) is None
-        assert window.dialogs[-1] == (webview.FileDialog.SAVE, False)
+        assert app.opened_draw_file() is None
     finally:
         app.stop()
+
+
+# ---- a file of the drawing settings opened from the graph in a new tab (Issue #765) ----
+
+TRANSFORM = {"kind": "transform", "column": "a", "expr": 'pl.col("a") * 2'}
+CONDITION = {"kind": "condition", "column": "a", "op": "ge", "value": 1.0, "labels": [">= 1", "< 1"], "name": "a_ge_1"}
+
+
+def _here(first: Path, *, full: bool = False, **source: object) -> dict:
+    """Return what the graph's page tells the window when it opens a file: its data, the folder `first` (as ``GET /api/draw-file/source`` answers, with `source` replaced), and whether the tabs are full."""
+    now = {"paths": [str(first)], "recursive": False, "join": None, "flags": [], **source}
+    return {"source": now, "full": full}
+
+
+def _graph_file(tmp_path: Path, name: str = "graph.ddviz.json", **source: object) -> Path:
+    """Write a file of the drawing settings of the graph's folder `first` (`_serving`), with `source` replaced; return it."""
+    json_path = tmp_path / "saved" / name
+    json_path.parent.mkdir(exist_ok=True)
+    content = _draw_file(json_path, [tmp_path / "first"])
+    content["source"].update(source)
+    json_path.write_text(json.dumps(content), encoding="utf-8")
+    return json_path
+
+
+def test_a_draw_file_of_the_same_data_opens_in_a_new_tab(tmp_path: Path) -> None:
+    """A file of the graph's data opens in a new tab without asking: its settings, the flags the graph lacks, the tab's name and file; the graph stays, and the file is listed first."""
+    flags = [TRANSFORM, CONDITION]
+    json_path = _graph_file(tmp_path, flags=flags)
+    window, app, recent = _serving(tmp_path, [str(json_path)])
+    try:
+        found = app.pick_open("file", _here(tmp_path / "first", flags=[TRANSFORM]))
+        assert found == {
+            "tab": {
+                "settings": SETTINGS,
+                "columns": {"a": "numeric"},
+                "flags": [CONDITION],
+                "name": "graph",
+                "path": str(json_path),
+                "file": "graph.ddviz.json",
+            }
+        }
+        app.open_picked()
+        _still_serving(window)
+        assert _listed(recent)[0] == ("draw", [str(json_path.resolve())], False)
+        # An item of the list opens alike.
+        assert "tab" in app.pick_recent(_item("draw", [json_path]), _here(tmp_path / "first", flags=flags))
+    finally:
+        app.stop()
+
+
+def test_a_draw_file_of_the_same_data_at_the_limit_of_tabs_is_refused(tmp_path: Path) -> None:
+    """At the limit of the tabs, a file of the graph's data does not open: the graph stays, and nothing is listed."""
+    json_path = _graph_file(tmp_path)
+    window, app, recent = _serving(tmp_path, [str(json_path)])
+    listed = _listed(recent)
+    try:
+        assert app.pick_open("file", _here(tmp_path / "first", full=True)) == {
+            "error": 'Close a tab first to open "graph.ddviz.json".'
+        }
+        app.open_picked()
+        _still_serving(window)
+        assert _listed(recent) == listed
+    finally:
+        app.stop()
+
+
+def test_a_draw_file_of_other_data_discards_every_tab(tmp_path: Path) -> None:
+    """A file of other data asks before leaving every tab; confirmed, it opens from the chooser."""
+    (other,) = _files(tmp_path, "other/b.parquet")
+    json_path = tmp_path / "saved" / "graph.json"
+    json_path.parent.mkdir()
+    _draw_file(json_path, [other])
+    window, app, _ = _serving(tmp_path, [str(json_path)])
+    try:
+        assert app.pick_open("file", _here(tmp_path / "first")) == {
+            "confirm": "This discards all tabs and opens graph.json."
+        }
+        app.open_picked()
+        assert _get(window.url)[0] == [str(other)]
+    finally:
+        app.stop()
+
+
+JOIN = {
+    "paths": [],
+    "recursive": False,
+    "kind": "key",
+    "keys": [{"left": "id", "right": "id"}],
+    "columns": None,
+    "same_names": "skip_equal",
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "same"),
+    [
+        ("same", True),
+        ("subfolders", False),
+        ("other-paths", False),
+        ("joined-both", True),
+        ("joined-file-only", False),
+        ("joined-graph-only", False),
+        ("join-other-paths", False),
+        ("join-other-kind", False),
+        ("join-other-keys", False),
+        ("join-other-columns", False),
+        ("join-other-same-names", False),
+        ("same-transforms", True),
+        ("other-transforms", False),
+        ("transforms-in-other-order", False),
+        ("transform-the-graph-lacks", False),
+        ("flag-the-graph-lacks", True),
+        ("flag-of-the-same-name-and-definition", True),
+        ("flag-of-the-same-name-and-another-definition", False),
+    ],
+)
+def test_the_same_data_is_told_by_four_conditions(tmp_path: Path, case: str, same: bool) -> None:
+    """A file opens in a new tab only when its inputs and subfolders, its join, its transformations in order, and the flags of the same name are the graph's (`same_data`)."""
+    first = tmp_path / "first"
+    (right, other) = _files(tmp_path, "right/r.parquet", "right/s.parquet")
+    join = {**JOIN, "paths": [str(right)]}
+    # The file keeps the join's paths from it too (null: none).
+    file_join = {**join, "relative": None}
+    transforms = [TRANSFORM, {**TRANSFORM, "column": "b"}]
+    other_condition = {**CONDITION, "value": 2.0}
+    file_source, graph_source = {
+        "same": ({}, {}),
+        "subfolders": ({}, {"recursive": True}),
+        "other-paths": ({}, {"paths": [str(first), str(other)]}),
+        "joined-both": ({"join": file_join}, {"join": join}),
+        "joined-file-only": ({"join": file_join}, {}),
+        "joined-graph-only": ({}, {"join": join}),
+        "join-other-paths": ({"join": file_join}, {"join": {**join, "paths": [str(other)]}}),
+        "join-other-kind": ({"join": file_join}, {"join": {**join, "kind": "rows", "keys": []}}),
+        "join-other-keys": ({"join": file_join}, {"join": {**join, "keys": [{"left": "id", "right": "key"}]}}),
+        "join-other-columns": ({"join": file_join}, {"join": {**join, "columns": ["v"], "same_names": None}}),
+        "join-other-same-names": ({"join": file_join}, {"join": {**join, "same_names": "skip"}}),
+        "same-transforms": ({"flags": transforms}, {"flags": transforms}),
+        "other-transforms": ({"flags": transforms[:1]}, {"flags": transforms[1:]}),
+        "transforms-in-other-order": ({"flags": transforms}, {"flags": transforms[::-1]}),
+        "transform-the-graph-lacks": ({"flags": transforms}, {"flags": transforms[:1]}),
+        "flag-the-graph-lacks": ({"flags": [CONDITION]}, {}),
+        "flag-of-the-same-name-and-definition": ({"flags": [CONDITION]}, {"flags": [CONDITION]}),
+        "flag-of-the-same-name-and-another-definition": ({"flags": [CONDITION]}, {"flags": [other_condition]}),
+    }[case]
+    json_path = _graph_file(tmp_path, **file_source)
+    _, app, _ = _serving(tmp_path, [str(json_path)])
+    try:
+        found = app.pick_open("file", _here(first, **graph_source))
+        assert ("tab" in found) is same
+        assert ("confirm" in found) is not same
+    finally:
+        app.stop()
+
+
+def test_a_draw_file_tab_is_named_after_the_file() -> None:
+    """The tab is named after the file without ``.ddviz.json``, else ``.json``, in any case."""
+    assert tab_name(Path("C:/g/sales by lot.ddviz.json")) == "sales by lot"
+    assert tab_name(Path("C:/g/sales.JSON")) == "sales"
+    assert tab_name(Path("C:/g/sales.DDVIZ.json")) == "sales"
+    assert tab_name(Path("C:/g/.ddviz.json")) == ".ddviz.json"

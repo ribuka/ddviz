@@ -213,3 +213,21 @@ def test_the_next_tab_goes_round(js_page: Page, shown: int, step: int, expected:
 def test_one_tab_goes_round_to_itself(js_page: Page) -> None:
     """With one tab, the next and the previous tab are that tab."""
     assert _call(js_page, "return [t.beside(1).name, t.beside(-1).name];") == ["Graph 1", "Graph 1"]
+
+
+def test_a_tab_of_a_file_is_named_after_it_and_keeps_it(js_page: Page) -> None:
+    """A tab of a file of the drawing settings takes its name, cut at 40 characters, and the file, with a number all the same; the other tabs and a copy have no file."""
+    result = _call(
+        js_page,
+        """const a = t.add("p2", "sales", "C:/g/sales.ddviz.json");
+        const b = t.add("p3", "x".repeat(45), "C:/g/long.json");
+        const c = t.duplicate(a.id, "p4");
+        const d = t.add("p5");
+        return [names(), t.list.map((tab) => tab.file), b.name.length];""",
+        max_tabs=6,
+    )
+    assert result == [
+        ["Graph 1", "sales", "Graph 4", "x" * 40, "Graph 5"],
+        [None, "C:/g/sales.ddviz.json", None, "C:/g/long.json", None],
+        40,
+    ]

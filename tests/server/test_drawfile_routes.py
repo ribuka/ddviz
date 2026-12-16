@@ -105,6 +105,14 @@ def test_the_draw_file_holds_the_join_given(
         **added,
     }
     assert content["columns"] == {"x": "numeric", "score": "numeric"}
+    # The window compares a file opened from the graph with the same input and join (Issue #765).
+    here = client.get("/api/draw-file/source").json()
+    assert here == {
+        "paths": content["source"]["paths"],
+        "recursive": False,
+        "join": {k: v for k, v in content["source"]["join"].items() if k != "relative"},
+        "flags": [],
+    }
 
 
 @pytest.mark.parametrize(
@@ -121,6 +129,16 @@ def test_the_draw_file_refuses_columns_the_input_lacks(
     response = serve_with_draw(None).post("/api/draw-file", json={"settings": SETTINGS, "columns": columns})
     assert response.status_code == 400
     assert response.json()["detail"] == detail
+
+
+def test_the_draw_source_is_the_input_as_the_file_keeps_it(serve_with_draw: ServeWithDraw, scatter_path: Path) -> None:
+    """``GET /api/draw-file/source`` answers the input as a file of the drawing settings keeps it, without the relative paths (Issue #765)."""
+    assert serve_with_draw(None).get("/api/draw-file/source").json() == {
+        "paths": [str(scatter_path)],
+        "recursive": False,
+        "join": None,
+        "flags": [],
+    }
 
 
 def test_the_initial_draw_is_the_file_given_or_null(serve_with_draw: ServeWithDraw) -> None:

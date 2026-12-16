@@ -49,7 +49,7 @@ import {
 } from "./graph.js";
 import { openHistMenu } from "./histmenu.js";
 import { SettingsHistory } from "./history.js";
-import { committedOf, replaceFilters, tabPage } from "./tabpage.js";
+import { committedOf, editedPage, replaceFilters, tabPage } from "./tabpage.js";
 import { setRequestTab, tabHeaders } from "./tabrequest.js";
 import { GraphTabs } from "./tabs.js";
 import { TabStrip } from "./tabstrip.js";
@@ -2484,6 +2484,35 @@ window.ddvizDrawFileSaved = (result) => {
 };
 // What the window's `File → Open…` cannot open, which leaves the graph as it is.
 window.ddvizShowError = (text) => toasts.show(text);
+// The file of the drawing settings of the tab shown, read as the window's
+// save starts (`path`, or null) and kept once saved there (`saved`): a tab
+// shown meanwhile does not take it (docs/spec/ui-state.md, "グラフのタブ").
+window.ddvizTabFile = () => {
+  const tab = graphTabs?.active ?? null;
+  return {
+    path: tab?.file ?? null,
+    saved: (path) => {
+      if (tab) tab.file = path;
+    },
+  };
+};
+// What the window compares a file of the drawing settings opened from the
+// graph with (`pick_open`): the data as the file would keep it
+// (`GET /api/draw-file/source`) and whether the tabs are at their limit;
+// null when the server does not answer, which opens the file as one of
+// other data.
+window.ddvizDrawHere = async () => {
+  if (graphTabs === null) return null;
+  try {
+    const response = await fetch("/api/draw-file/source");
+    if (!response.ok) return null;
+    return { source: await response.json(), full: !graphTabs.canAdd };
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+};
+window.ddvizOpenDrawTab = (opened) => openDrawTab(opened);
 // Ctrl+S and Ctrl+Shift+S, in the window only, before the page waits for its
 // data, so that WebView2's own `Save page` does not open meanwhile.
 if (document.documentElement.classList.contains("desktop")) {
@@ -3344,6 +3373,35 @@ function tabFiltered(tab) {
   return Boolean(settings?.filters.some((entry) => filterPane.hasCondition(entry)));
 }
 
+// Opens a file of the drawing settings of the data shown (the window's
+// `pick_open`, `{settings, columns, flags, name, path, file}`) in a new tab
+// at the end of the row, which is shown, named after the file and keeping
+// it as its file. The flag columns of the file the data lacks are made
+// first (`flagInitialDraw`), for every tab; the settings the data lacks,
+// or holds with another kind, are taken out with a warning (`reconcile`);
+// the rest is applied as an edit by hand, whose result is the tab's first
+// step (`editedPage`). At the limit of the tabs it does not open.
+async function openDrawTab(opened) {
+  const full = `Close a tab first to open "${opened.file}".`;
+  if (!graphTabs.canAdd) {
+    toasts.show(full);
+    return;
+  }
+  let checked;
+  try {
+    if (opened.flags.length) await flagInitialDraw(opened.flags);
+    checked = reconcile(opened.settings, opened.columns, await columnKinds(referencedColumns(opened.settings)));
+  } catch (error) {
+    console.error(error);
+    statusLine.error(`Could not apply the drawing settings (${error.message})`);
+    return;
+  }
+  if (checked.dropped.length) toasts.show(droppedText(checked.dropped));
+  const tab = graphTabs.add(editedPage(checked.settings), opened.name, opened.path);
+  if (tab) await showTab(tab);
+  else toasts.show(full);
+}
+
 // `Apply filters to all tabs` of the filter pane's ⋮ menu: the filters
 // committed of the tab shown replace those of every other tab, as a step of
 // its undo and redo (and in its edit not committed); each is aggregated
@@ -3537,6 +3595,14 @@ if (titlebarMenu) {
     graphTabs.max = settings?.max_tabs ?? 1;
     tabStrip.render();
   });
+  // The first tab's file is the one the input opened with, if any.
+  const first = graphTabs.active;
+  window.ddvizOpenedDrawFile?.().then(
+    (path) => {
+      first.file = path ?? null;
+    },
+    (error) => console.error(error),
+  );
 }
 showUndo();
 // The overlay of a conversion turns the buttons and keys off while shown.

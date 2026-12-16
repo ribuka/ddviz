@@ -20,14 +20,17 @@
 // open as its own buttons and list do (`window.ddvizChooserChoose`,
 // `window.ddvizChooserOpenRecent` of the chooser's page); on the graph the
 // window picks and checks what to open first, the user confirms leaving the
-// graph, and the window opens it from the chooser (`openFromGraph`); what
+// graph, and the window opens it from the chooser (`openFromGraph`); a file
+// of the drawing settings of the graph's data opens in a new graph tab
+// instead, without asking (`window.ddvizOpenDrawTab` of app.js); what
 // cannot open is told in the page's toast (`window.ddvizShowError` of
 // app.js). `Save drawing settings` (Ctrl+S) and `Save drawing settings as…`
 // (Ctrl+Shift+S, both keys taken by the page, drawfilekeys.js) are enabled on
 // "graph" while the page can save its drawing settings
 // (`window.ddvizCanSaveDrawFile` of app.js: a figure drawn, no plot in
 // flight), whose file the page gives (`window.ddvizDrawFile`); the window
-// writes it to the open input's file of them, or where the user picks.
+// writes it to the file of the graph tab shown (`window.ddvizTabFile`), or
+// where the user picks, which becomes the tab's file.
 // `Save table as Parquet…` is enabled on "graph", where the data is loaded,
 // while the page can open its dialog (`window.ddvizCanSaveTable` of app.js),
 // which it opens (`window.ddvizOpenSaveTable`): the whole table, with or
@@ -426,24 +429,31 @@
   // `Open files…` (`kind` "file") and `Open folder…` ("folder").
   async function openFiles(kind) {
     if (root.dataset.screen === "chooser") await window.ddvizChooserChoose(kind);
-    else await openFromGraph(() => call("pick_open", kind));
+    else await openFromGraph((here) => call("pick_open", kind, here));
   }
 
   // Opens an item of the recently opened list.
   async function openRecent(entry) {
     if (root.dataset.screen === "chooser") await window.ddvizChooserOpenRecent(entry);
-    else await openFromGraph(() => call("pick_recent", entry));
+    else await openFromGraph((here) => call("pick_recent", entry, here));
   }
 
-  // Opens from the graph what `pick` has the window pick and check: nothing
-  // when the OS dialog was closed; what cannot open is told and the graph
-  // stays; else the user confirms leaving the graph before the window opens
-  // it from the chooser.
+  // Opens from the graph what `pick` has the window pick and check, given
+  // the graph's data and tabs (`window.ddvizDrawHere`): nothing when the OS
+  // dialog was closed; what cannot open is told and the graph stays; a file
+  // of the drawing settings of the graph's data opens in a new tab; else
+  // the user confirms leaving every tab before the window opens it from the
+  // chooser.
   async function openFromGraph(pick) {
-    const picked = await pick();
+    const here = (await window.ddvizDrawHere?.()) ?? null;
+    const picked = await pick(here);
     if (picked === null) return;
     if (picked.error !== undefined) {
       window.ddvizShowError(picked.error);
+      return;
+    }
+    if (picked.tab !== undefined) {
+      await window.ddvizOpenDrawTab(picked.tab);
       return;
     }
     const choice = await ask(picked.confirm, [OPEN_DISCARD, NEW_CANCEL], NEW_CANCEL, OPEN_DISCARD);
@@ -451,18 +461,21 @@
   }
 
   // Saves the graph's drawing settings through the window's `name`:
-  // `save_draw_file` (to the open input's file of them, else where the user
-  // picks) or `save_draw_file_as` (where the user picks). The page (app.js)
-  // gives the file's content and shows the result.
+  // `save_draw_file` (to the file of the graph tab shown, else where the
+  // user picks) or `save_draw_file_as` (where the user picks). The page
+  // (app.js) gives the file's content and the tab's file, read as the save
+  // starts, which becomes the file written; it shows the result.
   async function saveDrawFile(name) {
+    const file = window.ddvizTabFile();
     let result;
     try {
       const text = await window.ddvizDrawFile();
       if (text === null) return;
-      result = await call(name, text);
+      result = await call(name, text, file.path);
     } catch (error) {
       result = { error: error?.message ?? String(error) };
     }
+    if (result?.path) file.saved(result.path);
     window.ddvizDrawFileSaved(result);
   }
 
@@ -484,10 +497,16 @@
     });
   }
 
-  window.ddvizOpenPreferences = preferences;
-  // Ctrl+S and Ctrl+Shift+S of the graph's page (drawfilekeys.js).
-  window.ddvizSaveDrawFile = () => saveDrawFile("save_draw_file");
-  window.ddvizSaveDrawFileAs = () => saveDrawFile("save_draw_file_as");
+  // What the graph's page calls.
+  Object.assign(window, {
+    ddvizOpenPreferences: preferences,
+    // The file of the drawing settings the graph's input opened with, its
+    // first tab's file (app.js), or null.
+    ddvizOpenedDrawFile: () => call("opened_draw_file"),
+    // Ctrl+S and Ctrl+Shift+S (drawfilekeys.js).
+    ddvizSaveDrawFile: () => saveDrawFile("save_draw_file"),
+    ddvizSaveDrawFileAs: () => saveDrawFile("save_draw_file_as"),
+  });
 
   // Shows `text` with `labels` as buttons and the focus on `initial`; the
   // button labelled `danger`, if given, is drawn red as an action that cannot

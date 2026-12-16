@@ -44,6 +44,7 @@ window.pywebview = {{ api: {{
   new: async () => {{ window.desktopCalls.push(["new"]); }},
   quit: async () => {{ window.desktopCalls.push(["quit"]); }},
   version: async () => "9.9.9",
+  opened_draw_file: async () => null,
   settings: async () => {{
     window.desktopCalls.push(["settings"]);
     return structuredClone(state);

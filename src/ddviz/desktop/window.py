@@ -26,6 +26,7 @@ from webview.dom import DOMEventHandler
 
 from ddviz.desktop.appdir import APP_NAME, app_dir, show_warning
 from ddviz.desktop.downloads import Downloads
+from ddviz.desktop.drawtab import new_flags, same_data, tab_name
 from ddviz.desktop.jsapi import after_this_thread
 from ddviz.desktop.memorylevel import MemoryLevel
 from ddviz.desktop.offline import OfflineGuard
@@ -271,6 +272,11 @@ DROP_ONE_DRAW_FILE = "Drop only one drawing settings file."
 CHOOSE_ONE_DRAW_FILE = "Select only one drawing settings file."
 
 
+def tabs_full_message(name: str) -> str:
+    """Return the graph's error for a file of its data (`same_data`) that cannot open in a new tab: the tabs are at their limit."""
+    return f'Close a tab first to open "{name}".'
+
+
 def no_parquet_message(path: str, recursive: bool) -> str:
     """Return the chooser's error for a folder without a Parquet file to read.
 
@@ -332,7 +338,7 @@ def open_name(paths: list[str], recursive: bool, label: Callable[[list[str]], st
 
 def open_confirm(name: str) -> str:
     """Return the question asked before the graph's page leaves the graph to open `name`."""
-    return f"This discards the current graph settings and filters and opens {name}."
+    return f"This discards all tabs and opens {name}."
 
 
 def missing_paths(kind: str, paths: list[str]) -> list[str]:
@@ -519,9 +525,10 @@ class _App:
         # The input of the settings, picked or found, while the table joined
         # to it is not found: the data picked next is that table.
         self._waiting: tuple[list[str], bool] | None = None
-        # The file of the drawing settings the open input opened with or last
-        # saved to, which `save_draw_file` writes without asking; None when
-        # the input opened without one.
+        # The file of the drawing settings the open input opened with, which
+        # is its first graph tab's file (`opened_draw_file`); None when it
+        # opened without one. Each tab's file is the page's, given to
+        # `save_draw_file`.
         self._draw_path: Path | None = None
         # What the graph's page picked to open, until it is confirmed
         # (`open_picked`) or not (`forget_picked`): opens it on the chooser.
@@ -787,8 +794,12 @@ class _App:
         finally:
             self._choosing.release()
 
-    def save_draw_file(self, text: str) -> dict | None:
-        """Save the drawing settings to the open input's file of them without asking; without one, as `save_draw_file_as`.
+    def opened_draw_file(self) -> str | None:
+        """Return the file of the drawing settings the open input opened with, its first graph tab's file; None without one."""
+        return None if self._draw_path is None else str(self._draw_path)
+
+    def save_draw_file(self, text: str, path: str | None) -> dict | None:
+        """Save the drawing settings to the graph tab's file of them without asking; without one, as `save_draw_file_as`.
 
         Parameters
         ----------
@@ -796,27 +807,34 @@ class _App:
             The file's content from the page (``POST /api/draw-file``); its
             ``source.relative`` is set from where it is saved
             (`DrawFiles.write`).
+        path : str or None
+            The file of the drawing settings of the graph tab saved: the one
+            it opened with or last saved to (`opened_draw_file`, the
+            ``path`` of a save's answer, `pick_open`'s ``tab``), or None.
 
         Returns
         -------
         dict or None
-            ``{"saved": <file name>}``, ``{"error": <reason>}`` when it could
-            not be written, or None when the dialog was closed.
+            ``{"saved": <file name>, "path": <file>}``, ``{"error": <reason>}``
+            when it could not be written, or None when the dialog was closed.
         """
-        if self._draw_path is None:
-            return self.save_draw_file_as(text)
-        return self._write_draw_file(json.loads(text), self._draw_path)
+        if path is None:
+            return self.save_draw_file_as(text, None)
+        return self._write_draw_file(json.loads(text), Path(path))
 
-    def save_draw_file_as(self, text: str) -> dict | None:
+    def save_draw_file_as(self, text: str, path: str | None) -> dict | None:
         """Save a file of the drawing settings where the user picks with the OS dialog.
 
-        The dialog starts at the open input's file of them, if any; else in
+        The dialog starts at the graph tab's file of them, if any; else in
         the folder of the input's first path, with its default name.
 
         Parameters
         ----------
         text : str
             The file's content, as `save_draw_file` takes it.
+        path : str or None
+            The graph tab's file of the drawing settings, as `save_draw_file`
+            takes it.
 
         Returns
         -------
@@ -824,8 +842,8 @@ class _App:
             As `save_draw_file`.
         """
         content = json.loads(text)
-        if self._draw_path is not None:
-            folder, name = self._draw_path.parent, self._draw_path.name
+        if path is not None:
+            folder, name = Path(path).parent, Path(path).name
         else:
             first = Path(content["source"]["paths"][0])
             folder, name = first.parent, self._draw_files.default_name(first)
@@ -840,14 +858,13 @@ class _App:
         return self._write_draw_file(content, Path(chosen if isinstance(chosen, str) else chosen[0]))
 
     def _write_draw_file(self, content: dict, target: Path) -> dict:
-        """Write the file of the drawing settings at `target`; once written, it is the open input's file of them and goes first in the recently opened list."""
+        """Write the file of the drawing settings at `target`; once written, it is the graph tab's file of them (the answer's ``path``) and goes first in the recently opened list."""
         try:
             self._draw_files.write(content, target)
         except OSError as error:
             return {"error": error.strerror or str(error)}
-        self._draw_path = target
         self._recent.add("draw", [str(target.resolve())], False)
-        return {"saved": target.name}
+        return {"saved": target.name, "path": str(target)}
 
     def recent(self) -> list[dict]:
         """Return the recently opened list, newest first, each item with its ``name`` (`recent_name`)."""
@@ -894,24 +911,31 @@ class _App:
         name = recent_name(kind, paths, recursive, self._label)
         return f'"{name}" was not found: {", ".join(gone)}.'
 
-    def pick_open(self, kind: str) -> dict | None:
+    def pick_open(self, kind: str, here: dict | None) -> dict | None:
         """Ask for what the graph's `Open files…` or `Open folder…` opens with the OS dialog, and check it before the graph is left.
 
         A folder's subfolders are read as the last folder opened with
-        `Open folder…` (`RecentFiles.last_recursive`).
+        `Open folder…` (`RecentFiles.last_recursive`). A file of the drawing
+        settings of the graph's data opens in a new graph tab instead
+        (`_pick_draw`).
 
         Parameters
         ----------
         kind : str
             ``"file"`` (Parquet files, or one file of the drawing settings)
             or ``"folder"``.
+        here : dict or None
+            The graph's data and tabs: ``{"source": {paths, recursive, join,
+            flags}, "full": <the tabs are at their limit>}``; None when the
+            page could not tell, which opens every file from the chooser.
 
         Returns
         -------
         dict or None
             ``{"confirm": <text>}`` to ask before `open_picked`,
-            ``{"error": <text>}`` when it cannot open, or None when the dialog
-            was closed.
+            ``{"tab": {...}}`` for the page to open in a new tab
+            (`_pick_draw`), ``{"error": <text>}`` when it cannot open, or None
+            when the dialog was closed.
         """
         if kind == "folder":
             chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
@@ -926,10 +950,10 @@ class _App:
         if any(is_draw_file(p) for p in chosen):
             if len(chosen) > 1:
                 return {"error": CHOOSE_ONE_DRAW_FILE}
-            return self._pick_draw(Path(chosen[0]))
+            return self._pick_draw(Path(chosen[0]), here)
         return self._pick_data(list(chosen), False)
 
-    def pick_recent(self, entry: dict) -> dict:
+    def pick_recent(self, entry: dict, here: dict | None) -> dict:
         """Check an item of the recently opened list that the graph's page opens, before the graph is left (`pick_open`).
 
         An item not found is marked in the list.
@@ -938,18 +962,20 @@ class _App:
         ----------
         entry : dict
             The item's ``kind``, ``paths`` and ``recursive`` (`recent`).
+        here : dict or None
+            The graph's data and tabs, as `pick_open` takes them.
 
         Returns
         -------
         dict
-            ``{"confirm": <text>}`` or ``{"error": <text>}``.
+            ``{"confirm": <text>}``, ``{"tab": {...}}`` or ``{"error": <text>}``.
         """
         kind, paths, recursive = _recent_item(entry)
         gone = self._gone(kind, paths, recursive)
         if gone is not None:
             return {"error": gone}
         if kind == "draw":
-            return self._pick_draw(Path(paths[0]))
+            return self._pick_draw(Path(paths[0]), here)
         return self._pick_data(paths, recursive)
 
     def _pick_data(self, paths: list[str], recursive: bool) -> dict:
@@ -959,12 +985,36 @@ class _App:
         self._picked_open = lambda: self._picked(paths, recursive)
         return {"confirm": open_confirm(open_name(paths, recursive, self._label))}
 
-    def _pick_draw(self, json_path: Path) -> dict:
-        """Keep a file of the drawing settings, read now, for `open_picked`; one that cannot be read is refused."""
+    def _pick_draw(self, json_path: Path, here: dict | None) -> dict:
+        """Check a file of the drawing settings the graph's page opens; one that cannot be read is refused.
+
+        A file of the graph's data (`same_data`) opens in a new graph tab
+        without asking: the answer's ``tab`` holds its ``settings`` and
+        ``columns``, the flag columns the graph lacks (``flags``,
+        `new_flags`), the tab's ``name`` (`tab_name`), its file (``path``)
+        and the file's name (``file``); it goes first in the recently opened
+        list. At the limit of the tabs it is refused (`tabs_full_message`).
+        A file of other data is kept for `open_picked`, which leaves every
+        tab.
+        """
         try:
             draw = self._checked_draw_file(json_path)
         except ValueError as error:
             return {"error": str(error)}
+        content = draw.content
+        if here is not None and same_data(content, draw.found, draw.join_found, here["source"]):
+            if here["full"]:
+                return {"error": tabs_full_message(json_path.name)}
+            self._recent.add("draw", [str(json_path.resolve())], False)
+            tab = {
+                "settings": content["settings"],
+                "columns": content["columns"],
+                "flags": new_flags(content, here["source"]),
+                "name": tab_name(json_path),
+                "path": str(json_path),
+                "file": json_path.name,
+            }
+            return {"tab": tab}
         self._picked_open = lambda: self._use_draw_file(json_path, draw)
         return {"confirm": open_confirm(json_path.name)}
 
@@ -1107,7 +1157,7 @@ class _App:
             self._window.destroy()
 
     def _remember(self, paths: list[str], recursive: bool, draw_path: Path | None) -> None:
-        """Put the input opened first in the recently opened list, or the file of the drawing settings it opened with, which `save_draw_file` then writes."""
+        """Put the input opened first in the recently opened list, or the file of the drawing settings it opened with, its first graph tab's file (`opened_draw_file`)."""
         self._draw_path = draw_path
         if draw_path is not None:
             self._recent.add("draw", [str(draw_path.resolve())], False)
@@ -1270,8 +1320,8 @@ class _Api:
     `open_recent`; the title bar's app menu (`static/js/titlebar.js`) calls
     `new`, `quit`, `version`, `settings`, `save_settings`, `recent` and
     `clear_recent` on every page, and `pick_open`, `pick_recent`,
-    `open_picked`, `forget_picked`, `save_draw_file`, `save_draw_file_as` and
-    `choose_join` (for the join dialog, `static/js/joindialog.js`) on the
+    `open_picked`, `forget_picked`, `opened_draw_file`, `save_draw_file`,
+    `save_draw_file_as` and `choose_join` (for the join dialog, `static/js/joindialog.js`) on the
     graph's.
 
     Parameters
@@ -1311,13 +1361,13 @@ class _Api:
         with self.app.answering():
             self.app.open_recent(entry)
 
-    def pick_open(self, kind: str) -> dict | None:
+    def pick_open(self, kind: str, here: dict | None) -> dict | None:
         """Pick with the OS dialog what the graph's page opens, and check it (`_App.pick_open`)."""
-        return self.app.pick_open(kind)
+        return self.app.pick_open(kind, here)
 
-    def pick_recent(self, entry: dict) -> dict:
+    def pick_recent(self, entry: dict, here: dict | None) -> dict:
         """Check an item of the recently opened list that the graph's page opens (`_App.pick_recent`)."""
-        return self.app.pick_recent(entry)
+        return self.app.pick_recent(entry, here)
 
     def open_picked(self) -> None:
         """Open what the graph's page picked (`_App.open_picked`), once this call is answered, as `new`."""
@@ -1327,13 +1377,17 @@ class _Api:
         """Drop what the graph's page picked (`_App.forget_picked`)."""
         self.app.forget_picked()
 
-    def save_draw_file(self, text: str) -> dict | None:
-        """Save a file of the drawing settings to the open input's file of them, or with the OS dialog (`_App.save_draw_file`)."""
-        return self.app.save_draw_file(text)
+    def opened_draw_file(self) -> str | None:
+        """Return the file of the drawing settings the open input opened with (`_App.opened_draw_file`)."""
+        return self.app.opened_draw_file()
 
-    def save_draw_file_as(self, text: str) -> dict | None:
+    def save_draw_file(self, text: str, path: str | None) -> dict | None:
+        """Save a file of the drawing settings to the graph tab's file of them, or with the OS dialog (`_App.save_draw_file`)."""
+        return self.app.save_draw_file(text, path)
+
+    def save_draw_file_as(self, text: str, path: str | None) -> dict | None:
         """Save a file of the drawing settings with the OS dialog (`_App.save_draw_file_as`)."""
-        return self.app.save_draw_file_as(text)
+        return self.app.save_draw_file_as(text, path)
 
     def choose_join(self, kind: str) -> list[str] | None:
         """Open the OS dialog for the table to join (`_App.choose_join`)."""
