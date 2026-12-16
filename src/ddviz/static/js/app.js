@@ -878,11 +878,12 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     if (plotting === mine) plotting = 0;
     markBusy();
   };
-  const reuse = keptToDraw;
+  const reuse = keptToDraw && sameSize(keptToDraw.size, size) ? keptToDraw : null;
   keptToDraw = null;
   const failed = (message) => plotFailed(message, askedSize, restoring);
   // A graph tab shown again draws the result it kept, which the server
-  // holds; else, or when the server no longer does, the plot is asked for.
+  // holds; else, or when the server no longer does, or the area changed
+  // size since (the result is aggregated for its size), the plot is asked for.
   const answer =
     (reuse && (await keptPlot(reuse, mine))) ??
     (mine === generation ? await askPlot(body, mine, settled, failed) : { done: null });
@@ -3295,6 +3296,10 @@ async function showTab(tab, keepLeft = true) {
     tabStrip.render();
     leaveFigure();
     setRequestTab(tab.id);
+    // The server learns of the tab shown even when it asks for nothing (no
+    // figure): a result of another tab whose data changes meanwhile is then
+    // dropped once that tab is shown again.
+    fetch(`/api/tabs/${tab.id}/show`, { method: "POST" }).catch((error) => console.error(error));
     await enterPage(tab.page);
   } finally {
     showingTab = false;

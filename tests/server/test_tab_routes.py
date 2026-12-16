@@ -140,3 +140,12 @@ def test_a_new_flag_leaves_a_tab_its_result(client: TestClient) -> None:
     response = client.post("/api/flags", json={"column": "x", "op": "ge", "value": 0})
     assert response.status_code == 200, response.text
     assert _images(client, "1", one["task"]) == 200
+
+
+def test_a_tab_shown_without_a_figure_lets_another_tab_drop_its_changed_result(client: TestClient) -> None:
+    """Tab 2, shown without plotting (`POST /api/tabs/2/show`), transforms a column tab 1 drew: tab 1's result goes once tab 1 asks again."""
+    one = _plot(client, "1")
+    assert client.post("/api/tabs/2/show").json() == {}
+    response = client.post("/api/transforms", headers={TAB_HEADER: "2"}, json={"column": "x", "expr": 'pl.col("x") * 2'})
+    assert response.status_code == 200, response.text
+    assert _images(client, "1", one["task"]) == 404

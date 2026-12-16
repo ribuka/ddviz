@@ -9,8 +9,9 @@ once it is open (`ddviz.compute.hoverfit`); its figure tells the page which
 hover columns were left out. Once a new result is kept, the results of the
 tabs not shown are dropped, the tab shown longest ago first, until the
 hover files of every tab keep within ``max_hover_bytes``
-(`ddviz.server.results.TabResults.evict`). ``DELETE /api/tabs/{tab}``
-drops the results of a tab closed. A result's answer does not wait for its
+(`ddviz.server.results.TabResults.evict`). ``POST /api/tabs/{tab}/show``
+tells of the tab the page shows, which may ask for nothing else (no
+figure); ``DELETE /api/tabs/{tab}`` drops the results of a tab closed. A result's answer does not wait for its
 columns to be marked as used in the column cache
 (`ddviz.server.source.Source.touch_later`).
 
@@ -474,6 +475,16 @@ def plot_router(  # noqa: C901, PLR0915
         series = [int(s) for s in order.split(",") if s]
         skip = frozenset(int(s) for s in hidden.split(",") if s)
         return {"hit": index.lookup(panel, fx, fy, sx, sy, series, skip)}
+
+    @router.post("/api/tabs/{tab}/show")
+    async def show_tab(tab: str) -> dict:
+        """Take the graph tab `tab` as the tab shown (`TabResults.of`), which drops its results whose data changed since.
+
+        The page tells of every tab it shows: a tab without a figure asks for
+        nothing else, and the data may change while it is shown.
+        """
+        tabs.of(tab)
+        return {}
 
     @router.delete("/api/tabs/{tab}")
     async def close_tab(tab: str) -> dict:

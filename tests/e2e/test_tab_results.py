@@ -115,3 +115,23 @@ def test_over_the_hover_limit_the_tab_seen_longest_ago_is_aggregated_again(
     assert not result_dir(tmp_path, three["task"]).exists()
     assert result_dir(tmp_path, again.value.json()["meta"]["task"]).exists()
     assert errors == []
+
+
+def test_a_tab_shown_again_after_the_area_changed_size_is_aggregated_again(tabs_page: Page) -> None:
+    """A tab's kept result is of the size it was aggregated for: shown again after the window grew while a tab without a figure was shown (the server is told of that tab), the tab asks for its plot at the new size."""
+    page = tabs_page
+    errors = watch_errors(page)
+    sent = aggregations(page)
+    draw_xy(page)
+    (_, first), *_ = [entry for entry in sent if entry[0] == "/api/plot"]
+    with page.expect_request(lambda request: request.method == "POST" and request.url.endswith("/show")):
+        add_tab(page)
+    viewport = page.viewport_size
+    assert viewport is not None
+    page.set_viewport_size({"width": viewport["width"] + 200, "height": viewport["height"]})
+    sent.clear()
+    with page.expect_response("**/api/plot"):
+        show(page, "Graph 1")
+    assert [name for name, _ in sent] == ["/api/plot"]
+    assert sent[0][1]["width"] > first["width"]
+    assert errors == []
