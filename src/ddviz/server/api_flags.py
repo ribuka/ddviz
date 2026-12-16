@@ -13,21 +13,23 @@ from ddviz.server.models import (
     SelectionFlagRequest,
     SelectionFlagRestore,
 )
-from ddviz.server.results import Results
+from ddviz.server.results import TabResults
 from ddviz.server.source import Source
+from ddviz.server.tabheader import Tab
 from ddviz.shared.flagallowed import allow_list
 
 
-def flags_router(source: Source, results: Results) -> APIRouter:
+def flags_router(source: Source, tabs: TabResults) -> APIRouter:
     """Return the routes of the flag columns.
 
     Parameters
     ----------
     source : Source
         The input.
-    results : Results
-        The results drawn now, whose selection layer a flag of the selected
-        rows is made from.
+    tabs : TabResults
+        The results of each graph tab, whose selection layer a flag of the
+        selected rows is made from: that of the tab the request names
+        (`ddviz.server.tabheader`).
 
     Returns
     -------
@@ -56,13 +58,13 @@ def flags_router(source: Source, results: Results) -> APIRouter:
         return {"name": await source.create_expression_flag(request.expr, request.name)}
 
     @router.post("/api/flags/selection")
-    async def create_selection(request: SelectionFlagRequest) -> dict:
+    async def create_selection(request: SelectionFlagRequest, tab: Tab = "") -> dict:
         """Make a flag of the selected rows, or paint them over on the flag of the selected rows of the name; 409 ``no selection`` without a selection layer.
 
         The rows are those the selection layer's spec picks when asked, as
         ``POST /api/plot-data/selection`` writes them.
         """
-        layer = results.layer
+        layer = tabs.of(tab).layer
         if layer is None:
             raise HTTPException(409, "no selection")
         return await source.create_selection_flag(layer.spec, request.label, request.base, request.name)

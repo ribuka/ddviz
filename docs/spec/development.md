@@ -29,7 +29,8 @@
 | `admission.py` | 重い処理（`plot`・`table`・`tableread`・`tablestats` のプール）を、マシン全体の枠を取り、空きメモリを確かめてから通す（`Admission`。2026-12-01。Issue #409） |
 | `broker.py` | 7 つの worker のプール（`plot`、`table`（表が読む列の変換、データの保存）、`tableread`（表の列と読み出し。答えた子を使い回す。2026-12-11。Issue #630）、`tablestats`（表の列の集計。2026-12-07。Issue #544）、`summary`、`levels`（フィルタの候補の索引と検索）、`check`（式のフラグの型の検査。2026-11-30。Issue #404））にタスクを渡し、終わりを待つ（`TaskBroker`、`TaskEnd`）。全プールで共有する待機プロセス（`Standbys`）を 1 つ作って渡す（2026-12-17。Issue #764）。plot のプールの進捗と、データの保存の進捗（`export` を持つメッセージ）を `/api/events` に流す |
 | `source.py` | 入力（Parquet ファイルかフォルダ）：スキーマ、列のキャッシュと変換、非 null の割合、フィルタ欄の集計（`Source`） |
-| `results.py` | いま描いている結果：全体図、ズームした表示、範囲選択の層（`Results`、`Layer`） |
+| `results.py` | グラフのタブごとに最後に描いた結果：全体図、ズームした表示、範囲選択の層、全行の表の登録（`Results`、`Layer`、`AllRows`）と、タブごとの結果・見ているタブ・ホバーのファイルの上限で捨てること（`TabResults`。2026-12-17。Issue #765） |
+| `tabheader.py` | 要求がどのグラフのタブのものか：ヘッダー `X-Ddviz-Tab`（`Tab`）か、表の部品の URL の `tab`（`request_tab`）（2026-12-17。Issue #765） |
 | `derive.py` | 描いた結果の manifest から次のタスクの spec を作る純粋な関数（表示範囲・大きさ・フィルタを変えた spec、範囲選択） |
 | `plotoptions.py` | `POST /api/plot` の描画の設定の検査と、検査済みの設定を 1 つの値で持つ `PlotOptions`（`parse_plot_options` が要求から作り、`plan.scatter_spec` が引数 `options` で受け取る。2026-11-25。Issue #385）と、選べる値の一覧（`SMOOTH_METHODS`・`SHAPE_SIZES`・`LINE_WIDTHS`）と、Color の区間数の下限 `COLOR_BINS_MIN`（2）。グラフの判定と spec の組み立ての `plan.py` から分けた。整数の設定（`shape_size`・`shape_sizes` の値・`line_width`・`wrap_cols`・`color_bins` の `n`）は JSON の整数（bool を除く `int`）だけを受け付け、`7.0`・`"7"`・`true` は 400 で断る。そのため `PlotRequest` の `shape_size`・`wrap_cols` は `object` にして pydantic に変えさせない。ページは整数しか送らず、`StrictBool` の欄と厳しさをそろえるため（2026-11-15。Issue #205） |
 | `api_source.py`、`api_plot.py`、`api_selection.py`、`api_table.py` | エンドポイント（列、描画とホバー、範囲選択、範囲選択の表と全行の表（2026-12-07。Issue #544・#545。全行の表の登録 `POST /api/table/all` と、表を隠したことの知らせ `POST /api/table/hide`（2026-12-11。Issue #630）もここ））。部品を引数に取って `APIRouter` を返す |

@@ -11,7 +11,7 @@ import pytest
 from playwright.sync_api import Page
 
 from ddviz.compute import boxes, joinsummary, levelindex
-from ddviz.server import encoding, figure, plotoptions
+from ddviz.server import encoding, figure, plotoptions, tabheader
 from ddviz.server import flags as server_flags
 from ddviz.shared import flags, missing, palette, scatter
 
@@ -54,6 +54,7 @@ PAIRS: dict[str, tuple[str, str, Value]] = {
         list(server_flags.DUPLICATE_LABELS),
     ),
     "duplicateflagdialog.js:DUPLICATE_NAME": ("duplicateflagdialog.js", "m.DUPLICATE_NAME", server_flags.DUPLICATE_NAME),
+    "tabrequest.js:TAB_HEADER": ("tabrequest.js", "m.TAB_HEADER", tabheader.TAB_HEADER),
     "rangeexclude.js:RANGE_EXCLUDED": ("rangeexclude.js", "m.RANGE_EXCLUDED", scatter.RANGE_EXCLUDED),
     "rangeexclude.js:RANGE_EXCLUDED_LABEL": ("rangeexclude.js", "m.RANGE_EXCLUDED_LABEL", scatter.RANGE_EXCLUDED_LABEL),
     "rangeexclude.js:RANGE_INCLUDED_LABEL": ("rangeexclude.js", "m.RANGE_INCLUDED_LABEL", scatter.RANGE_INCLUDED_LABEL),

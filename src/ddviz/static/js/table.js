@@ -35,6 +35,7 @@
 import { mountLargeTable } from "../large/large_table.js";
 import { attachDrag } from "./dragresize.js";
 import { counted } from "./plural.js";
+import { tabHeaders, tabParams } from "./tabrequest.js";
 
 const MIN_HEIGHT = 80;
 // Heights of the drawer, lowest first: folded (hidden, `opener` shown), the
@@ -221,7 +222,7 @@ export class SelectionTable {
     if (this.large !== null || this.root.hidden || this.state === "collapsed") return;
     const params = this.params();
     if (params === null) return;
-    const large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`, params));
+    const large = this.mount(this.body, tableUrls(`${PAGE}-${++this.mounted}`, { ...params, ...tabParams() }));
     this.large = large;
     const scroll = this.scroll;
     if (!scroll) return;
@@ -238,9 +239,12 @@ export class SelectionTable {
 
   // Returns what the drawer shows and how, for a graph tab left
   // (docs/spec/ui-state.md, "グラフのタブ"): whether it is hidden, of the
-  // selected rows or of every row, its state and height, and its scroll.
+  // selected rows or of every row, its state and height, its scroll, and
+  // the table of every row the server registered for the tab (`all`: its
+  // filter, the URL's parameters and its rows), or null.
   place() {
     const scroller = this.large ? this.body.querySelector(".dt-large-scroll") : null;
+    const registered = this.kind === "all" && this.allParams !== null;
     return {
       hidden: this.root.hidden,
       kind: this.kind,
@@ -248,19 +252,38 @@ export class SelectionTable {
       started: this.started,
       height: this.root.style.height,
       scroll: scroller ? { top: scroller.scrollTop, left: scroller.scrollLeft } : null,
+      all: registered ? { filters: this.allFilters, params: this.allParams, rows: this.rows } : null,
     };
   }
 
   // Puts the drawer back as `place()` had it, once hidden: the table of
-  // every row shows again with `filters`, the table of the selected rows
-  // waits for its selection (`show`). The scroll goes on with the table
-  // mounted next.
+  // every row shows again with `filters`, from its registration when it is
+  // of those (the server keeps it for the tab), the table of the selected
+  // rows waits for its selection (`show`). The scroll goes on with the
+  // table mounted next.
   putPlace(place, filters) {
     this.root.style.height = place.height;
     this.scroll = place.scroll;
     this.setState(place.state);
     this.started = place.started;
-    if (!place.hidden && place.kind === "all") this.showAll(filters);
+    if (place.hidden || place.kind !== "all") return;
+    if (place.all && JSON.stringify(place.all.filters) === JSON.stringify(filters)) this.showRegistered(place.all);
+    else this.showAll(filters);
+  }
+
+  // Shows the table of every row the server registered (`place().all`)
+  // from the top, at the drawer's height, without registering it again.
+  showRegistered({ filters, params, rows }) {
+    this.generation++;
+    this.unmount();
+    this.kind = "all";
+    this.allFilters = filters;
+    this.allParams = params;
+    this.rows = rows;
+    this.root.hidden = false;
+    this.updateTitle();
+    this.shown();
+    this.mountShown();
   }
 
   // The URL's parameters of the table's requests: none for the selected
@@ -332,7 +355,9 @@ export class SelectionTable {
     const current = () => token === this.jumpToken && generation === this.generation && this.jumpable();
     let body;
     try {
-      const response = await fetch(`/api/table/position?${new URLSearchParams({ column: name, ...params })}`);
+      const response = await fetch(`/api/table/position?${new URLSearchParams({ column: name, ...params })}`, {
+        headers: tabHeaders(),
+      });
       if (response.status === 404 || response.status === 409) return;
       if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
       body = await response.json();
@@ -405,12 +430,12 @@ export class SelectionTable {
     try {
       const registered = await fetchJson("/api/table/all", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: tabHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ filters }),
       });
       if (!current()) return;
       params = { mode: "all", generation: String(registered.generation) };
-      rows = (await fetchJson(`/api/table/info?${new URLSearchParams(params)}`)).total_rows;
+      rows = (await fetchJson(`/api/table/info?${new URLSearchParams(params)}`, { headers: tabHeaders() })).total_rows;
     } catch (error) {
       if (current()) console.error(error);
       return;

@@ -50,8 +50,9 @@ from ddviz.server.plotdata import (
     TABLE,
     file_name,
 )
-from ddviz.server.results import Results
+from ddviz.server.results import TabResults
 from ddviz.server.source import Source
+from ddviz.server.tabheader import Tab
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.scatter import PSEUDO_COLUMNS, ScatterSpec, filter_columns
 from ddviz.shared.tasks import (
@@ -64,7 +65,7 @@ from ddviz.shared.tasks import (
 
 
 def export_router(  # noqa: C901, PLR0915
-    source: Source, results: Results, broker: TaskBroker, exporting: Exporting
+    source: Source, tabs: TabResults, broker: TaskBroker, exporting: Exporting
 ) -> APIRouter:
     """Return the routes that write the plot's data to a file and hand it to the page.
 
@@ -72,8 +73,9 @@ def export_router(  # noqa: C901, PLR0915
     ----------
     source : Source
         The file plotted.
-    results : Results
-        The drawn results, whose overview or selection the file holds.
+    tabs : TabResults
+        The drawn results of each graph tab, whose overview or selection the
+        file holds: those of the tab the request names (`ddviz.server.tabheader`).
     broker : TaskBroker
         Runs the export tasks in the table's pool.
     exporting : Exporting
@@ -165,7 +167,7 @@ def export_router(  # noqa: C901, PLR0915
 
     # Before ``/api/plot-data/{task}`` too.
     @router.post("/api/plot-data/selection", response_model=None)
-    async def selection_data(request: SelectionDataRequest) -> dict | JSONResponse:
+    async def selection_data(request: SelectionDataRequest, tab: Tab = "") -> dict | JSONResponse:
         """Write the selected rows as a CSV or Parquet file and return its id and name; 409 ``no selection`` without a selection.
 
         The rows are those the selection layer's spec picks when asked, as
@@ -174,7 +176,7 @@ def export_router(  # noqa: C901, PLR0915
         a layer made again, while the file is written leaves the file as
         asked. Otherwise as ``POST /api/plot-data/{task}``.
         """
-        layer = results.layer
+        layer = tabs.of(tab).layer
         if layer is None:
             raise HTTPException(409, "no selection")
         spec = layer.spec
@@ -215,15 +217,15 @@ def export_router(  # noqa: C901, PLR0915
 
         return await export(request, make, JOIN_ROWS)
 
-    def overview_of(task: int) -> HoverIndex:
-        """Return the overview drawn, which must be of `task`: 404 ``stale`` otherwise."""
-        index = results.overview
+    def overview_of(task: int, tab: str) -> HoverIndex:
+        """Return the overview drawn of the tab `tab`, which must be of `task`: 404 ``stale`` otherwise."""
+        index = tabs.of(tab).overview
         if index is None or index.out.name != str(task):
             raise HTTPException(404, "stale")
         return index
 
     @router.post("/api/plot-data/{task}/statistics", response_model=None)
-    async def statistics_data(task: int, request: StatisticsDataRequest) -> dict | JSONResponse:
+    async def statistics_data(task: int, request: StatisticsDataRequest, tab: Tab = "") -> dict | JSONResponse:
         """Write the statistics of the box plots and bar charts of the overview as a CSV or Parquet file (`ddviz.compute.statstable`) and return its id and name.
 
         Of the whole plot, whatever the zoom, and of the request's local
@@ -234,7 +236,7 @@ def export_router(  # noqa: C901, PLR0915
         for a plot that draws no box plot nor bar chart. Otherwise as
         ``POST /api/plot-data/{task}``.
         """
-        index = overview_of(task)
+        index = overview_of(task, tab)
         drawn = index.manifest.spec
         if not drawn.box_pairs() and not drawn.bar_pairs():
             raise HTTPException(409, "no statistics")
@@ -251,7 +253,7 @@ def export_router(  # noqa: C901, PLR0915
         return await export(request, make, STATISTICS)
 
     @router.post("/api/plot-data/{task}", response_model=None)
-    async def plot_data(task: int, request: PlotDataRequest) -> dict | JSONResponse:
+    async def plot_data(task: int, request: PlotDataRequest, tab: Tab = "") -> dict | JSONResponse:
         """Write the rows of the overview as a CSV or Parquet file (`ddviz.compute.tasks.plotdata`) and return its id and name.
 
         The overview, not the view: the file holds the whole plot whatever
@@ -265,7 +267,7 @@ def export_router(  # noqa: C901, PLR0915
         ``/api/plot-data/file/{id}``.
         """
         # Taken now: a newer overview may replace it meanwhile.
-        drawn = overview_of(task).manifest.spec
+        drawn = overview_of(task, tab).manifest.spec
         filters = await source.filters(request.filters)
         # The filter's parts, which `plot_task` writes if missing.
         filter_files = {c: source.parts(c) for c in filter_columns(filters)}

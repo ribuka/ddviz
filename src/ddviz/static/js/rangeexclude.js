@@ -8,6 +8,7 @@
 import { filtersKey } from "./filters.js";
 import { errorText } from "./notice.js";
 import { selectionFlagBlocked } from "./selectionflagdialog.js";
+import { tabHeaders } from "./tabrequest.js";
 
 // The flag, the value of the rows left out and that of the others
 // (`ddviz.shared.scatter.RANGE_EXCLUDED`, `RANGE_EXCLUDED_LABEL`,
@@ -56,7 +57,7 @@ export function exclusionToast(include) {
 export async function sendExclusion(include) {
   const response = await fetch("/api/flags/selection", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: tabHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(exclusionBody(include)),
   });
   return response.ok ? null : errorText(await response.text(), response.status);

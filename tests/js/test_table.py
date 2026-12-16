@@ -548,3 +548,35 @@ def test_the_server_is_told_once_the_drawer_is_hidden(all_page: Page) -> None:
     assert all_page.evaluate("() => window.hides") == ["POST"]
     all_page.evaluate("async () => { await table.showAll([]); table.toggle(false, []); }")
     assert all_page.evaluate("() => [window.hides, table.root.hidden]") == [["POST", "POST"], True]
+
+
+def test_a_place_of_every_row_shows_its_registration_again_without_a_new_one(all_page: Page, registered: list[list]) -> None:
+    """A graph tab's drawer of every row put back (`putPlace`) with the filter it registered mounts that registration again; with another filter it registers again (Issue #765)."""
+    all_page.evaluate("() => table.showAll([])")
+    all_page.wait_for_function("() => window.calls.some((c) => c[0] === 'mount')")
+    place = all_page.evaluate("() => { const p = table.place(); table.show(null); return p; }")
+    assert place["all"] == {"filters": [], "params": {"mode": "all", "generation": "3"}, "rows": 9000}
+    all_page.evaluate("(p) => table.putPlace(p, [])", place)
+    assert registered == [[]]
+    assert _mounted_urls(all_page)["infoUrl"] == "/api/table/info?mode=all&generation=3"
+    assert all_page.evaluate(BAR)["opener"] == "Open the table of all rows"
+    filters = [{"column": "x", "range": [0, 1]}]
+    all_page.evaluate("async ([p, f]) => { table.show(null); await table.putPlace(p, f); }", [place, filters])
+    all_page.wait_for_function("() => table.allParams !== null")
+    assert registered == [[], filters]
+
+
+def test_the_large_table_names_the_tab_shown_in_its_urls(all_page: Page) -> None:
+    """With a graph tab shown, the large table's URLs name it (it sends no header of the page's), and the registration names it in its header (Issue #765)."""
+    with all_page.expect_request("**/api/table/all") as request:
+        all_page.evaluate(
+            """async () => {
+              const { setRequestTab } = await import("/static/js/tabrequest.js");
+              setRequestTab(2);
+              await table.showAll([]);
+            }"""
+        )
+    assert request.value.headers["x-ddviz-tab"] == "2"
+    urls = _mounted_urls(all_page)
+    for key in ("infoUrl", "readUrl", "statsUrl", "cancelUrl"):
+        assert parse_qs(urlparse(urls[key]).query)["tab"] == ["2"]

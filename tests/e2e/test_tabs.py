@@ -133,8 +133,8 @@ def two_graphs(page: Page) -> None:
     place(page, "w", "y")
 
 
-def test_only_the_tab_shown_aggregates_and_holds_a_figure(tabs_page: Page) -> None:
-    """Three tabs with a figure each: switching draws the tab shown alone, with its own settings, and the page holds one figure."""
+def test_only_the_tab_shown_holds_a_figure_and_a_tab_drawn_aggregates_no_more(tabs_page: Page) -> None:
+    """Three tabs with a figure each: switching draws the tab shown alone, with its own settings, from the result it kept: nothing is aggregated, and the page holds one figure."""
     page = tabs_page
     errors = watch_errors(page)
     two_graphs(page)
@@ -146,12 +146,11 @@ def test_only_the_tab_shown_aggregates_and_holds_a_figure(tabs_page: Page) -> No
     sent = aggregations(page)
     show(page, "Graph 1")
     assert chip_names(page, "y") == ["y"]
-    assert [body["encoding"]["y"] for name, body in sent if name == "/api/plot"] == [["y"]]
     assert figures(page) == one
-    sent.clear()
     show(page, "Graph 2")
     assert chip_names(page, "y") == ["w"]
-    assert [body["encoding"]["y"] for name, body in sent if name == "/api/plot"] == [["w"]]
+    assert figures(page) == one
+    assert sent == []
     assert errors == []
 
 
@@ -581,15 +580,21 @@ def test_a_tab_left_while_plotting_draws_its_edit_once_shown(tabs_page: Page) ->
 
 
 def test_a_failed_plot_of_a_tab_shown_keeps_its_own_zones(tabs_page: Page) -> None:
-    """When the plot of a tab shown again fails, the error is told and the tab keeps its own zones, not those of the tab left."""
+    """When the plot of a tab shown again fails, the error is told and the tab keeps its own zones, not those of the tab left.
+
+    The server is made to have lost the tab's result (its images are gone),
+    so that the tab is aggregated again.
+    """
     page = tabs_page
     two_graphs(page)
+    page.route("**/api/images/*", lambda route: route.fulfill(status=404, body="stale"))
     page.route("**/api/plot", lambda route: route.fulfill(status=500, body="boom"))
     tab(page, "Graph 1").click()
     expect(page.locator("#status")).to_contain_text("boom")
     wait_idle(page)
     assert (chip_names(page, "x"), chip_names(page, "y")) == (["x"], ["y"])
     page.unroute("**/api/plot")
+    page.unroute("**/api/images/*")
     show(page, "Graph 2")
     assert chip_names(page, "y") == ["w"]
     show(page, "Graph 1")

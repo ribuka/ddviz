@@ -23,8 +23,11 @@ column cache its own conversion could evict.
 
 The table shows the selected rows, its columns the plot's first; or, with
 ``?mode=all&generation=<n>`` in the URLs, every row that passes the local
-filter the page registered last (``POST /api/table/all``, which answers
-``n``), its columns in the input's order. A registration's number tells a
+filter the page registered last for the graph tab (``POST /api/table/all``,
+which answers ``n``), its columns in the input's order. Every request names
+its graph tab in a header or, from the large table, in the URL
+(`ddviz.server.tabheader.request_tab`), whose selection and table of every
+row it reads (`ddviz.server.results.TabResults`). A registration's number tells a
 request of the table of an older one: it is refused with 409 ``stale``.
 Without a condition, the table of every row has no hidden column.
 """
@@ -49,13 +52,13 @@ from ddviz.server.broker import Pool, TaskBroker, TaskEnd
 from ddviz.server.errors import ensure_done
 from ddviz.server.exporting import Exporting
 from ddviz.server.models import TableAllRequest
-from ddviz.server.results import Results
+from ddviz.server.results import AllRows, Results, TabResults
 from ddviz.server.source import Source
+from ddviz.server.tabheader import Tab, request_tab
 from ddviz.server.tableidle import TableIdle
 from ddviz.server.tablerequests import Key, TableRequests
 from ddviz.shared.scatter import (
     PSEUDO_COLUMNS,
-    LocalFilter,
     ScatterSpec,
     filter_columns,
 )
@@ -64,22 +67,6 @@ from ddviz.shared.tasks import LargeTableTask, every_row_spec
 # Name of the hidden column of the selected rows; ``_`` is added in front
 # while a column of the table has it.
 SELECTED = "__selected__"
-
-
-@dataclass(frozen=True)
-class AllRows:
-    """The table of every row the page registered last (``POST /api/table/all``).
-
-    Parameters
-    ----------
-    generation : int
-        Its number, raised by every registration.
-    filters : list of LocalFilter
-        The local filter its rows pass (`ddviz.server.plan.parse_filters`).
-    """
-
-    generation: int
-    filters: list[LocalFilter]
 
 
 @dataclass(frozen=True)
@@ -105,6 +92,9 @@ class Shown:
         What the table's columns and rows are kept for (`TableAnswers.info`):
         the selection's layer, made again when the filter changes the
         selected rows; the `AllRows`.
+    owner : Results
+        The results of the graph tab whose table it is, which tell what
+        the tab's table shows now.
     """
 
     spec: ScatterSpec
@@ -112,6 +102,7 @@ class Shown:
     shown: object
     rows: int | None
     kept: object
+    owner: Results
 
     def every_row(self) -> bool:
         """Whether this is the table of every row."""
@@ -229,8 +220,9 @@ class TableAnswers:
     ----------
     source : Source
         The file plotted.
-    results : Results
-        The selection and its layer.
+    tabs : TabResults
+        The selection, its layer and the table of every row of each graph
+        tab (`ddviz.server.tabheader.request_tab`).
     broker : TaskBroker
         Runs the table's tasks.
     exporting : Exporting
@@ -243,26 +235,26 @@ class TableAnswers:
     def __init__(
         self,
         source: Source,
-        results: Results,
+        tabs: TabResults,
         broker: TaskBroker,
         exporting: Exporting,
         idle_minutes: Callable[[], int],
     ) -> None:
         self.source = source
-        self.results = results
+        self.tabs = tabs
         self.broker = broker
         self.exporting = exporting
         self.requests = TableRequests()
         self.idle = TableIdle(lambda: broker.release("tableread"), idle_minutes)
-        # The table of every row registered last, and the number of the next.
-        self.all: AllRows | None = None
+        # The number of the last table of every row registered, of any tab
+        # (each tab keeps its last, `Results.all`).
         self._generation = 0
         # The columns answered last: (what the table shows, version of the
         # columns, answer).
         self._kept: tuple[object, int, dict] | None = None
 
-    async def register(self, body: TableAllRequest) -> dict:
-        """Register the table of every row that passes the local filter `body.filters`, and return its number: ``{"generation"}``.
+    async def register(self, body: TableAllRequest, tab: Tab = "") -> dict:
+        """Register the table of every row of the graph tab `tab` that passes the local filter `body.filters`, and return its number: ``{"generation"}``.
 
         A filter `ddviz.server.plan.parse_filters` refuses is 400. The
         caches of the earlier table are of no use to it: they are removed,
@@ -271,38 +263,39 @@ class TableAnswers:
         """
         filters = await self.source.filters(body.filters)
         self._generation += 1
-        registered = self.all = AllRows(self._generation, filters)
+        registered = self.tabs.of(tab).all = AllRows(self._generation, filters)
         await self.source.clear_table_caches()
         return {"generation": registered.generation}
 
-    def selection(self) -> Shown:
-        """Return the table of the selected rows, or raise 409 ``no selection``."""
-        layer, chosen = self.results.layer, self.results.selection
+    def selection(self, results: Results) -> Shown:
+        """Return the table of the selected rows of a tab's `results`, or raise 409 ``no selection``."""
+        layer, chosen = results.layer, results.selection
         if layer is None or chosen is None:
             raise HTTPException(409, "no selection")
-        return Shown(layer.spec, list(dict.fromkeys(layer.spec.hover)), chosen, layer.rows, layer)
+        return Shown(layer.spec, list(dict.fromkeys(layer.spec.hover)), chosen, layer.rows, layer, results)
 
-    async def every_row(self, generation: str | None) -> Shown:
-        """Return the table of every row of number `generation`.
+    async def every_row(self, results: Results, generation: str | None) -> Shown:
+        """Return the table of every row of number `generation` of a tab's `results`.
 
         Raises 409 ``no table`` before a registration, and 409 ``stale``
         for another number than the last registration's.
         """
-        registered = self.all
+        registered = results.all
         if registered is None:
             raise HTTPException(409, "no table")
         if generation != str(registered.generation):
             raise HTTPException(409, "stale")
         await self.source.schema()
         rows = None if registered.filters else sum(self.source.rows)
-        return Shown(every_row_spec(registered.filters, {}), [], registered, rows, registered)
+        return Shown(every_row_spec(registered.filters, {}), [], registered, rows, registered, results)
 
     async def shown(self, request: Request) -> Shown:
-        """Return the table a request reads: of every row with ``mode=all`` in its URL (and its ``generation``), else of the selected rows."""
+        """Return the table a request reads, of the graph tab it names (`request_tab`): of every row with ``mode=all`` in its URL (and its ``generation``), else of the selected rows."""
         params = request.query_params
+        results = self.tabs.of(request_tab(request))
         if params.get("mode") == "all":
-            return await self.every_row(params.get("generation"))
-        return self.selection()
+            return await self.every_row(results, params.get("generation"))
+        return self.selection(results)
 
     async def shown_or_gone(self, request: Request) -> Shown | dict:
         """Return the table of a read or a summary, or ``{"seq", "cancelled": true}`` when the selection it reads has ended.
@@ -322,7 +315,7 @@ class TableAnswers:
 
     def current(self, shown: Shown) -> bool:
         """Whether the server still shows what `shown` shows."""
-        now = self.all if shown.every_row() else self.results.selection
+        now = shown.owner.all if shown.every_row() else shown.owner.selection
         return now is shown.shown
 
     async def order(self, shown: Shown) -> list[str]:
@@ -557,8 +550,9 @@ class TableAnswers:
         registration of its number (``no table``, ``stale``): a cancel of
         an older table of every row cancels nothing.
         """
-        if request.query_params.get("mode") == "all":
-            await self.every_row(request.query_params.get("generation"))
+        params = request.query_params
+        if params.get("mode") == "all":
+            await self.every_row(self.tabs.of(request_tab(request)), params.get("generation"))
         try:
             asked = CancelRequest.from_json(await _json(request))
         except ValueError as error:
@@ -573,7 +567,7 @@ class TableAnswers:
 
 def table_router(
     source: Source,
-    results: Results,
+    tabs: TabResults,
     broker: TaskBroker,
     exporting: Exporting,
     idle_minutes: Callable[[], int],
@@ -584,8 +578,8 @@ def table_router(
     ----------
     source : Source
         The file plotted.
-    results : Results
-        The selection and its layer.
+    tabs : TabResults
+        The selection, its layer and the table of every row of each graph tab.
     broker : TaskBroker
         Runs the table's tasks.
     exporting : Exporting
@@ -600,7 +594,7 @@ def table_router(
         The routes.
     """
     router = APIRouter()
-    answers = TableAnswers(source, results, broker, exporting, idle_minutes)
+    answers = TableAnswers(source, tabs, broker, exporting, idle_minutes)
     router.add_api_route("/api/table/info", answers.info, methods=["GET"], response_model=None)
     router.add_api_route("/api/table/read", answers.read, methods=["POST"], response_model=None)
     router.add_api_route("/api/table/stats", answers.stats, methods=["POST"], response_model=None)
