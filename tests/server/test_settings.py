@@ -121,21 +121,28 @@ def test_max_history_must_be_a_positive_integer(tmp_path: Path, value: str) -> N
 
 
 @pytest.mark.parametrize("value", [0, 1, 60])
-def test_idle_minutes_of_the_table_is_read(tmp_path: Path, value: int) -> None:
-    """``table.idle_minutes`` takes 0 (no stop by time) and up; without it the default is 5."""
+@pytest.mark.parametrize("section", ["table", "workers"])
+def test_idle_minutes_is_read(tmp_path: Path, section: str, value: int) -> None:
+    """``table.idle_minutes`` and ``workers.idle_minutes`` take 0 (no stop by time) and up; without them the default is 5."""
     path = tmp_path / "settings.toml"
-    path.write_text(f"[table]\nidle_minutes = {value}\n", encoding="utf-8")
-    assert load_settings(path).table.idle_minutes == value
+    path.write_text(f"[{section}]\nidle_minutes = {value}\n", encoding="utf-8")
+    assert getattr(load_settings(path), section).idle_minutes == value
+    assert getattr(load_settings(), section).idle_minutes == 5
+
+
+def test_idle_minutes_is_5_by_default() -> None:
+    """Built without values, the table's and the workers' idle minutes are 5."""
     assert TableSettings().idle_minutes == 5
-    assert load_settings().table.idle_minutes == 5
+    assert WorkersSettings().idle_minutes == 5
 
 
 @pytest.mark.parametrize("value", ["-1", "0.5", "true", '"5"', "inf"])
-def test_idle_minutes_of_the_table_must_be_an_integer_of_0_or_more(tmp_path: Path, value: str) -> None:
+@pytest.mark.parametrize("section", ["table", "workers"])
+def test_idle_minutes_must_be_an_integer_of_0_or_more(tmp_path: Path, section: str, value: str) -> None:
     """An idle_minutes below 0, with a fraction, a bool, a string or infinite is refused with its key."""
     path = tmp_path / "settings.toml"
-    path.write_text(f"[table]\nidle_minutes = {value}\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="table.idle_minutes"):
+    path.write_text(f"[{section}]\nidle_minutes = {value}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"{section}.idle_minutes"):
         load_settings(path)
 
 
@@ -385,7 +392,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         "[plot.legend]\ninactive_opacity = 1\n[plot.image_copy]\ndpi = 300\n"
         "[columns]\nmax_listed = 1\nmax_history = 1\n[hover]\nmax_temp_gb = 1\n"
         "[table]\nidle_minutes = 1\n"
-        "[workers]\nmax_memory_ratio = 1\n"
+        "[workers]\nmax_memory_ratio = 1\nidle_minutes = 1\n"
         "[server]\nmax_users = 1\nmax_heavy_jobs = 1\nmin_free_ratio = 0\n"
         'low_memory_action = "wait"\nlow_memory_wait_seconds = 1\n'
     )
@@ -395,7 +402,7 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         "[plot.legend]\ninactive_opacity = 0.25\n[plot.image_copy]\ndpi = 96\n"
         "[columns]\nmax_listed = 56\nmax_history = 7\n[hover]\nmax_temp_gb = 0.25\n"
         "[table]\nidle_minutes = 0\n"
-        "[workers]\nmax_memory_ratio = 0.25\n"
+        "[workers]\nmax_memory_ratio = 0.25\nidle_minutes = 3\n"
         "[server]\nmax_users = 3\nmax_heavy_jobs = 2\nmin_free_ratio = 0.1\n"
         'low_memory_action = "wait_then_run"\nlow_memory_wait_seconds = 9\n'
     )
@@ -411,12 +418,12 @@ def test_every_setting_is_read_from_the_local_file(tmp_path: Path) -> None:
         hover=HoverSettings(max_temp_gb=0.25),
         columns=ColumnsSettings(max_listed=56, max_history=7),
         table=TableSettings(idle_minutes=0),
-        workers=WorkersSettings(max_memory_ratio=0.25),
+        workers=WorkersSettings(max_memory_ratio=0.25, idle_minutes=3),
         server=ServerSettings(3, 2, 0.1, "wait_then_run", 9),
     )
     assert settings.cache.max_bytes == int(2.5 * 2**30)
     assert settings.hover.max_temp_bytes == 2**28
-    assert len(setting_keys()) == 16
+    assert len(setting_keys()) == 17
 
 
 @pytest.mark.parametrize("value", ["0", "0.0", "1.5", "30"])

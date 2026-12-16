@@ -127,6 +127,11 @@ class WorkerPool:
     Once closed, the pool starts no worker: a task submitted then ends
     cancelled at once.
 
+    `sleep` kills the standby workers, so that their memory goes back to
+    the OS while the pool is not used. The next task then starts them
+    again, one more than the pool keeps, and goes to the one started first:
+    it waits for that start.
+
     A pool that reuses its workers hands the next task to the worker that
     answered the last one while that worker is alive, and keeps the
     standby for when it is not (it was killed by a newer task or a cancel,
@@ -172,6 +177,7 @@ class WorkerPool:
         self._log = log
         self._command = command
         self._reuse = reuse
+        self._standby_count = standbys
         self._lock = threading.Lock()
         self._next_id = 0
         self._running: _Running | None = None
@@ -214,6 +220,20 @@ class WorkerPool:
             if self._running is not None and self._running.live():
                 self._cancel(self._running)
 
+    def sleep(self) -> None:
+        """Kill the standby workers, so that their memory goes back to the OS; the next task starts them again.
+
+        A running task and the worker kept to answer the next one are left.
+        A closed pool has none to kill.
+        """
+        with self._lock:
+            if self._closed:
+                return
+            while self._standbys:
+                process = self._standbys.popleft()
+                process.kill()
+                process.wait()
+
     def release(self) -> None:
         """Kill the worker kept to answer the next task, if any, so that its memory goes back to the OS.
 
@@ -252,9 +272,11 @@ class WorkerPool:
             out = self._root / str(task_id)
             process = self._answered()
             if process is None:
-                # Start the next standby before handing the task: a start
-                # that fails then fails before any task is handed.
-                self._standbys.append(self._spawn())
+                # Start the next standby before handing the task (all of
+                # them after `sleep`): a start that fails then fails before
+                # any task is handed.
+                while len(self._standbys) <= self._standby_count:
+                    self._standbys.append(self._spawn())
                 process = self._standbys.popleft()
             running = _Running(task_id, out, process)
             self._running = running

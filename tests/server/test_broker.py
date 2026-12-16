@@ -12,8 +12,10 @@ from typing import ClassVar
 from ddviz.server.admission import Admission, refusal_message
 from ddviz.server.broker import TaskBroker
 from ddviz.server.settings import ServerSettings
+from ddviz.server.tableidle import MINUTE
 from ddviz.shared.tasks import SchemaTask
 from ddviz.workers.worker import REUSE
+from tests.server.conftest import Clock
 
 TASK = SchemaTask(["data.parquet"])
 
@@ -44,6 +46,7 @@ class _FakePool:
         self.next_id = 0
         self.cancelled = 0
         self.released = 0
+        self.slept = 0
         self.closed = False
         self.script: list[tuple[dict, bool]] = []
         self.submitted: list[dict] = []
@@ -71,14 +74,21 @@ class _FakePool:
     def release(self) -> None:
         self.released += 1
 
+    def sleep(self) -> None:
+        self.slept += 1
+
     def close(self) -> None:
         self.closed = True
 
 
 def _started(
-    tmp_path: Path, admission: Admission | None = None
+    tmp_path: Path, admission: Admission | None = None, clock: Clock | None = None
 ) -> tuple[TaskBroker, dict[str, _FakePool]]:
-    """Return a broker started on fake pools (letting heavy tasks in with `admission`), and the pools by name."""
+    """Return a broker started on fake pools (letting heavy tasks in with `admission`), and the pools by name.
+
+    With `clock`, the standbys stop after 5 minutes without a task on that
+    clock; without it, never.
+    """
     pools: dict[str, _FakePool] = {}
 
     def make(
@@ -88,7 +98,14 @@ def _started(
         return pools[root.name]
 
     broker = TaskBroker(tmp_path)
-    broker.start(None, None, make, admission)
+    broker.start(
+        None,
+        None,
+        make,
+        admission,
+        idle_minutes=lambda: 0 if clock is None else 5,
+        schedule=None if clock is None else clock.schedule,
+    )
     return broker, pools
 
 
@@ -250,12 +267,12 @@ class _ExportTask:
 
 
 def _admitted(
-    tmp_path: Path, free: list[float], **server: object
+    tmp_path: Path, free: list[float], clock: Clock | None = None, **server: object
 ) -> tuple[TaskBroker, dict[str, _FakePool], _FakeSlots]:
-    """Return a broker whose heavy tasks wait for a fake slot and for `free[0]` of the memory."""
+    """Return a broker whose heavy tasks wait for a fake slot and for `free[0]` of the memory (and whose standbys stop on `clock`, as `_started`)."""
     slots = _FakeSlots()
     admission = Admission(slots, ServerSettings(**server), lambda: free[0], tick=TICK)
-    broker, pools = _started(tmp_path, admission)
+    broker, pools = _started(tmp_path, admission, clock)
     return broker, pools, slots
 
 
@@ -519,3 +536,55 @@ def test_the_wait_of_an_export_carries_its_export(tmp_path: Path) -> None:
         assert (await running).type == "done"
 
     asyncio.run(main())
+
+
+async def _until_slept(pools: dict[str, _FakePool]) -> None:
+    """Wait until every pool slept, failing after 5 seconds."""
+    async with asyncio.timeout(5):
+        while not all(p.slept for p in pools.values()):
+            await asyncio.sleep(TICK)
+
+
+def test_the_standbys_of_every_pool_stop_after_the_idle_minutes(tmp_path: Path, clock: Clock) -> None:
+    """5 minutes after the last task ended, and not before, the broker puts all seven pools to sleep, once."""
+
+    async def main() -> None:
+        broker, pools = _started(tmp_path, clock=clock)
+        try:
+            await broker.run(TASK)
+            await broker.run(TASK, "summary")
+            await clock.advance(5 * MINUTE - 1)
+            assert all(p.slept == 0 for p in pools.values())
+            await clock.advance(1)
+            await _until_slept(pools)
+            assert len(pools) == 7
+            assert all(p.slept == 1 for p in pools.values())
+        finally:
+            broker.close()
+
+    asyncio.run(main())
+
+
+def test_no_pool_sleeps_while_a_heavy_task_waits_to_be_let_in(tmp_path: Path, clock: Clock) -> None:
+    """A task waiting for the slot counts as running: no pool sleeps however long it waits, and the minutes count from its end."""
+
+    async def main() -> None:
+        broker, pools, slots = _admitted(tmp_path, [1.0], clock=clock)
+        try:
+            await broker.run(TASK, "summary")
+            slots.free.clear()
+            waiting = asyncio.ensure_future(broker.run(TASK))
+            await asyncio.sleep(TICK * 3)
+            await clock.advance(60 * MINUTE)
+            assert pools["tasks"].submitted == []
+            assert [c for c in clock.calls if not c.cancelled] == []
+            assert all(p.slept == 0 for p in pools.values())
+            slots.free.set()
+            assert (await waiting).type == "done"
+            await clock.advance(5 * MINUTE)
+            await _until_slept(pools)
+        finally:
+            broker.close()
+
+    asyncio.run(main())
+

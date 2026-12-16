@@ -497,3 +497,85 @@ def test_a_pool_with_two_standbys_keeps_two_and_close_ends_every_worker(
     assert all(p.poll() is None for p in waiting)
     workers.close()
     assert all(p.wait(TIMEOUT) is not None for p in started)
+
+
+@pytest.fixture
+def real(tmp_path: Path) -> Iterator[Callable[..., tuple[WorkerPool, queue.Queue, WorkerJob]]]:
+    """Return a maker of pools of the app's real worker, with the job they share; close them after."""
+    made: list[WorkerPool] = []
+    job = WorkerJob(None)
+    with open(tmp_path / "workers.log", "ab") as log:
+
+        def make(**kwargs: int) -> tuple[WorkerPool, queue.Queue, WorkerJob]:
+            events: queue.Queue = queue.Queue()
+            command = worker_command("ddviz.workers.worker")
+            pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), job, log, command, **kwargs)
+            made.append(pool)
+            return pool, events, job
+
+        yield make
+        for pool in made:
+            pool.close()
+        job.close()
+
+
+def _wait_for(condition: Callable[[], bool]) -> None:
+    """Wait until `condition` holds, failing after `TIMEOUT` seconds."""
+    deadline = time.monotonic() + TIMEOUT
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        time.sleep(0.01)
+
+
+def test_sleep_ends_every_standby_and_leaves_no_process_in_the_job(
+    real: Callable, started: list[subprocess.Popen]
+) -> None:
+    """``sleep`` on a pool without a task ends its standbys, and with them every process of the job (on Windows; there is no job elsewhere)."""
+    workers, _, job = real(standbys=2)
+    assert len(started) == 2
+    workers.sleep()
+    assert all(p.poll() is not None for p in started)
+    _wait_for(lambda: not job.process_ids())
+
+
+def test_sleep_leaves_the_running_task_to_end_done(
+    answering: Callable, started: list[subprocess.Popen]
+) -> None:
+    """A task running while the pool sleeps is not killed: it ends done; only the standby ends."""
+    workers, events = answering()
+    running = workers.submit({"sleep": 1})
+    workers.sleep()
+    assert started[1].poll() is not None  # the standby started for the next task
+    assert _until_end(events, running)["type"] == "done"
+
+
+def test_sleep_leaves_the_kept_worker_to_answer_the_next_task(answering: Callable) -> None:
+    """In a pool that reuses its workers, the worker kept after answering survives ``sleep`` and answers the next task."""
+    workers, events = answering(reuse=True)
+    kept = _until_end(events, workers.submit({}))
+    workers.sleep()
+    assert _until_end(events, workers.submit({}))["pid"] == kept["pid"]
+
+
+@pytest.mark.parametrize("standbys", [1, 2])
+def test_the_first_task_after_sleep_is_answered_and_the_standbys_are_back(
+    real: Callable, started: list[subprocess.Popen], scatter_path: Path, standbys: int
+) -> None:
+    """After ``sleep`` the next task starts one worker more than the pool keeps and goes to the first: it ends done, and then the pool's standbys alone live, as many as before."""
+    workers, events, _ = real(standbys=standbys)
+    workers.sleep()
+    slept = len(started)
+    task_id = workers.submit({"kind": "schema", "paths": [str(scatter_path)]})
+    assert _until_end(events, task_id) == {"type": "done"}
+    assert len(started) == slept + standbys + 1
+    assert started[slept].wait(TIMEOUT) == 0  # the worker that took the task
+    assert all(p.poll() is None for p in started[slept + 1 :])
+    assert all(p.poll() is not None for p in started[:slept])
+
+
+def test_sleep_on_a_closed_pool_does_nothing(answering: Callable, started: list[subprocess.Popen]) -> None:
+    """A closed pool has no standby to end: ``sleep`` neither raises nor starts a worker."""
+    workers, _ = answering()
+    workers.close()
+    workers.sleep()
+    assert len(started) == 1

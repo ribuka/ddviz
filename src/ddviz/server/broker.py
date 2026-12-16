@@ -22,6 +22,13 @@ within one request the plot pool runs tasks back to back (a conversion,
 then the plot), and the second would otherwise wait for the import of the
 standby started for the first.
 
+Once no task ran in any pool for ``workers.idle_minutes`` minutes, the
+standby workers of every pool stop (`sleep_standbys`,
+`ddviz.server.workeridle`), so that their memory goes back to the OS; the
+next task of a pool starts that pool's standbys again, and waits for the
+start of its worker. A task counts from the start of `TaskBroker.run` to
+its end, its wait to be let in included.
+
 A task of the plot, table, tableread and tablestats pools is heavy: it waits
 for a machine-wide slot and for free memory first
 (`ddviz.server.admission.Admission`). A newer task
@@ -40,6 +47,8 @@ from pathlib import Path
 from typing import IO, Literal
 
 from ddviz.server.admission import HEAVY_POOLS, Admission
+from ddviz.server.tableidle import Schedule
+from ddviz.server.workeridle import WorkerIdle
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.jobs import WorkerJob
@@ -131,6 +140,7 @@ class TaskBroker:
         self._admission: Admission | None = None
         # The wait of each pool's heavy task not yet let in, to cancel it.
         self._waits: dict[Pool, threading.Event] = {}
+        self._idle: WorkerIdle | None = None
 
     def start(
         self,
@@ -138,6 +148,9 @@ class TaskBroker:
         log: IO[bytes],
         make_pool: Callable[..., WorkerPool] = WorkerPool,
         admission: Admission | None = None,
+        *,
+        idle_minutes: Callable[[], int],
+        schedule: Schedule | None = None,
     ) -> None:
         """Start the pools; call from the event loop.
 
@@ -152,9 +165,16 @@ class TaskBroker:
             and its keywords ``reuse`` and ``standbys``.
         admission : Admission, optional
             Lets the heavy tasks in; None lets every task in at once.
+        idle_minutes : callable
+            Returns ``workers.idle_minutes`` in effect: the minutes without a
+            task after which the standby workers stop (0: never).
+        schedule : callable, optional
+            Schedules that stop after seconds; None uses the loop's
+            ``call_later``.
         """
         self._loop = asyncio.get_running_loop()
         self._admission = admission
+        self._idle = WorkerIdle(self.sleep_standbys, idle_minutes, schedule)
         command = worker_command(WORKER_MODULE)
         self._pools = {
             pool: make_pool(
@@ -221,6 +241,11 @@ class TaskBroker:
             The task's end. A heavy task that never started (cancelled while
             waiting, or refused for too little free memory) has id 0.
         """
+        with self._idle.using():
+            return await self._admit_and_submit(task, pool)
+
+    async def _admit_and_submit(self, task: Task, pool: Pool) -> TaskEnd:
+        """Submit a task to a pool, once let in when it is heavy, and wait for its end."""
         if self._admission is None or pool not in HEAVY_POOLS:
             return await self._submit(task, pool)
         refusal = await self._admit(task, pool)
@@ -275,6 +300,15 @@ class TaskBroker:
     async def release(self, pool: Pool) -> None:
         """Kill the worker a pool that reuses its workers keeps for the next task (`WorkerPool.release`); a running task is left."""
         await asyncio.to_thread(self._pools[pool].release)
+
+    async def sleep_standbys(self) -> None:
+        """Kill the standby workers of every pool (`WorkerPool.sleep`); the running tasks and the kept worker are left."""
+        await asyncio.to_thread(self._sleep_pools)
+
+    def _sleep_pools(self) -> None:
+        """Kill the standby workers of every pool, one pool after another."""
+        for workers in self._pools.values():
+            workers.sleep()
 
     def listen(self) -> asyncio.Queue:
         """Return a queue that receives every message of the plot pool's tasks."""
