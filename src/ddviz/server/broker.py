@@ -17,16 +17,17 @@ answered a read answers the next one with the reader it keeps
 it, or `release` stops it (`ddviz.server.tableidle`). The other pools hand
 every task to a new worker.
 
-The ``plot`` pool keeps two standby workers (`STANDBYS`), the others one:
-within one request the plot pool runs tasks back to back (a conversion,
-then the plot), and the second would otherwise wait for the import of the
-standby started for the first.
+The pools share `STANDBYS` standby workers
+(`ddviz.workers.runner.Standbys`): a task of any pool goes to the one
+started first, and another starts in its place. `STANDBYS` is the most
+tasks the end-to-end tests submit within 0.4 seconds, the time a worker of
+the exe takes to start (``docs/spec/architecture.md``); a task past them
+waits for the start of its worker.
 
 Once no task ran in any pool for ``workers.idle_minutes`` minutes, the
-standby workers of every pool stop (`sleep_standbys`,
-`ddviz.server.workeridle`), so that their memory goes back to the OS; the
-next task of a pool starts that pool's standbys again, and waits for the
-start of its worker. A task counts from the start of `TaskBroker.run` to
+standby workers stop (`sleep_standbys`, `ddviz.server.workeridle`), so that
+their memory goes back to the OS; the next task starts them again, and
+waits for the start of its worker. A task counts from the start of `TaskBroker.run` to
 its end, its wait to be let in included.
 
 A task of the plot, table, tableread and tablestats pools is heavy: it waits
@@ -52,8 +53,7 @@ from ddviz.server.workeridle import WorkerIdle
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool, worker_command
-from ddviz.workers.worker import REUSE
+from ddviz.workers.runner import Standbys, WorkerPool, worker_command
 
 Pool = Literal["plot", "table", "tableread", "tablestats", "summary", "levels", "check"]
 # The workers' entry point, run with ``-m`` outside the exe (`worker_command`).
@@ -70,8 +70,8 @@ DIRS: dict[Pool, str] = {
 }
 #: The pools whose worker runs task after task.
 REUSED: frozenset[Pool] = frozenset({"tableread"})
-#: The number of standby workers of the pools that keep more than one.
-STANDBYS: dict[Pool, int] = {"plot": 2}
+#: The number of standby workers every pool shares.
+STANDBYS = 4
 ENDS = ("done", "error", "cancelled")
 
 
@@ -132,6 +132,7 @@ class TaskBroker:
     def __init__(self, root: Path) -> None:
         self._root = root
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._standbys: Standbys | None = None
         self._pools: dict[Pool, WorkerPool] = {}
         self._waiting: dict[tuple[Pool, int], asyncio.Future] = {}
         # Ends that came before their request waited on them.
@@ -147,6 +148,7 @@ class TaskBroker:
         job: WorkerJob,
         log: IO[bytes],
         make_pool: Callable[..., WorkerPool] = WorkerPool,
+        make_standbys: Callable[..., Standbys] = Standbys,
         admission: Admission | None = None,
         *,
         idle_minutes: Callable[[], int],
@@ -161,8 +163,11 @@ class TaskBroker:
         log : file object
             Where the workers' stderr goes.
         make_pool : callable, optional
-            Builds a pool like `WorkerPool`, given the command of its workers
-            and its keywords ``reuse`` and ``standbys``.
+            Builds a pool like `WorkerPool`, given its standbys and its
+            keyword ``reuse``.
+        make_standbys : callable, optional
+            Builds the standbys every pool shares like `Standbys`, given the
+            job, the log, the command of the workers and their count.
         admission : Admission, optional
             Lets the heavy tasks in; None lets every task in at once.
         idle_minutes : callable
@@ -175,26 +180,21 @@ class TaskBroker:
         self._loop = asyncio.get_running_loop()
         self._admission = admission
         self._idle = WorkerIdle(self.sleep_standbys, idle_minutes, schedule)
-        command = worker_command(WORKER_MODULE)
+        standbys = self._standbys = make_standbys(job, log, worker_command(WORKER_MODULE), STANDBYS)
         self._pools = {
-            pool: make_pool(
-                self._root / name,
-                self._on_event(pool),
-                job,
-                log,
-                [*command, REUSE] if pool in REUSED else command,
-                reuse=pool in REUSED,
-                standbys=STANDBYS.get(pool, 1),
-            )
+            pool: make_pool(self._root / name, self._on_event(pool), standbys, reuse=pool in REUSED)
             for pool, name in DIRS.items()
         }
 
     def close(self) -> None:
-        """Cancel the waits, kill every worker of the pools and give back the slot."""
+        """Cancel the waits, kill every worker of the pools and the standbys, and give back the slot."""
         for cancelled in self._waits.values():
             cancelled.set()
         for workers in self._pools.values():
             workers.close()
+        # After the pools: a pool closed takes no more standby.
+        if self._standbys is not None:
+            self._standbys.close()
         if self._admission is not None:
             self._admission.close()
 
@@ -302,13 +302,8 @@ class TaskBroker:
         await asyncio.to_thread(self._pools[pool].release)
 
     async def sleep_standbys(self) -> None:
-        """Kill the standby workers of every pool (`WorkerPool.sleep`); the running tasks and the kept worker are left."""
-        await asyncio.to_thread(self._sleep_pools)
-
-    def _sleep_pools(self) -> None:
-        """Kill the standby workers of every pool, one pool after another."""
-        for workers in self._pools.values():
-            workers.sleep()
+        """Kill the standby workers (`Standbys.sleep`); the running tasks and the kept worker are left."""
+        await asyncio.to_thread(self._standbys.sleep)
 
     def listen(self) -> asyncio.Queue:
         """Return a queue that receives every message of the plot pool's tasks."""

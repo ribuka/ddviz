@@ -10,14 +10,30 @@ from pathlib import Path
 from typing import ClassVar
 
 from ddviz.server.admission import Admission, refusal_message
-from ddviz.server.broker import TaskBroker
+from ddviz.server.broker import STANDBYS, WORKER_MODULE, TaskBroker
 from ddviz.server.settings import ServerSettings
 from ddviz.server.tableidle import MINUTE
 from ddviz.shared.tasks import SchemaTask
-from ddviz.workers.worker import REUSE
+from ddviz.workers.runner import worker_command
 from tests.server.conftest import Clock
 
 TASK = SchemaTask(["data.parquet"])
+
+
+class _FakeStandbys:
+    """Standbys that start no worker: they count their sleeps and tell whether they were closed."""
+
+    def __init__(self, job: object, log: object, command: list[str], count: int) -> None:
+        self.command = command
+        self.count = count
+        self.slept = 0
+        self.closed = False
+
+    def sleep(self) -> None:
+        self.slept += 1
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class _FakePool:
@@ -31,22 +47,17 @@ class _FakePool:
         self,
         root: Path,
         on_event: Callable[[int, dict], None],
-        _job: object = None,
-        _log: object = None,
-        command: list[str] | None = None,
+        standbys: _FakeStandbys,
         *,
         reuse: bool = False,
-        standbys: int = 1,
     ) -> None:
         self.root = root
         self.on_event = on_event
-        self.command = command
-        self.reuse = reuse
         self.standbys = standbys
+        self.reuse = reuse
         self.next_id = 0
         self.cancelled = 0
         self.released = 0
-        self.slept = 0
         self.closed = False
         self.script: list[tuple[dict, bool]] = []
         self.submitted: list[dict] = []
@@ -74,9 +85,6 @@ class _FakePool:
     def release(self) -> None:
         self.released += 1
 
-    def sleep(self) -> None:
-        self.slept += 1
-
     def close(self) -> None:
         self.closed = True
 
@@ -91,10 +99,8 @@ def _started(
     """
     pools: dict[str, _FakePool] = {}
 
-    def make(
-        root: Path, on_event: Callable, *rest: object, reuse: bool = False, standbys: int = 1
-    ) -> _FakePool:
-        pools[root.name] = _FakePool(root, on_event, *rest, reuse=reuse, standbys=standbys)
+    def make(root: Path, on_event: Callable, standbys: _FakeStandbys, *, reuse: bool = False) -> _FakePool:
+        pools[root.name] = _FakePool(root, on_event, standbys, reuse=reuse)
         return pools[root.name]
 
     broker = TaskBroker(tmp_path)
@@ -102,6 +108,7 @@ def _started(
         None,
         None,
         make,
+        _FakeStandbys,
         admission,
         idle_minutes=lambda: 0 if clock is None else 5,
         schedule=None if clock is None else clock.schedule,
@@ -110,32 +117,31 @@ def _started(
 
 
 def test_only_the_table_reads_pool_reuses_its_worker(tmp_path: Path) -> None:
-    """The ``tableread`` pool reuses its worker, started with ``--reuse``; every other pool starts a new worker for each task, without it."""
+    """The ``tableread`` pool reuses its worker; every other pool hands each task to a new worker."""
 
     async def main() -> None:
         broker, pools = _started(tmp_path)
         try:
             assert {name for name, pool in pools.items() if pool.reuse} == {"tableread"}
-            assert pools["tableread"].command[-1] == REUSE
-            assert all(REUSE not in pool.command for name, pool in pools.items() if name != "tableread")
         finally:
             broker.close()
 
     asyncio.run(main())
 
 
-def test_only_the_plot_pool_keeps_two_standby_workers(tmp_path: Path) -> None:
-    """The plot pool (output folder ``tasks``) keeps two standby workers; every other pool keeps one."""
+def test_every_pool_shares_one_set_of_standbys(tmp_path: Path) -> None:
+    """All seven pools take their workers from the same standbys: `STANDBYS` (4) of the app's worker, started without arguments of their own."""
 
     async def main() -> None:
         broker, pools = _started(tmp_path)
         try:
             assert len(pools) == 7
-            assert {name: pool.standbys for name, pool in pools.items() if pool.standbys != 1} == {
-                "tasks": 2
-            }
+            (standbys,) = {id(pool.standbys): pool.standbys for pool in pools.values()}.values()
+            assert standbys.count == STANDBYS == 4
+            assert standbys.command == worker_command(WORKER_MODULE)
         finally:
             broker.close()
+        assert standbys.closed
 
     asyncio.run(main())
 
@@ -539,14 +545,14 @@ def test_the_wait_of_an_export_carries_its_export(tmp_path: Path) -> None:
 
 
 async def _until_slept(pools: dict[str, _FakePool]) -> None:
-    """Wait until every pool slept, failing after 5 seconds."""
+    """Wait until the standbys the pools share slept, failing after 5 seconds."""
     async with asyncio.timeout(5):
-        while not all(p.slept for p in pools.values()):
+        while not pools["tasks"].standbys.slept:
             await asyncio.sleep(TICK)
 
 
-def test_the_standbys_of_every_pool_stop_after_the_idle_minutes(tmp_path: Path, clock: Clock) -> None:
-    """5 minutes after the last task ended, and not before, the broker puts all seven pools to sleep, once."""
+def test_the_shared_standbys_stop_after_the_idle_minutes(tmp_path: Path, clock: Clock) -> None:
+    """5 minutes after the last task ended, and not before, the broker puts the standbys the pools share to sleep, once."""
 
     async def main() -> None:
         broker, pools = _started(tmp_path, clock=clock)
@@ -554,19 +560,18 @@ def test_the_standbys_of_every_pool_stop_after_the_idle_minutes(tmp_path: Path, 
             await broker.run(TASK)
             await broker.run(TASK, "summary")
             await clock.advance(5 * MINUTE - 1)
-            assert all(p.slept == 0 for p in pools.values())
+            assert pools["tasks"].standbys.slept == 0
             await clock.advance(1)
             await _until_slept(pools)
-            assert len(pools) == 7
-            assert all(p.slept == 1 for p in pools.values())
+            assert pools["tasks"].standbys.slept == 1
         finally:
             broker.close()
 
     asyncio.run(main())
 
 
-def test_no_pool_sleeps_while_a_heavy_task_waits_to_be_let_in(tmp_path: Path, clock: Clock) -> None:
-    """A task waiting for the slot counts as running: no pool sleeps however long it waits, and the minutes count from its end."""
+def test_the_standbys_do_not_sleep_while_a_heavy_task_waits_to_be_let_in(tmp_path: Path, clock: Clock) -> None:
+    """A task waiting for the slot counts as running: the standbys do not sleep however long it waits, and the minutes count from its end."""
 
     async def main() -> None:
         broker, pools, slots = _admitted(tmp_path, [1.0], clock=clock)
@@ -578,7 +583,7 @@ def test_no_pool_sleeps_while_a_heavy_task_waits_to_be_let_in(tmp_path: Path, cl
             await clock.advance(60 * MINUTE)
             assert pools["tasks"].submitted == []
             assert [c for c in clock.calls if not c.cancelled] == []
-            assert all(p.slept == 0 for p in pools.values())
+            assert pools["tasks"].standbys.slept == 0
             slots.free.set()
             assert (await waiting).type == "done"
             await clock.advance(5 * MINUTE)

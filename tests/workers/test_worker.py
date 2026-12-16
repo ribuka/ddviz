@@ -8,7 +8,6 @@ from pathlib import Path
 
 from ddviz.shared.manifest import read_manifest
 from ddviz.workers.runner import worker_command
-from ddviz.workers.worker import REUSE
 
 TIMEOUT = 60
 
@@ -23,9 +22,10 @@ def _start() -> subprocess.Popen:
     )
 
 
-def _task(scatter_path: Path, out: Path) -> bytes:
-    """Return the line of a schema task of `scatter_path` writing into `out`."""
-    return (json.dumps({"kind": "schema", "paths": [str(scatter_path)], "out": str(out)}) + "\n").encode()
+def _task(scatter_path: Path, out: Path, **extra: object) -> bytes:
+    """Return the line of a schema task of `scatter_path` writing into `out`, with the `extra` keys (``reuse``)."""
+    task = {"kind": "schema", "paths": [str(scatter_path)], "out": str(out), **extra}
+    return (json.dumps(task) + "\n").encode()
 
 
 def _types(stdout: bytes) -> list[str]:
@@ -63,24 +63,26 @@ def test_a_worker_whose_stdin_closes_without_a_task_exits_quietly() -> None:
     assert _types(stdout) == ["ready"]
 
 
-def _start_reused() -> subprocess.Popen:
-    """Start a worker as the pool that reuses its workers does (`REUSE`)."""
-    return subprocess.Popen(
-        [*worker_command("ddviz.workers.worker"), REUSE],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    )
-
-
-def test_a_reused_worker_runs_task_after_task_until_stdin_closes(tmp_path: Path, scatter_path: Path) -> None:
-    """Started with ``--reuse``, the worker runs a task, an error and another task in turn, and exits 0 once stdin closes."""
-    worker = _start_reused()
-    bad = (json.dumps({"kind": "schema", "paths": [str(tmp_path / "none.parquet")], "out": str(tmp_path / "bad")}) + "\n").encode()
-    tasks = _task(scatter_path, tmp_path / "first") + bad + _task(scatter_path, tmp_path / "second")
+def test_a_worker_runs_tasks_to_reuse_it_one_after_another_until_stdin_closes(tmp_path: Path, scatter_path: Path) -> None:
+    """Given tasks with ``"reuse": true``, the worker runs a task, an error and another task in turn, and exits 0 once stdin closes."""
+    worker = _start()
+    bad = {"kind": "schema", "paths": [str(tmp_path / "none.parquet")], "out": str(tmp_path / "bad"), "reuse": True}
+    tasks = _task(scatter_path, tmp_path / "first", reuse=True) + (json.dumps(bad) + "\n").encode()
+    tasks += _task(scatter_path, tmp_path / "second", reuse=True)
     stdout, _ = worker.communicate(tasks, timeout=TIMEOUT)
     assert worker.returncode == 0
     assert _types(stdout) == ["ready", "done", "error", "done"]
     for out in ("first", "second"):
         names = [c["name"] for c in read_manifest(tmp_path / out)["columns"]]
         assert names == ["x", "y", "label", "color", "facet"]
+
+
+def test_a_worker_exits_after_a_task_without_reuse(tmp_path: Path, scatter_path: Path) -> None:
+    """After a task with ``"reuse": true``, a task without it is the worker's last: it exits 0 and leaves the next line unread."""
+    worker = _start()
+    tasks = _task(scatter_path, tmp_path / "first", reuse=True) + _task(scatter_path, tmp_path / "second")
+    tasks += _task(scatter_path, tmp_path / "third")
+    stdout, _ = worker.communicate(tasks, timeout=TIMEOUT)
+    assert worker.returncode == 0
+    assert _types(stdout) == ["ready", "done", "done"]
+    assert not (tmp_path / "third").exists()

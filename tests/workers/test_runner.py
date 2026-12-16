@@ -18,7 +18,7 @@ from ddviz.shared.scatter import ScatterSpec
 from ddviz.shared.tasks import ConvertTask, task_to_dict
 from ddviz.workers import runner
 from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool, exit_message, worker_command
+from ddviz.workers.runner import Standbys, WorkerPool, exit_message, worker_command
 
 TIMEOUT = 60
 
@@ -29,15 +29,11 @@ def pool(tmp_path: Path) -> Iterator[tuple[WorkerPool, queue.Queue]]:
     events: queue.Queue = queue.Queue()
     job = WorkerJob(None)
     with open(tmp_path / "workers.log", "ab") as log:
-        started = WorkerPool(
-            tmp_path / "tasks",
-            lambda i, m: events.put((i, m)),
-            job,
-            log,
-            worker_command("ddviz.workers.worker"),
-        )
+        standbys = Standbys(job, log, worker_command("ddviz.workers.worker"))
+        started = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys)
         yield started, events
         started.close()
+        standbys.close()
         job.close()
 
 
@@ -149,18 +145,14 @@ def test_a_worker_aborted_past_the_memory_cap_is_told_in_words(tmp_path: Path) -
     events: queue.Queue = queue.Queue()
     job = WorkerJob(16 * 2**30)
     with open(tmp_path / "workers.log", "ab") as log:
-        workers = WorkerPool(
-            tmp_path / "tasks",
-            lambda i, m: events.put((i, m)),
-            job,
-            log,
-            [sys.executable, "-c", _ABORTING_WORKER],
-        )
+        standbys = Standbys(job, log, [sys.executable, "-c", _ABORTING_WORKER])
+        workers = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys)
         try:
             task_id = workers.submit({"kind": "schema", "paths": []})
             message = _until_end(events, task_id)
         finally:
             workers.close()
+            standbys.close()
             job.close()
     assert message == {"type": "error", "message": exit_message(0xC0000409, 16 * 2**30)}
     assert "It likely exceeded the memory limit (16.0 GB" in message["message"]
@@ -211,21 +203,17 @@ def test_a_closed_pool_ends_a_task_cancelled_without_a_worker(
     events: queue.Queue = queue.Queue()
     job = WorkerJob(None)
     with open(tmp_path / "workers.log", "ab") as log:
-        workers = WorkerPool(
-            tmp_path / "tasks",
-            lambda i, m: events.put((i, m)),
-            job,
-            log,
-            worker_command("ddviz.workers.worker"),
-        )
+        standbys = Standbys(job, log, worker_command("ddviz.workers.worker"))
+        workers = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys)
         workers.close()
         before = len(started)
         task_id = workers.submit({"kind": "schema", "paths": []})
         assert _until_end(events, task_id) == {"type": "cancelled"}
         assert len(started) == before
         assert events.empty()
+        standbys.close()
         job.close()
-    del workers
+    del workers, standbys
     _collect(started)
     assert unraisable == []
 
@@ -237,13 +225,8 @@ def test_a_task_given_to_a_dead_standby_ends_as_its_exit(
     events: queue.Queue = queue.Queue()
     job = WorkerJob(None)
     with open(tmp_path / "workers.log", "ab") as log:
-        workers = WorkerPool(
-            tmp_path / "tasks",
-            lambda i, m: events.put((i, m)),
-            job,
-            log,
-            [sys.executable, "-c", "pass"],
-        )
+        standbys = Standbys(job, log, [sys.executable, "-c", "pass"])
+        workers = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys)
         try:
             standby = started[0]
             standby.wait(TIMEOUT)
@@ -251,9 +234,10 @@ def test_a_task_given_to_a_dead_standby_ends_as_its_exit(
             message = _until_end(events, task_id)
         finally:
             workers.close()
+            standbys.close()
             job.close()
     assert message == {"type": "error", "message": exit_message(0, None)}
-    del workers, standby
+    del workers, standbys, standby
     _collect(started)
     assert unraisable == []
 
@@ -305,7 +289,7 @@ def test_a_worker_is_started_without_the_splash(
     monkeypatch.setattr(runner.subprocess, "Popen", popen)
     monkeypatch.setenv("DDVIZ_TEST_KEPT", "yes")
     job = types.SimpleNamespace(creationflags=0, adopt=lambda pid: None)
-    WorkerPool(tmp_path, lambda i, m: None, job, subprocess.DEVNULL, ["worker"])
+    Standbys(job, subprocess.DEVNULL, ["worker"])
     (kwargs,) = started
     assert kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
     assert kwargs["env"]["DDVIZ_TEST_KEPT"] == "yes"
@@ -326,7 +310,7 @@ def test_a_worker_runs_the_app_module_or_the_exe_itself(
 
 # A worker that answers each task with its process id, after sleeping the
 # task's ``sleep`` seconds; ``fail`` answers error, and ``exit`` exits after.
-# It reads the next task only when started with ``--reuse``.
+# It reads the next task only after a task with ``reuse``, as the app's does.
 _ANSWERING_WORKER = """
 import json, os, sys, time
 print(json.dumps({"type": "ready"}), flush=True)
@@ -335,31 +319,50 @@ while line := sys.stdin.readline():
     time.sleep(task.get("sleep", 0))
     kind = "error" if task.get("fail") else "done"
     print(json.dumps({"type": kind, "pid": os.getpid()}), flush=True)
-    if task.get("exit") or "--reuse" not in sys.argv:
+    if task.get("exit") or not task.get("reuse"):
         sys.exit(1 if task.get("fail") else 0)
 """
+_REAL_WORKER = worker_command("ddviz.workers.worker")
 
 
 @pytest.fixture
-def answering(tmp_path: Path) -> Iterator[Callable[..., tuple[WorkerPool, queue.Queue]]]:
-    """Return a maker of pools of `_ANSWERING_WORKER`, told to reuse its workers when the pool does; close them after."""
-    made: list[WorkerPool] = []
-    job = WorkerJob(None)
+def job() -> Iterator[WorkerJob]:
+    """Return a job without a memory cap; close it after."""
+    made = WorkerJob(None)
+    yield made
+    made.close()
+
+
+@pytest.fixture
+def standbys_of(tmp_path: Path, job: WorkerJob) -> Iterator[Callable[..., Standbys]]:
+    """Return a maker of standbys of `_ANSWERING_WORKER` (or of ``command``) in `job`; close them after."""
+    made: list[Standbys] = []
     with open(tmp_path / "workers.log", "ab") as log:
 
-        def make(**kwargs: bool) -> tuple[WorkerPool, queue.Queue]:
-            events: queue.Queue = queue.Queue()
-            command = [sys.executable, "-c", _ANSWERING_WORKER]
-            if kwargs.get("reuse"):
-                command.append("--reuse")
-            pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), job, log, command, **kwargs)
-            made.append(pool)
-            return pool, events
+        def make(count: int = 1, command: list[str] | None = None) -> Standbys:
+            standbys = Standbys(job, log, command or [sys.executable, "-c", _ANSWERING_WORKER], count)
+            made.append(standbys)
+            return standbys
 
         yield make
-        for pool in made:
-            pool.close()
-        job.close()
+        for standbys in made:
+            standbys.close()
+
+
+@pytest.fixture
+def answering(tmp_path: Path, standbys_of: Callable[..., Standbys]) -> Iterator[Callable[..., tuple[WorkerPool, queue.Queue]]]:
+    """Return a maker of pools taking their workers from ``standbys`` (new standbys of `_ANSWERING_WORKER` by default); close them after."""
+    made: list[WorkerPool] = []
+
+    def make(*, reuse: bool = False, standbys: Standbys | None = None) -> tuple[WorkerPool, queue.Queue]:
+        events: queue.Queue = queue.Queue()
+        pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys or standbys_of(), reuse=reuse)
+        made.append(pool)
+        return pool, events
+
+    yield make
+    for pool in made:
+        pool.close()
 
 
 def test_a_reusing_pool_answers_task_after_task_with_the_same_worker(answering: Callable) -> None:
@@ -422,14 +425,14 @@ def test_a_reusing_pool_hands_the_task_after_an_exited_worker_to_the_standby(
 def test_closing_a_reusing_pool_kills_the_kept_worker(
     answering: Callable, started: list[subprocess.Popen]
 ) -> None:
-    """``close`` kills the worker kept for the next task, with the standby."""
+    """``close`` kills the worker kept for the next task, and leaves the standby to the standbys' own ``close``."""
     workers, events = answering(reuse=True)
     assert _until_end(events, workers.submit({}))["type"] == "done"
-    kept = started[0]  # the first standby took the task
+    kept, standby = started  # the first standby took the task
     assert kept.poll() is None
     workers.close()
     assert kept.wait(TIMEOUT) is not None
-    assert all(p.poll() is not None for p in started)
+    assert standby.poll() is None
 
 
 def test_releasing_a_reusing_pool_kills_the_kept_worker_and_the_standby_answers_next(
@@ -455,18 +458,18 @@ def test_releasing_a_reusing_pool_leaves_the_running_task(answering: Callable) -
     assert _until_end(events, running)["type"] == "done"
 
 
-def test_a_pool_starts_one_standby_by_default(
-    answering: Callable, started: list[subprocess.Popen]
+def test_standbys_start_one_worker_by_default(
+    standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]
 ) -> None:
-    """Without ``standbys``, a new pool starts one worker, its standby."""
-    answering()
+    """Without a count, the standbys start one worker."""
+    standbys_of()
     assert len(started) == 1
 
 
-def test_a_pool_with_two_standbys_hands_two_tasks_to_them_oldest_first(
-    answering: Callable, started: list[subprocess.Popen]
+def test_two_standbys_hand_two_tasks_to_them_oldest_first(
+    answering: Callable, standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]
 ) -> None:
-    """With ``standbys=2``, the two workers started with the pool answer the next two tasks, in the order they started.
+    """With two standbys, the two workers started with them answer the next two tasks, in the order they started.
 
     So a task submitted right after another goes to a worker started before
     the first task, not to the one started when it was submitted. A worker
@@ -474,7 +477,7 @@ def test_a_pool_with_two_standbys_hands_two_tasks_to_them_oldest_first(
     (the answer's process id is not the started one's where Python starts
     through a launcher).
     """
-    workers, events = answering(standbys=2)
+    workers, events = answering(standbys=standbys_of(2))
     assert len(started) == 2
     assert _until_end(events, workers.submit({}))["type"] == "done"
     assert started[0].wait(TIMEOUT) == 0
@@ -484,39 +487,73 @@ def test_a_pool_with_two_standbys_hands_two_tasks_to_them_oldest_first(
     assert all(p.poll() is None for p in started[2:])
 
 
-def test_a_pool_with_two_standbys_keeps_two_and_close_ends_every_worker(
-    answering: Callable, started: list[subprocess.Popen]
+def test_two_standbys_stay_two_and_closing_the_pool_then_them_ends_every_worker(
+    answering: Callable, standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]
 ) -> None:
-    """Each task starts one worker, so two standbys stay waiting; ``close`` ends every worker the pool started."""
-    workers, events = answering(standbys=2)
+    """Each task starts one worker, so two standbys stay waiting; closing the pool kills its task's worker, and closing the standbys the rest."""
+    standbys = standbys_of(2)
+    workers, events = answering(standbys=standbys)
     _until_end(events, workers.submit({}))
     assert len(started) == 3
     workers.submit({"sleep": 30})
     assert len(started) == 4
-    waiting = started[2:]
+    running, waiting = started[1], started[2:]
     assert all(p.poll() is None for p in waiting)
     workers.close()
+    assert running.wait(TIMEOUT) is not None
+    assert all(p.poll() is None for p in waiting)
+    standbys.close()
     assert all(p.wait(TIMEOUT) is not None for p in started)
 
 
-@pytest.fixture
-def real(tmp_path: Path) -> Iterator[Callable[..., tuple[WorkerPool, queue.Queue, WorkerJob]]]:
-    """Return a maker of pools of the app's real worker, with the job they share; close them after."""
-    made: list[WorkerPool] = []
-    job = WorkerJob(None)
-    with open(tmp_path / "workers.log", "ab") as log:
+def test_pools_sharing_standbys_take_every_task_from_them_and_keep_their_count(
+    answering: Callable, standbys_of: Callable[..., Standbys], started: list[subprocess.Popen], scatter_path: Path
+) -> None:
+    """Tasks submitted to two pools in turn, one reusing its worker, all end done, each in a worker the shared standbys started; then the standbys alone live, as many as before, and the reusing pool's kept worker."""
+    standbys = standbys_of(2, _REAL_WORKER)
+    reads, read_events = answering(reuse=True, standbys=standbys)
+    plots, plot_events = answering(standbys=standbys)
+    task = {"kind": "schema", "paths": [str(scatter_path)]}
+    ends = []
+    for _ in range(2):
+        ends.append(_until_end(plot_events, plots.submit(task)))
+        ends.append(_until_end(read_events, reads.submit(task)))
+    assert ends == [{"type": "done"}] * 4
+    # Two standbys at start, then one for each task but the second read,
+    # which the kept worker answered.
+    assert len(started) == 2 + 3
+    kept = started[1]  # the second worker, taken by the first read
+    plot_workers = [started[0], started[2]]
+    assert all(p.wait(TIMEOUT) == 0 for p in plot_workers)
+    assert kept.poll() is None
+    assert all(p.poll() is None for p in started[3:])
 
-        def make(**kwargs: int) -> tuple[WorkerPool, queue.Queue, WorkerJob]:
-            events: queue.Queue = queue.Queue()
-            command = worker_command("ddviz.workers.worker")
-            pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), job, log, command, **kwargs)
-            made.append(pool)
-            return pool, events, job
 
-        yield make
-        for pool in made:
-            pool.close()
-        job.close()
+def test_a_reusing_pool_hands_its_tasks_with_reuse_and_another_without(
+    answering: Callable, standbys_of: Callable[..., Standbys], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pool that reuses its workers adds ``"reuse": true`` to each task it hands; another hands the task as given, with its ``out``."""
+    handed: list[dict] = []
+    hand = runner._hand
+    monkeypatch.setattr(runner, "_hand", lambda process, task: (handed.append(task), hand(process, task)))
+    standbys = standbys_of()
+    reads, read_events = answering(reuse=True, standbys=standbys)
+    plots, plot_events = answering(standbys=standbys)
+    _until_end(read_events, reads.submit({"kind": "x"}))
+    _until_end(plot_events, plots.submit({"kind": "x"}))
+    assert [{k: v for k, v in t.items() if k != "out"} for t in handed] == [{"kind": "x", "reuse": True}, {"kind": "x"}]
+    assert all("out" in t for t in handed)
+
+
+def test_taking_from_closed_standbys_raises_and_starts_no_worker(
+    standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]
+) -> None:
+    """Closed standbys start no worker that nothing would kill: ``take`` raises."""
+    standbys = standbys_of()
+    standbys.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        standbys.take()
+    assert len(started) == 1
 
 
 def _wait_for(condition: Callable[[], bool]) -> None:
@@ -528,54 +565,63 @@ def _wait_for(condition: Callable[[], bool]) -> None:
 
 
 def test_sleep_ends_every_standby_and_leaves_no_process_in_the_job(
-    real: Callable, started: list[subprocess.Popen]
+    standbys_of: Callable[..., Standbys], job: WorkerJob, started: list[subprocess.Popen]
 ) -> None:
-    """``sleep`` on a pool without a task ends its standbys, and with them every process of the job (on Windows; there is no job elsewhere)."""
-    workers, _, job = real(standbys=2)
+    """``sleep`` on standbys without a task ends them, and with them every process of the job (on Windows; there is no job elsewhere)."""
+    standbys = standbys_of(2, _REAL_WORKER)
     assert len(started) == 2
-    workers.sleep()
+    standbys.sleep()
     assert all(p.poll() is not None for p in started)
     _wait_for(lambda: not job.process_ids())
 
 
 def test_sleep_leaves_the_running_task_to_end_done(
-    answering: Callable, started: list[subprocess.Popen]
+    answering: Callable, standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]
 ) -> None:
-    """A task running while the pool sleeps is not killed: it ends done; only the standby ends."""
-    workers, events = answering()
+    """A task running while the standbys sleep is not killed: it ends done; only the standby ends."""
+    standbys = standbys_of()
+    workers, events = answering(standbys=standbys)
     running = workers.submit({"sleep": 1})
-    workers.sleep()
+    standbys.sleep()
     assert started[1].poll() is not None  # the standby started for the next task
     assert _until_end(events, running)["type"] == "done"
 
 
-def test_sleep_leaves_the_kept_worker_to_answer_the_next_task(answering: Callable) -> None:
+def test_sleep_leaves_the_kept_worker_to_answer_the_next_task(
+    answering: Callable, standbys_of: Callable[..., Standbys]
+) -> None:
     """In a pool that reuses its workers, the worker kept after answering survives ``sleep`` and answers the next task."""
-    workers, events = answering(reuse=True)
+    standbys = standbys_of()
+    workers, events = answering(reuse=True, standbys=standbys)
     kept = _until_end(events, workers.submit({}))
-    workers.sleep()
+    standbys.sleep()
     assert _until_end(events, workers.submit({}))["pid"] == kept["pid"]
 
 
-@pytest.mark.parametrize("standbys", [1, 2])
+@pytest.mark.parametrize("count", [1, 2])
 def test_the_first_task_after_sleep_is_answered_and_the_standbys_are_back(
-    real: Callable, started: list[subprocess.Popen], scatter_path: Path, standbys: int
+    answering: Callable,
+    standbys_of: Callable[..., Standbys],
+    started: list[subprocess.Popen],
+    scatter_path: Path,
+    count: int,
 ) -> None:
-    """After ``sleep`` the next task starts one worker more than the pool keeps and goes to the first: it ends done, and then the pool's standbys alone live, as many as before."""
-    workers, events, _ = real(standbys=standbys)
-    workers.sleep()
+    """After ``sleep`` the next task starts one worker more than the count and goes to the first: it ends done, and then the standbys alone live, as many as before."""
+    standbys = standbys_of(count, _REAL_WORKER)
+    workers, events = answering(standbys=standbys)
+    standbys.sleep()
     slept = len(started)
     task_id = workers.submit({"kind": "schema", "paths": [str(scatter_path)]})
     assert _until_end(events, task_id) == {"type": "done"}
-    assert len(started) == slept + standbys + 1
+    assert len(started) == slept + count + 1
     assert started[slept].wait(TIMEOUT) == 0  # the worker that took the task
     assert all(p.poll() is None for p in started[slept + 1 :])
     assert all(p.poll() is not None for p in started[:slept])
 
 
-def test_sleep_on_a_closed_pool_does_nothing(answering: Callable, started: list[subprocess.Popen]) -> None:
-    """A closed pool has no standby to end: ``sleep`` neither raises nor starts a worker."""
-    workers, _ = answering()
-    workers.close()
-    workers.sleep()
+def test_sleep_on_closed_standbys_does_nothing(standbys_of: Callable[..., Standbys], started: list[subprocess.Popen]) -> None:
+    """Closed standbys have no worker to end: ``sleep`` neither raises nor starts a worker."""
+    standbys = standbys_of()
+    standbys.close()
+    standbys.sleep()
     assert len(started) == 1

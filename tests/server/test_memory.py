@@ -16,7 +16,7 @@ from ddviz.server import memory
 from ddviz.server.app import COOKIE
 from ddviz.server.memory import MemoryMeter
 from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.runner import WorkerPool
+from ddviz.workers.runner import Standbys, WorkerPool
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
@@ -51,17 +51,12 @@ def test_the_backend_sums_this_process_and_waiting_and_working_workers(
     job = WorkerJob(None)
     events: queue.Queue = queue.Queue()
     with open(tmp_path / "workers.log", "ab") as log:
-        pool = WorkerPool(
-            tmp_path / "tasks",
-            lambda i, m: events.put((i, m)),
-            job,
-            log,
-            [sys.executable, "-c", _HOLDING_WORKER],
-        )
+        standbys = Standbys(job, log, [sys.executable, "-c", _HOLDING_WORKER])
+        pool = WorkerPool(tmp_path / "tasks", lambda i, m: events.put((i, m)), standbys)
         try:
             pool.submit({"kind": "schema", "paths": []})
             working = pool._running.process.pid
-            (waiting,) = (process.pid for process in pool._standbys)
+            (waiting,) = (process.pid for process in standbys._processes)
             meter = MemoryMeter(None)
             meter.job = job
             backend = meter.backend()
@@ -72,6 +67,7 @@ def test_the_backend_sums_this_process_and_waiting_and_working_workers(
             assert backend > 0
         finally:
             pool.close()
+            standbys.close()
             job.close()
 
 

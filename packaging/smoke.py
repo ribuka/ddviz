@@ -49,7 +49,6 @@ from excluded_packages import EXCLUDED
 
 from ddviz.shared.scatter import ScatterSpec, Selection
 from ddviz.shared.tasks import LargeTableTask, SourceFiles, task_to_dict
-from ddviz.workers.worker import REUSE
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ROOT / "dist" / "ddviz" / "ddviz.exe"
@@ -78,7 +77,7 @@ LARGE_TABLE_FILES = ("large_table.js", "large_table.css", "column_index.js")
 DATATABLE_TEMPLATE = Path("_internal") / "awesome_datatable" / "templates" / "datatable" / "macros.html"
 
 
-def run_worker(exe: Path, *tasks: dict, args: tuple[str, ...] = ()) -> list[dict]:
+def run_worker(exe: Path, *tasks: dict) -> list[dict]:
     """Run tasks in ``exe --worker`` and return its protocol messages.
 
     Parameters
@@ -86,10 +85,8 @@ def run_worker(exe: Path, *tasks: dict, args: tuple[str, ...] = ()) -> list[dict
     exe : pathlib.Path
         The ddviz exe.
     *tasks : dict
-        The tasks, as the exe's child takes them: one, unless ``args`` has
-        the child answer task after task.
-    args : tuple of str
-        Arguments after ``--worker``.
+        The tasks, as the exe's child takes them: one, unless each but the
+        last has ``"reuse": true``, which has the child answer task after task.
 
     Returns
     -------
@@ -97,7 +94,7 @@ def run_worker(exe: Path, *tasks: dict, args: tuple[str, ...] = ()) -> list[dict
         The messages the worker wrote to stdout, in order.
     """
     proc = subprocess.run(
-        [str(exe), "--worker", *args],
+        [str(exe), "--worker"],
         env=desktop_check.no_splash_env(),
         input="".join(json.dumps(task) + "\n" for task in tasks),
         capture_output=True,
@@ -302,7 +299,7 @@ def check_large_table(exe: Path, tmp: Path) -> None:
 
 
 def check_large_table_reused(exe: Path, task: LargeTableTask, tmp: Path) -> None:
-    """Fail unless ddviz's worker started to be reused (``--worker --reuse``, the ``tableread`` pool's) answers two reads of the table in turn, the second of another row.
+    """Fail unless ddviz's worker answers two reads of the table handed with ``"reuse": true`` (as the ``tableread`` pool hands them) in turn, the second of another row.
 
     Parameters
     ----------
@@ -315,8 +312,8 @@ def check_large_table_reused(exe: Path, task: LargeTableTask, tmp: Path) -> None
     """
     second = LargeTableTask(**{**vars(task), "request": {**task.request, "seq": 2, "rows": [1, 2]}})
     outs = [tmp / "reused-1", tmp / "reused-2"]
-    tasks = [{**task_to_dict(t), "out": str(out)} for t, out in zip((task, second), outs, strict=True)]
-    messages = run_worker(exe, *tasks, args=(REUSE,))
+    tasks = [{**task_to_dict(t), "out": str(out), "reuse": True} for t, out in zip((task, second), outs, strict=True)]
+    messages = run_worker(exe, *tasks)
     if [m["type"] for m in messages if m["type"] != "progress"] != ["ready", "done", "done"]:
         raise RuntimeError(f"unexpected messages of ddviz's reused worker: {messages}")
     found = [json.loads((out / "manifest.json").read_text(encoding="utf-8")).get("response", {}) for out in outs]
