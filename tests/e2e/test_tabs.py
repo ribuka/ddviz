@@ -8,6 +8,7 @@ and asks for aggregations.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -18,9 +19,10 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 
 from ddviz.server.settings import PlotSettings, Settings
-from tests.e2e.test_app_menu import in_window
+from tests.e2e.test_app_menu import ask_dialog, calls, in_window, open_item
 from tests.e2e.test_color_levels import box, tick
 from tests.e2e.test_column_menu import item, open_menu
+from tests.e2e.test_flag_columns import create, made
 from tests.e2e.test_kept_ranges import shown, zoom
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
 from tests.e2e.test_selection_table import drag_box
@@ -599,3 +601,131 @@ def test_a_failed_plot_of_a_tab_shown_keeps_its_own_zones(tabs_page: Page) -> No
     assert chip_names(page, "y") == ["w"]
     show(page, "Graph 1")
     assert chip_names(page, "y") == ["y"]
+
+
+# ---- the files of the drawing settings (Issue #765, PR 4) ----
+
+
+def save_key(page: Page, keys: str) -> list[str | None]:
+    """Press `keys` (Ctrl+S or Ctrl+Shift+S) with nothing focused; return the tab's files the window's saves were given, once this one was."""
+    count = len(page.evaluate("window.savedPaths"))
+    page.evaluate("document.activeElement?.blur()")
+    page.keyboard.press(keys)
+    page.wait_for_function(f"window.savedPaths.length === {count + 1}")
+    return page.evaluate("window.savedPaths")
+
+
+def test_ctrl_s_writes_the_file_of_the_tab_shown_and_a_copy_has_none(page: Page, app_page: Page) -> None:
+    """The first tab's file is the one the input opened with; Ctrl+S writes the file of the tab shown. A copy has no file: its Ctrl+S asks where, and the file saved is the copy's from then on (Save as too), while the first tab keeps its own."""
+    page.add_init_script("window.openedDrawFile = 'C:/g/first.ddviz.json';")
+    in_window(page)
+    expect(add_button(page)).to_be_enabled()
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    first = "C:/g/first.ddviz.json"
+    assert save_key(page, "Control+s") == [first]
+    duplicate(page, "Graph 1", "Graph 2")
+    # The window's dialog writes `window.savePath`, by default this one.
+    picked = "C:/graphs/graph.ddviz.json"
+    assert save_key(page, "Control+s")[-1] is None
+    assert save_key(page, "Control+s")[-1] == picked
+    page.evaluate("window.savePath = 'C:/g/two.json'")
+    assert save_key(page, "Control+Shift+s")[-1] == picked
+    assert save_key(page, "Control+s")[-1] == "C:/g/two.json"
+    show(page, "Graph 1")
+    assert save_key(page, "Control+s")[-1] == first
+    expect(page.locator(TOAST).last).to_contain_text("Saved the drawing settings (first.ddviz.json)")
+    assert errors == []
+
+
+# A flag of the file of the drawing settings that the data lacks.
+FILE_FLAG = {"kind": "condition", "column": "x", "op": "ge", "value": 0, "labels": [">= 0", "< 0"], "name": "x_ge_0"}
+
+
+def file_tab(page: Page) -> dict:
+    """Return what the window answers for a file of the drawing settings of the graph's data, of x by y drawn now on the tab shown, with a flag the data lacks (`_App.pick_open`'s ``tab``)."""
+    content = json.loads(page.evaluate("window.ddvizDrawFile()"))
+    return {
+        "settings": content["settings"],
+        "columns": content["columns"],
+        "flags": [FILE_FLAG],
+        "name": "saved",
+        "path": "C:/g/saved.ddviz.json",
+        "file": "saved.ddviz.json",
+    }
+
+
+def test_a_file_of_the_same_data_opens_in_a_new_tab(tabs_page: Page) -> None:
+    """The window is told the graph's data and that the tabs are not full; a file of the same data opens without a question in a new tab at the end, named after it, with its graph as its first step and its flag made for every tab; Ctrl+S writes that file."""
+    page = tabs_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    answer = file_tab(page)
+    add_tab(page)
+    page.evaluate("(answer) => { window.pickAnswer = { tab: answer }; }", answer)
+    with page.expect_request("**/api/plot"):
+        open_item(page, "File", "Open files…")
+    expect(tab_list(page)).to_have_count(3)
+    expect(tab(page, "saved")).to_have_attribute("aria-selected", "true")
+    wait_idle(page)
+    assert tab_names(page) == ["Graph 1", "Graph 2", "saved"]
+    assert chip_names(page, "x") == ["x"]
+    assert chip_names(page, "y") == ["y"]
+    expect(page.locator("#titlebar").get_by_role("button", name="Undo (Ctrl+Z)")).to_be_disabled()
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(1)
+    expect(ask_dialog(page)).to_have_count(0)
+    here = page.evaluate("window.pickHere")
+    assert here["full"] is False
+    assert here["source"]["paths"][0].endswith("tabs.parquet")
+    assert (here["source"]["recursive"], here["source"]["join"], here["source"]["flags"]) == (False, None, [])
+    assert save_key(page, "Control+s")[-1] == "C:/g/saved.ddviz.json"
+    assert calls(page) == ["pick_open:file", "save_draw_file"]
+    # The flag is the data's: the other tabs list it too.
+    show(page, "Graph 2")
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(1)
+    assert errors == []
+
+
+def test_a_flag_removed_and_made_again_by_a_file_is_applied(tabs_page: Page) -> None:
+    """A file whose flag was removed on the page makes it again, and its new tab holds the flag where the file placed it."""
+    page = tabs_page
+    errors = watch_errors(page)
+    create(page, "x", "0")
+    made(page, "x_ge_0")
+    place(page, "x", "x")
+    place(page, "y", "y")
+    place(page, "x_ge_0", "color")
+    answer = file_tab(page)
+    open_menu(page, "x_ge_0")
+    item(page, "Delete flag").click()
+    with page.expect_request("**/api/plot"):
+        page.locator("#flag-delete .flag-delete").click()
+    wait_idle(page)
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(0)
+    page.evaluate("(answer) => { window.pickAnswer = { tab: answer }; }", answer)
+    open_item(page, "File", "Open files…")
+    expect(tab(page, "saved")).to_have_attribute("aria-selected", "true")
+    wait_idle(page)
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(1)
+    assert chip_names(page, "color") == ["x_ge_0"]
+    assert errors == []
+
+
+@pytest.mark.parametrize("settings", [Settings(plot=PlotSettings(max_tabs=2))])
+def test_a_file_of_the_same_data_at_the_limit_of_tabs_does_not_open(tabs_page: Page) -> None:
+    """At the limit, the window is told the tabs are full; a file of the same data opens no tab, and the page tells to close one."""
+    page = tabs_page
+    errors = watch_errors(page)
+    place(page, "x", "x")
+    place(page, "y", "y")
+    answer = file_tab(page)
+    add_tab(page)
+    page.evaluate("(answer) => { window.pickAnswer = { tab: answer }; }", answer)
+    open_item(page, "File", "Open files…")
+    expect(page.locator(TOAST).last).to_contain_text('Close a tab first to open "saved.ddviz.json".')
+    assert page.evaluate("window.pickHere.full") is True
+    assert tab_names(page) == ["Graph 1", "Graph 2"]
+    expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(0)
+    assert errors == []

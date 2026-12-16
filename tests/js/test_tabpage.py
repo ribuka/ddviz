@@ -105,3 +105,16 @@ def test_a_tab_before_its_first_step_takes_the_filters_into_its_edit_alone(js_pa
         return [m.replaceFilters(p, [{ name: "g" }]), p.history.steps.length, p.pending.filters];""",
     )
     assert result == [False, 0, [{"name": "g"}]]
+
+
+def test_a_tab_of_a_file_starts_on_its_settings_as_an_edit(js_page: Page) -> None:
+    """A tab of a file of the drawing settings has no step: its settings, copied, are its edit not committed, and it has nothing else."""
+    result = _call(
+        js_page,
+        """const settings = { zones: 1, filters: [] };
+        const p = m.editedPage(settings);
+        settings.zones = 2;
+        return [p.history.index, p.history.steps.length, m.committedOf(p), p.pending, p.pendingIndex, p.view,
+                p.axisRanges.frozen, p.legend, p.table.hidden, p.kept];""",
+    )
+    assert result == [-1, 0, None, {"zones": 1, "filters": []}, None, None, False, None, True, None]

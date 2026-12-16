@@ -281,6 +281,7 @@ def test_the_file_of_the_drawing_settings_holds_them_in_order(
             {"kind": "condition", "column": "t", "op": "ge", "value": 3, "labels": [">= 3", "< 3"], "name": flag},
             {"kind": "transform", "column": "n", "expr": 'pl.col("n") + 1'},
         ]
+        assert client.get("/api/draw-file/source").json()["flags"] == saved["source"]["flags"]
         assert client.get("/api/source").json()["transforms"] == [
             {"column": "t", "expr": 'pl.col("t") * 2'},
             {"column": "n", "expr": 'pl.col("n") + 1'},

@@ -38,22 +38,33 @@ for (const name of ["new", "quit", "version", "clear_recent", "open_picked", "fo
 }
 // The recently opened list (`window.recentEntries`, empty by default), read
 // each time `Open Recent` opens and not recorded; what the window answers
-// to a pick from the graph (`window.pickAnswer`, null: the dialog closed).
+// to a pick from the graph (`window.pickAnswer`, null: the dialog closed),
+// and the graph's data and tabs the pick was given (`window.pickHere`).
 window.pywebview.api.recent = async () => window.recentEntries ?? [];
-window.pywebview.api.pick_open = async (kind) => {
+window.pywebview.api.pick_open = async (kind, here) => {
   window.desktopCalls.push(`pick_open:${kind}`);
+  window.pickHere = here;
   return window.pickAnswer ?? null;
 };
-window.pywebview.api.pick_recent = async (entry) => {
+window.pywebview.api.pick_recent = async (entry, here) => {
   window.desktopCalls.push(`pick_recent:${entry.paths.join("|")}`);
+  window.pickHere = here;
   return window.pickAnswer ?? null;
 };
-// The saves of the drawing settings, with the content's settings.
+// The file of the drawing settings the input opened with (`window.openedDrawFile`, null by default).
+window.pywebview.api.opened_draw_file = async () => window.openedDrawFile ?? null;
+// The saves of the drawing settings, with the content's settings and the
+// tab's file given (`window.savedPaths`); a save writes `window.savePath`
+// (`C:/graphs/graph.ddviz.json` by default) when no file is given or it is
+// `Save as`, else the file given.
+window.savedPaths = [];
 for (const name of ["save_draw_file", "save_draw_file_as"]) {
-  window.pywebview.api[name] = async (text) => {
+  window.pywebview.api[name] = async (text, path) => {
     window.desktopCalls.push(name);
+    window.savedPaths.push(path);
     window.savedSettings = JSON.parse(text).settings;
-    return { saved: "graph.ddviz.json" };
+    const written = name === "save_draw_file" && path ? path : (window.savePath ?? "C:/graphs/graph.ddviz.json");
+    return { saved: written.split("/").pop(), path: written };
   };
 }
 // The join dialog's OS dialog answers `window.joinChosen`.
@@ -689,7 +700,7 @@ def test_open_from_the_graph_asks_before_leaving_it(menu_page: Page, label: str,
     """What the window picked is asked about with the focus on Cancel and a red Discard and Open; Cancel and Esc forget it and keep the graph, Discard and Open opens it."""
     page = menu_page
     place(page, "x", "x")
-    question = "This discards the current graph settings and filters and opens lot42 (with subfolders)."
+    question = "This discards all tabs and opens lot42 (with subfolders)."
     page.evaluate("(text) => { window.pickAnswer = { confirm: text }; }", question)
     dialog = ask_dialog(page)
 
@@ -733,7 +744,7 @@ def test_an_item_of_open_recent_opens_from_the_graph(menu_page: Page) -> None:
     """An item pressed is picked with its paths, then asked about as the dialogs' picks are."""
     page = menu_page
     with_recent(page, recent_entries(3))
-    page.evaluate("window.pickAnswer = { confirm: 'This discards the current graph settings and filters and opens lot1.' }")
+    page.evaluate("window.pickAnswer = { confirm: 'This discards all tabs and opens lot1.' }")
     open_item(page, "File", "Open Recent", "lot1")
     ask_dialog(page).get_by_role("button", name="Discard and Open").click()
     page.wait_for_function("window.desktopCalls.length === 2")

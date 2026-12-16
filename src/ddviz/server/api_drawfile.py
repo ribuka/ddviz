@@ -6,7 +6,8 @@ columns (`ddviz.shared.drawfile.build`). A browser downloads the answer; the
 window adds the paths from where the user saves it
 (``ddviz.desktop.window._Api.save_draw_file``). A file opened on the
 window's chooser comes back to the page of the input it loaded through
-``/api/initial-draw``.
+``/api/initial-draw``. ``/api/draw-file/source`` tells the window the input
+a file opened from the graph is compared with (Issue #765).
 """
 
 from __future__ import annotations
@@ -46,6 +47,16 @@ def _join(source: Source) -> dict | None:
     }
 
 
+def _paths(source: Source) -> list[str]:
+    """Return the input's absolute paths, as the file of the drawing settings keeps them (``source.paths``)."""
+    return [str(Path(p).absolute()) for p in source.paths]
+
+
+def _flags(source: Source) -> list[dict]:
+    """Return the input's flag columns and transformations of columns in the order made, as the file of the drawing settings keeps them (``source.flags``)."""
+    return [f.definition() if isinstance(f, Transform) else {**f.definition(), "name": f.name} for f in source.made]
+
+
 def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
     """Return the routes of the file of the drawing settings.
 
@@ -69,6 +80,16 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
         """Return the file of the drawing settings opened with the input, or null."""
         return initial_draw
 
+    @router.get("/api/draw-file/source")
+    async def draw_source() -> dict:
+        """Return the input as a file of the drawing settings keeps it: ``{paths, recursive, join, flags}``.
+
+        The window compares a file of the drawing settings opened from the
+        graph with it, to open the file in a new graph tab when it is of
+        the same data (``ddviz.desktop.drawtab.same_data``).
+        """
+        return {"paths": _paths(source), "recursive": source.recursive, "join": _join(source), "flags": _flags(source)}
+
     @router.post("/api/column-kinds")
     async def column_kinds(request: ColumnKindsRequest) -> dict:
         """Return the kind of each column asked for (`ddviz.shared.drawfile.column_kind`), null for one the input lacks."""
@@ -89,7 +110,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
         unknown = [name for name, kind in kinds.items() if kind is None]
         if unknown:
             raise HTTPException(400, missing_text(unknown))
-        paths = [str(Path(p).absolute()) for p in source.paths]
+        paths = _paths(source)
         content = build(
             request.settings,
             kinds,
@@ -98,7 +119,7 @@ def drawfile_router(source: Source, initial_draw: dict | None) -> APIRouter:
             None,
             importlib.metadata.version("ddviz"),
             join=_join(source),
-            flags=[f.definition() if isinstance(f, Transform) else {**f.definition(), "name": f.name} for f in source.made],
+            flags=_flags(source),
         )
         name = default_name(Path(paths[0]), Path(paths[0]).is_dir())
         return JSONResponse(

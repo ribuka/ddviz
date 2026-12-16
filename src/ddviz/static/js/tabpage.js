@@ -26,6 +26,19 @@ const NO_TABLE = { hidden: true, kind: "selection", state: "open", started: fals
 export function tabPage(settings, from = null) {
   const history = new SettingsHistory();
   history.push(settings);
+  return newPage(history, from);
+}
+
+// Returns the state of the page of a new tab without a step whose edit not
+// committed is `settings` (a file of the drawing settings opened in a new
+// tab): shown, they are applied as an edit by hand, and their result is its
+// first step. Its view and the rest are none, as `tabPage`'s without `from`.
+export function editedPage(settings) {
+  return { ...newPage(new SettingsHistory(), null), pending: structuredClone(settings) };
+}
+
+// Returns the state of the page of a new tab of `history`, as `tabPage`.
+function newPage(history, from) {
   return {
     history,
     shownOverride: null,

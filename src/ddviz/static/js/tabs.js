@@ -1,6 +1,6 @@
 // The graph tabs of the window's graph screen (docs/spec/ui-state.md,
-// "グラフのタブ"): their order, names, which one is shown and the limit of
-// their number. Pure: the page keeps each tab's state of the page (`page`,
+// "グラフのタブ"): their order, names, files of the drawing settings, which
+// one is shown and the limit of their number. Pure: the page keeps each tab's state of the page (`page`,
 // app.js) and draws the row of the tabs (tabstrip.js).
 
 // The longest name a tab takes, in characters.
@@ -21,15 +21,17 @@ export class GraphTabs {
     // The number of the next default name: it only grows, so that a closed
     // tab's number is not given again.
     this.number = 1;
-    // `{id, name, page}`, in the order of the row.
+    // `{id, name, file, page}`, in the order of the row: `file` is the path
+    // of the tab's file of the drawing settings, which `Save drawing
+    // settings` writes (the one it opened with or last saved to), or null.
     this.list = [this.make(page)];
     this.shown = this.list[0].id;
   }
 
-  // Returns a new tab of `page`, named `Graph <n>`.
+  // Returns a new tab of `page`, named `Graph <n>`, without a file.
   make(page) {
     const id = this.number;
-    const tab = { id, name: `Graph ${id}`, page };
+    const tab = { id, name: `Graph ${id}`, file: null, page };
     this.number += 1;
     return tab;
   }
@@ -54,16 +56,20 @@ export class GraphTabs {
     return this.get(this.shown);
   }
 
-  // Adds a tab of `page` at the end; returns it, or null at the limit.
-  add(page) {
+  // Adds a tab of `page` at the end; returns it, or null at the limit. A tab
+  // of a file of the drawing settings is named `name` (cut at MAX_NAME
+  // characters) and keeps its `file`; it takes a number all the same.
+  add(page, name = null, file = null) {
     if (!this.canAdd) return null;
     const tab = this.make(page);
+    if (name !== null) tab.name = [...name].slice(0, MAX_NAME).join("") || tab.name;
+    tab.file = file;
     this.list.push(tab);
     return tab;
   }
 
-  // Adds a tab of `page` right of the tab `id`; returns it, or null at the
-  // limit or for a tab not there.
+  // Adds a tab of `page` right of the tab `id`, without its file; returns
+  // it, or null at the limit or for a tab not there.
   duplicate(id, page) {
     const at = this.list.findIndex((tab) => tab.id === id);
     if (!this.canAdd || at < 0) return null;

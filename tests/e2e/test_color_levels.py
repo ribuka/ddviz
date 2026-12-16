@@ -77,6 +77,7 @@ window.pywebview = { api: {
   new: async () => {},
   quit: async () => {},
   version: async () => "9.9.9",
+  opened_draw_file: async () => null,
   settings: async () => window.preferencesState(),
   save_settings: async (changes) => window.preferencesSave(changes),
 } };
