@@ -149,7 +149,12 @@ def create_app(
         server = settings.current.server
         # One user needs no slot: their tasks never meet another's.
         slots = HeavySlots(server.max_heavy_jobs if server.max_users > 1 else None)
-        broker.start(job, log, admission=Admission(slots, server))
+        broker.start(
+            job,
+            log,
+            admission=Admission(slots, server),
+            idle_minutes=lambda: settings.current.workers.idle_minutes,
+        )
         meter.job = job
         try:
             yield

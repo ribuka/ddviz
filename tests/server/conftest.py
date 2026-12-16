@@ -1,7 +1,8 @@
-"""Fixtures with which the tests in `tests/server` start the UI server."""
+"""Fixtures of the tests in `tests/server`: the UI server they start, and a clock of their own for what runs after minutes."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Generator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from itertools import count
@@ -13,6 +14,48 @@ from fastapi.testclient import TestClient
 from ddviz.server.app import create_app
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
+
+
+class Clock:
+    """Calls scheduled for later (as ``loop.call_later`` schedules them), run as the test moves the time on."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.calls: list[Call] = []
+
+    def schedule(self, delay: float, call: Callable[[], None]) -> Call:
+        """Schedule `call` after `delay` seconds."""
+        scheduled = Call(self.now + delay, call)
+        self.calls.append(scheduled)
+        return scheduled
+
+    async def advance(self, seconds: float) -> None:
+        """Move the time on, run the calls due, and let the stops they start end."""
+        self.now += seconds
+        for scheduled in [c for c in self.calls if c.at <= self.now and not c.cancelled]:
+            self.calls.remove(scheduled)
+            scheduled.call()
+        for _ in range(3):
+            await asyncio.sleep(0)
+
+
+class Call:
+    """A call scheduled at `at`."""
+
+    def __init__(self, at: float, call: Callable[[], None]) -> None:
+        self.at = at
+        self.call = call
+        self.cancelled = False
+
+    def cancel(self) -> None:
+        """Cancel the call."""
+        self.cancelled = True
+
+
+@pytest.fixture
+def clock() -> Clock:
+    """Return a clock of the test's own, at 0 with nothing scheduled."""
+    return Clock()
 
 
 @pytest.fixture

@@ -282,16 +282,20 @@ class TableSettings:
 
 @dataclass(frozen=True)
 class WorkersSettings:
-    """Limit of the worker processes.
+    """Limit of the worker processes, and when their standbys stop.
 
     Parameters
     ----------
     max_memory_ratio : float
         Share, above 0 and up to 1, of the physical memory the workers may
         commit together (the cap of their Job Object).
+    idle_minutes : int
+        Minutes, 0 or more, without a task in any pool after which the
+        standby workers stop (`ddviz.server.workeridle`); 0 never stops them.
     """
 
     max_memory_ratio: float = _setting(0.5, positive_fraction)
+    idle_minutes: int = _setting(5, non_negative_int)
 
     def memory_limit(self, total: int | None) -> int | None:
         """Return the cap on the workers' memory in bytes.

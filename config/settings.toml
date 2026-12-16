@@ -70,6 +70,12 @@ idle_minutes = 5
 # physical memory: more than 0 and at most 1. Beyond it, the worker process exits
 # abnormally and an error is shown. Takes effect at the next start or New.
 max_memory_ratio = 0.5
+# Minutes without any work before the standby worker processes are stopped. An integer
+# of 0 or more. Standby worker processes wait, started in advance, so that work starts
+# at once; they are stopped to give back their memory when no work comes for this long.
+# At 0 they are not stopped. The first operation after a stop is slower by the time to
+# start a process.
+idle_minutes = 5
 
 [server]
 # Number of Windows users who can use ddviz at the same time. ddviz does not start in

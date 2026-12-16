@@ -35,6 +35,7 @@
 | `api_source.py`、`api_plot.py`、`api_selection.py`、`api_table.py` | エンドポイント（列、描画とホバー、範囲選択、範囲選択の表と全行の表（2026-12-07。Issue #544・#545。全行の表の登録 `POST /api/table/all` と、表を隠したことの知らせ `POST /api/table/hide`（2026-12-11。Issue #630）もここ））。部品を引数に取って `APIRouter` を返す |
 | `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求（表の id と `seq` の組。`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
 | `tableidle.py` | 表の常駐の子（`tableread` のプール）を止める時期：表を隠したとき、表の要求が `table.idle_minutes` 分来ないとき（`TableIdle`。2026-12-11。Issue #630。「表の常駐の子」） |
+| `workeridle.py` | 全プールの待機プロセスを止める時期：どのプールにもタスクが `workers.idle_minutes` 分来ないとき（`WorkerIdle`。2026-12-17。Issue #760。「待機プロセスの停止」） |
 | `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544・#545）。 |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |

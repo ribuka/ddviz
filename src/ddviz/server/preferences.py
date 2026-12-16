@@ -16,7 +16,7 @@ from ddviz.server.settings import IMAGE_COPY_DPIS, values_of
 from ddviz.server.settings_store import SettingsStore
 
 #: The groups of the dialog, in their order.
-GROUPS = ("Graph", "Column list", "Table", "Cache", "Hover")
+GROUPS = ("Graph", "Column list", "Table", "Workers", "Cache", "Hover")
 
 #: The message of a save that failed, before its reason.
 SAVE_FAILED = "Could not save the settings: "
@@ -127,6 +127,15 @@ ITEMS = (
         "Takes effect from the next read of the table",
         unit="min",
         note="Time without a read of the table. 0 stops it only when the table is hidden",
+    ),
+    PreferenceItem(
+        "workers.idle_minutes",
+        "Workers",
+        "Time before the standby workers stop",
+        "integer",
+        "Takes effect after the next operation ends",
+        unit="min",
+        note="Time without any work. 0 keeps them running",
     ),
     PreferenceItem(
         "cache.max_gb",
