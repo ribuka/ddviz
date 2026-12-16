@@ -3225,10 +3225,11 @@ function addTab() {
 }
 
 // Adds a copy of the tab `id` right of it, and shows it: its drawing
-// settings committed as the copy's first step, and its view.
+// settings committed as the copy's first step, and its view. The tab shown
+// is kept first, whichever tab is copied: the copy is shown in its place.
 function duplicateTab(id) {
+  graphTabs.active.page = pageNow();
   const source = graphTabs.get(id);
-  if (id === graphTabs.shown) source.page = pageNow();
   const settings = committedOf(source.page);
   if (settings === null) return;
   const tab = graphTabs.duplicate(id, tabPage(settings, source.page));

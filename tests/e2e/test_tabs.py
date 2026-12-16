@@ -60,9 +60,10 @@ def scatter_path(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def tabs_page(page: Page, app_page: Page) -> Page:
-    """Return the page loaded as the window's, with its graph tabs."""
+    """Return the page loaded as the window's, with its graph tabs and their limit read (`+` on)."""
     in_window(page)
     expect(tab_list(page)).to_have_count(1)
+    expect(add_button(page)).to_be_enabled()
     return page
 
 
@@ -267,6 +268,38 @@ def test_duplicate_copies_the_settings_and_the_view_without_the_steps(tabs_page:
     expect(first_close).to_be_hidden()
     tab(page, "Graph 1").hover()
     expect(first_close).to_be_visible()
+    assert errors == []
+
+
+def duplicate(page: Page, name: str, copy: str) -> None:
+    """Copy the tab `name` from its menu, and wait until the copy `copy` is shown and drawn."""
+    open_tab_menu(page, name)
+    menu_item(page, "Duplicate").click()
+    expect(tab(page, copy)).to_have_attribute("aria-selected", "true")
+    wait_idle(page)
+
+
+def test_duplicating_a_tab_not_shown_keeps_the_tab_shown(tabs_page: Page) -> None:
+    """Copying a tab other than the one shown keeps the tab shown as it was left: its zoom, and its edit in flight, which it plots once shown again."""
+    page = tabs_page
+    errors = watch_errors(page)
+    two_graphs(page)
+    zoom(page, {"xaxis.range": [-0.5, 0.5], "yaxis.range": [99.5, 100.5]})
+    duplicate(page, "Graph 1", "Graph 3")
+    assert chip_names(page, "y") == ["y"]
+    show(page, "Graph 2")
+    page.wait_for_function(f"() => Math.abs({FULL}.xaxis.range[1] - 0.5) < 1e-6")
+    assert shown(page, "yaxis") == pytest.approx([99.5, 100.5])
+
+    held = replace_y_held(page)
+    duplicate(page, "Graph 1", "Graph 4")
+    held[0].continue_()
+    wait_idle(page)
+    page.unroute("**/api/plot")
+    assert chip_names(page, "y") == ["y"]
+    show(page, "Graph 2")
+    assert chip_names(page, "y") == ["z"]
+    assert press(page, "Control+z")["encoding"]["y"] == ["w"]
     assert errors == []
 
 

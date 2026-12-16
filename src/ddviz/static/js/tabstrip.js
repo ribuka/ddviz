@@ -58,11 +58,16 @@ export class TabStrip {
   }
 
   // Draws the tabs again as `tabs` has them, and `+` as it can add; not
-  // while a name is edited or a tab pressed, whose elements stay.
+  // while a name is edited or a tab pressed, whose elements stay. A tab
+  // focused keeps the focus in its new element.
   render() {
     if (this.renaming !== null || this.press !== null) return;
     const many = this.tabs.canClose;
+    const focused = this.list.contains(document.activeElement)
+      ? document.activeElement.closest(".titlebar-tab")?.dataset.id
+      : undefined;
     this.list.replaceChildren(...this.tabs.list.map((tab) => this.tabElement(tab, many)));
+    if (focused !== undefined) this.list.querySelector(`.titlebar-tab[data-id="${focused}"]`)?.focus();
     const full = this.tabs.max !== null && !this.tabs.canAdd;
     const label = full ? `Up to ${this.tabs.max} tabs (plot.max_tabs)` : "New tab";
     this.addButton.title = label;
