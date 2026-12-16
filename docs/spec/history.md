@@ -271,6 +271,10 @@ curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/<名前>
 
 - 水準の上限を超えたときのエラー（`ddviz.compute.aggregate`）を日本語にした：「水準が上限の 100 個を超えるため描けない（lv101 は 101 個）。フィルタで水準を絞るか、別の列を使う」。2026-11-08 からは、列ごとに掛かった上限を出し、フィルタの案内をやめた：「水準が上限を超えるため描けない（lv101 は 101 個で、Color・Symbol・Group・Wrap の上限は 100 個）。水準はフィルタの前の行から数えるため、別の列を使う」（「カテゴリの軸の水準の上限と目盛りの間引き」）。それまでは英語の「too many levels」だった。2026-11-13 からは、フィルタ後の水準で判定するカテゴリの Color の超過に「Color の水準がフィルタの後も上限の 100 個を超えるため描けない（<列名>）。フィルタで水準を絞るか、別の列を使う」を足した（Issue #124。「ローカルフィルタ」の「Color の水準とフィルタ」）。
 
+### フッタのメモリ表示（2026-11-12 実装。Issue #121）
+
+- 2026-12-17 までの指標（Issue #763 で Private WS に替えた）：Windows の今のワーキングセット（`PROCESS_MEMORY_COUNTERS.WorkingSetSize`）を区分ごとに合算する。プロセス間の共有ページは重ねて数えるので概算。理由は「物理メモリに今載っている量」を見るため。表示の説明の 1 文目は `Both are the sum of the working sets (the memory now in physical RAM) of their processes, an estimate that counts pages shared between processes more than once.` だった。
+
 ### ページの読み込み（2026-12-15 決定・実装。Issue #737）
 
 - それまではフルの plotly.js（`src/ddviz/static/vendor/plotly-4.1.1.min.js`、4,815,814 バイト。47 種類のトレースを登録する）を、`index.html` の `<head>` の中で `defer` の無い普通の `<script>` で読んでいた。plotly のコンパイルと実行（550〜752ms）が終わるまで HTML の解析が止まり、最初の描画とモジュールの取得が待たされていた。

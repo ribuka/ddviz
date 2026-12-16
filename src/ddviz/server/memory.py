@@ -1,4 +1,4 @@
-"""The memory shown in the footer: the working sets of the backend and the frontend.
+"""The memory shown in the footer: the private working sets of the backend and the frontend.
 
 The backend is this process (the UI server, and pywebview's host in the
 window) with every process in the workers' Job Object. The frontend is the
@@ -12,14 +12,14 @@ import os
 from collections.abc import Callable
 
 from ddviz.workers.jobs import WorkerJob
-from ddviz.workers.workingset import total_working_set
+from ddviz.workers.workingset import total_private_working_set
 
 #: Returns the ids of the window's WebView2 processes, or None when unknown.
 FrontendPids = Callable[[], list[int] | None]
 
 
 class MemoryMeter:
-    """Measures the working sets of the backend and the frontend.
+    """Measures the private working sets of the backend and the frontend.
 
     Parameters
     ----------
@@ -34,7 +34,7 @@ class MemoryMeter:
         self.job: WorkerJob | None = None
 
     def backend(self) -> int | None:
-        """Return the working set of this process and the workers, in bytes.
+        """Return the private working set of this process and the workers, in bytes.
 
         Returns
         -------
@@ -45,10 +45,10 @@ class MemoryMeter:
         pids = job.process_ids() if job is not None else None
         if pids is None:
             return None
-        return total_working_set([os.getpid(), *pids])
+        return total_private_working_set([os.getpid(), *pids])
 
     def frontend(self) -> int | None:
-        """Return the working set of the window's WebView2 processes, in bytes.
+        """Return the private working set of the window's WebView2 processes, in bytes.
 
         Returns
         -------
@@ -61,10 +61,10 @@ class MemoryMeter:
         pids = self._frontend_pids()
         if not pids:
             return None
-        return total_working_set(pids)
+        return total_private_working_set(pids)
 
     def measure(self) -> dict[str, int | None]:
-        """Return both working sets, as ``GET /api/memory`` answers them.
+        """Return both private working sets, as ``GET /api/memory`` answers them.
 
         Returns
         -------

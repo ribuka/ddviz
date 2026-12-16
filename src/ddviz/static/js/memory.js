@@ -1,4 +1,4 @@
-// The memory in the footer: the working sets of the backend and the frontend
+// The memory in the footer: the private working sets of the backend and the frontend
 // (`GET /api/memory`), fetched about once a second while the page is shown.
 // Only these two numbers change: nothing else on the page is redrawn.
 

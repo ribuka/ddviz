@@ -42,6 +42,7 @@ def test_the_footer_shows_both_sides_and_explains_them(opened: Page, app_url: st
     expect(page.locator("#memory-frontend")).to_have_text("—")
     expect(page.locator("#memory")).to_contain_text("Memory")
     title = page.locator("#memory").get_attribute("title")
-    assert "working sets" in title
+    assert "private working sets" in title
+    assert "counts pages shared between processes more than once" not in title
     assert "WebView2 processes" in title
     assert "同じプロファイル" not in title

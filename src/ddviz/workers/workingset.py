@@ -1,7 +1,10 @@
-"""The working set (physical memory in use) of a group of processes, on Windows.
+"""The private working set of a group of processes, on Windows.
 
-The sum is an estimate: pages that processes share count once per process.
-On other platforms every function here returns None.
+A process's private working set is the physical memory it uses alone, so the
+sum counts no page twice; pages shared between processes (such as a DLL's
+code) count nowhere. On a Windows without ``PROCESS_MEMORY_COUNTERS_EX2`` a
+process counts its whole working set instead. On other platforms every
+function here returns None.
 """
 
 from __future__ import annotations
@@ -41,6 +44,17 @@ class _MemoryCounters(ctypes.Structure):
     ]
 
 
+class _MemoryCountersEx2(ctypes.Structure):
+    """PROCESS_MEMORY_COUNTERS_EX2."""
+
+    _fields_ = [
+        *_MemoryCounters._fields_,
+        ("PrivateUsage", ctypes.c_size_t),
+        ("PrivateWorkingSetSize", ctypes.c_size_t),
+        ("SharedCommitUsage", ctypes.c_uint64),
+    ]
+
+
 def _kernel32() -> ctypes.WinDLL:
     """Return kernel32 with error reporting and the signatures used here."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -60,8 +74,36 @@ class _Gone(Exception):
     """The process has ended; it no longer counts."""
 
 
-def _working_set(k32: ctypes.WinDLL, pid: int) -> int:
-    """Return the working set of a running process in bytes.
+def _memory_counters(
+    k32: ctypes.WinDLL, process: int, counters: ctypes.Structure
+) -> bool:
+    """Fill one of the memory counter structures of a process.
+
+    Parameters
+    ----------
+    k32 : ctypes.WinDLL
+        kernel32 (`_kernel32`).
+    process : int
+        An open handle of the process.
+    counters : ctypes.Structure
+        `_MemoryCounters` or `_MemoryCountersEx2`; its ``cb`` is set here.
+
+    Returns
+    -------
+    bool
+        Whether ``K32GetProcessMemoryInfo`` filled it.
+    """
+    counters.cb = ctypes.sizeof(counters)
+    return bool(
+        k32.K32GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb)
+    )
+
+
+def _private_working_set(k32: ctypes.WinDLL, pid: int) -> int:
+    """Return the private working set of a running process in bytes.
+
+    Where ``PROCESS_MEMORY_COUNTERS_EX2`` is not accepted, the whole working
+    set (``WorkingSetSize``) is returned instead.
 
     Parameters
     ----------
@@ -73,7 +115,7 @@ def _working_set(k32: ctypes.WinDLL, pid: int) -> int:
     Returns
     -------
     int
-        The working set.
+        The private working set, or the working set without EX2.
 
     Raises
     ------
@@ -96,19 +138,19 @@ def _working_set(k32: ctypes.WinDLL, pid: int) -> int:
             raise _Gone
         if state != _WAIT_TIMEOUT:
             raise ctypes.WinError(ctypes.get_last_error())
+        ex2 = _MemoryCountersEx2()
+        if _memory_counters(k32, process, ex2):
+            return ex2.PrivateWorkingSetSize
         counters = _MemoryCounters()
-        counters.cb = ctypes.sizeof(counters)
-        if not k32.K32GetProcessMemoryInfo(
-            process, ctypes.byref(counters), counters.cb
-        ):
+        if not _memory_counters(k32, process, counters):
             raise ctypes.WinError(ctypes.get_last_error())
         return counters.WorkingSetSize
     finally:
         k32.CloseHandle(process)
 
 
-def total_working_set(pids: Iterable[int]) -> int | None:
-    """Return the summed working set of processes, each id counted once.
+def total_private_working_set(pids: Iterable[int]) -> int | None:
+    """Return the summed private working set of processes, each id counted once.
 
     A process that has ended since its id was listed is left out.
 
@@ -129,7 +171,7 @@ def total_working_set(pids: Iterable[int]) -> int | None:
     total = 0
     for pid in dict.fromkeys(pids):
         try:
-            total += _working_set(k32, pid)
+            total += _private_working_set(k32, pid)
         except _Gone:
             continue
         except OSError:
