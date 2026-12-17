@@ -25,7 +25,7 @@ the exe takes to start (``docs/spec/architecture.md``); a task past them
 waits for the start of its worker.
 
 Once no task ran in any pool for ``workers.idle_minutes`` minutes, the
-standby workers stop (`sleep_standbys`, `ddviz.server.workeridle`), so that
+standby workers stop (`sleep_standbys`, `ddviz.server.idletimer.IdleTimer`), so that
 their memory goes back to the OS; the next task starts them again, and
 waits for the start of its worker. A task counts from the start of `TaskBroker.run` to
 its end, its wait to be let in included.
@@ -48,8 +48,7 @@ from pathlib import Path
 from typing import IO, Literal
 
 from ddviz.server.admission import HEAVY_POOLS, Admission
-from ddviz.server.tableidle import Schedule
-from ddviz.server.workeridle import WorkerIdle
+from ddviz.server.idletimer import IdleTimer, Schedule
 from ddviz.shared.manifest import read_manifest
 from ddviz.shared.tasks import Task, task_to_dict
 from ddviz.workers.jobs import WorkerJob
@@ -141,7 +140,7 @@ class TaskBroker:
         self._admission: Admission | None = None
         # The wait of each pool's heavy task not yet let in, to cancel it.
         self._waits: dict[Pool, threading.Event] = {}
-        self._idle: WorkerIdle | None = None
+        self._idle: IdleTimer | None = None
 
     def start(
         self,
@@ -179,7 +178,7 @@ class TaskBroker:
         """
         self._loop = asyncio.get_running_loop()
         self._admission = admission
-        self._idle = WorkerIdle(self.sleep_standbys, idle_minutes, schedule)
+        self._idle = IdleTimer(self.sleep_standbys, idle_minutes, schedule)
         standbys = self._standbys = make_standbys(job, log, worker_command(WORKER_MODULE), STANDBYS)
         self._pools = {
             pool: make_pool(self._root / name, self._on_event(pool), standbys, reuse=pool in REUSED)

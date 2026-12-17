@@ -15,7 +15,7 @@ import pytest
 from awesome_datatable.formatting import format_value
 from fastapi.testclient import TestClient
 
-from ddviz.server import tableidle
+from ddviz.server import idletimer
 from ddviz.server.broker import TaskBroker, TaskEnd
 from ddviz.server.settings import Settings, TableSettings
 from ddviz.shared.tasks import LargeTableTask
@@ -184,7 +184,7 @@ def test_minutes_without_a_request_stop_the_worker_and_the_next_read_starts_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With ``table.idle_minutes`` of 1 and a minute made 0.2 seconds, the worker stops after the read with the table still shown; the next read starts a worker and reads the rows."""
-    monkeypatch.setattr(tableidle, "MINUTE", 0.2)
+    monkeypatch.setattr(idletimer, "MINUTE", 0.2)
     with serve([scatter_path], settings=Settings(table=TableSettings(idle_minutes=1))) as served:
         params = _register(served, _x_from(0))
         assert _read_all(served, params) == _passing(scatter_frame, 0)

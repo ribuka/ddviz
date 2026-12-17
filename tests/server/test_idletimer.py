@@ -1,22 +1,21 @@
-"""Tests of when the standby workers stop (`ddviz.server.workeridle.WorkerIdle`), on a clock of the test's own."""
+"""Tests of when the standby workers stop (`ddviz.server.idletimer.IdleTimer`), on a clock of the test's own."""
 
 from __future__ import annotations
 
 import asyncio
 
-from ddviz.server.tableidle import MINUTE
-from ddviz.server.workeridle import WorkerIdle
+from ddviz.server.idletimer import MINUTE, IdleTimer
 from tests.server.conftest import Clock
 
 
-def _idle(clock: Clock, minutes: list[int]) -> tuple[WorkerIdle, list[str]]:
-    """Return a `WorkerIdle` on `clock` whose idle minutes are ``minutes[0]``, and the list its stops are noted in."""
+def _idle(clock: Clock, minutes: list[int]) -> tuple[IdleTimer, list[str]]:
+    """Return an `IdleTimer` on `clock` whose idle minutes are ``minutes[0]``, and the list its stops are noted in."""
     stops: list[str] = []
 
     async def stop() -> None:
         stops.append("stop")
 
-    return WorkerIdle(stop, lambda: minutes[0], clock.schedule), stops
+    return IdleTimer(stop, lambda: minutes[0], clock.schedule), stops
 
 
 def test_the_standbys_stop_once_the_idle_minutes_pass_after_the_last_task(clock: Clock) -> None:

@@ -296,7 +296,8 @@ class WorkersSettings:
         commit together (the cap of their Job Object).
     idle_minutes : int
         Minutes, 0 or more, without a task in any pool after which the
-        standby workers stop (`ddviz.server.workeridle`); 0 never stops them.
+        standby workers stop (`ddviz.server.broker.TaskBroker.start`); 0
+        never stops them.
     """
 
     max_memory_ratio: float = _setting(0.5, positive_fraction)

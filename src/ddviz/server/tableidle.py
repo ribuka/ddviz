@@ -15,28 +15,17 @@ worker again.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-from collections.abc import Awaitable, Callable, Generator
-from typing import Protocol
+from collections.abc import Awaitable, Callable
 
-#: Seconds of a minute of ``table.idle_minutes``.
-MINUTE = 60
+from ddviz.server.idletimer import IdleTimer, Schedule
 
 
-class Handle(Protocol):
-    """A call scheduled for later (`asyncio.TimerHandle`)."""
-
-    def cancel(self) -> None:
-        """Cancel the call."""
-
-
-#: Schedules a call after seconds, as ``loop.call_later`` does.
-Schedule = Callable[[float, Callable[[], None]], Handle]
-
-
-class TableIdle:
+class TableIdle(IdleTimer):
     """Tells when the table's resident worker stops, from the table's requests and the page's hiding of the table.
+
+    The requests are counted and the stop scheduled as `IdleTimer` does;
+    hiding the table stops the worker at once, or at the end of the
+    requests running.
 
     Parameters
     ----------
@@ -56,45 +45,22 @@ class TableIdle:
         minutes: Callable[[], int],
         schedule: Schedule | None = None,
     ) -> None:
-        self._stop = stop
-        self._minutes = minutes
-        self._schedule = schedule
-        # The requests of the table running, whether the table was hidden
-        # while one ran, and the stop scheduled after the last one.
-        self._running = 0
+        super().__init__(stop, minutes, schedule)
+        # Whether the table was hidden while a request ran.
         self._hidden = False
-        self._timer: Handle | None = None
-        # The stops started, kept until they end.
-        self._stopping: set[asyncio.Task] = set()
-
-    @contextlib.contextmanager
-    def using(self) -> Generator[None]:
-        """Count a request of the table while it runs, with every task it runs (`begin`, `end`)."""
-        self.begin()
-        try:
-            yield
-        finally:
-            self.end()
 
     def begin(self) -> None:
         """Note a request of the table that starts: the table is in use, so no stop waits."""
-        self._running += 1
+        super().begin()
         self._hidden = False
-        self._cancel_timer()
 
-    def end(self) -> None:
-        """Note a request of the table that ended: the last one stops the worker if the table was hidden meanwhile, else schedules the stop after the idle minutes."""
-        self._running -= 1
-        if self._running:
-            return
+    def _idle(self) -> None:
+        """Stop the worker if the table was hidden while the requests ran, else schedule the stop after the idle minutes."""
         if self._hidden:
             self._hidden = False
             self._start_stop()
             return
-        minutes = self._minutes()
-        if minutes > 0:
-            schedule = self._schedule or asyncio.get_running_loop().call_later
-            self._timer = schedule(minutes * MINUTE, self._start_stop)
+        super()._idle()
 
     async def hidden(self) -> None:
         """Stop the worker now that the page hid the table, or once the requests running end."""
@@ -103,16 +69,3 @@ class TableIdle:
             self._hidden = True
             return
         await self._stop()
-
-    def _cancel_timer(self) -> None:
-        """Cancel the stop scheduled, if any."""
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
-
-    def _start_stop(self) -> None:
-        """Start stopping the worker, from the loop."""
-        self._timer = None
-        stopping = asyncio.ensure_future(self._stop())
-        self._stopping.add(stopping)
-        stopping.add_done_callback(self._stopping.discard)
