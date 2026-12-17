@@ -107,9 +107,17 @@ def scatter_path(scatter_path: Path) -> Path:
 
 
 def in_window(page: Page) -> None:
-    """Replace the window's API on the page served as the window's, and load it again so that it applies; hide the table that Load opens (`close_start_table`)."""
+    """Replace the window's API on the page served as the window's, and load it again so that it applies; hide the table that Load opens (`close_start_table`).
+
+    The first page is loaded again only once it lists the input's columns
+    (attached, as the caller may have hidden them). The server reads them
+    once, and its `schema` progress goes to every page connected then; were
+    it late enough to reach the page loaded again, it would hide the
+    conversion's overlay a test shows there (Issue #781).
+    """
     page.add_init_script(GEOMETRY)
     page.add_init_script(FAKE_API)
+    expect(page.locator("#columns .column").first).to_be_attached()
     page.reload()
     expect(page.locator("#titlebar")).to_be_visible()
     close_start_table(page)
