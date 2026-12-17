@@ -24,7 +24,7 @@ import json
 import logging
 import shutil
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from time import monotonic
 from typing import assert_never
@@ -69,7 +69,7 @@ from ddviz.server.join import (
 )
 from ddviz.server.plan import expression_filter, parse_filters
 from ddviz.server.settings import CacheSettings
-from ddviz.server.tablecache import clear_table_dir, table_dir
+from ddviz.server.tablecache import clear_table_entries, table_dir, table_entries
 from ddviz.server.transforms import Made, Transform, check_restore, read_transform
 from ddviz.shared.cache import SCHEMA, ColumnCache, evict
 from ddviz.shared.flagexpr import ExpressionError
@@ -377,16 +377,23 @@ class Source:
         _write_json(self.cache.dir / SCHEMA_JSON, found)
         return found
 
-    def table_cache_dir(self) -> Path:
-        """Return the directory of the selection table's caches of the input (`ddviz.server.tablecache`), made if missing; call after Load."""
-        directory = table_dir(self.cache.dir)
+    def table_cache_dir(self, name: str) -> Path:
+        """Return the folder of the caches of the table `name` of the input (`ddviz.server.tablecache`), made if missing; call after Load."""
+        directory = table_dir(self.cache.dir) / name
         directory.mkdir(parents=True, exist_ok=True)
         return directory
 
-    async def clear_table_caches(self) -> None:
-        """Empty the directory of the selection table's caches (`ddviz.server.tablecache.clear_table_dir`); nothing before Load."""
-        if self.cache is not None:
-            await asyncio.to_thread(clear_table_dir, table_dir(self.cache.dir))
+    async def clear_table_caches(self, shown: Callable[[], Collection[str]] = tuple) -> None:
+        """Remove the tables' caches of the input but the folders of the tables `shown` returns, every one by default (`ddviz.server.tablecache`); nothing before Load.
+
+        The folders are listed before `shown` is called: a table no graph
+        tab shows then is never shown again, and the folder of a table
+        shown later is made after the listing, so it stays.
+        """
+        if self.cache is None:
+            return
+        entries = await asyncio.to_thread(table_entries, table_dir(self.cache.dir))
+        await asyncio.to_thread(clear_table_entries, entries, shown())
 
     async def numeric(self) -> dict[str, bool]:
         """Return whether each column is numeric."""

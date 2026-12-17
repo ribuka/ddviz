@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager
 from datetime import date
 from pathlib import Path
@@ -21,7 +21,7 @@ from ddviz.server.broker import TaskBroker, TaskEnd
 from ddviz.server.exporting import Exporting
 from ddviz.server.settings import CacheSettings, Settings
 from ddviz.server.source import Source
-from ddviz.shared.tasks import LargeTableTask, PlotDataTask
+from ddviz.shared.tasks import LargeTableTask, PlotDataTask, SelectionTask
 from tests.server.test_app import _hold_exports
 
 if TYPE_CHECKING:
@@ -430,11 +430,11 @@ def test_registrations_that_overlap_answer_their_own_numbers(client: TestClient,
     clear = Source.clear_table_caches
     calls = iter(range(1_000))
 
-    async def held(self: Source) -> None:
+    async def held(self: Source, *shown: Callable[[], Collection[str]]) -> None:
         if next(calls) == 0:
             reached.set()
             await asyncio.to_thread(release.wait, 30)
-        await clear(self)
+        await clear(self, *shown)
 
     monkeypatch.setattr(Source, "clear_table_caches", held)
     answer: list[Response] = []
@@ -450,6 +450,125 @@ def test_registrations_that_overlap_answer_their_own_numbers(client: TestClient,
     assert first < second
     stale = client.get("/api/table/info", params={"mode": "all", "generation": first})
     assert stale.json() == {"detail": "stale"}
+
+
+def _table_files(tmp_path: Path) -> set[Path]:
+    """Return the files of the table's caches (``table`` in the input's folder of the column cache ``cache`` the `serve` fixture gives)."""
+    return {p for p in tmp_path.glob("cache/*/table/**/*") if p.is_file()}
+
+
+def _another_box(first: dict) -> dict:
+    """Return a box over the same result as the selection `first` (its answer), which selects other rows."""
+    return {"task": first["base"], "panel": 0, "x_range": [-1, 0], "y_range": [-1, 1]}
+
+
+def test_a_new_box_keeps_the_cache_of_the_table_of_every_row_still_shown(
+    client: TestClient, scatter_frame: pl.DataFrame, tmp_path: Path
+) -> None:
+    """A new box leaves the row numbers the table of every row cached, which the page still shows: its reads go on answering its rows (Issue #782)."""
+    every = _register(client, FILTERS)
+    request = {"seq": 1, "rows": [0, 10**6], "columns": [0, 1]}
+    first = client.post("/api/table/read", params={"table": "t", **every}, json=request)
+    assert first.status_code == 200, first.text
+    cached = _table_files(tmp_path)
+    assert cached
+    _select(client)
+    assert [p for p in cached if not p.exists()] == []
+    again = client.post("/api/table/read", params={"table": "t", **every}, json={**request, "seq": 2})
+    assert again.status_code == 200, again.text
+    assert again.json()["row_numbers"] == _passing(scatter_frame)["index"].to_list()
+
+
+def test_a_new_box_removes_the_old_selections_cache_once_it_is_the_selection(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caches of the old selection's table stay while the new box's task runs, since the old selection is still shown and read then; they are removed once the new box is the selection (Issue #782)."""
+    first = _select(client)
+    assert _read(client).status_code == 200
+    old = _table_files(tmp_path)
+    assert old
+    reached, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def held(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        if isinstance(task, SelectionTask):
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        return await run(self, task, pool)
+
+    monkeypatch.setattr(TaskBroker, "run", held)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(client.post("/api/selection", json=_another_box(first))))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        while_running = [p for p in old if not p.exists()]
+    finally:
+        release.set()
+        thread.join(30)
+    assert while_running == []
+    assert answer[0].status_code == 200, answer[0].text
+    assert [p for p in old if p.exists()] == []
+
+
+def _fail_table_task(monkeypatch: pytest.MonkeyPatch, op: str) -> tuple[threading.Event, threading.Event]:
+    """Make the first task of the table of op `op` fail (an end of type ``error``) and hold its end until released; return (reached, release)."""
+    reached, release = threading.Event(), threading.Event()
+    run = TaskBroker.run
+
+    async def failing(self: TaskBroker, task: object, pool: str = "plot") -> TaskEnd:
+        end = await run(self, task, pool)
+        if isinstance(task, LargeTableTask) and task.op == op and not reached.is_set():
+            end.discard()
+            end = TaskEnd(end.task_id, end.out, {"type": "error", "message": "FileNotFoundError: gone"})
+            reached.set()
+            await asyncio.to_thread(release.wait, 30)
+        return end
+
+    monkeypatch.setattr(TaskBroker, "run", failing)
+    return reached, release
+
+
+@pytest.mark.parametrize(
+    ("op", "send", "status", "body"),
+    [
+        ("read", lambda client: _read(client, seq=4), 200, {"seq": 4, "cancelled": True}),
+        ("info", lambda client: client.get("/api/table/info"), 409, {"detail": "stale"}),
+    ],
+)
+def test_a_task_failing_after_its_table_changed_answers_as_cancelled(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    op: str,
+    send: Callable[[TestClient], Response],
+    status: int,
+    body: dict,
+) -> None:
+    """A read whose task fails after a new box changed its table answers ``{"seq", "cancelled": true}``, and the table's columns 409 ``stale``, as when it succeeds: the page shows the new table and wants no answer (Issue #782)."""
+    first = _select(client)
+    reached, release = _fail_table_task(monkeypatch, op)
+    answer: list[Response] = []
+    thread = threading.Thread(target=lambda: answer.append(send(client)))
+    thread.start()
+    try:
+        assert reached.wait(30)
+        assert client.post("/api/selection", json=_another_box(first)).status_code == 200
+    finally:
+        release.set()
+        thread.join(30)
+    assert answer[0].status_code == status, answer[0].text
+    assert answer[0].json() == body
+
+
+def test_a_read_failing_while_its_table_is_shown_answers_500(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A read whose task fails while its table is still shown answers 500 with the error: a real failure is not hidden as a cancel."""
+    _select(client)
+    reached, release = _fail_table_task(monkeypatch, "read")
+    release.set()
+    answer = _read(client, seq=4)
+    assert reached.is_set()
+    assert answer.status_code == 500
+    assert "FileNotFoundError: gone" in answer.text
 
 
 def test_reads_and_summaries_answer_the_bytes_of_fastapis_encoding_without_walking_the_cells(

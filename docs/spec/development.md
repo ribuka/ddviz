@@ -37,7 +37,7 @@
 | `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求（表の id と `seq` の組。`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
 | `tableidle.py` | 表の常駐の子（`tableread` のプール）を止める時期：表を隠したとき、表の要求が `table.idle_minutes` 分来ないとき（`TableIdle`。2026-12-11。Issue #630。「表の常駐の子」）。数えて予定を入れる仕組みは `IdleTimer` にあり、`TableIdle` は隠したときの扱いだけを足す（2026-12-18。Issue #778） |
 | `idletimer.py` | 走っている数を数え、最後の終わりから `minutes` 分で止める予定を入れる部品（`IdleTimer`。`TaskBroker` の待機プロセスと `TableIdle` が使う。2026-12-18。Issue #778） |
-| `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544・#545）。 |
+| `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table` の、表ごとのフォルダ）と、見せていない表のものを消す処理（2026-12-07。Issue #544・#545。表ごとのフォルダは 2026-12-18。Issue #782）。 |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |
 | `exporting.py` | 走っているデータの保存の書き出し（`Exporting`）：範囲選択の表の要求が待つ終わり（`Exporting.ended`）と、書き出しが待つ表の要求の変換とタスク（`Exporting.table_work`。どちらも 2026-12-07。Issue #544。表のタスクが `tableread` のプールに移った後も待つ：Issue #630）と、中止をプールの kill にするか。書き出しのタスクは `Exporting.run` を通る（2026-11-15。Issue #194。`Exporting.run` は 2026-12-02。Issue #436） |

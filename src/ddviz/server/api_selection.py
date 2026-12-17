@@ -2,7 +2,8 @@
 
 A worker aggregates the selected rows as a layer over the drawn result. The
 table of the selected rows has its routes in `ddviz.server.api_table`; a new
-box and the end of the selection empty the directory of its caches
+box, once it is the selection, and the end of the selection remove the
+caches of the tables no graph tab shows
 (`ddviz.server.source.Source.clear_table_caches`).
 """
 
@@ -88,8 +89,6 @@ def selection_router(source: Source, tabs: TabResults, broker: TaskBroker) -> AP
         kept = results.layer
         if kept is not None and kept.spec == spec and results.selection == selection:
             return _answer(manifest, request.task, kept.out, SelectionManifest.read(kept.out), started)
-        if request.panel is not None:
-            await source.clear_table_caches()
         plot_id = results.plot_id
         end = await broker.run(SelectionTask(spec))
         if end.type == "cancelled" or results.plot_id != plot_id:
@@ -98,13 +97,16 @@ def selection_router(source: Source, tabs: TabResults, broker: TaskBroker) -> AP
         ensure_done(end)
         layer = SelectionManifest.read(end.out)
         results.set_layer(Layer(end.out, spec, layer.images, layer.rows), selection)
+        if request.panel is not None:
+            # Only now the old selection is no longer read (Issue #782).
+            await source.clear_table_caches(tabs.tables)
         return _answer(manifest, request.task, end.out, layer, started)
 
     @router.delete("/api/selection")
     async def deselect(tab: Tab = "") -> dict:
         """Forget the selection of a tab."""
         tabs.of(tab).clear_selection()
-        await source.clear_table_caches()
+        await source.clear_table_caches(tabs.tables)
         return {}
 
     return router

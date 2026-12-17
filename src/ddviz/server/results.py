@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddviz.server.hover import HoverIndex
+from ddviz.server.tablecache import every_row_table, selection_table
 from ddviz.shared.scatter import LocalFilter, ScatterSpec, Selection
 
 
@@ -213,6 +214,16 @@ class TabResults:
     def tabs(self) -> list[str]:
         """Return the tabs with results, the one shown longest ago first."""
         return list(self._tabs)
+
+    def tables(self) -> set[str]:
+        """Return the names of the folders of the caches of the tables every tab shows: its selection's and its table of every row's (`ddviz.server.tablecache`)."""
+        names = set()
+        for results in self._tabs.values():
+            if results.layer is not None:
+                names.add(selection_table(results.layer.out))
+            if results.all is not None:
+                names.add(every_row_table(results.all.generation))
+        return names
 
     def hover_bytes(self) -> int:
         """Return the bytes the hover files of every tab's open results take."""
