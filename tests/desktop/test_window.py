@@ -21,17 +21,15 @@ from fastapi import FastAPI
 
 from ddviz.desktop import ports
 from ddviz.desktop.drawtab import tab_name
+from ddviz.desktop.pages import CHOOSER, CLOSING, TITLE
 from ddviz.desktop.recent import RecentFiles
 from ddviz.desktop.window import (
-    _CHOOSER,
-    _CLOSING,
     CHOOSE_ONE_DRAW_FILE,
     DROP_NOT_PARQUET,
     DROP_ONE_DRAW_FILE,
     DROP_UNREADABLE,
     OPEN_FILE_TYPES,
     OPENING_SCRIPT,
-    TITLE,
     _Api,
     _App,
     dropped_paths,
@@ -522,9 +520,9 @@ def test_new_stops_the_server_and_shows_the_chooser_in_the_same_window(
     try:
         assert window.log == [
             ("url", first),
-            ("html", _CLOSING),
+            ("html", CLOSING),
             ("shutdown", [str(tmp_path)]),
-            ("html", _CHOOSER),
+            ("html", CHOOSER),
         ]
         assert window.title == TITLE
         with pytest.raises(urllib.error.URLError):
@@ -618,7 +616,7 @@ def test_cancelling_the_dialog_after_new_keeps_the_chooser(tmp_path: Path) -> No
     app.choose("file", False)
     app.stop()
     assert window.url == first
-    assert window.log[-1] == ("html", _CHOOSER)
+    assert window.log[-1] == ("html", CHOOSER)
     assert window.title == TITLE
     assert not window.destroyed
     assert not app.failed
@@ -1623,7 +1621,7 @@ def test_confirmed_the_graph_closes_and_the_pick_opens(tmp_path: Path) -> None:
         assert "confirm" in app.pick_open("file", None)
         app.open_picked()
         assert [entry[0] for entry in window.log] == ["url", "html", "shutdown", "html", "url"]
-        assert window.log[1:4] == [("html", _CLOSING), ("shutdown", [str(tmp_path / "first")]), ("html", _CHOOSER)]
+        assert window.log[1:4] == [("html", CLOSING), ("shutdown", [str(tmp_path / "first")]), ("html", CHOOSER)]
         assert window.url != first
         assert _get(window.url)[0] == [str(other)]
         assert window.title == "ddviz - other.parquet"
@@ -1679,7 +1677,7 @@ def test_a_draw_file_whose_data_is_gone_asks_for_it_on_the_chooser(tmp_path: Pat
             "confirm": "This discards all tabs and opens graph.json."
         }
         app.open_picked()
-        assert window.log[-1] == ("html", _CHOOSER)
+        assert window.log[-1] == ("html", CHOOSER)
         text = f'Data for the drawing settings "graph.json" was not found: {gone}. Choose the data.'
         assert window.scripts == [f"window.ddvizPendingDraw({json.dumps(text)})"]
     finally:
