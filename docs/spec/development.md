@@ -27,7 +27,7 @@
 | --- | --- |
 | `app.py` | `create_app`：下の部品を作って router をつなぎ、起動と終了（lifespan）を受け持つだけ |
 | `admission.py` | 重い処理（`plot`・`table`・`tableread`・`tablestats` のプール）を、マシン全体の枠を取り、空きメモリを確かめてから通す（`Admission`。2026-12-01。Issue #409） |
-| `broker.py` | 7 つの worker のプール（`plot`、`table`（表が読む列の変換、データの保存）、`tableread`（表の列と読み出し。答えた子を使い回す。2026-12-11。Issue #630）、`tablestats`（表の列の集計。2026-12-07。Issue #544）、`summary`、`levels`（フィルタの候補の索引と検索）、`check`（式のフラグの型の検査。2026-11-30。Issue #404））にタスクを渡し、終わりを待つ（`TaskBroker`、`TaskEnd`）。全プールで共有する待機プロセス（`Standbys`）を 1 つ作って渡す（2026-12-17。Issue #764）。plot のプールの進捗と、データの保存の進捗（`export` を持つメッセージ）を `/api/events` に流す |
+| `broker.py` | 7 つの worker のプール（`plot`、`table`（表が読む列の変換、データの保存）、`tableread`（表の列と読み出し。答えた子を使い回す。2026-12-11。Issue #630）、`tablestats`（表の列の集計。2026-12-07。Issue #544）、`summary`、`levels`（フィルタの候補の索引と検索）、`check`（式のフラグの型の検査。2026-11-30。Issue #404））にタスクを渡し、終わりを待つ（`TaskBroker`、`TaskEnd`）。全プールで共有する待機プロセス（`Standbys`）を 1 つ作って渡す（2026-12-17。Issue #764）。待機プロセスは `IdleTimer` で、どのプールにもタスクが `workers.idle_minutes` 分来ないとき止める（2026-12-17。Issue #760。「待機プロセスの停止」）。plot のプールの進捗と、データの保存の進捗（`export` を持つメッセージ）を `/api/events` に流す |
 | `source.py` | 入力（Parquet ファイルかフォルダ）：スキーマ、列のキャッシュと変換、非 null の割合、フィルタ欄の集計（`Source`） |
 | `results.py` | グラフのタブごとに最後に描いた結果：全体図、ズームした表示、範囲選択の層、全行の表の登録（`Results`、`Layer`、`AllRows`）と、タブごとの結果・見ているタブ・ホバーのファイルの上限で捨てること（`TabResults`。2026-12-17。Issue #765） |
 | `tabheader.py` | 要求がどのグラフのタブのものか：ヘッダー `X-Ddviz-Tab`（`Tab`）か、表の部品の URL の `tab`（`request_tab`）（2026-12-17。Issue #765） |
@@ -35,8 +35,8 @@
 | `plotoptions.py` | `POST /api/plot` の描画の設定の検査と、検査済みの設定を 1 つの値で持つ `PlotOptions`（`parse_plot_options` が要求から作り、`plan.scatter_spec` が引数 `options` で受け取る。2026-11-25。Issue #385）と、選べる値の一覧（`SMOOTH_METHODS`・`SHAPE_SIZES`・`LINE_WIDTHS`）と、Color の区間数の下限 `COLOR_BINS_MIN`（2）。グラフの判定と spec の組み立ての `plan.py` から分けた。整数の設定（`shape_size`・`shape_sizes` の値・`line_width`・`wrap_cols`・`color_bins` の `n`）は JSON の整数（bool を除く `int`）だけを受け付け、`7.0`・`"7"`・`true` は 400 で断る。そのため `PlotRequest` の `shape_size`・`wrap_cols` は `object` にして pydantic に変えさせない。ページは整数しか送らず、`StrictBool` の欄と厳しさをそろえるため（2026-11-15。Issue #205） |
 | `api_source.py`、`api_plot.py`、`api_selection.py`、`api_table.py` | エンドポイント（列、描画とホバー、範囲選択、範囲選択の表と全行の表（2026-12-07。Issue #544・#545。全行の表の登録 `POST /api/table/all` と、表を隠したことの知らせ `POST /api/table/hide`（2026-12-11。Issue #630）もここ））。部品を引数に取って `APIRouter` を返す |
 | `tablerequests.py` | 範囲選択の表の要求のうち、進んでいるものの取り消しの印と、プールごとにそのタスクを走らせている要求（表の id と `seq` の組。`TableRequests`。`POST /api/table/cancel`。2026-12-07。Issue #544） |
-| `tableidle.py` | 表の常駐の子（`tableread` のプール）を止める時期：表を隠したとき、表の要求が `table.idle_minutes` 分来ないとき（`TableIdle`。2026-12-11。Issue #630。「表の常駐の子」） |
-| `workeridle.py` | 全プールで共有する待機プロセスを止める時期：どのプールにもタスクが `workers.idle_minutes` 分来ないとき（`WorkerIdle`。2026-12-17。Issue #760。「待機プロセスの停止」） |
+| `tableidle.py` | 表の常駐の子（`tableread` のプール）を止める時期：表を隠したとき、表の要求が `table.idle_minutes` 分来ないとき（`TableIdle`。2026-12-11。Issue #630。「表の常駐の子」）。数えて予定を入れる仕組みは `IdleTimer` にあり、`TableIdle` は隠したときの扱いだけを足す（2026-12-18。Issue #778） |
+| `idletimer.py` | 走っている数を数え、最後の終わりから `minutes` 分で止める予定を入れる部品（`IdleTimer`。`TaskBroker` の待機プロセスと `TableIdle` が使う。2026-12-18。Issue #778） |
 | `tablecache.py` | 範囲選択の表と全行の表の並べ替え・フィルタのキャッシュの置き場所（列のキャッシュの入力のフォルダの下の `table`）と、その中を消す処理（2026-12-07。Issue #544・#545）。 |
 | `api_export.py` | データの保存の書き出しとファイルの受け渡し（`/api/plot-data/*`）。`api_plot.py` から分けた（2026-11-15。Issue #203） |
 | `api_events.py` | タスクの進捗の SSE（`/api/events`）。描画と保存の両方の進捗を流すので、保存とは別のモジュールにした（2026-11-15。Issue #203） |

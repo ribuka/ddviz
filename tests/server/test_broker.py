@@ -11,8 +11,8 @@ from typing import ClassVar
 
 from ddviz.server.admission import Admission, refusal_message
 from ddviz.server.broker import STANDBYS, WORKER_MODULE, TaskBroker
+from ddviz.server.idletimer import MINUTE
 from ddviz.server.settings import ServerSettings
-from ddviz.server.tableidle import MINUTE
 from ddviz.shared.tasks import SchemaTask
 from ddviz.workers.runner import worker_command
 from tests.server.conftest import Clock

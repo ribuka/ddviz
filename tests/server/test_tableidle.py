@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-from ddviz.server.tableidle import MINUTE, TableIdle
+from ddviz.server.idletimer import MINUTE
+from ddviz.server.tableidle import TableIdle
 from tests.server.conftest import Clock
 
 
