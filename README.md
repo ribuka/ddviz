@@ -17,14 +17,6 @@ exe で使う（Python や uv は要りません）：
 uv run -m ddviz path/to/data.parquet
 ```
 
-## 以前の版で `.parquet` を関連付けていたとき
-
-以前の版の `ddviewer.exe` は無くなり、`.parquet` の関連付けもやめました。`ddviewer.exe` に関連付けていたときは、Windows の設定で別のアプリに変えます（ddviz はその設定を消しません）。
-
-1. 「設定」→「アプリ」→「既定のアプリ」を開く
-2. 「ファイルの種類またはリンクの種類の既定値を設定する」に `.parquet` と入力する（Windows 10 では「ファイルの種類ごとに既定のアプリを選ぶ」）
-3. `.parquet` の行のアプリ（`ddviewer.exe`）を選び、使うアプリに変える
-
 ## Docs
 
 - [exe の入手と起動](docs/install.md)：展開する場所、zip の「許可する」が要るとき
