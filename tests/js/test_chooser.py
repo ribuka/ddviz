@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect
 
-from ddviz.desktop.window import _CHOOSER, _CLOSING, _LOADING
+from ddviz.desktop.pages import CHOOSER, CLOSING, LOADING
 
 pytestmark = pytest.mark.js
 
@@ -76,7 +76,7 @@ def _drag_enter(page: Page) -> bool:
 
 def test_the_chooser_lists_its_parts_in_order(open_page: Callable) -> None:
     """Heading, buttons, the subfolders' checkbox right below them, then the two notes; no drag and drop note, no cancel."""
-    page = open_page(_CHOOSER)
+    page = open_page(CHOOSER)
     children = page.evaluate(
         """() => [...document.querySelector("main").children].slice(0, 5).map((e) => [
           e.tagName, e.id, e.innerText.trim(),
@@ -100,7 +100,7 @@ def test_the_chooser_lists_its_parts_in_order(open_page: Callable) -> None:
 
 def test_the_buttons_still_call_the_window(open_page: Callable) -> None:
     """`Open files…` and `Open folder…` (with the checkbox) call `choose`."""
-    page = open_page(_CHOOSER)
+    page = open_page(CHOOSER)
     page.locator("#file").click()
     page.locator("#recursive").check()
     page.locator("#folder").click()
@@ -111,7 +111,7 @@ def test_the_buttons_still_call_the_window(open_page: Callable) -> None:
 @pytest.mark.parametrize("join", [False, True], ids=["data", "join"])
 def test_the_chooser_shows_english_alone(open_page: Callable, join: bool) -> None:
     """What the chooser shows, with the error and the message that asks for data (and its links), is English."""
-    page = open_page(_CHOOSER)
+    page = open_page(CHOOSER)
     page.evaluate(
         """(join) => {
           window.ddvizDropError("Drop only .parquet files.");
@@ -132,7 +132,7 @@ def test_the_chooser_shows_english_alone(open_page: Callable, join: bool) -> Non
     assert NOT_ENGLISH.findall(page.locator("#opening").text_content()) == []
 
 
-@pytest.mark.parametrize(("html", "text"), [(_LOADING, "Starting…"), (_CLOSING, "Closing the previous data…")], ids=["starting", "closing"]
+@pytest.mark.parametrize(("html", "text"), [(LOADING, "Starting…"), (CLOSING, "Closing the previous data…")], ids=["starting", "closing"]
 )
 def test_the_loading_pages_show_a_spinner_above_english(open_page: Callable, html: str, text: str) -> None:
     """While starting and while `New` closes the data, a turning spinner is above the English text."""
@@ -150,7 +150,7 @@ def test_the_loading_pages_show_a_spinner_above_english(open_page: Callable, htm
 
 def test_opening_covers_the_chooser_and_stops_it(open_page: Callable) -> None:
     """Before `ddvizOpening` the page works and highlights dragged files; after it, the cover with the spinner and `Opening…` is there, and nothing works or highlights."""
-    page = open_page(_CHOOSER)
+    page = open_page(CHOOSER)
     expect(page.locator("#opening")).to_be_hidden()
     assert _drag_enter(page)
 
@@ -211,7 +211,7 @@ RECENT = [
 
 def _with_recent(open_page: Callable, entries: list[dict]) -> Page:
     """Open the chooser with `entries` as the recently opened list."""
-    return open_page(_CHOOSER, f"window.recentEntries = {json.dumps(entries)};")
+    return open_page(CHOOSER, f"window.recentEntries = {json.dumps(entries)};")
 
 
 def test_the_recent_list_is_below_the_notes_with_every_item(open_page: Callable) -> None:

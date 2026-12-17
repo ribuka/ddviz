@@ -13,8 +13,9 @@ import pytest
 from playwright.sync_api import Locator, Page, expect
 from polars.testing import assert_frame_equal
 
+from ddviz.desktop.pages import CHOOSER, LOADING
 from tests.e2e.test_app_menu import FILE_ITEMS, GEOMETRY, open_item, popups
-from tests.e2e.test_preferences import _CHOOSER, _LOADING, _serve_page
+from tests.e2e.test_preferences import _serve_page
 
 pytestmark = pytest.mark.e2e
 
@@ -79,7 +80,7 @@ def test_the_table_is_saved_from_the_menu_while_it_covers_the_builder(
     assert saved(page, dialog).height == scatter_frame.height
 
 
-@pytest.mark.parametrize("html", [_CHOOSER, _LOADING], ids=["chooser", "starting"])
+@pytest.mark.parametrize("html", [CHOOSER, LOADING], ids=["chooser", "starting"])
 def test_the_item_is_disabled_before_the_data_is_loaded(page: Page, html: str) -> None:
     """On the chooser and while starting, no data is loaded: the item is disabled."""
     _serve_page(page, html)

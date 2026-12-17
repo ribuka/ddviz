@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from ddviz.desktop.window import _CHOOSER, _CLOSING, _LOADING
+from ddviz.desktop.pages import CHOOSER, CLOSING, LOADING
 from ddviz.server.preferences import Preferences
 from ddviz.server.settings import Settings
 from ddviz.server.settings_store import SettingsStore
@@ -410,7 +410,7 @@ def _serve_page(page: Page, html: str) -> Page:
 
 def test_preferences_open_on_the_chooser(page: Page) -> None:
     """On the chooser the dialog opens, saves through the window and closes."""
-    _serve_page(page, _CHOOSER)
+    _serve_page(page, CHOOSER)
     open_preferences(page)
     page.locator('.prefs-item[data-key="cache.max_gb"] .prefs-text').fill("2.5")
     page.get_by_role("button", name="Apply").click()
@@ -419,7 +419,7 @@ def test_preferences_open_on_the_chooser(page: Page) -> None:
     assert focused(page) == "…"
 
 
-@pytest.mark.parametrize("html", [_LOADING, _CLOSING], ids=["starting", "closing"])
+@pytest.mark.parametrize("html", [LOADING, CLOSING], ids=["starting", "closing"])
 def test_preferences_are_disabled_while_starting_or_closing(page: Page, html: str) -> None:
     """While starting and while `New` closes the data, Preferences… is disabled."""
     _serve_page(page, html)
