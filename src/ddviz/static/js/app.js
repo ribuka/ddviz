@@ -48,8 +48,7 @@ import {
   histOnly,
 } from "./graph.js";
 import { openHistMenu } from "./histmenu.js";
-import { SettingsHistory } from "./history.js";
-import { committedOf, editedPage, replaceFilters, tabPage } from "./tabpage.js";
+import { blankPage, committedOf, editedPage, replaceFilters, tabPage } from "./tabpage.js";
 import { setRequestTab, tabHeaders } from "./tabrequest.js";
 import { GraphTabs } from "./tabs.js";
 import { TabStrip } from "./tabstrip.js";
@@ -80,6 +79,7 @@ import {
   sendExclusion,
 } from "./rangeexclude.js";
 import { PlotOptions } from "./plotoptions.js";
+import { keptOf, newPlotState } from "./plotstate.js";
 import {
   axisCoordinates,
   figureKey,
@@ -222,38 +222,36 @@ events.onmessage = (event) => {
   // The progress of an aggregation no longer awaited (a superseded request's,
   // or one that comes late) must not put its stage over the status of the
   // result drawn; the columns' schema is read with no request to await.
-  if (message.stage !== "schema" && !waiting && plotting === 0) return;
+  if (message.stage !== "schema" && !plotState.waiting && plotState.plotting === 0) return;
   // The join of a file of the drawing settings keeps its overlay up while
   // the joined table's columns are read (`joinInitialDraw`).
   if (!joiningInitialDraw) converting.hidden = true;
   statusLine.show(waitingText(message) ?? STAGES[message.stage] ?? "Working…");
 };
 
-// The overview (whole data range) as the server sent it with the size it was
-// aggregated for and its decoded images, kept to go back to without a worker,
-// and the meta of the result whose images are drawn.
-let overview = null;
-let current = null;
+// The state of the figure drawn (`plotstate.js`): only the graph tab shown has
+// one, which a tab left drops (`leaveFigure`).
+const plotState = newPlotState();
 const legend = new Legend(
   document.getElementById("legend"),
   () => layers.draw(),
   (event) => openColorScaleMenu(event),
   (event, kind, i) => {
     if (kind === "shape") {
-      const { column, levels, sizes, shapes, choices } = current.symbol;
+      const { column, levels, sizes, shapes, choices } = plotState.current.symbol;
       const level = levels[i];
       const heading = levelHeading(levelText(level, levels));
       openShapeMenu(event, heading, sizes[i], (size) => setLevelSize(column, level, size), {
         shape: { current: shapes[i], choices, onPick: (shape) => setLevelShape(column, level, shape) },
       });
-    } else if (current.color.kind === "bins" && !isMissingLevel(current, i)) {
+    } else if (plotState.current.color.kind === "bins" && !isMissingLevel(plotState.current, i)) {
       // The intervals take their colors from the scale; the missing level
       // takes its own, as a categorical level.
       openColorScaleMenu(event);
     } else {
-      const level = current.series[i];
-      openShapeMenu(event, SIZE_HEADING, options.sharedSize(current), setShapeSize, {
-        color: { current: levelColors(current)[i], onPick: (color) => setLevelColor(level, color) },
+      const level = plotState.current.series[i];
+      openShapeMenu(event, SIZE_HEADING, options.sharedSize(plotState.current), setShapeSize, {
+        color: { current: levelColors(plotState.current)[i], onPick: (color) => setLevelColor(level, color) },
       });
     }
   },
@@ -272,7 +270,7 @@ let imageCopyDpi = null;
 let maxLevels = null;
 // The menu of a numeric color column's scale (`openScaleMenu`).
 function openColorScaleMenu(event) {
-  openScaleMenu(event, options.colorBins, setColorBins, recolor, options.sharedSize(current), setShapeSize, maxLevels);
+  openScaleMenu(event, options.colorBins, setColorBins, recolor, options.sharedSize(plotState.current), setShapeSize, maxLevels);
 }
 // The keys the Preferences applied (`ddvizApplySettings`): the settings of
 // the page's start, asked before, do not take them back.
@@ -296,7 +294,7 @@ const sticky = new StickyLabels(document.getElementById("scroller"), gd, (meta, 
   axes.angleOn(meta, role, index),
 );
 // The whole text of a cut tick label of a categorical axis under the pointer.
-const tickTip = new TickTip(stage, gd, sticky, () => current);
+const tickTip = new TickTip(stage, gd, sticky, () => plotState.current);
 const builderRoot = document.getElementById("builder");
 // The settings of the axis columns, and the axes' menu and dialog (`axiscontrols.js`).
 const axes = new AxisControls({
@@ -305,11 +303,11 @@ const axes = new AxisControls({
   yZone: builderRoot.querySelector(':scope > .zone[data-role="y"]'),
   sticky,
   marginTargets: [builderRoot, ...["stage", "scroller", "canvas"].map((id) => document.getElementById(id))],
-  current: () => current,
+  current: () => plotState.current,
   hideHover: () => hideHover(),
   relayoutOwn,
-  plotted: () => plottedEncoding !== null,
-  replot: () => plot(plottedEncoding),
+  plotted: () => plotState.plottedEncoding !== null,
+  replot: () => plot(plotState.plottedEncoding),
   replotScales: () => replotScales(),
   scalesRestored: () => allowElements(builder.drawn()),
   followMargin,
@@ -338,17 +336,13 @@ const marginHandles = new MarginHandles({
   limits: (side) => {
     const { width, height } = stageSize();
     return side === "left"
-      ? leftLimits(neededMargin(gd, current, sticky, angledOn, true), width)
-      : bottomLimits(neededBottom(gd, current, sticky, angledOn, true), height);
+      ? leftLimits(neededMargin(gd, plotState.current, sticky, angledOn, true), width)
+      : bottomLimits(neededBottom(gd, plotState.current, sticky, angledOn, true), height);
   },
   changed: () => followMargin(false),
 });
 // Decoded images on the canvas; freed when replaced, unless the overview's.
 let shownImages = null;
-// Size of the plot area that the latest request was made for, and that the
-// drawn result was aggregated for, with the left margin (`stageSize`).
-let requestedSize = null;
-let shownSize = null;
 // Left margin the y tick labels of the drawn figure need (`leftmargin.js`),
 // as measured when a plot, a view or the axis settings were last settled;
 // a request asks for it, within the area's width (`stageSize`).
@@ -360,32 +354,19 @@ let bottomMargin = MARGIN_BOTTOM;
 let filters = [];
 // The settings of the plot requests that are not the graph's (`PlotOptions`).
 const options = new PlotOptions();
-// The graph last plotted, to plot again with other settings.
-let plottedEncoding = null;
-// Generation of the plot request in flight, or 0. A new size waits for it:
-// a request for the old plot would kill its aggregation (or its conversion).
-let plotting = 0;
-// Whether the plot in flight plots the committed graph again (`plot`'s
-// `restoring`), and the generation of the plot whose result is being drawn
-// (`drawPlot`), or 0: undo cancels neither (`undo`).
-let plottingRestore = false;
-let drawing = 0;
-// The drawing settings committed, for undo and redo (`history.js`), and the
-// settings being applied (`applySettings`): `{index, generation, move}` of
-// their plot, where `index` is the step of undo or redo (null for a
-// favorite recalled) and `move` says whether its result moves to the step
-// (`record`).
-// The graph tab shown has its own history (`showTab`).
-let settingsHistory = new SettingsHistory();
-let applying = null;
+// The state of the page of the graph tab shown (`tabpage.js`): its drawing
+// settings committed, for undo and redo (`page.history`, `history.js`), and
+// the settings shown of a step applied without the flag columns removed
+// (`page.shownOverride`, `{step, settings}`, or null: `keepShown`). In a
+// window it is the object of the tab shown (`graphTabs.active.page`), which
+// showing another tab replaces (`enterPage`); a browser has this one alone.
+let page = blankPage();
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
 let emptySettings = null;
-// The flag columns removed on this page (docs/spec/flags.md, "フラグ列"), and the
-// settings shown of a step applied without them, `{step, settings}`, or
-// null (`keepShown`).
+// The flag columns removed on this page (docs/spec/flags.md, "フラグ列"); the
+// settings shown of a step applied without them are `page.shownOverride`.
 const deletedFlags = new DeletedFlags();
-let shownOverride = null;
 
 // The buttons of undo and redo (`undo.js`), once made.
 let undoControls = null;
@@ -404,14 +385,12 @@ let showingTab = false;
 // new size or margin waits `RESIZE_SETTLE_MS` before it is aggregated. The
 // E2E tests wait for its end: the status shows no such state as a whole.
 function markBusy() {
-  gd.classList.toggle("busy", waiting || plotting !== 0);
+  gd.classList.toggle("busy", plotState.waiting || plotState.plotting !== 0);
   showUndo();
 }
 // Bumped by every plot, view request and return to the overview, so that a
 // late answer to an older request is dropped.
 let generation = 0;
-// Ranges of the latest view request, so that the same view is not asked twice.
-let requested = { x: [], y: [] };
 // Whether a mouse button is held on the plot; a result that comes during a
 // drag waits for its end, so the figure does not change under the drag.
 let dragging = false;
@@ -446,7 +425,7 @@ function noDrag() {
 
 const hideHover = attachHover(
   gd,
-  () => current,
+  () => plotState.current,
   legend,
   (ms) => {
     timings.hover.push(ms);
@@ -476,7 +455,7 @@ const plotBar = new PlotBar(document.getElementById("plot-bar"), gd, {
   openData: (button) =>
     openDataMenu(
       button,
-      () => (overview ? { task: overview.meta.task, filters, statistics: overview.meta.statistics } : null),
+      () => (plotState.overview ? { task: plotState.overview.meta.task, filters, statistics: plotState.overview.meta.statistics } : null),
       saves,
       selectionFlagState,
     ),
@@ -490,7 +469,7 @@ const plotBar = new PlotBar(document.getElementById("plot-bar"), gd, {
 // unless `legend` is false: the legend then stays as it is, for a result
 // that only stands in until another comes.
 function setCurrent(meta, { legend: withLegend = true } = {}) {
-  current = meta;
+  plotState.current = meta;
   if (withLegend) legend.set(meta, emptyLevels(meta, overviewOf(meta)));
   elementBar.setPointsText(markerSizeText(meta));
   elementBar.setLineText(meta.line_width === null ? null : `${meta.line_width} px`);
@@ -511,7 +490,7 @@ function setCurrent(meta, { legend: withLegend = true } = {}) {
 // new ones is pending), or when the figure scrolls in that direction: the
 // axes then move away from the zone.
 function drawnAxes(role) {
-  const meta = current;
+  const meta = plotState.current;
   const full = gd._fullLayout;
   if (!meta || !full) return null;
   const drawn = meta[`${role}_columns`];
@@ -556,7 +535,7 @@ function showHoverWarning({ files, dropped, kept, limit_gb: limit }) {
 // the only place in this file that closes the figure's images. Call it after
 // switching the owners, as it reads them at the call.
 function releaseImages(bitmaps) {
-  if (!bitmaps || bitmaps === shownImages || bitmaps === overview?.bitmaps) return;
+  if (!bitmaps || bitmaps === shownImages || bitmaps === plotState.overview?.bitmaps) return;
   closeImages(bitmaps);
 }
 
@@ -572,13 +551,13 @@ function showImages(meta, bitmaps) {
 // meta), whose marks of the levels without rows a view keeps
 // (`emptyLevels`); null for a view of another filter.
 function overviewOf(meta) {
-  return overview !== null && filtersKey(overview.meta.filters) === filtersKey(meta.filters) ? overview.meta : null;
+  return plotState.overview !== null && filtersKey(plotState.overview.meta.filters) === filtersKey(meta.filters) ? plotState.overview.meta : null;
 }
 
 // Keeps `next` as the overview and frees the old overview's images unless drawn.
 function setOverview(next) {
-  const old = overview?.bitmaps;
-  overview = next;
+  const old = plotState.overview?.bitmaps;
+  plotState.overview = next;
   showNoRows(next.meta);
   showSaveTitle();
   releaseImages(old);
@@ -587,7 +566,7 @@ function setOverview(next) {
 // Titles the plot bar's save button by the selection and the overview
 // (`PlotBar.showSave`).
 function showSaveTitle() {
-  plotBar.showSave(boxSelection.state !== null, overview?.meta.statistics ?? false);
+  plotBar.showSave(boxSelection.state !== null, plotState.overview?.meta.statistics ?? false);
 }
 
 // Tells, over the plot, that its whole result has no rows: the filter's
@@ -652,8 +631,8 @@ function byHand() {
 // changed.
 function measureMargin(grow) {
   const hand = byHand();
-  const left = neededMargin(gd, current, sticky, angledOn, hand.left);
-  const bottom = neededBottom(gd, current, sticky, angledOn, hand.bottom);
+  const left = neededMargin(gd, plotState.current, sticky, angledOn, hand.left);
+  const bottom = neededBottom(gd, plotState.current, sticky, angledOn, hand.bottom);
   if (left === null || bottom === null) return false;
   const nextLeft = grow ? Math.max(left, leftMargin) : left;
   const nextBottom = grow ? Math.max(bottom, bottomMargin) : bottom;
@@ -673,7 +652,7 @@ function measureMargin(grow) {
 // during a zoom): the margins asked for, not those drawn, decide then.
 async function followMargin(grow) {
   await followBandTicks();
-  if (measureMargin(grow) || !sameSize(stageSize(), requestedSize)) onResize();
+  if (measureMargin(grow) || !sameSize(stageSize(), plotState.requestedSize)) onResize();
 }
 
 const CONVERT_RETRY_MS = 300;
@@ -705,16 +684,6 @@ async function postRetried(path, makeBody, mine) {
     if (mine !== generation) return response;
   }
 }
-
-// Whether the server may hold a result that the page did not draw: a plot
-// whose answer was lost, or that failed after the server replaced its
-// results (its images did not come, or it could not be drawn). A failure
-// then plots the committed graph again, back at the drawn view and
-// selection, so that the server's results are those drawn.
-let serverAhead = false;
-// Whether the axes were zoomed or panned while a plot was in flight: no view
-// is asked for meanwhile, so a failed plot asks for it (`resumeShown`).
-let movedWhilePlotting = false;
 
 // Posts a plot request and returns its answer and text, posting it again
 // on a 409 as `postRetried` does: an earlier plot of this page that came or
@@ -764,16 +733,16 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   const drawStarted = performance.now();
   // The selection and the shapes of another symbol column go with the drawn plot.
   boxSelection.clear(false);
-  movedWhilePlotting = false;
+  plotState.movedWhilePlotting = false;
   setOverview({ figure: structuredClone(figure), meta, size, bitmaps });
-  autoMeta = meta;
+  plotState.autoMeta = meta;
   // The axes set by hand that the new graph no longer has start over.
   axisRanges.keepOf(meta);
   showFreeze();
-  requested = { x: [], y: [] };
+  plotState.requested = { x: [], y: [] };
   // The legend changes below, once the figure is drawn.
   setCurrent(meta, { legend: false });
-  shownSize = size;
+  plotState.shownSize = size;
   setPending(false);
   empty.hidden = true;
   showImages(meta, null);
@@ -782,7 +751,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   if (view?.box) boxSelection.restore(view.box);
   const shaped = (ranged) => withBandTicks(oriented(decorate(ranged, meta, axes.settingsOf, axes.angleOf), meta), meta, byHand());
   const layout = shaped(figure.layout);
-  drawnKey = figureKey(figure.data, layout);
+  plotState.drawnKey = figureKey(figure.data, layout);
   Plotly.purge(gd);
   await Plotly.newPlot(gd, figure.data, forPlotly(boxSelection.withBox(layout, meta)), PLOT_CONFIG);
   // The view's ranges go on after the whole ones: plotly keeps the ranges
@@ -814,8 +783,8 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
   // The figure drawn is this graph's: a later failure comes back to it.
   builder.commit(candidate);
   restorePoint.confirm(filterCandidate);
-  serverAhead = false;
-  drawing = 0;
+  plotState.serverAhead = false;
+  plotState.drawing = 0;
   // The filter pane's state of the request as it is now: a stash changed
   // meanwhile without sending anything (`FilterPane.keepStashes`) is in it.
   record({ ...settings, filters: filterSettings(filterCandidate.state) }, mine);
@@ -841,7 +810,7 @@ async function drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, 
 async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa: C901
   if (!restoring) statusLine.release();
   const size = stageSize();
-  plottedEncoding = encoding;
+  plotState.plottedEncoding = encoding;
   const candidate = builder.snapshot();
   const body = {
     encoding,
@@ -864,22 +833,22 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   // The drawing settings of this request, the step of undo and redo its
   // result makes (`record`).
   const settings = captureSettings(candidate, filterCandidate.state);
-  const askedSize = requestedSize;
-  requestedSize = size;
+  const askedSize = plotState.requestedSize;
+  plotState.requestedSize = size;
   statusLine.show("Aggregating…");
   const mine = ++generation;
   // The plot is in flight until it is drawn or has failed, its images
   // included: meanwhile no view, size or selection is asked for, which would
   // supersede it or kill its task.
-  plotting = mine;
-  plottingRestore = restoring;
+  plotState.plotting = mine;
+  plotState.plottingRestore = restoring;
   markBusy();
   const settled = () => {
-    if (plotting === mine) plotting = 0;
+    if (plotState.plotting === mine) plotState.plotting = 0;
     markBusy();
   };
-  const reuse = keptToDraw && sameSize(keptToDraw.size, size) ? keptToDraw : null;
-  keptToDraw = null;
+  const reuse = plotState.keptToDraw && sameSize(plotState.keptToDraw.size, size) ? plotState.keptToDraw : null;
+  plotState.keptToDraw = null;
   const failed = (message) => plotFailed(message, askedSize, restoring);
   // A graph tab shown again draws the result it kept, which the server
   // holds; else, or when the server no longer does, or the area changed
@@ -893,7 +862,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
   // The ranges zoomed of the axes this edit kept, read just before the switch.
   const carried = keep ? null : carriedView(meta);
   try {
-    drawing = mine;
+    plotState.drawing = mine;
     const view = await drawPlot({ encoding, figure, meta, size, bitmaps, keep, carried, candidate, filterCandidate, settled, settings, mine });
     // Superseded while drawn (`drawPlot`): the newer request decides.
     if (mine !== generation) return null;
@@ -908,7 +877,7 @@ async function plot(encoding, { restoring = false, keep = null } = {}) { // noqa
     if (mine !== generation) return null;
     return plotFailed(`Could not draw the plot (${error.message})`, askedSize, restoring, kept);
   } finally {
-    if (drawing === mine) drawing = 0;
+    if (plotState.drawing === mine) plotState.drawing = 0;
   }
   // The area may have changed size, or the filter or the rows left out of
   // the automatic ranges, while the plot was aggregated, or the lock gone
@@ -935,7 +904,7 @@ async function askPlot(body, mine, settled, failed) {
     settled();
     if (mine !== generation) return { done: null };
     // The answer was lost: the server may have taken the plot.
-    serverAhead = true;
+    plotState.serverAhead = true;
     return { done: failed(`The plot request failed (${error.message})`) };
   }
   // Superseded by a newer request. The server drops a plot that a newer plot
@@ -945,7 +914,7 @@ async function askPlot(body, mine, settled, failed) {
   // would take it away.
   if (mine !== generation) {
     if (response.ok) supersededDone(text);
-    if (plotting === 0 && !waiting && !joiningInitialDraw) converting.hidden = true;
+    if (plotState.plotting === 0 && !plotState.waiting && !joiningInitialDraw) converting.hidden = true;
     return { done: null };
   }
   if (!response.ok) {
@@ -955,7 +924,7 @@ async function askPlot(body, mine, settled, failed) {
   }
   converting.hidden = true;
   // The server's results are this plot's until it is drawn.
-  serverAhead = true;
+  plotState.serverAhead = true;
   let figure, meta;
   try {
     ({ figure, meta } = readPlot(text, started));
@@ -986,24 +955,7 @@ function withImages(figure, meta, bitmaps, mine, settled, failed) {
 
 // ---- the results a graph tab keeps (docs/spec/ui-state.md, "グラフのタブ") ----
 
-// The result kept by the graph tab being shown (`enterPage`), which its
-// plot draws instead of asking for it (`plot`), or null.
-let keptToDraw = null;
-
-// Returns what the tab shown keeps of its figure while another tab is shown,
-// to draw it again without a worker: the overview drawn (its figure, meta
-// and size), with the step of undo and redo and the rows left out of the
-// automatic ranges it was drawn for. The server keeps its results, which
-// its images and its view are read from again. Null while the figure is not
-// settled: no figure, a plot or a view in flight, or a result of the server
-// not drawn (`serverAhead`).
-function keptResult() {
-  if (!overview || plotting !== 0 || waiting || serverAhead || settingsHistory.index < 0) return null;
-  const { figure, meta, size } = overview;
-  return { step: settingsHistory.steps[settingsHistory.index], rangeExclude: rangeExcludeOn, figure, meta, size };
-}
-
-// Returns the result `{figure, meta, bitmaps}` a tab kept (`keptResult`)
+// Returns the result `{figure, meta, bitmaps}` a tab kept (`keptOf`)
 // with its images, read from the server again; `{done: null}` when a newer
 // request came meanwhile; null when the server no longer holds it (it
 // dropped it for the limit of the hover files, or its data changed): the
@@ -1025,7 +977,7 @@ async function keptPlot(kept, mine) {
     return { done: null };
   }
   // The server's results are this plot's until it is drawn.
-  serverAhead = true;
+  plotState.serverAhead = true;
   return { figure: structuredClone(kept.figure), meta: kept.meta, bitmaps };
 }
 
@@ -1034,9 +986,9 @@ async function keptPlot(kept, mine) {
 // (`shownRanges`), whether they are zoomed from the overview's, and the
 // selection's box. Null without a figure.
 function keptView() {
-  if (!overview || !gd._fullLayout) return null;
-  const ranges = shownRanges(gd, overview.meta);
-  const { x_ranges: x, y_ranges: y } = overview.meta;
+  if (!plotState.overview || !gd._fullLayout) return null;
+  const ranges = shownRanges(gd, plotState.overview.meta);
+  const { x_ranges: x, y_ranges: y } = plotState.overview.meta;
   const zoomed = !(sameRanges(ranges.x, x) && sameRanges(ranges.y, y));
   return { ranges, zoomed, box: boxSelection.state ? structuredClone(boxSelection.state.box) : null };
 }
@@ -1048,8 +1000,8 @@ function keptView() {
 // not of the overview: a view of another filter has the bands of its own
 // levels, which the overview of the old filter may not have.
 function carriedView(meta) {
-  if (!overview || !current || !gd._fullLayout) return null;
-  return axisRanges.carried(current, shownRanges(gd, current), meta);
+  if (!plotState.overview || !plotState.current || !gd._fullLayout) return null;
+  return axisRanges.carried(plotState.current, shownRanges(gd, plotState.current), meta);
 }
 
 // A superseded plot that the server finished before the newer request came
@@ -1057,16 +1009,16 @@ function carriedView(meta) {
 // since (a later task): the drawn graph is plotted again, now or on the
 // failure of the plot in flight (`serverAhead`).
 function supersededDone(text) {
-  if (!overview) return;
+  if (!plotState.overview) return;
   let task;
   try {
     task = JSON.parse(text).meta.task;
   } catch {
     return;
   }
-  if (task <= overview.meta.task) return;
-  if (plotting) serverAhead = true;
-  else if (plottedEncoding) plot(plottedEncoding, { restoring: true, keep: keptView() });
+  if (task <= plotState.overview.meta.task) return;
+  if (plotState.plotting) plotState.serverAhead = true;
+  else if (plotState.plottedEncoding) plot(plotState.plottedEncoding, { restoring: true, keep: keptView() });
 }
 
 // Tells of a failed plot in the status bar and a toast, and keeps the drawn
@@ -1080,23 +1032,23 @@ function supersededDone(text) {
 // settings of a file that failed to plot), the empty graph it went back to
 // is that step (`recordFirst`). Returns "refused".
 function plotFailed(message, askedSize, restoring, kept = keptView()) {
-  if (applying?.generation === generation && applying.empty) return emptyAfterFailure(message);
+  if (plotState.applying?.generation === generation && plotState.applying.empty) return emptyAfterFailure(message);
   converting.hidden = true;
   statusLine.error(message);
   statusLine.hold();
-  requestedSize = askedSize;
-  if (builder.uncommitted() || serverAhead) builder.rollback();
+  plotState.requestedSize = askedSize;
+  if (builder.uncommitted() || plotState.serverAhead) builder.rollback();
   // A step of undo or redo that fails leaves the step shown: its settings
   // come back with the zones.
-  if (applying?.generation === generation) revertSettings();
-  applying = null;
-  if (serverAhead && !restoring) {
-    if (plottedEncoding) {
-      plot(plottedEncoding, { restoring: true, keep: kept });
+  if (plotState.applying?.generation === generation) revertSettings();
+  plotState.applying = null;
+  if (plotState.serverAhead && !restoring) {
+    if (plotState.plottedEncoding) {
+      plot(plotState.plottedEncoding, { restoring: true, keep: kept });
     } else {
       clearPlot();
       builder.commit();
-      serverAhead = false;
+      plotState.serverAhead = false;
     }
   } else {
     resumeShown();
@@ -1110,7 +1062,7 @@ function plotFailed(message, askedSize, restoring, kept = keptView()) {
 // which refers to the column, and the error stays told.
 function emptyAfterFailure(message) {
   converting.hidden = true;
-  applying = null;
+  plotState.applying = null;
   applySettings(structuredClone(emptySettings));
   statusLine.error(message);
   statusLine.hold();
@@ -1122,13 +1074,13 @@ function emptyAfterFailure(message) {
 // is aggregated again; else the selection, whose task the plot may have
 // killed, is asked for again.
 function resumeShown() {
-  if (!overview) return;
-  if (!sameSize(stageSize(), requestedSize)) {
+  if (!plotState.overview) return;
+  if (!sameSize(stageSize(), plotState.requestedSize)) {
     onResize();
-  } else if (waiting || movedWhilePlotting || resultRowsKey(current) !== pageRowsKey()) {
-    movedWhilePlotting = false;
+  } else if (plotState.waiting || plotState.movedWhilePlotting || resultRowsKey(plotState.current) !== pageRowsKey()) {
+    plotState.movedWhilePlotting = false;
     hideHover();
-    const shown = shownRanges(gd, overview.meta);
+    const shown = shownRanges(gd, plotState.overview.meta);
     if (atWhole(shown)) showWhole();
     else requestView(shown);
   } else {
@@ -1147,11 +1099,6 @@ function showRows(meta, where = "") {
   statusLine.show(rowsText(meta, where));
 }
 
-// The drawn figure without its axis ranges and the ticks of its categorical
-// axes, which follow the ranges (`bandticks.js`). A result of the same plot
-// and size has the same figure, and then only its images and ranges change:
-// plotly redraws the axes of 100 panels in about 0.4s, even for `react`.
-let drawnKey = null;
 // The ranges this page is setting with `Plotly.relayout`, whose own
 // `plotly_relayout` is not a view to aggregate.
 let ownRelayout = null;
@@ -1191,7 +1138,7 @@ async function draw(data, plain, meta, bitmaps) {
   const started = performance.now();
   const layout = withBandTicks(oriented(decorate(plain, meta, axes.settingsOf, axes.angleOf), meta), meta, byHand());
   const key = figureKey(data, layout);
-  if (key === drawnKey) {
+  if (key === plotState.drawnKey) {
     const update = rangeUpdate(gd, layout);
     if (update) await relayoutOwn(update);
   } else {
@@ -1201,7 +1148,7 @@ async function draw(data, plain, meta, bitmaps) {
     } finally {
       ownReact = false;
     }
-    drawnKey = key;
+    plotState.drawnKey = key;
   }
   showImages(meta, bitmaps);
   timings.react = Math.round(performance.now() - started);
@@ -1214,10 +1161,9 @@ async function draw(data, plain, meta, bitmaps) {
 // follows it, however soon it came.
 const PENDING_DELAY_MS = 200;
 const pending = document.getElementById("pending");
-let waiting = false;
 let pendingTimer = 0;
 function setPending(on) {
-  waiting = on;
+  plotState.waiting = on;
   markBusy();
   clearTimeout(pendingTimer);
   if (on) {
@@ -1253,8 +1199,8 @@ const boxSelection = new BoxSelection({
   layers,
   table,
   statusLine,
-  current: () => current,
-  busy: () => ({ plotting: plotting !== 0, waiting }),
+  current: () => plotState.current,
+  busy: () => ({ plotting: plotState.plotting !== 0, waiting: plotState.waiting }),
   showRows,
   changed: () => {
     showSaveTitle();
@@ -1266,13 +1212,13 @@ const boxSelection = new BoxSelection({
 // settled: no plot, view or size pending (`markBusy`), the drawn result's
 // images on the canvas, and no selected rows' layer being asked for.
 const imageCopy = new PlotImageCopy({
-  capture: () => ({ gd, meta: current, layers, legend }),
+  capture: () => ({ gd, meta: plotState.current, layers, legend }),
   ready: () =>
-    current !== null &&
-    layers.meta === current &&
+    plotState.current !== null &&
+    layers.meta === plotState.current &&
     layers.bitmaps !== null &&
-    !waiting &&
-    plotting === 0 &&
+    !plotState.waiting &&
+    plotState.plotting === 0 &&
     !boxSelection.asking,
   dpi: () => imageCopyDpi,
   toasts,
@@ -1285,9 +1231,9 @@ const imageCopy = new PlotImageCopy({
 // their place on the axes, cut at the new ranges' ends.
 async function showOverview(ranges = null) {
   const mine = ++generation;
-  requested = { x: [], y: [] };
-  const { meta, size, bitmaps } = overview;
-  const figure = structuredClone(overview.figure);
+  plotState.requested = { x: [], y: [] };
+  const { meta, size, bitmaps } = plotState.overview;
+  const figure = structuredClone(plotState.overview.figure);
   // The overview has its own margin, which its labels are measured at below.
   const area = stageSize();
   const otherFilter = resultRowsKey(meta) !== pageRowsKey();
@@ -1305,8 +1251,8 @@ async function showOverview(ranges = null) {
     return;
   }
   setPending(false);
-  requestedSize = size;
-  shownSize = size;
+  plotState.requestedSize = size;
+  plotState.shownSize = size;
   await draw(figure.data, figure.layout, meta, bitmaps);
   showRows(meta);
   setInfo();
@@ -1319,7 +1265,7 @@ async function showOverview(ranges = null) {
 function isDrawn(meta, layout) {
   const full = gd._fullLayout;
   return (
-    meta.task === current.task &&
+    meta.task === plotState.current.task &&
     full.width === layout.width &&
     full.height === layout.height &&
     full.margin.l === layout.margin.l
@@ -1336,10 +1282,10 @@ function isDrawn(meta, layout) {
 async function requestAgain({ path, body, ranges, whole, status, onFailed = null }) { // noqa: C901
   const mine = ++generation;
   const size = stageSize();
-  requestedSize = size;
+  plotState.requestedSize = size;
   // An automatic range is no range asked for yet: any zoom differs from it.
   const asked = (list) => list.map((range) => range ?? [NaN, NaN]);
-  requested = { x: asked(ranges.x), y: asked(ranges.y) };
+  plotState.requested = { x: asked(ranges.x), y: asked(ranges.y) };
   statusLine.show(status);
   setPending(true);
   const filterCandidate = restorePoint.propose(filterPane.sent);
@@ -1429,21 +1375,21 @@ function againFailed(mine, message, onFailed, error = null) {
 async function showAgain({ figure, meta, size, bitmaps, ranges, whole, drawn, mine, filterCandidate }) {
   timings.viewTask = Number(meta.task_seconds.toFixed(2));
   if (whole) setOverview({ figure: structuredClone(figure), meta, size, bitmaps });
-  autoMeta = meta;
+  plotState.autoMeta = meta;
   // The images and the panels' placement change; the axes of a view stay
   // where the user put them, but for those that take the automatic range
   // of the filter, and those whose coordinates changed (a categorical axis
   // with other levels), which the server drew over their automatic range
   // (`rangeLevels`). The figure on screen is still of the result drawn: a
   // result with more panels names axes that it lacks.
-  const shown = shownRanges(gd, current);
+  const shown = shownRanges(gd, plotState.current);
   const own = (role, i) =>
-    ranges[role][i] === null || axisCoordinates(current, role, i) !== axisCoordinates(meta, role, i);
+    ranges[role][i] === null || axisCoordinates(plotState.current, role, i) !== axisCoordinates(meta, role, i);
   const kept = (role) => shown[role].map((range, i) => (own(role, i) ? meta[`${role}_ranges`][i] : range));
   const view = { x: kept("x"), y: kept("y") };
-  if (!whole) requested = view;
+  if (!whole) plotState.requested = view;
   setCurrent(meta);
-  shownSize = size;
+  plotState.shownSize = size;
   hideHover();
   const layout = whole ? figure.layout : withRanges(figure.layout, meta, view);
   if (!drawn) await draw(figure.data, layout, meta, bitmaps);
@@ -1480,9 +1426,9 @@ function rangeLevels(ranges) {
   const levels = {};
   for (const role of ["x", "y"]) {
     ranges[role].forEach((range, i) => {
-      if (range === null || (role === "x" && current.one_band)) return;
-      const column = current[`${role}_columns`][i];
-      const own = current.axis_levels?.[column];
+      if (range === null || (role === "x" && plotState.current.one_band)) return;
+      const column = plotState.current[`${role}_columns`][i];
+      const own = plotState.current.axis_levels?.[column];
       if (own) levels[column] = own;
     });
   }
@@ -1497,7 +1443,7 @@ function rangeLevels(ranges) {
 async function requestView({ x: xRanges, y: yRanges }, { onFailed = null } = {}) {
   // The server takes values, ascending: the powers of 10 of the exponents of
   // a log axis (`axisscale.js`).
-  const logs = overview.meta;
+  const logs = plotState.overview.meta;
   const values = {
     x: xRanges.map((range, i) => range && toValues(logs.x_log[i], range)),
     y: yRanges.map((range, i) => range && toValues(logs.y_log[i], range)),
@@ -1530,18 +1476,18 @@ function viewFailed(text) {
   } catch {
     // Not the server's JSON: no filter to go back from.
   }
-  if (!refused || !current) return;
+  if (!refused || !plotState.current) return;
   statusLine.hold();
   filterPane.restore(restorePoint.point());
   filters = filterPane.conditions();
   tableFollowsFilters();
-  const whole = current === overview.meta;
-  requested = whole ? { x: [], y: [] } : { x: current.x_ranges, y: current.y_ranges };
+  const whole = plotState.current === plotState.overview.meta;
+  plotState.requested = whole ? { x: [], y: [] } : { x: plotState.current.x_ranges, y: plotState.current.y_ranges };
   // The result shown may be an old overview standing in (`showOverview`):
   // it has other conditions, so the shown ranges are aggregated again.
-  const shown = shownRanges(gd, current);
-  const sameFilter = resultRowsKey(current) === pageRowsKey();
-  if (sameFilter && sameRanges(shown.x, current.x_ranges) && sameRanges(shown.y, current.y_ranges)) return;
+  const shown = shownRanges(gd, plotState.current);
+  const sameFilter = resultRowsKey(plotState.current) === pageRowsKey();
+  if (sameFilter && sameRanges(shown.x, plotState.current.x_ranges) && sameRanges(shown.y, plotState.current.y_ranges)) return;
   hideHover();
   if (atWhole(shown)) showWhole();
   else requestView(shown);
@@ -1553,7 +1499,7 @@ function viewFailed(text) {
 // dropped then would be lost, leaving the axes over images of another range.
 function onRelayout(event) {
   hideHover();
-  if (!overview) return;
+  if (!plotState.overview) return;
   const keys = Object.keys(event);
   if (ownRelayout && keys.every((key) => key in ownRelayout)) return;
   const autorange = keys.some((key) => key.endsWith("autorange"));
@@ -1566,44 +1512,41 @@ function onRelayout(event) {
   }
   // A zoom, a pan or the axis dialog sets the axes it moved by hand: they
   // keep their ranges through a new filter (`AxisRanges`).
-  for (const { role, index } of movedAxes(current, event)) axisRanges.setByHand(current, role, index);
+  for (const { role, index } of movedAxes(plotState.current, event)) axisRanges.setByHand(plotState.current, role, index);
   // A view asked for now would kill the plot in flight: a failed plot asks for it.
-  if (plotting) {
-    movedWhilePlotting = true;
+  if (plotState.plotting) {
+    plotState.movedWhilePlotting = true;
     return;
   }
   statusLine.release();
-  const shown = shownRanges(gd, overview.meta);
+  const shown = shownRanges(gd, plotState.overview.meta);
   if (
-    resultRowsKey(overview.meta) === pageRowsKey() &&
-    sameRanges(shown.x, overview.meta.x_ranges) &&
-    sameRanges(shown.y, overview.meta.y_ranges)
+    resultRowsKey(plotState.overview.meta) === pageRowsKey() &&
+    sameRanges(shown.x, plotState.overview.meta.x_ranges) &&
+    sameRanges(shown.y, plotState.overview.meta.y_ranges)
   ) {
     showOverview();
     return;
   }
   // The labels of the new range, drawn now, set the margin the view asks for.
   measureMargin(false);
-  if (sameRanges(shown.x, requested.x) && sameRanges(shown.y, requested.y) && sameSize(stageSize(), requestedSize)) {
+  if (sameRanges(shown.x, plotState.requested.x) && sameRanges(shown.y, plotState.requested.y) && sameSize(stageSize(), plotState.requestedSize)) {
     return;
   }
   requestView(shown);
 }
 
 // The lock of the continuous axes' ranges and the axes set by hand
-// (`axisranges.js`), and the meta of the result drawn last, whose automatic
-// ranges (`x_auto`, `y_auto`) are those of its filter and rows left out of
-// them (`resultRowsKey`). An old overview standing in for another filter is
-// no such result.
+// (`axisranges.js`); the meta whose automatic ranges they go back to is
+// `plotState.autoMeta`.
 const axisRanges = new AxisRanges();
-let autoMeta = null;
 const freezeButton = document.getElementById("axis-freeze");
 
 // Returns the automatic ranges of the page's filter and rows left out of
 // them (`pageRowsKey`), or null while no result of them has come.
 function knownAuto() {
-  if (!autoMeta || resultRowsKey(autoMeta) !== pageRowsKey()) return null;
-  return autoRanges(autoMeta);
+  if (!plotState.autoMeta || resultRowsKey(plotState.autoMeta) !== pageRowsKey()) return null;
+  return autoRanges(plotState.autoMeta);
 }
 
 // Returns the meta of the result whose color scale and cuts (`meta.cuts`)
@@ -1620,7 +1563,7 @@ function showFreeze() {
   const on = axisRanges.frozen;
   freezeButton.setAttribute("aria-pressed", String(on));
   freezeButton.title = on ? "Unfreeze the axis and color ranges (fit them automatically)" : "Freeze the axis and color ranges";
-  freezeButton.disabled = !overview || !lockable(overview.meta);
+  freezeButton.disabled = !plotState.overview || !lockable(plotState.overview.meta);
 }
 
 // Turns the lock on, which keeps the ranges shown now, or off, which takes
@@ -1638,12 +1581,12 @@ function showFreeze() {
 function setFrozen(on) {
   if (axisRanges.frozen === on) return;
   const before = axisRanges.snapshot();
-  axisRanges.setFrozen(on, current);
+  axisRanges.setFrozen(on, plotState.current);
   showFreeze();
-  if (!overview || !current || !gd._fullLayout) return;
-  const ranges = axisRanges.filterRanges(current, shownRanges(gd, current));
+  if (!plotState.overview || !plotState.current || !gd._fullLayout) return;
+  const ranges = axisRanges.filterRanges(plotState.current, shownRanges(gd, plotState.current));
   if (on) {
-    if (waiting && !plotting) {
+    if (plotState.waiting && !plotState.plotting) {
       hideHover();
       requestView(ranges);
     }
@@ -1652,8 +1595,8 @@ function setFrozen(on) {
   hideHover();
   statusLine.release();
   const auto = knownAuto();
-  if (plotting) {
-    movedWhilePlotting = true;
+  if (plotState.plotting) {
+    plotState.movedWhilePlotting = true;
     // The axes kept (a categorical one set by hand) stay where they are.
     const pick = (role) => ranges[role].map((range, i) => range ?? auto[role][i]);
     if (auto) moveAxes({ x: pick("x"), y: pick("y") });
@@ -1667,8 +1610,8 @@ function setFrozen(on) {
     requestView(ranges, { onFailed });
     return;
   }
-  const kept = [overview.meta, current, shownScale()].some((meta) => meta?.color.kept || meta?.cuts_kept);
-  if (resultRowsKey(overview.meta) === pageRowsKey() && !kept) {
+  const kept = [plotState.overview.meta, plotState.current, shownScale()].some((meta) => meta?.color.kept || meta?.cuts_kept);
+  if (resultRowsKey(plotState.overview.meta) === pageRowsKey() && !kept) {
     showOverview();
     return;
   }
@@ -1679,7 +1622,7 @@ freezeButton.addEventListener("click", () => setFrozen(!axisRanges.frozen));
 // Moves the drawn figure's axes to `ranges` (`{x, y}`, ascending) as this
 // page's own relayout, which aggregates nothing.
 async function moveAxes(ranges) {
-  const layout = withBandTicks(oriented(withRanges(gd.layout, current, ranges), current), current, byHand());
+  const layout = withBandTicks(oriented(withRanges(gd.layout, plotState.current, ranges), plotState.current), plotState.current, byHand());
   const update = rangeUpdate(gd, layout);
   if (update) await relayoutOwn(update);
 }
@@ -1691,7 +1634,7 @@ async function moveAxes(ranges) {
 // figure drawn stays, faded, until the overview comes. The axes never go
 // through the ranges of an old filter.
 function showWhole() {
-  if (resultRowsKey(overview.meta) === pageRowsKey()) return showOverview();
+  if (resultRowsKey(plotState.overview.meta) === pageRowsKey()) return showOverview();
   const auto = knownAuto();
   if (auto) return showOverview(auto);
   return requestOverview();
@@ -1701,7 +1644,7 @@ function showWhole() {
 // filter: its automatic ranges, or the overview's while they are not known.
 // An old overview standing in shows the former.
 function atWhole(shown) {
-  const whole = knownAuto() ?? { x: overview.meta.x_ranges, y: overview.meta.y_ranges };
+  const whole = knownAuto() ?? { x: plotState.overview.meta.x_ranges, y: plotState.overview.meta.y_ranges };
   return sameRanges(shown.x, whole.x) && sameRanges(shown.y, whole.y);
 }
 
@@ -1713,18 +1656,18 @@ function atWhole(shown) {
 // is: on, it keeps the ranges gone back to.
 function resetAxes(only = null) { // noqa: C901
   hideHover();
-  if (!overview || !current || !gd._fullLayout) return;
+  if (!plotState.overview || !plotState.current || !gd._fullLayout) return;
   statusLine.release();
   const auto = knownAuto();
   let ranges = auto;
   if (only?.length) {
-    for (const { role, index } of only) axisRanges.reset(current, role, index);
-    const shown = shownRanges(gd, current);
+    for (const { role, index } of only) axisRanges.reset(plotState.current, role, index);
+    const shown = shownRanges(gd, plotState.current);
     ranges = { x: [...shown.x], y: [...shown.y] };
     for (const { role, index } of only) ranges[role][index] = auto ? auto[role][index] : null;
     if (!auto || !(sameRanges(ranges.x, auto.x) && sameRanges(ranges.y, auto.y))) {
       if (auto) moveAxes(ranges);
-      if (plotting) movedWhilePlotting = true;
+      if (plotState.plotting) plotState.movedWhilePlotting = true;
       else requestView(ranges);
       return;
     }
@@ -1733,8 +1676,8 @@ function resetAxes(only = null) { // noqa: C901
     boxSelection.clear();
   }
   // A view asked for now would kill the plot in flight: a failed plot asks for it.
-  if (plotting) {
-    movedWhilePlotting = true;
+  if (plotState.plotting) {
+    plotState.movedWhilePlotting = true;
     if (ranges) moveAxes(ranges);
     return;
   }
@@ -1762,11 +1705,11 @@ gd.addEventListener("click", (event) => {
 function onDoubleClick() {
   const kind = /\b(\w+)drag\b/.exec(pressedDrag?.getAttribute("class") ?? "")?.[1];
   const ids = /^(x\d*)(y\d*)$/.exec(pressedDrag?.parentNode?.getAttribute?.("class") ?? "");
-  if (!current || !kind || kind === "nsew" || !ids) {
+  if (!plotState.current || !kind || kind === "nsew" || !ids) {
     resetAxes();
     return;
   }
-  const columns = axisColumns(current);
+  const columns = axisColumns(plotState.current);
   const picked = [];
   if (/[ew]/.test(kind)) picked.push(columns.get(axisKey(ids[1])));
   if (/[ns]/.test(kind)) picked.push(columns.get(axisKey(ids[2])));
@@ -1775,8 +1718,8 @@ function onDoubleClick() {
 
 // Gives the categorical axes drawn the ticks of their shown ranges (`bandticks.js`).
 async function followBandTicks() {
-  if (!current || !gd._fullLayout || ownRelayout) return;
-  const update = bandTickUpdate(gd, current, byHand());
+  if (!plotState.current || !gd._fullLayout || ownRelayout) return;
+  const update = bandTickUpdate(gd, plotState.current, byHand());
   if (!update) return;
   await relayoutOwn(update);
 }
@@ -1804,15 +1747,15 @@ let tooSmall = false;
 function onResize() {
   clearTimeout(resizeTimer);
   // A plot in flight checks the size when its result comes.
-  if (!overview || plotting === generation) return;
-  if (!tooSmall && sameSize(stageSize(), requestedSize)) {
+  if (!plotState.overview || plotState.plotting === generation) return;
+  if (!tooSmall && sameSize(stageSize(), plotState.requestedSize)) {
     // Back to the size asked for last: nothing new to aggregate.
-    if (sameSize(requestedSize, shownSize)) setPending(false);
+    if (sameSize(plotState.requestedSize, plotState.shownSize)) setPending(false);
     return;
   }
   hideHover();
   setPending(true);
-  if (!tooSmall && marginOnly(stageSize(), requestedSize)) {
+  if (!tooSmall && marginOnly(stageSize(), plotState.requestedSize)) {
     onResizeSettled();
     return;
   }
@@ -1820,22 +1763,22 @@ function onResize() {
 }
 
 async function onResizeSettled() {
-  if (plotting === generation) return;
+  if (plotState.plotting === generation) return;
   const { width, height } = stageSize();
   tooSmall = width < MIN_PLOT_PX || height < MIN_PLOT_PX;
   if (tooSmall) return;
   // A figure that fits, of another size than the area, is stretched to it;
   // one of the area's size already (a new margin alone) keeps its panels,
   // and so the margin measured.
-  if (!current.scroll && (gd._fullLayout.width !== width || gd._fullLayout.height !== height)) {
+  if (!plotState.current.scroll && (gd._fullLayout.width !== width || gd._fullLayout.height !== height)) {
     // The figure no longer matches a result of its size.
-    drawnKey = null;
+    plotState.drawnKey = null;
     await Plotly.relayout(gd, { width, height });
     // Its panels, and so its labels, changed with the size.
     measureMargin(false);
   }
-  if (requested.x.length) {
-    requestView(shownRanges(gd, current));
+  if (plotState.requested.x.length) {
+    requestView(shownRanges(gd, plotState.current));
   } else {
     requestOverview();
   }
@@ -1856,13 +1799,13 @@ new ResizeObserver(onResize).observe(stage);
 function applyFilters() {
   clearTimeout(resizeTimer);
   // A plot in flight checks the filter when its result comes.
-  if (!overview || plotting === generation) return;
+  if (!plotState.overview || plotState.plotting === generation) return;
   hideHover();
-  if (plottedEncoding && current && sigmaChanged(current, axes.settingsOf)) {
-    plot(plottedEncoding);
+  if (plotState.plottedEncoding && plotState.current && sigmaChanged(plotState.current, axes.settingsOf)) {
+    plot(plotState.plottedEncoding);
     return;
   }
-  const ranges = axisRanges.filterRanges(current, shownRanges(gd, current));
+  const ranges = axisRanges.filterRanges(plotState.current, shownRanges(gd, plotState.current));
   if ([...ranges.x, ...ranges.y].every((range) => range === null)) requestOverview();
   else requestView(ranges);
 }
@@ -1926,22 +1869,22 @@ attachSideToggle(document.getElementById("side"));
 function clearPlot() {
   boxSelection.clear();
   generation++;
-  plotting = 0;
+  plotState.plotting = 0;
   // A new cutting or number to a row has no graph to plot again.
-  plottedEncoding = null;
+  plotState.plottedEncoding = null;
   setPending(false);
   hideHover();
   Plotly.purge(gd);
   plotBar.sync();
-  drawnKey = null;
+  plotState.drawnKey = null;
   legend.clear();
   showImages(null, null);
-  const old = overview?.bitmaps;
-  overview = null;
+  const old = plotState.overview?.bitmaps;
+  plotState.overview = null;
   showSaveTitle();
   releaseImages(old);
-  current = null;
-  autoMeta = null;
+  plotState.current = null;
+  plotState.autoMeta = null;
   // The next figure starts unlocked over its automatic ranges.
   axisRanges.setFrozen(false);
   showFreeze();
@@ -1961,9 +1904,9 @@ function clearPlot() {
 
 // Plots the drawn graph again, when there is one and, with `element`, when it draws that element.
 function replot(element = null) {
-  if (!plottedEncoding) return;
-  if (element !== null && !plottedEncoding.elements.includes(element)) return;
-  plot(plottedEncoding);
+  if (!plotState.plottedEncoding) return;
+  if (element !== null && !plotState.plottedEncoding.elements.includes(element)) return;
+  plot(plotState.plottedEncoding);
 }
 
 // Draws the markers of every series in another size, dropping the sizes of
@@ -2034,7 +1977,7 @@ function setHistogram(picked) {
     return;
   }
   layers.draw();
-  if (current?.hist_only && gd._fullLayout) moveAxes(shownRanges(gd, current));
+  if (plotState.current?.hist_only && gd._fullLayout) moveAxes(shownRanges(gd, plotState.current));
   recordImmediate("options", (settings) => ({
     ...settings,
     histogram: { ...settings.histogram, stat: picked.stat, front: picked.front, multiple: picked.multiple },
@@ -2113,7 +2056,7 @@ function allowQuietly(encoding) {
 // again. A refused plot rolls the elements back with the zones; returns the
 // plot's result.
 function replotScales() {
-  const encoding = allowQuietly(plottedEncoding);
+  const encoding = allowQuietly(plotState.plottedEncoding);
   followBars(encoding);
   drawnRolesKey = drawnRoles(encoding);
   return plot(encoding);
@@ -2157,13 +2100,13 @@ async function recolor() { // noqa: C901
   legend.render();
   // The boxes and the smoothing lines take the new colors at once.
   layers.draw();
-  if (!overview) return;
+  if (!plotState.overview) return;
   const mine = generation;
-  const shown = current;
+  const shown = plotState.current;
   const layerOf = boxSelection.layerToRecolor();
   const [overviewImages, shownImages_, layerImages] = await Promise.all([
-    overview.bitmaps ? fetchImages(overview.meta) : null,
-    shown && shown !== overview.meta ? fetchImages(shown) : null,
+    plotState.overview.bitmaps ? fetchImages(plotState.overview.meta) : null,
+    shown && shown !== plotState.overview.meta ? fetchImages(shown) : null,
     layerOf ? loadImages(layerOf.layer, shown).catch(() => null) : null,
   ]);
   if (mine !== generation) {
@@ -2171,12 +2114,12 @@ async function recolor() { // noqa: C901
     return;
   }
   if (overviewImages) {
-    const old = overview.bitmaps;
-    overview.bitmaps = overviewImages;
-    if (current === overview.meta) showImages(current, overviewImages);
+    const old = plotState.overview.bitmaps;
+    plotState.overview.bitmaps = overviewImages;
+    if (plotState.current === plotState.overview.meta) showImages(plotState.current, overviewImages);
     releaseImages(old);
   }
-  if (shownImages_ && current === shown) showImages(shown, shownImages_);
+  if (shownImages_ && plotState.current === shown) showImages(shown, shownImages_);
   else releaseImages(shownImages_);
   if (layerImages) boxSelection.replaceBitmaps(layerOf, layerImages);
 }
@@ -2213,7 +2156,7 @@ const builder = new Builder(
       // A graph without a figure is committed at once: no plot can fail.
       statusLine.release();
       clearPlot();
-      serverAhead = false;
+      plotState.serverAhead = false;
       builder.commit();
       record(captureSettings());
     }
@@ -2226,26 +2169,26 @@ const builder = new Builder(
     save: () => ({
       drawnRolesKey,
       placedRolesKey,
-      plottedEncoding,
+      plottedEncoding: plotState.plottedEncoding,
       elements: elementBar?.state() ?? null,
       keepAxisLevels: axes.levels.columns(),
       waiting: savedWaiting(options),
       ...options.saved(),
     }),
     load: (state) => {
-      const wrap = plottedEncoding?.wrap;
-      ({ drawnRolesKey, placedRolesKey, plottedEncoding } = state);
+      const wrap = plotState.plottedEncoding?.wrap;
+      ({ drawnRolesKey, placedRolesKey, plottedEncoding: plotState.plottedEncoding } = state);
       options.load(state);
       loadWaiting(options, state.waiting);
       axes.levels.clear();
       for (const column of state.keepAxisLevels) axes.levels.set(column, true);
       if (state.elements) elementBar.restore(state.elements);
-      options.wrapAuto = current?.wrap_auto_cols ?? null;
+      options.wrapAuto = plotState.current?.wrap_auto_cols ?? null;
       setWrapAuto(options.wrapAuto);
       // The Wrap form stays, with its draft, for the same wrap column (a
       // failed "Show null rows" of its own), showing the setting rolled
       // back; it closes for another one (Issue #101).
-      if (plottedEncoding?.wrap === wrap) {
+      if (plotState.plottedEncoding?.wrap === wrap) {
         setWrapNullRows(options.showNullRows.wrap);
       } else {
         closeWrapMenu();
@@ -2288,13 +2231,13 @@ function captureSettings(snapshot = builder.snapshot(), filterState = filterPane
 // though the step keeps them (`applyStep`): its settings here are those
 // shown (`keepShown`), whatever flags are made again after.
 function shownSettings() {
-  const step = settingsHistory.steps[settingsHistory.index];
-  return structuredClone(shownOverride?.step === step ? shownOverride.settings : step.settings);
+  const step = page.history.steps[page.history.index];
+  return structuredClone(page.shownOverride?.step === step ? page.shownOverride.settings : step.settings);
 }
 
 // Takes `settings` as those shown of the step `index` (`shownSettings`).
 function keepShown(index, settings) {
-  shownOverride = { step: settingsHistory.steps[index], settings: structuredClone(settings) };
+  page.shownOverride = { step: page.history.steps[index], settings: structuredClone(settings) };
 }
 
 // Returns `settings` with the settings committed at once (`recordImmediate`)
@@ -2322,19 +2265,19 @@ function withImmediate(settings) {
 // settings. A result of the step applied (its plot's, `mine`) moves to it
 // first, so that it is the step shown.
 function record(settings, mine = null) {
-  if (applying !== null && mine !== null && applying.generation === mine && applying.move) {
-    settingsHistory.moveTo(applying.index);
+  if (plotState.applying !== null && mine !== null && plotState.applying.generation === mine && plotState.applying.move) {
+    page.history.moveTo(plotState.applying.index);
     // A step applied without the flag columns removed (`applyStep`) stays
     // as it is, with the steps after it.
-    if (applying.kept) {
-      keepShown(applying.index, applying.kept);
-      applying = null;
+    if (plotState.applying.kept) {
+      keepShown(plotState.applying.index, plotState.applying.kept);
+      plotState.applying = null;
       showUndo();
       return;
     }
   }
-  settingsHistory.push(withImmediate(settings));
-  applying = null;
+  page.history.push(withImmediate(settings));
+  plotState.applying = null;
   showUndo();
 }
 
@@ -2349,11 +2292,11 @@ function record(settings, mine = null) {
 // not drawn yet, is not in it, but in the step its result makes. The step
 // being applied no longer moves there: its result is a step of its own.
 function recordImmediate(part, edit) {
-  if (settingsHistory.index < 0) return;
-  if (applying !== null) applying.move = false;
+  if (page.history.index < 0) return;
+  if (plotState.applying !== null) plotState.applying.move = false;
   const settings = shownSettings();
   settings[part] = edit(settings[part]);
-  settingsHistory.push(settings);
+  page.history.push(settings);
   showUndo();
 }
 
@@ -2382,7 +2325,7 @@ function tableFollowsFilters() {
 // committed graph (`Builder.rollback`); before the first step, those of the
 // empty graph.
 function revertSettings() {
-  const shown = settingsHistory.steps[settingsHistory.index];
+  const shown = page.history.steps[page.history.index];
   applyOthers(shown ? shownSettings() : structuredClone(emptySettings));
 }
 
@@ -2391,7 +2334,7 @@ function revertSettings() {
 // their result to be the first step (`applyInitialDraw`), and their failed or
 // cancelled plot leaves the empty graph as that step.
 function recordFirst() {
-  if (settingsHistory.index < 0) record(captureSettings());
+  if (page.history.index < 0) record(captureSettings());
 }
 
 // Applies the drawing settings `settings`, as an edit of them by hand: the
@@ -2407,14 +2350,14 @@ function recordFirst() {
 // of a graph tab shown again (`showTab`).
 function applySettings(settings, index = null, keep = null) {
   statusLine.release();
-  const shown = settingsHistory.steps[settingsHistory.index]?.settings;
-  if (current && gd._fullLayout && plotting === 0 && shown && drawsWithoutPlot(current, shown, settings)) {
+  const shown = page.history.steps[page.history.index]?.settings;
+  if (plotState.current && gd._fullLayout && plotState.plotting === 0 && shown && drawsWithoutPlot(plotState.current, shown, settings)) {
     axes.applySettings(settings.axes);
-    applying = null;
+    plotState.applying = null;
     if (index === null) {
       recordImmediate("axes", () => structuredClone(settings.axes));
     } else {
-      settingsHistory.moveTo(index);
+      page.history.moveTo(index);
       showUndo();
     }
     axes.redraw();
@@ -2437,14 +2380,14 @@ function applySettings(settings, index = null, keep = null) {
     // `plot` took its generation before its first wait. A failure puts the
     // step shown back (`plotFailed`) for a favorite too, whose settings
     // are not the zones' alone.
-    applying = { index, generation, move: index !== null };
+    plotState.applying = { index, generation, move: index !== null };
   } else {
     clearPlot();
-    serverAhead = false;
+    plotState.serverAhead = false;
     builder.commit();
-    applying = null;
+    plotState.applying = null;
     if (index === null) record(captureSettings());
-    else settingsHistory.moveTo(index);
+    else page.history.moveTo(index);
   }
   showUndo();
 }
@@ -2454,7 +2397,7 @@ function applySettings(settings, index = null, keep = null) {
 // Whether the drawing settings can be saved to a file: a figure drawn, no
 // plot in flight and no conversion's overlay, as a favorite's save.
 function canSaveDrawFile() {
-  return settingsHistory.index >= 0 && current !== null && Boolean(gd._fullLayout) && plotting === 0 && converting.hidden;
+  return page.history.index >= 0 && plotState.current !== null && Boolean(gd._fullLayout) && plotState.plotting === 0 && converting.hidden;
 }
 
 // Returns the server's answer of the file of the committed drawing settings
@@ -2685,7 +2628,7 @@ const flagDeleteDialog = document.getElementById("flag-delete");
 // What the column menu does with the flag columns and the columns
 // transformed (`openColumnMenu`).
 const flagActions = {
-  busy: () => ({ plotting: plotting !== 0, converting: !converting.hidden }),
+  busy: () => ({ plotting: plotState.plotting !== 0, converting: !converting.hidden }),
   create: (column) => flagDialog.open(column),
   duplicate: (column) => openFlagDuplicates(column),
   remove: (name) => deleteFlag(name),
@@ -2800,10 +2743,10 @@ async function columnChanged(name, message) {
   const settings = shownSettings();
   const kinds = await followTransforms([name]);
   toasts.show(message, "success");
-  const referenced = settingsHistory.index >= 0 && referencedColumns(settings).includes(name);
+  const referenced = page.history.index >= 0 && referencedColumns(settings).includes(name);
   if (referenced && kinds[name] !== null && !holdsKind(settings, name, kinds[name])) {
     applySettings(withoutColumns(settings, [name]).settings);
-    if (applying !== null) applying.empty = true;
+    if (plotState.applying !== null) plotState.applying.empty = true;
     return;
   }
   // The card's range follows the new values (`loadSummary`), and the plot
@@ -2910,7 +2853,7 @@ async function applyFavorite({ transforms, ...settings }) {
     }
   }
   applySettings(kept);
-  if (changed.length && applying === null) replot();
+  if (changed.length && plotState.applying === null) replot();
 }
 
 // ---- the flags of the selected rows (docs/spec/flags.md, "範囲選択のフラグ") ----
@@ -2936,9 +2879,9 @@ function selectionFlagState() {
   const state = boxSelection.state;
   return {
     selected: state !== null,
-    gathering: state !== null && !boxSelection.holds(current),
+    gathering: state !== null && !boxSelection.holds(plotState.current),
     rows: table.rows,
-    plotting: plotting !== 0,
+    plotting: plotState.plotting !== 0,
     converting: !converting.hidden,
   };
 }
@@ -2974,7 +2917,7 @@ async function flagPainted(name, merged, message) {
   toasts.show(message, "success");
   await followColumns();
   if (merged) filterPane.reloadSummary(name);
-  if (settingsHistory.index < 0) return;
+  if (page.history.index < 0) return;
   const excluded = name === RANGE_EXCLUDED && rangeExcludeOn;
   if (excluded || (merged && referencedColumns(shownSettings()).includes(name))) replot();
 }
@@ -3121,7 +3064,7 @@ async function deleteFlag(name) {
     return;
   }
   applySettings(withoutColumns(settings, [name]).settings);
-  if (applying !== null) applying.empty = true;
+  if (plotState.applying !== null) plotState.applying.empty = true;
 }
 
 // Applies the drawing settings of the file opened with the input
@@ -3160,12 +3103,12 @@ async function applyInitialDraw(draw) {
 // (`record`): the history is not rewritten. `keep` is as `applySettings`'s.
 function applyStep({ index, settings }, keep = null) {
   // What the step showed before is dropped: applied as it is, it shows its own.
-  if (shownOverride?.step === settingsHistory.steps[index]) shownOverride = null;
+  if (page.shownOverride?.step === page.history.steps[index]) page.shownOverride = null;
   const kept = withoutDeleted(settings);
 
   applySettings(kept, index, keep);
   if (kept === settings) return;
-  if (applying !== null) applying.kept = kept;
+  if (plotState.applying !== null) plotState.applying.kept = kept;
   else keepShown(index, kept);
 }
 
@@ -3177,25 +3120,25 @@ function applyStep({ index, settings }, keep = null) {
 // (`serverAhead`) is the committed graph plotted again, as after a failure.
 function cancelPlot() {
   generation++;
-  plotting = 0;
+  plotState.plotting = 0;
   markBusy();
-  applying = null;
+  plotState.applying = null;
   statusLine.release();
   builder.rollback();
   revertSettings();
   recordFirst();
-  requestedSize = shownSize;
-  if (serverAhead) {
-    if (plottedEncoding) {
-      plot(plottedEncoding, { restoring: true, keep: keptView() });
+  plotState.requestedSize = plotState.shownSize;
+  if (plotState.serverAhead) {
+    if (plotState.plottedEncoding) {
+      plot(plotState.plottedEncoding, { restoring: true, keep: keptView() });
     } else {
       clearPlot();
       builder.commit();
-      serverAhead = false;
+      plotState.serverAhead = false;
     }
     return;
   }
-  if (current) showRows(current);
+  if (plotState.current) showRows(plotState.current);
   else statusLine.show("");
   resumeShown();
 }
@@ -3205,18 +3148,18 @@ function cancelPlot() {
 // committed graph again or its result is being drawn.
 function undo() {
   if (!converting.hidden) return;
-  if (plotting !== 0) {
-    if (!plottingRestore && drawing !== plotting) cancelPlot();
+  if (plotState.plotting !== 0) {
+    if (!plotState.plottingRestore && plotState.drawing !== plotState.plotting) cancelPlot();
     return;
   }
-  const target = settingsHistory.undoTarget();
+  const target = page.history.undoTarget();
   if (target) applyStep(target);
 }
 
 // Redoes the drawing settings to the step after; nothing while a plot is in flight.
 function redo() {
-  if (!converting.hidden || plotting !== 0) return;
-  const target = settingsHistory.redoTarget();
+  if (!converting.hidden || plotState.plotting !== 0) return;
+  const target = page.history.redoTarget();
   if (target) applyStep(target);
 }
 
@@ -3228,39 +3171,37 @@ function showUndo() {
   tabStrip?.render();
   if (undoControls === null) return;
   const blocked = !converting.hidden;
-  undoControls.undo.disabled = blocked || !(plotting !== 0 || settingsHistory.canUndo);
-  undoControls.redo.disabled = blocked || plotting !== 0 || !settingsHistory.canRedo;
+  undoControls.undo.disabled = blocked || !(plotState.plotting !== 0 || page.history.canUndo);
+  undoControls.redo.disabled = blocked || plotState.plotting !== 0 || !page.history.canRedo;
 }
 
 // ---- the graph tabs (docs/spec/ui-state.md, "グラフのタブ") ----
 
 // Each graph tab keeps the state of the page of its graph (`tabpage.js`)
 // while another is shown; the page has the figure of the tab shown alone.
-// A tab shown again draws the result it kept (`keptResult`), which the
+// A tab shown again draws the result it kept (`keptOf`), which the
 // server keeps for it, at its view; one whose result is gone, or that was
 // left while plotting, is aggregated again with its settings.
 
-// Returns the state of the page of the tab shown (`tabpage.js`), to show it
-// again (`enterPage`): its history of undo and redo, the edit not committed
-// yet (`pending`, with the step of undo or redo it goes to), the view and
-// the selection (`keptView`), the lock and the axes set by hand, the
-// legend's inactive levels, the table's drawer, the zones' history, and the
-// result it keeps (`keptResult`).
-function pageNow() {
-  const inFlight = plotting !== 0 && !plottingRestore;
-  const edited = inFlight || builder.uncommitted() || waiting;
-  return {
-    history: settingsHistory,
-    shownOverride,
+// Writes into the state of the page of the tab shown (`page`, `tabpage.js`)
+// what it keeps to be shown again (`enterPage`): the edit not committed yet
+// (`pending`, with the step of undo or redo it goes to), the view and the
+// selection (`keptView`), the lock and the axes set by hand, the legend's
+// inactive levels, the table's drawer, the zones' history, and the result
+// it keeps (`keptOf`). Its history of undo and redo is already the page's.
+function keepPage() {
+  const inFlight = plotState.plotting !== 0 && !plotState.plottingRestore;
+  const edited = inFlight || builder.uncommitted() || plotState.waiting;
+  Object.assign(page, {
     pending: edited ? captureSettings() : null,
-    pendingIndex: inFlight ? (applying?.index ?? null) : null,
+    pendingIndex: inFlight ? (plotState.applying?.index ?? null) : null,
     view: keptView(),
     axisRanges: axisRanges.snapshot(),
     legend: legend.state(),
     table: table.place(),
     zoneHistory: builder.history,
-    kept: edited ? null : keptResult(),
-  };
+    kept: edited ? null : keptOf(plotState, page.history, rangeExcludeOn),
+  });
 }
 
 // Drops the figure of the tab left, with the requests in flight, its
@@ -3270,32 +3211,33 @@ function pageNow() {
 function leaveFigure() {
   clearTimeout(resizeTimer);
   boxSelection.clear(false);
-  applying = null;
-  drawing = 0;
-  serverAhead = false;
-  movedWhilePlotting = false;
+  plotState.applying = null;
+  plotState.drawing = 0;
+  plotState.serverAhead = false;
+  plotState.movedWhilePlotting = false;
   statusLine.release();
   clearPlot();
   table.show(null);
 }
 
-// Shows the state of the page of a tab (`pageNow`, `tabPage`): its history
-// and zones' history, its lock and inactive levels, then its edit not
-// committed as an edit by hand, or else its step of undo and redo, drawn
-// again at its view and selection: from the result it kept (`keptResult`)
-// when that is of the step shown and of the rows left out of the automatic
-// ranges now; its table's drawer follows. The summaries
-// of its filter cards load first (`FilterPane.prepare`). The settings of its
-// step shown are committed first: a failed plot goes back to them
-// (`plotFailed`), not to the tab left.
-async function enterPage(page) {
-  settingsHistory = page.history;
-  shownOverride = page.shownOverride;
+// Shows the state of the page of a tab, `shown` (`keepPage`, `tabPage`),
+// which becomes the page's (`page`): its history and zones' history, its
+// lock and inactive levels, then its edit not committed as an edit by hand,
+// or else its step of undo and redo, drawn again at its view and selection:
+// from the result it kept (`keptOf`) when that is of the step shown and of
+// the rows left out of the automatic ranges now; its table's drawer
+// follows. The summaries of its filter cards load first
+// (`FilterPane.prepare`). The settings of its step shown are committed
+// first: a failed plot goes back to them (`plotFailed`), not to the tab
+// left. Once applied, its edit, view and result kept are dropped: they mean
+// nothing while it is shown (`keepPage` writes them again).
+async function enterPage(shown) {
+  page = shown;
   builder.setHistory(page.zoneHistory);
   axisRanges.restore(page.axisRanges);
   showFreeze();
   if (page.legend) legend.restoreState(page.legend);
-  const index = settingsHistory.index;
+  const index = page.history.index;
   const committed = withoutDeleted(index < 0 ? structuredClone(emptySettings) : committedOf(page));
   const pending = page.pending ? withoutDeleted(page.pending) : null;
   try {
@@ -3311,11 +3253,12 @@ async function enterPage(page) {
     applySettings(pending ?? committed, page.pendingIndex, page.view);
   } else {
     const kept = page.kept;
-    keptToDraw = kept?.step === settingsHistory.steps[index] && kept.rangeExclude === rangeExcludeOn ? kept : null;
-    applyStep(settingsHistory.target(index), page.view);
-    keptToDraw = null;
+    plotState.keptToDraw = kept?.step === page.history.steps[index] && kept.rangeExclude === rangeExcludeOn ? kept : null;
+    applyStep(page.history.target(index), page.view);
+    plotState.keptToDraw = null;
   }
   table.putPlace(page.table, filters);
+  Object.assign(page, { pending: null, pendingIndex: null, view: null, kept: null });
 }
 
 // Shows the tab `tab` in place of the tab shown, whose state is kept
@@ -3323,7 +3266,7 @@ async function enterPage(page) {
 async function showTab(tab, keepLeft = true) {
   showingTab = true;
   try {
-    if (keepLeft) graphTabs.active.page = pageNow();
+    if (keepLeft) keepPage();
     graphTabs.shown = tab.id;
     tabStrip.render();
     leaveFigure();
@@ -3349,7 +3292,7 @@ function addTab() {
 // settings committed as the copy's first step, and its view. The tab shown
 // is kept first, whichever tab is copied: the copy is shown in its place.
 function duplicateTab(id) {
-  graphTabs.active.page = pageNow();
+  keepPage();
   const source = graphTabs.get(id);
   const settings = committedOf(source.page);
   if (settings === null) return;
@@ -3417,7 +3360,7 @@ async function openDrawTab(opened) {
 function filtersToAllTabs() {
   const entries = shownSettings().filters;
   const others = graphTabs.list.filter((tab) => tab.id !== graphTabs.shown);
-  for (const { page } of others) replaceFilters(page, entries);
+  for (const tab of others) replaceFilters(tab.page, entries);
   tabStrip.render();
   toasts.show(`Applied the filters to ${counted(others.length, "tab")}`, "success");
 }
@@ -3430,13 +3373,13 @@ function filtersToAllTabs() {
 // stay (`plotFailed`). Without a graph to plot, the setting is committed for
 // the next plot to take.
 async function plotNullRows(role) {
-  if (!plottedEncoding) {
+  if (!plotState.plottedEncoding) {
     builder.commit();
     record(captureSettings());
     return;
   }
   const toggled = options.showNullRows[role];
-  if ((await plot(plottedEncoding)) === "refused" && options.showNullRows[role] === toggled) {
+  if ((await plot(plotState.plottedEncoding)) === "refused" && options.showNullRows[role] === toggled) {
     options.showNullRows[role] = !toggled;
     if (role === "wrap") setWrapNullRows(!toggled);
   }
@@ -3455,8 +3398,8 @@ document.querySelector('#builder .zone[data-role="wrap"]').addEventListener("con
     (cols) => {
       if (cols === options.wrapCols) return;
       options.wrapCols = cols;
-      if (plottedEncoding?.wrap) {
-        plot(plottedEncoding);
+      if (plotState.plottedEncoding?.wrap) {
+        plot(plotState.plottedEncoding);
       } else {
         // Not drawn (the column stashed, or no figure): the number goes to
         // the committed state too, so that a later failed plot's rollback
@@ -3495,13 +3438,13 @@ attachZoneMenu(builderRoot, {
   onKeepLevels: async (role) => {
     const before = options.keepLevels[role];
     options.keepLevels[role] = !before;
-    if (!plottedEncoding) {
+    if (!plotState.plottedEncoding) {
       builder.commit();
       record(captureSettings());
       return;
     }
     const toggled = options.keepLevels[role];
-    if ((await plot(plottedEncoding)) === "refused" && options.keepLevels[role] === toggled) {
+    if ((await plot(plotState.plottedEncoding)) === "refused" && options.keepLevels[role] === toggled) {
       options.keepLevels[role] = before;
     }
   },
@@ -3511,16 +3454,16 @@ elementBar = new ElementBar(
   (elements) => builder.setElements(elements),
   (event) => openSmoothMenu(event, options.smoothing, setSmoothing),
   (event) => {
-    if (current) openShapeMenu(event, SIZE_HEADING, options.sharedSize(current), setShapeSize);
+    if (plotState.current) openShapeMenu(event, SIZE_HEADING, options.sharedSize(plotState.current), setShapeSize);
   },
   (event) => {
-    if (!current) return;
-    openShapeMenu(event, LINE_HEADING, current.line_width, setLineWidth, {
+    if (!plotState.current) return;
+    openShapeMenu(event, LINE_HEADING, plotState.current.line_width, setLineWidth, {
       sizes: LINE_WIDTHS,
       choices: {
         heading: AGGREGATION_HEADING,
         items: LINE_AGGREGATIONS,
-        current: current.line_aggregation,
+        current: plotState.current.line_aggregation,
         onPick: setLineAggregation,
       },
     });
@@ -3563,12 +3506,12 @@ if (titlebarMenu) {
   favoritesMenu = new FavoritesMenu({
     favorites,
     // As saved: a step applied without the flag columns removed shows without them.
-    shown: () => (settingsHistory.index < 0 ? null : favoriteSettings()),
-    canSave: () => current !== null && Boolean(gd._fullLayout) && plotting === 0,
+    shown: () => (page.history.index < 0 ? null : favoriteSettings()),
+    canSave: () => plotState.current !== null && Boolean(gd._fullLayout) && plotState.plotting === 0,
     capture: () => {
       let image = null;
       try {
-        image = thumbnail(captureScene({ gd, meta: current, layers, legend }), window.devicePixelRatio || 1).canvas;
+        image = thumbnail(captureScene({ gd, meta: plotState.current, layers, legend }), window.devicePixelRatio || 1).canvas;
       } catch (error) {
         console.error(error);
       }
@@ -3584,7 +3527,7 @@ if (titlebarMenu) {
     blocked: () => !converting.hidden,
   });
   favoritesMenu.placeAfter(undoControls.redo);
-  graphTabs = new GraphTabs(null, null);
+  graphTabs = new GraphTabs(null, page);
   setRequestTab(graphTabs.shown);
   tabStrip = new TabStrip(document.querySelector("#titlebar .titlebar-tabs"), graphTabs, {
     show: (id) => showTab(graphTabs.get(id)),
@@ -3595,7 +3538,7 @@ if (titlebarMenu) {
     blocked: () => showingTab || !converting.hidden,
   });
   filterPane.tabsAction = {
-    enabled: () => graphTabs.list.length > 1 && settingsHistory.index >= 0 && !showingTab && converting.hidden,
+    enabled: () => graphTabs.list.length > 1 && page.history.index >= 0 && !showingTab && converting.hidden,
     apply: filtersToAllTabs,
   };
   // No tab is added until the limit comes; without the settings, one tab.

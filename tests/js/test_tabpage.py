@@ -118,3 +118,14 @@ def test_a_tab_of_a_file_starts_on_its_settings_as_an_edit(js_page: Page) -> Non
                 p.axisRanges.frozen, p.legend, p.table.hidden, p.kept];""",
     )
     assert result == [-1, 0, None, {"zones": 1, "filters": []}, None, None, False, None, True, None]
+
+
+def test_a_blank_page_has_no_step_and_nothing_else(js_page: Page) -> None:
+    """The first tab's state (or a browser's page) has no step shown, no edit, no view, no result kept and its table hidden."""
+    result = _call(
+        js_page,
+        """const p = m.blankPage();
+        return [p.history.index, p.history.steps.length, m.committedOf(p), p.shownOverride, p.pending, p.pendingIndex,
+                p.view, p.axisRanges.frozen, p.axisRanges.manual.size, p.legend, p.table.hidden, p.kept];""",
+    )
+    assert result == [-1, 0, None, None, None, None, None, False, 0, None, True, None]
