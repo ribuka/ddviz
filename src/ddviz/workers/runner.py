@@ -23,6 +23,11 @@ _CREATE_NO_WINDOW = 0x08000000
 # With this variable, the exe's bootloader shows no splash screen
 # (ddviz.desktop.splash).
 _NO_SPLASH = {"PYINSTALLER_SUPPRESS_SPLASH_SCREEN": "1"}
+# Without this, numpy's OpenBLAS starts one thread per logical CPU less one at
+# import, each committing about 32 MiB, which counts against the job's memory
+# cap; a worker uses BLAS only for dot products (Spearman's ranks), as fast on
+# one thread. A value set in the environment is kept.
+_ONE_BLAS_THREAD = {"OPENBLAS_NUM_THREADS": "1"}
 # Exit code of a fail-fast abort on Windows (STATUS_STACK_BUFFER_OVERRUN):
 # polars (Rust) ends so when an allocation fails, as past the job's memory cap.
 _FAIL_FAST = 0xC0000409
@@ -167,8 +172,8 @@ class Standbys:
             stdout=subprocess.PIPE,
             stderr=self._log,
             creationflags=flags | self._job.creationflags,
-            # The worker is the same exe: without this, it shows the splash.
-            env={**os.environ, **_NO_SPLASH},
+            # The worker is the same exe: without _NO_SPLASH, it shows the splash.
+            env={**_ONE_BLAS_THREAD, **os.environ, **_NO_SPLASH},
         )
         try:
             self._job.adopt(process.pid)
