@@ -560,14 +560,21 @@ def test_a_browser_has_no_tabs(app_page: Page) -> None:
 
 
 def test_a_tab_left_while_plotting_draws_its_edit_once_shown(tabs_page: Page) -> None:
-    """A tab left while its edit is plotted keeps the edit: its late answer draws nothing in the next tab, and shown again it plots the edit as a step of its own, which undo takes back."""
+    """A tab left while its edit is plotted keeps the edit: its late answer draws nothing in the next tab, and shown again it plots the edit as a step of its own, which undo takes back.
+
+    The held plot's answer is awaited once let go (Issue #781): without it,
+    the checks of the next tab could end before the answer comes, and
+    `Graph 1` shown again while the server still converts z would be
+    refused (409) and sent again, so more than one `/api/plot`.
+    """
     page = tabs_page
     errors = watch_errors(page)
     place(page, "x", "x")
     place(page, "y", "y")
     held = replace_y_held(page)
     add_tab(page)
-    held[0].continue_()
+    with page.expect_response(lambda response: response.url.split("?")[0].endswith("/api/plot")):
+        held[0].continue_()
     wait_idle(page)
     page.unroute("**/api/plot")
     assert chip_names(page, "y") == []
