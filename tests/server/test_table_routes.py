@@ -511,6 +511,25 @@ def test_a_new_box_removes_the_old_selections_cache_once_it_is_the_selection(
     assert [p for p in old if p.exists()] == []
 
 
+def test_a_layer_made_again_for_the_same_selection_keeps_the_older_layers_cache(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The table shows the same selection after a zoom makes its layer again, so a read of the older layer may still run: a removal of the caches (here, a registration of the table of every row) keeps the older layer's until the selection changes (Issue #782)."""
+    first = _select(client)
+    assert _read(client).status_code == 200
+    older = _table_files(tmp_path)
+    assert older
+    view = client.post("/api/view", json={"width": 400, "height": 300, "x_ranges": [[-1, 0.5]], "y_ranges": [[-1, 0.5]]})
+    assert view.status_code == 200, view.text
+    again = client.post("/api/selection", json={"task": view.json()["meta"]["task"]})
+    assert again.status_code == 200, again.text
+    assert again.json()["task"] != first["task"]
+    _register(client, [])
+    assert [p for p in older if not p.exists()] == []
+    _select(client)
+    assert [p for p in older if p.exists()] == []
+
+
 def _fail_table_task(monkeypatch: pytest.MonkeyPatch, op: str) -> tuple[threading.Event, threading.Event]:
     """Make the first task of the table of op `op` fail (an end of type ``error``) and hold its end until released; return (reached, release)."""
     reached, release = threading.Event(), threading.Event()
