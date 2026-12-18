@@ -12,6 +12,7 @@ packaging/smoke.py runs it.
 from __future__ import annotations
 
 import argparse
+import os
 import secrets
 import sys
 import tempfile
@@ -99,6 +100,10 @@ def main() -> int:
     int
         Exit code.
     """
+    # Before any import of numpy, whose OpenBLAS reads it once: without it,
+    # OpenBLAS starts one thread per logical CPU less one, each committing
+    # about 32 MiB. A value set in the environment is kept.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
     # With the check, ``--worker`` is left to argparse, which refuses it.
     from ddviz.desktop.splash import close_splash
 

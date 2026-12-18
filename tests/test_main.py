@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import os
 import sys
 import types
 from pathlib import Path
@@ -13,6 +14,18 @@ from ddviz import __main__ as entry
 from ddviz.desktop import appdir, dll_access, messages, runlog, runtime_check
 
 _WINDOW = "ddviz.desktop.window"
+_BLAS_THREADS = "OPENBLAS_NUM_THREADS"
+
+
+@pytest.fixture(autouse=True)
+def blas_threads_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start without the OpenBLAS thread count, and restore it after the test.
+
+    ``main()`` sets it in ``os.environ``; setting it here first makes the
+    monkeypatch restore the value from before the test, or remove it.
+    """
+    monkeypatch.setenv(_BLAS_THREADS, "")
+    monkeypatch.delenv(_BLAS_THREADS)
 
 
 @pytest.fixture
@@ -151,6 +164,19 @@ def test_help_does_not_unblock_nor_list_the_check(
     assert caught.value.code == 0
     assert "--check-desktop-runtime" not in capsys.readouterr().out
     assert steps == []
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, "1"), ("4", "4")])
+def test_numpy_s_openblas_runs_one_thread_unless_set(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: str
+) -> None:
+    """``main()`` sets one OpenBLAS thread first, and keeps a value already set."""
+    if value is not None:
+        monkeypatch.setenv(_BLAS_THREADS, value)
+    _argv(monkeypatch, "--help")
+    with pytest.raises(SystemExit):
+        entry.main()
+    assert os.environ[_BLAS_THREADS] == expected
 
 
 def test_the_check_runs_alone(

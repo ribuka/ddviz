@@ -273,10 +273,8 @@ def test_exit_messages_name_the_cause_they_can() -> None:
     )
 
 
-def test_a_worker_is_started_without_the_splash(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The worker, the same exe, starts with the bootloader's splash turned off."""
+def _started_env(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Start one standby worker with ``Popen`` replaced, and return the environment it got."""
     import subprocess
     import types
 
@@ -287,12 +285,31 @@ def test_a_worker_is_started_without_the_splash(
         return types.SimpleNamespace(pid=1)
 
     monkeypatch.setattr(runner.subprocess, "Popen", popen)
-    monkeypatch.setenv("DDVIZ_TEST_KEPT", "yes")
     job = types.SimpleNamespace(creationflags=0, adopt=lambda pid: None)
     Standbys(job, subprocess.DEVNULL, ["worker"])
     (kwargs,) = started
-    assert kwargs["env"]["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
-    assert kwargs["env"]["DDVIZ_TEST_KEPT"] == "yes"
+    return kwargs["env"]
+
+
+def test_a_worker_is_started_without_the_splash(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The worker, the same exe, starts with the bootloader's splash turned off."""
+    monkeypatch.setenv("DDVIZ_TEST_KEPT", "yes")
+    env = _started_env(monkeypatch)
+    assert env["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
+    assert env["DDVIZ_TEST_KEPT"] == "yes"
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, "1"), ("4", "4")])
+def test_a_worker_runs_numpy_s_openblas_on_one_thread_unless_set(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: str
+) -> None:
+    """The worker gets one OpenBLAS thread, or the value set in the environment."""
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    if value is not None:
+        monkeypatch.setenv("OPENBLAS_NUM_THREADS", value)
+    env = _started_env(monkeypatch)
+    assert env["OPENBLAS_NUM_THREADS"] == expected
+    assert env["PYINSTALLER_SUPPRESS_SPLASH_SCREEN"] == "1"
 
 
 def test_a_worker_runs_the_app_module_or_the_exe_itself(

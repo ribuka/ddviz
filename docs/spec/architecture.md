@@ -125,7 +125,7 @@ Parquet の読込と集約は、UI とは別のプロセスで行う（2026-10-2
 | 選択の画面から開く入力のページの読み込み（2026-12-10 決定・実装。Issue #589） | 選択の画面の JS API（`_Api.choose`・`_Api.forget_join`）から入力を開くとき、`_App._open` は今までどおり呼び出しの中でサーバーを起動し、入力のページの `load_url` だけを、呼び出しを受けた pywebview のスレッドの終わりを別のスレッドで待ってから行う（`_App.answering` がそのスレッドに印を付け、`_App._show` が `ddviz.desktop.jsapi.after_this_thread` で待つ。`_Api.new` と同じ待ち方）。`start` の入力とドロップ（DOM のイベントで、返り値が無い）は今までどおりすぐ読み込む。覆い（`window.ddvizOpening`）は今までどおり呼び出しの中で出す | pywebview は JS API の呼び出しを別のスレッドで動かし、戻った後に同じスレッドで `evaluate_js` で返り値をページのコールバック（`window.pywebview._returnValuesCallbacks.<名前>.<id>`）へ渡す（`webview/util.py` の `js_bridge_call`。pywebview 6.2.1）。`evaluate_js` はページの読み込みを待つので、呼び出しの中で `load_url` すると、返り値は読み込んだ入力のページへ渡り、そこにはコールバックが無く `JavascriptException`（`... _returnValuesCallbacks.choose.<id> is not a function`）になる。この例外は pywebview のスレッドの未処理の例外なので、`runlog` が CRITICAL でログに書く。呼び出し全体を別のスレッドへ移す案（`_Api.new` の形）は、OS のダイアログを開いている間に選択の画面のボタンが有効に戻り（JS の `call` が先に終わる）、画面の振る舞いが変わるので採らない。確かめたこと（2026-12-10）：`tests/desktop/test_window.py` で、`_Api.choose`・`_Api.forget_join` を pywebview と同じ形（別のスレッドで呼び、戻った後に同じスレッドで窓の状態を読む）で呼ぶと、その時点では入力のページを読み込んでおらず、スレッドが終わった後に読み込むこと（変更の前は 2 件とも失敗した）。開発環境の本物の窓（`_run`。Windows 11 Pro 26200、pywebview 6.2.1、WebView2 158.0.4370.61。OS のダイアログだけを差し替えて Parquet か描画設定のファイルを返し、ボタンとリンクは `evaluate_js` でクリック）で、`Open files…` と `Open without the join` から入力のページへ移ったとき、変更の前はそれぞれ `_returnValuesCallbacks.choose.<id>`・`_returnValuesCallbacks.forget_join.<id>` の `JavascriptException` がスレッドの未処理の例外になり、変更の後は出ないこと（`Open files…` は 3 回）。未確認：exe と本物の OS のダイアログでの操作 |
 | 窓への依存の閉じ込め（2026-11-07 ユーザー判断） | メインの画面は HTTP（FastAPI の API、SSE、静的ファイル）だけで動かし、普通のブラウザ（開発の `--port`）でも全機能を使えるようにする。例外：undo・redo とお気に入りのボタン、お気に入り、描画設定のファイルの保存は窓だけにある（2026-12-06 ユーザー判断。Issue #521。ブラウザでは undo・redo のキーだけが効く。「undo/redo」「お気に入り」「描画設定のファイル」）。メインの画面からは `window.pywebview` の JS API を呼ばない。pywebview・WebView2 に固有の機能（JS API、OS のファイル・フォルダのダイアログ、`webview.settings` などの窓の設定）は `desktop` に閉じ込める。今ある例外は 3 つで、どれも窓に固有の処理は `desktop` の中にある：起動時の選択の画面（`desktop/window.py` の自前のページ。JS API で OS のダイアログを開き、DOM のイベントでドロップしたファイルのパスを受ける。2026-11-13。描画設定のファイルの読み込みも選択の画面だけにあり、ファイルの中身はサーバーの `GET /api/initial-draw` でページに渡る。2026-11-19。Issue #287）と、タイトルバーのアプリメニュー（`static/js/titlebar.js` の `call` の 1 か所だけが、`New`・`Quit`・`Version` と Preferences の読み込み・保存（`settings`・`save_settings`。2026-11-16。Issue #224）と描画設定のファイルの保存（`save_draw_file`。ファイルの中身はページが HTTP の `POST /api/draw-file` で作り、窓は OS のダイアログで保存先を選んで書くだけ。2026-12-06 からブラウザでは保存できない。Issue #521。2026-11-19。Issue #287）と結合のダイアログの OS のダイアログ（`choose_join`。`joindialog.js` は `titlebar.js` の `window.ddvizChooseJoin` を通す。選んだパスはページが HTTP の `POST /api/join/source` で読む。ブラウザではボタンを出さずパスを打つ。2026-11-20。Issue #344）を pywebview の JS API で呼ぶ。メインの画面では、窓から起動したサーバー（`create_app(desktop=True)`）が返すページにしか出ないので、ブラウザでは呼ばない。2026-11-13。Issue #125）と、データの保存（ページは窓でもブラウザでも同じ `<a download>` で取りに行く。窓では `desktop/downloads.py` が WebView2 の `DownloadStarting` を受けて、ダイアログなしでユーザーの「ダウンロード」に保存し、結果をページの `window.ddvizSaved` に渡してトーストに出す。ブラウザ（`--port`）では通常のダウンロードで、保存先と確認の有無はブラウザの設定に従い、`window.ddvizSaved` は呼ばれない。2026-11-14。Issue #182。転送の進み具合も `window.ddvizSaveProgress` で渡す。保存したファイルを開く・フォルダーに表示する・転送を中止するのは、ページが HTTP の `/api/saves/...` を送り、`desktop` が `create_app` に渡した `Downloads`（`ddviz.server.api_saves.SaveActions`）が行う。窓とサーバーは同じプロセスなので、インスタンスを渡せる。ブラウザのサーバーにはこの API が無い。2026-11-15。Issue #194） | pywebview は保守している人が少なく、pythonnet と .NET Framework にも依存する。保守が止まったり Server 2016 で動かなくなったりしても、窓だけを別のもの（Electron など）に取り替えられるようにする。描画は Chromium（WebView2）なので、窓を替えても画面はそのまま動く。E2E テストは Chrome で回すので、メインの画面が窓に依存すれば落ちる |
 | 認証（2026-10-30） | 起動ごとに `secrets.token_urlsafe(32)` でトークンを作り、トークンを持たないリクエストには、ページ、静的ファイル、API、SSE（`/api/events`）、画像（`/api/images`）のすべてで 403 を返す（`src/ddviz/server/auth.py` の ASGI ミドルウェア `TokenAuth`）。窓は最初に `/?token=<トークン>` を開き、サーバーはトークンを cookie（`ddviz-token`。名前は `ddviz.server.app.COOKIE` が `TokenAuth` に渡す。HttpOnly、SameSite=Strict、セッション cookie）に移して `/` へ 303 で転送する。以降は cookie だけを見る。URL でトークンを受け付けるのは `/` だけ。比較は `secrets.compare_digest` で、時間からトークンを推測させない。開発の `--port` でも同じで、トークン付きの URL を標準出力に表示し、それをブラウザで開く | RDP の共有サーバーでは、同じ機械の他のユーザーも localhost のポートにつなげる。トークンは窓の中の URL でしか渡さず、コマンドラインにもログにも出さない（窓では uvicorn のアクセスログを切っている。`--port` の開発時は、アクセスログに 1 行出る）ので、他のユーザーには見えない。cookie にすると、画面の JS（`fetch`、`EventSource`）も静的ファイルも、相対 URL のまま自動で送るので、画面の側を変えずに済み、`EventSource` のようにヘッダを付けられない要求も守れる。HttpOnly なので画面の JS からも読めない。303 でアドレスからトークンを消すので、再読み込みは cookie で通る。ポートを知られるだけでは何もできないので、ポートは今のまま OS に選ばせる。内蔵ブラウザで `--port` 起動して、トークン無しでは静的ファイルも API も 403、トークン付きの URL を開くと描画（`/api/plot`、`/api/images`、SSE）と再読み込みが通ることを確かめた。Chromium の favicon の要求は cookie を付けずに来るので 403 になるが、以前も 404 で実害はない |
-| 子のメモリ上限 | 同じ Job Object に `JOB_OBJECT_LIMIT_JOB_MEMORY` を付け、子の合計を物理メモリの `workers.max_memory_ratio`（`config/settings.toml`。既定 0.5。16GB の PC で 8GB、32GB の機械で 16GB）に制限する。超えると割り当てが失敗して子が異常終了するので、UI はエラーとして表示する（2026-10-26 ユーザー判断。割合を設定にしたのは 2026-12-01。Issue #408）。割合は 0 より大きく 1 以下で、UI サーバーの `lifespan` の開始時（起動と `New`）に `settings.current` から 1 回読み（`WorkersSettings.memory_limit`）、実行中の Job の上限は書き換えない。物理メモリは `GlobalMemoryStatusEx` で読み、失敗すれば `WinError` で起動が止まる（上限なしでは動かない）。Windows 以外は Job を作らない。Preferences には出さない（「Preferences と設定の上書き」の EXCLUDED）。上限 512MiB の Job で Python が 1GiB を確保すると `MemoryError` になることを確認した | 集約のピーク（約 2〜4GB）は収まり、暴走で OS ごと固まるのを防ぐ |
+| 子のメモリ上限 | 同じ Job Object に `JOB_OBJECT_LIMIT_JOB_MEMORY` を付け、子の合計を物理メモリの `workers.max_memory_ratio`（`config/settings.toml`。既定 0.5。16GB の PC で 8GB、32GB の機械で 16GB）に制限する。超えると割り当てが失敗して子が異常終了するので、UI はエラーとして表示する（2026-10-26 ユーザー判断。割合を設定にしたのは 2026-12-01。Issue #408）。割合は 0 より大きく 1 以下で、UI サーバーの `lifespan` の開始時（起動と `New`）に `settings.current` から 1 回読み（`WorkersSettings.memory_limit`）、実行中の Job の上限は書き換えない。物理メモリは `GlobalMemoryStatusEx` で読み、失敗すれば `WinError` で起動が止まる（上限なしでは動かない）。Windows 以外は Job を作らない。Preferences には出さない（「Preferences と設定の上書き」の EXCLUDED）。上限 512MiB の Job で Python が 1GiB を確保すると `MemoryError` になることを確認した。子は `OPENBLAS_NUM_THREADS=1` の環境で起動する（`ddviz.workers.runner.Standbys._spawn` の `env`。子を起動するのはここだけ。起動した環境（`os.environ`）に値があれば、上書きせずにそれを渡す）。UI のサーバーも同じにする（`ddviz.__main__.main()` の最初、numpy の import より前に `os.environ.setdefault`。開発環境と exe の両方がここを通る）。2026-12-18。Issue #779 | 集約のピーク（約 2〜4GB）は収まり、暴走で OS ごと固まるのを防ぐ。OpenBLAS のスレッド：numpy の OpenBLAS は import のときに（論理 CPU 数 − 1）本の作業スレッドを作り、1 本あたり約 32 MiB を commit する。上限はジョブの commit の合計で数えるので、待機プロセス 4 個で約 1.4 GiB（論理 CPU 12 の PC）がタスクの使える分から引かれていた。1 本にすると、待機プロセスも UI のサーバーも 1 個あたり約 354 MiB 減る。使う BLAS は Spearman の順位の内積（`ddviz.compute.regress._rank_sums`）だけで、1 億行の集約の時間は変わらない（計測は「OpenBLAS のスレッドと commit」）。ユーザーの値を残すのは、計測や切り分けで変えられるようにするため。`OMP_NUM_THREADS` は pyarrow のスレッド数にも効き、その影響を測っていないので使わない |
 | ホバー用ファイルの入れ替え | 新しい結果を開いてから、古いタスクの memmap を閉じ、その後で古いディレクトリを消す | Windows では、memmap で開いているファイルは消せない |
 | 同時利用の制限（2026-10-26 ユーザー判断。n 人へ広げたのは 2026-12-01。Issue #409） | 窓で起動する経路（`run_window`）の最初、窓とサーバーを立てる前に判定する（`src/ddviz/desktop/single_instance.py` の `claim`）。(1) アカウントの mutex `Global\ddviz-account-<ユーザーの SID>`（`OpenProcessToken` → `GetTokenInformation(TokenUser)` → `ConvertSidToStringSidW`）を作る。すでに存在する（`ERROR_ALREADY_EXISTS`）なら同じアカウントの ddviz が動いている：`%LOCALAPPDATA%\ddviz\window.json` を読み、窓があり（`IsWindow`）、窓の持ち主が書かれた PID で（`GetWindowThreadProcessId`）、その PID のセッション（`ProcessIdToSessionId`）が自分と同じなら、最小化されていれば `WM_SYSCOMMAND` の `SC_RESTORE` を送って（`SendMessageTimeoutW`）元に戻し、`SetForegroundWindow` で前に出し、終了コード 0 で終える。ファイルが無いか、窓が無いか、PID が合わないときは、1 つ目が起動の途中かもしれないので 5 秒まで 0.2 秒ごとに読み直し、それでも無いか、窓が別のセッションのものなら `ddviz is already running in another session of this account.`（`SAME_ACCOUNT_MESSAGE`）をメッセージボックスで出して終了コード 1。(2) 人数の枠 `Global\ddviz-user-0` 〜 `Global\ddviz-user-<server.max_users − 1>` を 0 から順に作り、新しく作れた枠とアカウントの mutex を、プロセスが終わるまで持つ。別のユーザーの枠（`ERROR_ACCESS_DENIED`）とすでにある枠（`ERROR_ALREADY_EXISTS`）は次を試す。全部ふさがっていたら、アカウントの mutex を閉じ、`ddviz is already in use by the maximum number of users (<max_users>).`（`limit_message`）を出して終了コード 1。(3) どちらかの mutex がそれ以外の誤りで作れないか、SID を読めなければ、ログに書いてそのまま起動する。`server.max_users`（既定 1）は起動時に読み、`__main__` が `run_window` に渡す（`desktop` は `server` を import しない）。2 つ目に渡されたファイルやフォルダ（exe へのドラッグ&ドロップなど）は開かずに無視し、起動済みの窓を前に出すだけにする。別のデータは窓の中から開く（2026-11-13 ユーザー判断）。開発の `--port`、`--worker`、テストで立てるサーバー（`create_app`）は mutex を取らない。Windows 以外では何もしない。文言は英語（2026-12-01 ユーザー判断。以前の「他のユーザーが使用中です」は置き換えた） | `Global\` の名前は RDP のセッションをまたいで見える。プロセスが落ちても OS が mutex を解放するので、ロックが残らない。使用中のユーザー名は出さない。人数の枠は既定のセキュリティ記述子で作るので、ほかのユーザーは開けず（`ERROR_ACCESS_DENIED`）、それで「ふさがっている」と分かる。アカウントの mutex を先に取るのは、同じアカウントの 2 つ目が別の空き枠を取って 2 つ目の窓を開くのを防ぐため。数える単位は Windows のユーザーで、同じアカウントの別のセッションでは起動しない（2026-12-01 ユーザー判断）：同じアカウントの 2 つのプロセスは、列キャッシュ（排他はプロセスの中だけ）・WebView2 のプロファイル・`window.json`・`running` を取り合うため。1 つのアカウントを複数人で使う運用はあるので、別の Issue で扱う。2 つ目の窓を開かないので、同じ WebView2 のプロファイルで 2 窓目がトークンのクッキー（`ddviz-token`。ポートを区別しない）を上書きし、1 窓目が 403 になる問題も起きない（Issue #146）。既定の設定（ユーザーごとに 1 セッション）なら同じアカウントの 2 人目は 1 人目のセッションを引き継ぎ、窓はその画面にあるので前に出せばよい。`window.json` はユーザーごとの場所にあり、別のユーザーからは見えない。古いファイルは PID と窓の持ち主の照合で無視されるので、消さなくてよい。worker は本体の子なので mutex を取ると起動できない。`--port` と E2E は開発とテストで複数立てることがある。Windows 11 の開発環境と exe で確かめた（2026-11-13。1 人の制限のころ）：1 つ目を最小化したまま別の Parquet を渡して 2 つ目を起動すると、2 つ目は終了コード 0 で終わり、1 つ目の窓が元に戻って前面になり、タイトル（入力）は変わらず、フッタのメモリ（毎秒の `/api/memory`）は値を出し続けた。最初は `ShowWindow(SW_RESTORE)` で戻していたが、ユーザーが最小化した窓をこれで戻すと WebView2 の中が白いままになった。`SC_RESTORE` を送ると窓が自分で戻り、描画される。2026-12-01（Issue #409）は `tests/desktop/test_single_instance.py` の偽の Win32 で判定を、実際の Win32 で SID の読み取りを確かめた。別のユーザー・別のセッションからの起動は確かめていない（Issue の Post-merge checks） |
 
@@ -494,7 +494,8 @@ plot のプールの待機プロセスを 2 つにした変更（Issue #733）�
 
 - アイドル時の物理メモリ（Private WS）約 630 MiB のうち、約半分が待機プロセスで、時間を置いても最小化しても減らなかった。
 - WebView2 の `MemoryUsageTargetLevel = Low` と `TrySuspendAsync` も試した。Private WS は 4〜60 MiB まで減るが、ほとんどは working set をページファイルへ出しただけで、commit が減ったのは約 70〜136 MiB だった。待機プロセスを止める方が、物理メモリも commit も多く返る（「待機プロセスの停止」）。
-- 子のメモリ上限（Job の `JOB_OBJECT_LIMIT_JOB_MEMORY`、`workers.max_memory_ratio`）はジョブの commit の合計で数える。待機プロセスの commit もこれに入る（Issue #761 で調べる）。
+- 子のメモリ上限（Job の `JOB_OBJECT_LIMIT_JOB_MEMORY`、`workers.max_memory_ratio`）はジョブの commit の合計で数える。待機プロセスの commit もこれに入る。1 個約 407 MiB のうち約 354 MiB は numpy の OpenBLAS の作業スレッドの分で、子を `OPENBLAS_NUM_THREADS=1` で起動して約 54 MiB にした（2026-12-18。Issue #779。「OpenBLAS のスレッドと commit」）。
+- UI のサーバーの commit 456 MiB も、多くは同じ OpenBLAS の分だった（ページを開かない `--port` の起動で、約 402 MiB が `=1` で約 48 MiB。サーバーも 1 本にした。「OpenBLAS のスレッドと commit」）。
 
 ### 最小化の間の WebView2 のメモリ（2026-12-16）
 
@@ -544,3 +545,49 @@ WebView2 の `MemoryUsageTargetLevel` とサスペンドで、窓のメモリが
 - 重なりの数の最大は 4。テストごとの最大は、1 が 1 件、2 が 5 件、3 が 43 件、4 が 7 件。
 - 4 になった区間は、check か summary の後に plot が 2〜3 個続くもの（例：式のフラグの check、plot の変換、plot の描画）と、summary・tableread・summary・table が続くもの。
 - 共有の数を 4 にした（`ddviz.server.broker.STANDBYS`。「待機プロセス」）。今の 8 個から 4 個減る。
+
+### OpenBLAS のスレッドと commit（2026-12-18）
+
+子と UI のサーバーを `OPENBLAS_NUM_THREADS=1` で動かす変更（Issue #779。「子のメモリ上限」）の前後を測った。#761 の調べ（[段階ごとの内訳と、環境変数ごとの commit](https://github.com/ribuka/ddviz/issues/761#issuecomment-7787784772)）で、待機プロセスの commit の大半が numpy の OpenBLAS の作業スレッドの分とわかったのを受けたもの。
+
+- 環境：AMD Ryzen 5 7600X3D（論理 CPU 12）、物理メモリ 31 GiB、Windows 11 Pro 26200、Python 3.13（開発環境の venv）、numpy 2.5.4、polars 2.1.0。同じ PC で別の作業も動いていた（始める前の CPU 使用率は約 11%）。
+- commit：`Win32_Process.PrivatePageCount`。開発環境は venv のランチャーではなく、その子の Python 本体のプロセスを測った。exe は `uv run --group build packaging/build.py` でローカルにビルドした `dist\ddviz\ddviz.exe`。
+- スクリプトとデータは `tmp/issue-779/`（作業後に削除）。
+
+#### UI のサーバー（変更前）
+
+main（d721db01）で、`uv run -m ddviz <1,000 万行 × 8 列の Parquet> --port <N>` を起動し、ページを開かずに 10 秒待って測り、プロセスツリーごと kill した。起動の環境に `OPENBLAS_NUM_THREADS` が無い場合と `=1` の場合を交互に 3 回ずつ。
+
+| 起動の環境 | サーバーの commit（MiB） | 中央値 | 同じ回の待機プロセス 1 個（MiB） |
+| --- | --- | --- | --- |
+| 無し | 401.4 / 401.6 / 401.7 | 401.6 | 406.7〜407.2 |
+| `=1` | 47.9 / 47.7 / 48.3 | 47.9 | 53.2〜53.6 |
+
+- 中央値の差は 353.7 MiB で、Issue の判定（200 MiB 以上減れば、待機プロセスと同じ OpenBLAS の分）に当たる。サーバーにも入れた。
+- 「アイドル時のメモリ」の UI のサーバーの 456 MiB（窓で散布図を描いた後）のうち、約 354 MiB がこの分の見込み。
+
+#### 待機プロセスとサーバー（変更後）
+
+変更後のブランチで、起動の環境に `OPENBLAS_NUM_THREADS` を入れずに、上と同じ手順で 3 回ずつ。待機プロセスは 4 個（`ddviz.server.broker.STANDBYS`）を起動から 10 秒後（preload の後）に 1 個ずつ測った。
+
+| 起動 | サーバーの commit（MiB） | 中央値 | 待機プロセス 1 個の commit（MiB、4 個の範囲） | 3 回の中央値 |
+| --- | --- | --- | --- | --- |
+| 開発環境（`uv run -m ddviz`） | 49.6 / 49.0 / 48.9 | 49.0 | 52.9〜53.5 / 53.2〜53.7 / 53.2〜53.4 | 53.3 |
+| exe（`ddviz.exe`） | 53.0 / 53.1 / 53.4 | 53.1 | 53.9〜54.6 / 53.6〜54.1 / 53.6〜53.9 | 53.9 |
+
+- 待機プロセス 1 個の commit は約 407 → 約 54 MiB。4 個で約 1.4 GiB が、子のメモリ上限の中でタスクの使える分に戻る。
+- サーバーの commit は、変更前の「無し」の中央値 401.6 MiB から約 350 MiB 減った（開発環境・exe とも）。
+- exe を `OPENBLAS_NUM_THREADS=11` で起動すると、サーバー 374.2 MiB、待機プロセス 375.1〜375.6 MiB で、起動の環境の値が残る（1 回）。
+
+#### Spearman の線の集約
+
+「平滑線の直線の集約」の (b) Spearman と同じデータと条件（1 億行、1 パネル × 5 系列、`ScatterSpec` を直接作って `aggregate`、点あり）。`.venv` の python の子のプロセスごとに 1 回、起動の環境に `OPENBLAS_NUM_THREADS` が無い場合と `=1` の場合を交互に、ウォームアップ 1 回ずつの後 5 回ずつ。空きの物理メモリが 1.5 GiB を切ったら kill する（kill は 0 回）。平滑線の段は `progress` の `smooth` から `bins` まで。
+
+| 環境 | `aggregate` 全体（s） | 中央値 | 平滑線の段（s） | 中央値 |
+| --- | --- | --- | --- | --- |
+| 無し | 16.31 / 19.43 / 18.66 / 18.86 / 18.84 | 18.84 | 13.63 / 16.49 / 15.56 / 15.98 / 15.91 | 15.91 |
+| `=1` | 19.42 / 18.64 / 18.90 / 19.89 / 19.12 | 19.12 | 16.56 / 15.80 / 15.90 / 16.78 / 16.13 | 16.13 |
+
+- 全体の中央値の比は 1.015（Issue のしきい値 1.15 以下）。ウォームアップは無し 17.27 s、`=1` 15.66 s。
+- 5 本の ρ は 2 つの環境で相対差 6.3e-13 以内で一致した（内積の足し方の順が変わり、最後の桁だけ変わる）。
+- 内積だけ：`_rank_sums` と同じ形（2,000 万要素の float64 の `rx @ rx`、`rx @ ry`、`ry @ ry` を 5 本分、計 15 回）を 7 回測った中央値を、プロセスを分けて交互に 3 つずつ。無し 0.057 / 0.058 / 0.057 s、`=1` 0.065 / 0.065 / 0.069 s。増えは約 0.008 s で、集約の時間の揺らぎ（同じ環境の回の間で約 3 s）より十分小さい。
