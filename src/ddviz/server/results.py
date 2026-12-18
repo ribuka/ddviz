@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ddviz.server.hover import HoverIndex
+from ddviz.server.tablecache import every_row_table, selection_table
 from ddviz.shared.scatter import LocalFilter, ScatterSpec, Selection
 
 
@@ -83,6 +84,11 @@ class Results:
         self.plot_id = 0
         self.selection: Selection | None = None
         self.layer: Layer | None = None
+        # The folders of the table's caches of every layer of the selection
+        # (`ddviz.server.tablecache.selection_table`): a layer made again
+        # for the same selection (a zoom, a filter) leaves its table the
+        # same, so a read of an older layer may still run (Issue #782).
+        self._selection_tables: set[str] = set()
         self.all: AllRows | None = None
         # Set once the tab closed (`TabResults.close_tab`): a result of a
         # request still running then is dropped as it comes.
@@ -135,6 +141,9 @@ class Results:
             shutil.rmtree(layer.out, ignore_errors=True)
             return
         old, self.layer = self.layer, layer
+        if selection is not self.selection:
+            self._selection_tables = set()
+        self._selection_tables.add(selection_table(layer.out))
         self.selection = selection
         if old is not None:
             shutil.rmtree(old.out, ignore_errors=True)
@@ -145,6 +154,19 @@ class Results:
         if self.layer is not None:
             shutil.rmtree(self.layer.out, ignore_errors=True)
         self.layer = None
+        self._selection_tables = set()
+
+    def tables(self) -> set[str]:
+        """Return the names of the folders of the caches of the tables the tab shows (`ddviz.server.tablecache`).
+
+        Those of every layer of its selection, which the table shows until
+        the selection changes (`ddviz.server.api_table.TableAnswers.current`),
+        and its table of every row's.
+        """
+        names = set(self._selection_tables)
+        if self.all is not None:
+            names.add(every_row_table(self.all.generation))
+        return names
 
     def hover_bytes(self) -> int:
         """Return the bytes the hover files of the open results take."""
@@ -213,6 +235,10 @@ class TabResults:
     def tabs(self) -> list[str]:
         """Return the tabs with results, the one shown longest ago first."""
         return list(self._tabs)
+
+    def tables(self) -> set[str]:
+        """Return the names of the folders of the caches of the tables every tab shows (`Results.tables`)."""
+        return set().union(*(r.tables() for r in self._tabs.values()))
 
     def hover_bytes(self) -> int:
         """Return the bytes the hover files of every tab's open results take."""

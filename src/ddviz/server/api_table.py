@@ -55,6 +55,7 @@ from ddviz.server.models import TableAllRequest
 from ddviz.server.results import AllRows, Results, TabResults
 from ddviz.server.source import Source
 from ddviz.server.tabheader import Tab, request_tab
+from ddviz.server.tablecache import every_row_table, selection_table
 from ddviz.server.tableidle import TableIdle
 from ddviz.server.tablerequests import Key, TableRequests
 from ddviz.shared.scatter import (
@@ -95,6 +96,10 @@ class Shown:
     owner : Results
         The results of the graph tab whose table it is, which tell what
         the tab's table shows now.
+    cache : str
+        The name of the folder of the table's caches (`ddviz.server.tablecache`):
+        of the selection's layer, or of the registration of the table of
+        every row.
     """
 
     spec: ScatterSpec
@@ -103,6 +108,7 @@ class Shown:
     rows: int | None
     kept: object
     owner: Results
+    cache: str
 
     def every_row(self) -> bool:
         """Whether this is the table of every row."""
@@ -257,14 +263,15 @@ class TableAnswers:
         """Register the table of every row of the graph tab `tab` that passes the local filter `body.filters`, and return its number: ``{"generation"}``.
 
         A filter `ddviz.server.plan.parse_filters` refuses is 400. The
-        caches of the earlier table are of no use to it: they are removed,
-        as a new selection's are. The answer is this registration's number,
-        even when another registration comes while the caches are removed.
+        caches of the earlier table are of no use to it: the caches of the
+        tables no graph tab shows are removed, as for a new selection. The
+        answer is this registration's number, even when another
+        registration comes while the caches are removed.
         """
         filters = await self.source.filters(body.filters)
         self._generation += 1
         registered = self.tabs.of(tab).all = AllRows(self._generation, filters)
-        await self.source.clear_table_caches()
+        await self.source.clear_table_caches(self.tabs.tables)
         return {"generation": registered.generation}
 
     def selection(self, results: Results) -> Shown:
@@ -272,7 +279,9 @@ class TableAnswers:
         layer, chosen = results.layer, results.selection
         if layer is None or chosen is None:
             raise HTTPException(409, "no selection")
-        return Shown(layer.spec, list(dict.fromkeys(layer.spec.hover)), chosen, layer.rows, layer, results)
+        return Shown(
+            layer.spec, list(dict.fromkeys(layer.spec.hover)), chosen, layer.rows, layer, results, selection_table(layer.out)
+        )
 
     async def every_row(self, results: Results, generation: str | None) -> Shown:
         """Return the table of every row of number `generation` of a tab's `results`.
@@ -287,7 +296,9 @@ class TableAnswers:
             raise HTTPException(409, "stale")
         await self.source.schema()
         rows = None if registered.filters else sum(self.source.rows)
-        return Shown(every_row_spec(registered.filters, {}), [], registered, rows, registered, results)
+        return Shown(
+            every_row_spec(registered.filters, {}), [], registered, rows, registered, results, every_row_table(registered.generation)
+        )
 
     async def shown(self, request: Request) -> Shown:
         """Return the table a request reads, of the graph tab it names (`request_tab`): of every row with ``mode=all`` in its URL (and its ``generation``), else of the selected rows."""
@@ -362,7 +373,7 @@ class TableAnswers:
             await source.convert(list(dict.fromkeys([*cached, *condition, *kept])), "table")
         if condition:
             spec = replace(spec, files={c: source.parts(c) for c in condition})
-        directory = source.table_cache_dir()
+        directory = source.table_cache_dir(table.cache)
         return LargeTableTask(
             op=op,
             spec=spec,
@@ -420,10 +431,11 @@ class TableAnswers:
         `key` (None for a request that cannot be cancelled), answers
         ``{"seq", "cancelled": true}``. So does a read or a summary whose
         table changed meanwhile (a new box, a new plot, the selection
-        ended, the table of every row registered again): the page shows
-        another table, or none, at once, and the large table drops a
-        cancelled answer without an error. The table's columns (`key`
-        None) raise 409 ``stale`` then.
+        ended, the table of every row registered again), even when its
+        task failed: the page shows another table, or none, at once, and
+        the large table drops a cancelled answer without an error. The
+        table's columns (`key` None) raise 409 ``stale`` then. A task that
+        fails while its table is shown raises 500.
         """
         seq = None if key is None else key[1]
         mark = asyncio.Event() if key is None else self.requests.begin(key)
@@ -436,12 +448,15 @@ class TableAnswers:
             if end is not None:
                 end.discard()
             return _cancelled(seq)
-        ensure_done(end)
-        answer = end.take()
+        # Before the task's failure: a table no longer shown has its caches
+        # removed, which fails its task (Issue #782).
         if not self.current(table):
+            end.discard()
             if key is None:
                 raise HTTPException(409, "stale")
             return _cancelled(seq)
+        ensure_done(end)
+        answer = end.take()
         if "error" in answer:
             return _bad_request(answer["error"])
         return answer["response"]
