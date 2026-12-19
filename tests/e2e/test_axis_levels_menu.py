@@ -14,6 +14,7 @@ from tests.e2e.test_color_levels import add_filter, box, tick
 from tests.e2e.test_kept_ranges import settle, shown, zoom
 from tests.e2e.test_nulls import close_toasts
 from tests.e2e.test_scatter import place, wait_idle, watch_errors
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -147,7 +148,7 @@ def test_a_lost_answer_restores_the_graph_with_the_item_off(app_page: Page) -> N
         item_of_x(page).click()
     assert restored.value.ok
     # The error stays shown: the status is not that of a result.
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     wait_idle(page)
     page.unroute("**/api/plot")
     assert kept == [["g"], []]

@@ -22,6 +22,7 @@ from tests.e2e.conftest import close_start_table
 from tests.e2e.test_join_dialog import join_dialog, pick, run_join
 from tests.e2e.test_kept_ranges import X_ZOOM, Y_ZOOM, settle, shown, zoom
 from tests.e2e.test_scatter import place, placed_names, watch_errors
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -204,7 +205,7 @@ def test_the_page_is_first_drawn_with_the_windows_geometry(page: Page, app_page:
     page.reload()
     page.wait_for_function("window.firstFrame !== undefined")
     expect(page.locator("#columns .column").first).to_be_visible()
-    page.wait_for_timeout(1200)
+    nothing_happens_within(page, 1200)
     first = page.evaluate("window.firstFrame")
     now = page.evaluate(
         "[document.getElementById('titlebar').getBoundingClientRect().height,"
@@ -542,7 +543,7 @@ def test_data_switches_the_rows_left_out_of_the_automatic_ranges(menu_page: Page
     sent = aggregations(page)
     switch_exclusion(page, True)
     switch_exclusion(page, False)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert sent == []
     assert shown(page, "yaxis") == pytest.approx(whole)
 

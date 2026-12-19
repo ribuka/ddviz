@@ -8,6 +8,8 @@ from collections.abc import Iterator
 import pytest
 from playwright.sync_api import Page, expect
 
+from tests.waits import nothing_happens_within
+
 pytestmark = pytest.mark.js
 
 # Opens the dialog, with the page's stylesheet, on a stub of the server: the
@@ -293,12 +295,12 @@ def test_picking_a_column_fills_the_same_name_and_enables_the_dry_run(dialog: Pa
     # No column of the same name, or a field already given: nothing is put.
     page.locator("#join-under-test .join-add-key").click()
     _pick(page, 1, 0, "x", "x")
-    page.wait_for_timeout(200)
+    nothing_happens_within(page, 200)
     assert _state(page)["fields"][2:] == [["x", False, True], ["", False, False]]
     assert _state(page)["check"] is True
     _pick(page, 1, 1, "col", "color")
     _pick(page, 1, 0, "lab", "label")
-    page.wait_for_timeout(200)
+    nothing_happens_within(page, 200)
     assert _state(page)["fields"][2:] == [["label", False, True], ["color", False, True]]
     assert _state(page)["check"] is False
 
@@ -388,7 +390,7 @@ def test_the_paths_typed_are_read_once_the_typing_pauses(dialog: Page) -> None:
     assert page.evaluate("window.reads") == [{"paths": ["a.parquet", "b.parquet"], "recursive": False}]
 
     paths.fill("a.parquet\n  b.parquet  \n\n")
-    page.wait_for_timeout(700)
+    nothing_happens_within(page, 700)
     expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     assert len(page.evaluate("window.reads")) == 1
 
@@ -399,7 +401,7 @@ def test_the_paths_typed_are_read_once_the_typing_pauses(dialog: Page) -> None:
 
     paths.fill("")
     expect(result).to_have_text("")
-    page.wait_for_timeout(700)
+    nothing_happens_within(page, 700)
     assert len(page.evaluate("window.reads")) == 2
     assert _state(page) == UNREAD_STATE
 
@@ -468,7 +470,7 @@ def test_a_read_answered_after_an_edit_is_dropped(dialog: Page) -> None:
     page.evaluate("window.readReleases[1]()")
     expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     page.evaluate("window.readReleases[0]()")
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     expect(result).to_have_text("2 files, 1,500 rows, 5 columns")
     expect(page.locator("#join-under-test .join-run")).to_be_enabled()
     assert [r["paths"] for r in page.evaluate("window.reads")] == [["a.parquet"], ["b.parquet", "c.parquet"]]
@@ -499,7 +501,7 @@ def test_the_window_lists_the_paths_picked_and_reads_them(window_dialog: Page) -
     expect(result).to_have_text("1 file, 1,500 rows, 5 columns")
     page.locator("#join-under-test .join-choose-files").click()
     page.wait_for_function("window.chooseCalls.length === 3")
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     assert _paths_list(page) == ["C:/e"]
     assert page.evaluate("window.reads") == [
         {"paths": ["C:/d/a.parquet", "C:/d/b.parquet"], "recursive": False},

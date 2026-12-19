@@ -17,6 +17,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -123,7 +124,7 @@ def test_a_cut_label_of_a_grid_that_fits_shows_its_whole_text(app_page: Page) ->
 
     short = next(label for label in labels(page, "y") if label["text"] == SHORT)
     page.mouse.move(short["x"], short["y"])
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     expect(tip).to_be_hidden()
 
     # A press hides the tooltip; the axis's menu opens from the label.

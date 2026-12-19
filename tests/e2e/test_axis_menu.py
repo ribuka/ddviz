@@ -8,7 +8,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.test_scatter import SETTLED, drop_at, place, watch_errors
+from tests.e2e.test_scatter import SETTLED, drop_at, place, wait_idle, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -104,8 +104,8 @@ def _right_click_tick(page: Page, side: str) -> None:
 
 
 def _settled(page: Page) -> None:
-    """Wait for the result of the last request."""
-    page.wait_for_timeout(300)
+    """Wait for the result of the last request: nothing aggregated (`wait_idle`), and the status shows its rows."""
+    wait_idle(page)
     page.wait_for_function(SETTLED)
 
 
@@ -335,11 +335,9 @@ def test_each_panel_row_of_the_margin_opens_its_own_column(app_page: Page) -> No
     # Wrap draws one y column, its panels in two rows.
     page.locator('.zone[data-role="row"] .chip-remove').click()
     page.locator('.zone[data-role="y"] .chip-remove').last.click()
-    page.wait_for_timeout(300)
-    page.wait_for_function(SETTLED)
+    _settled(page)
     place(page, "color", "wrap")
-    page.wait_for_timeout(300)
-    page.wait_for_function(SETTLED)
+    _settled(page)
     margins = y_margins(page)
     first, second = margins["rows"]
     for row in (first, second):

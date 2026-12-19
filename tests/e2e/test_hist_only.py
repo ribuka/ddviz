@@ -15,6 +15,7 @@ from tests.e2e.test_hist_element import icon, open_menu
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, wait_apart, watch_errors
 from tests.e2e.test_undo import UNDO
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -156,11 +157,11 @@ def test_the_counts_axis_opens_nothing(app_page: Page) -> None:
 
     tick = page.locator("#plot .ytick text").nth(1).bounding_box()
     page.mouse.dblclick(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     expect(page.locator("dialog.axis-dialog")).to_be_hidden()
     wait_apart(page)
     page.mouse.click(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2, button="right")
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     expect(page.locator(".axis-menu")).to_have_count(0)
     # The plot's own menu opened instead; closed, it does not cover the x
     # axis's labels (it did once the activity bar moved the plot, Issue #522).

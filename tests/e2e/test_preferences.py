@@ -32,6 +32,7 @@ from tests.e2e.test_scatter import (
     place,
     wait_idle,
 )
+from tests.waits import nothing_happens_within, pump
 
 pytestmark = pytest.mark.e2e
 
@@ -242,7 +243,7 @@ def test_the_settings_of_the_start_do_not_undo_the_applied_ones(menu_page: Page)
     for _ in range(50):
         if held:
             break
-        page.wait_for_timeout(100)
+        pump(page, 100)
     assert len(held) == 1
     open_preferences(page)
     page.locator('.prefs-item[data-key="plot.max_levels"] .prefs-text').fill("4")
@@ -359,7 +360,7 @@ def test_the_opacity_of_inactive_series_redraws_at_once(menu_page: Page, drawn: 
         ["save_settings", {OPACITY: 0}],
         ["save_settings", {OPACITY: 0.15}],
     ]
-    page.wait_for_timeout(600)
+    nothing_happens_within(page, 600)
     assert aggregated == []
 
     if drawn == "boxes":
@@ -390,7 +391,7 @@ def test_the_opacity_keeps_the_selection(menu_page: Page) -> None:
     page.locator("#legend .legend-item").first.click()
     set_opacity(page, "50")
     assert paths.evaluate_all("(ps) => ps.map((p) => p.getAttribute('d'))") == shapes
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert asked == []
 
 

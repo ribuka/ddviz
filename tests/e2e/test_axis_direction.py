@@ -15,8 +15,10 @@ from tests.e2e.test_scatter import (
     PAINTED_PIXEL,
     SCROLL_AND_SETTLE,
     place,
+    wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -115,7 +117,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     assert not page.evaluate(AXES, "y")["yaxis"]["reversed"]
 
     # The hover finds the row under a drawn point: the images turned with the axis.
-    page.wait_for_timeout(200)
+    wait_idle(page)
     pixel = page.wait_for_function(PAINTED_PIXEL).json_value()
     with page.expect_request(lambda r: "/api/hover" in r.url) as hover:
         page.mouse.move(pixel["x"], pixel["y"])
@@ -155,7 +157,7 @@ def test_the_tick_menu_reverses_x_and_y_without_a_request(app_page: Page) -> Non
     assert _range(page, "xaxis") == [pytest.approx(-1), pytest.approx(1.5)]
     _reverse(page, "y", "Y axis: y", checked=True)
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] < {FULL}.yaxis.range[1]")
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     # The CSV is fetched from the result kept (`/api/plot-data`), not aggregated.
     assert [u for u in urls if "/api/plot-data/" not in u] == []
     assert errors == []
@@ -215,7 +217,7 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
     urls = _record(page)
     _reverse(page, "y", "Y axis: y", checked=True)
     page.wait_for_function(f"() => {FULL}.yaxis.range[0] < {FULL}.yaxis.range[1]")
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     expect(table).to_be_visible()
     assert urls == []
     _reverse(page, "y", "Y axis: y")
@@ -230,7 +232,6 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
     page.locator(".plot-menu").get_by_role("button", name="Reset axes").click()
     expect(table).to_be_hidden()
     _settled(page)
-    page.wait_for_timeout(300)
     x_axis = page.evaluate(AXES, "x")["xaxis"]
     y_axis = page.evaluate(AXES, "y")["yaxis"]
     assert x_axis["reversed"] and y_axis["reversed"]
@@ -238,7 +239,6 @@ def test_a_reversed_axis_zooms_selects_and_resets_in_ascending_values(  # noqa: 
     assert x_axis["range"][0] > 1 and x_axis["range"][1] < -1
     # A new size (the overview aggregated again) keeps it too.
     page.set_viewport_size({"width": 1100, "height": 760})
-    page.wait_for_timeout(600)
     _settled(page)
     assert page.evaluate(AXES, "x")["xaxis"]["reversed"]
     assert errors == []
@@ -284,6 +284,6 @@ def test_a_categorical_axis_and_the_strips_of_a_scrolled_grid_turn(
 
         turned = order(after.evaluate_all(BOXES), after.all_inner_texts())
         assert turned == list(reversed(order(before, texts)))
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert urls == []
     assert errors == []

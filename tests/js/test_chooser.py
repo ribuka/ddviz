@@ -15,6 +15,7 @@ import pytest
 from playwright.sync_api import Browser, Page, Route, expect
 
 from ddviz.desktop.pages import CHOOSER, CLOSING, LOADING
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.js
 
@@ -174,7 +175,7 @@ def test_opening_covers_the_chooser_and_stops_it(open_page: Callable) -> None:
     for target in ("#file", "#folder", "#recursive", "#forget"):
         box = page.locator(target).bounding_box()
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     assert page.evaluate("window.desktopCalls") == []
     assert not page.locator("#recursive").is_checked()
     assert not _drag_enter(page)

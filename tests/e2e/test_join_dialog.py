@@ -18,6 +18,7 @@ from polars.testing import assert_frame_equal
 from tests.e2e.test_axis_format import open_dialog
 from tests.e2e.test_scatter import drawn_task, place
 from tests.e2e.test_selection_table import expect_table_columns
+from tests.waits import pump
 
 pytestmark = pytest.mark.e2e
 
@@ -279,7 +280,7 @@ def _held(page: Page, held: list[Route]) -> Route:
     for _ in range(100):
         if held:
             return held.pop(0)
-        page.wait_for_timeout(50)
+        pump(page, 50)
     raise AssertionError("no request was held")
 
 

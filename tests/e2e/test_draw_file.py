@@ -44,6 +44,7 @@ from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_erro
 from tests.e2e.test_selection_flag_columns import menu_entry, select, summary
 from tests.e2e.test_selection_table import table_cells
 from tests.e2e.test_undo import REDO, UNDO, chip_names, press, x_and_y
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -189,7 +190,7 @@ def test_the_first_plot_of_a_file_holds_its_filter_conditions(
         expect(page.locator(".filter-card")).to_have_count(3)
         # The settings read are the first step: nothing to undo.
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
-        page.wait_for_timeout(600)
+        nothing_happens_within(page, 600)
         assert len(plots) == 1
 
         # The first step holds them too: removing a card and undoing it plots them again.

@@ -27,6 +27,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -393,7 +394,7 @@ def test_a_temporal_axis_sets_its_range_and_reference_lines(
         expect(dialog.locator(".axis-dialog-unit")).to_have_text(["s", "s", "s"])
     # Left alone, the range applied moves no axis and asks nothing.
     dialog.get_by_role("button", name="Apply").click()
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert page.evaluate(AXIS, key)["range"] == shown
     assert urls == []
 
@@ -444,7 +445,7 @@ def test_temporal_ticks_draw_on_every_panel_and_stay(app_page: Page) -> None:
     page.evaluate(
         "Plotly.relayout('plot', {'xaxis.range': ['1970-01-01 01:00', '1970-01-01 03:00']})"
     )
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
     reset_axes(page)
     put(page, "took", "y")
@@ -471,7 +472,7 @@ def test_finer_ticks_of_a_temporal_y_widen_its_margin(app_page: Page) -> None:
     dialog.locator("input[name=line]").fill("10:00:10")
     dialog.get_by_role("button", name="Add").click()
     dialog.get_by_role("button", name="Apply").click()
-    page.wait_for_timeout(600)
+    nothing_happens_within(page, 600)
     assert urls == []
     dialog.locator("input[name=dtick]").fill("500")
     dialog.locator("select[name=unit]").select_option("millisecond")
@@ -546,7 +547,7 @@ def test_calendar_ticks_of_a_zoned_y_stay_on_its_local_years(
     check.check()
     dialog.get_by_role("button", name="OK").click()
     expect(dialog).to_have_count(0)
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
 
     def assert_years() -> None:
@@ -574,12 +575,12 @@ def test_calendar_ticks_of_a_zoned_y_stay_on_its_local_years(
         "() => { const r = document.getElementById('plot')._fullLayout.yaxis.range;"
         " return r[0] > r[1]; }"
     )
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
     assert_years()
     for a, b in [("2029-03-05 07:00", "2036-07-09"), ("2027-06-01", "2032-02-01")]:
         page.evaluate(f"Plotly.relayout('plot', {{'yaxis.range': ['{b}', '{a}']}})")
-        page.wait_for_timeout(300)
+        wait_idle(page)
         page.wait_for_function(SETTLED)
         assert_years()
     put(page, "took", "x")

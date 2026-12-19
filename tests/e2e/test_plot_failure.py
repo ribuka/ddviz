@@ -19,6 +19,7 @@ from tests.e2e.test_scatter import (
     placed_names,
     watch_errors,
 )
+from tests.waits import pump
 
 pytestmark = pytest.mark.e2e
 
@@ -511,7 +512,7 @@ def test_a_newer_failure_goes_back_to_the_last_committed_graph(app_page: Page) -
     for _ in range(100):
         if answers:
             break
-        page.wait_for_timeout(100)
+        pump(page, 100)
     assert len(answers) == 1
     drop(page, "facet", "col")
     expect(status).to_have_text("Error: 新しい失敗")
@@ -585,7 +586,7 @@ def test_a_plot_waiting_for_its_images_is_not_committed(app_page: Page) -> None:
     for _ in range(100):
         if held:
             break
-        page.wait_for_timeout(100)
+        pump(page, 100)
     assert held
     # The older plot's figure is not drawn while its images load.
     assert page.evaluate(LAYOUT) == layout
@@ -661,7 +662,7 @@ def test_a_zoom_while_the_images_load_waits_for_the_plot(app_page: Page) -> None
     for _ in range(100):
         if held:
             break
-        page.wait_for_timeout(100)
+        pump(page, 100)
     assert held
     page.evaluate("Plotly.relayout('plot', {'xaxis.range': [100, 300]})")
     settle(page)

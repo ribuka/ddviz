@@ -22,6 +22,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -355,7 +356,7 @@ def test_every_kind_of_card_moves_by_its_head(app_page: Page) -> None:  # noqa: 
 
     # The same values again send nothing; another value is applied.
     card(page, "x").locator(".filter-reset").click()
-    page.wait_for_timeout(500)
+    nothing_happens_within(page, 500)
     assert calls == []
     task = drawn_task(page)
     card(page, "cat").locator(".filter-level input").nth(1).check()

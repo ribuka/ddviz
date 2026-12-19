@@ -22,6 +22,7 @@ from tests.e2e.test_undo import (
     press,
     x_and_y,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -300,7 +301,7 @@ def test_a_recall_while_plotting_replaces_the_plot(app_page: Page) -> None:
     assert chip_names(page, "y") == ["y"]
     assert y_middle(page) < 50
     held[0].continue_()
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     wait_idle(page)
     page.unroute("**/api/plot")
     assert chip_names(page, "x") == ["x"]
