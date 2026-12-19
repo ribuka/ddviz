@@ -1,6 +1,6 @@
-// The state of the page that a graph tab keeps while another tab is shown
-// (docs/spec/ui-state.md, "グラフのタブ"): its shape, its drawing settings
-// committed, and its filters replaced by another tab's. Pure: the page
+// The state of the page that a tab keeps while another tab is shown
+// (docs/spec/ui-state.md, "グラフのタブ"): its shape, a graph tab's drawing
+// settings committed, and its filters replaced by another tab's. Pure: the page
 // (app.js) shows the state of one tab at a time (its `page`), writes into it
 // what it keeps when another tab is shown, and replaces it with that tab's.
 // Its edit not committed, view and result kept mean something only while
@@ -8,8 +8,11 @@
 import { SettingsHistory } from "./history.js";
 import { ZoneHistory } from "./zonehistory.js";
 
-// The table's drawer of a new tab: hidden, at its height.
-const NO_TABLE = { hidden: true, kind: "selection", state: "open", started: false, height: "", scroll: null, all: null };
+// The table's drawer of a new graph tab: hidden, at its height.
+const NO_TABLE = { hidden: true, kind: "selection", state: "open", fixed: false, started: false, height: "", scroll: null, all: null };
+// The table's drawer of the Table tab: the table of every row over the
+// whole builder, whose height does not change (`SelectionTable.fixed`).
+const ALL_TABLE = { hidden: false, kind: "all", state: "maximized", fixed: true, started: false, height: "", scroll: null, all: null };
 
 // Returns the state of the page of a new tab whose first step of undo and
 // redo is `settings`, with a copy of the view, the lock, the legend's
@@ -50,6 +53,14 @@ export function blankPage() {
   return newPage(new SettingsHistory(), null);
 }
 
+// Returns the state of the page of the Table tab: no step of undo and redo
+// ever (its filters' changes are not steps), its filters (`filters`, the
+// cards' settings as in the drawing settings, `filterSettings`), none at
+// first, its table's drawer (`ALL_TABLE`) and its zones' history, empty.
+export function tablePage() {
+  return { history: new SettingsHistory(), filters: [], table: { ...ALL_TABLE }, zoneHistory: new ZoneHistory() };
+}
+
 // Returns the state of the page of a new tab of `history`, as `tabPage`.
 function newPage(history, from) {
   return {
@@ -76,9 +87,14 @@ export function committedOf(page) {
 }
 
 // Replaces the filters of a tab's state with `entries` (`filterSettings`):
-// its settings committed with them become a step after the one shown, and
-// its edit not committed takes them too. Returns whether a step was added.
+// a graph tab's settings committed with them become a step after the one
+// shown, and its edit not committed takes them too; the Table tab's
+// (`tablePage`) are replaced alone. Returns whether a step was added.
 export function replaceFilters(page, entries) {
+  if (page.filters !== undefined) {
+    page.filters = structuredClone(entries);
+    return false;
+  }
   const settings = committedOf(page);
   if (page.pending) page.pending = { ...page.pending, filters: structuredClone(entries) };
   if (!settings) return false;

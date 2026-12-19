@@ -191,6 +191,12 @@ button {
   background: var(--border);
 }
 
+/* The window shows the table of every row in its Table tab: the bar has no
+   table button, nor the line above it. */
+html.desktop :is(.activity-table, .activity-separator) {
+  display: none;
+}
+
 /* Preferences, at the bottom (the window only). */
 .activity-preferences {
   margin-top: auto;
@@ -1555,6 +1561,16 @@ body.filter-reordering * {
   grid-area: auto;
   top: 0;
   height: auto !important;
+}
+
+/* The window's Table tab fixes the drawer over the whole builder: ▲, ▼ and
+   the top edge that drags it are hidden (`SelectionTable.setFixed`). */
+#table.fixed :is(.table-up, .table-down) {
+  display: none;
+}
+
+#table.fixed .table-resize {
+  visibility: hidden;
 }
 
 /* While the plot's data is written, the table's requests wait (Issue #194):

@@ -162,10 +162,13 @@
   box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
 }
 
-#titlebar .titlebar-tab-filter {
+/* The Table tab: its icon alone, at a width that never shrinks. */
+#titlebar .titlebar-tab-table {
   flex: none;
-  display: grid;
-  color: #2a6fdb;
+  width: 36px;
+  min-width: 0;
+  padding: 0;
+  justify-content: center;
 }
 
 #titlebar .titlebar-tab-name {

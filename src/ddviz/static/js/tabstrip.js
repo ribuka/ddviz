@@ -1,11 +1,12 @@
-// The row of the graph tabs in the window's title bar (docs/spec/ui-state.md,
+// The row of the tabs in the window's title bar (docs/spec/ui-state.md,
 // "グラフのタブ"): a tab for each of `GraphTabs` (tabs.js), `+` after them
-// and room to grab the window right of it. A tab shows its name, a funnel
-// while its graph has filter conditions, and × while shown or hovered
-// (never on the last one). A click shows a tab, a double click or `Rename`
-// of its right-click menu edits its name in place, and a drag moves it
-// along the row; Ctrl+Tab and Ctrl+Shift+Tab show the next and the previous
-// one. The page (app.js) shows, adds, copies and closes the tabs' graphs.
+// and room to grab the window right of it. The Table tab, first, shows a
+// table's icon alone, and has no ×, menu, rename nor drag. A graph tab
+// shows its name and × while shown or hovered (never on the last one); a
+// double click or `Rename` of its right-click menu edits its name in place,
+// and a drag moves it along the row. A click shows a tab; Ctrl+Tab and
+// Ctrl+Shift+Tab show the next and the previous one. The page (app.js)
+// shows, adds, copies and closes the tabs' graphs.
 import { MAX_NAME, dropIndex } from "./tabs.js";
 import { Popup, menuItem, menuSeparator } from "./popup.js";
 import { keyTaken } from "./undo.js";
@@ -13,8 +14,8 @@ import { keyTaken } from "./undo.js";
 // How far a press on a tab moves before it drags the tab, in CSS px.
 export const DRAG_START = 5;
 
-const FUNNEL =
-  '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z" fill="currentColor"/></svg>';
+const TABLE =
+  '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.5 6h13M1.5 9.5h13M6 6v7.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
 const CLOSE =
   '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 const ADD =
@@ -26,8 +27,7 @@ const tabMenu = new Popup();
 export class TabStrip {
   // `root` is the title bar's place of the row (`.titlebar-tabs`), `tabs`
   // the `GraphTabs`. `page` carries out what changes the graph shown:
-  // `show(id)`, `add()`, `duplicate(id)` and `close(id)`; `filtered(tab)`
-  // says whether a tab's graph has filter conditions and `blocked()`
+  // `show(id)`, `add()`, `duplicate(id)` and `close(id)`; `blocked()` says
   // whether the tabs take nothing now (a conversion's overlay, a tab being
   // shown). The first tab starts at the left edge of `start` (the graph's
   // column), and follows it as the left pane's width changes (`align`).
@@ -70,11 +70,10 @@ export class TabStrip {
   // focused keeps the focus in its new element.
   render() {
     if (this.renaming !== null || this.press !== null) return;
-    const many = this.tabs.canClose;
     const focused = this.list.contains(document.activeElement)
       ? document.activeElement.closest(".titlebar-tab")?.dataset.id
       : undefined;
-    this.list.replaceChildren(...this.tabs.list.map((tab) => this.tabElement(tab, many)));
+    this.list.replaceChildren(...this.tabs.list.map((tab) => (tab.kind === "table" ? this.tableElement(tab) : this.tabElement(tab))));
     if (focused !== undefined) this.list.querySelector(`.titlebar-tab[data-id="${focused}"]`)?.focus();
     const full = this.tabs.max !== null && !this.tabs.canAdd;
     const label = full ? `Up to ${this.tabs.max} tabs (plot.max_tabs)` : "New tab";
@@ -91,8 +90,9 @@ export class TabStrip {
     this.lead.style.flexBasis = `${Math.max(0, gap)}px`;
   }
 
-  // Returns the element of `tab`, with × when `closable`.
-  tabElement(tab, closable) {
+  // Returns the element of a tab that `tab` names, shown by a click,
+  // Enter or Space.
+  baseElement(tab) {
     const element = document.createElement("div");
     element.className = "titlebar-tab";
     element.dataset.id = String(tab.id);
@@ -102,18 +102,37 @@ export class TabStrip {
     element.tabIndex = shown ? 0 : -1;
     element.title = tab.name;
     element.setAttribute("aria-label", tab.name);
-    if (this.page.filtered(tab)) {
-      const funnel = document.createElement("span");
-      funnel.className = "titlebar-tab-filter";
-      funnel.title = "Filtered";
-      funnel.innerHTML = FUNNEL;
-      element.append(funnel);
-    }
+    element.addEventListener("click", (event) => {
+      if (event.target.closest(".titlebar-tab-close, input")) return;
+      this.show(tab.id);
+    });
+    element.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === " ") && event.target === element) {
+        event.preventDefault();
+        this.show(tab.id);
+      }
+    });
+    return element;
+  }
+
+  // Returns the element of the Table tab: its icon alone, and a right click
+  // opens no menu.
+  tableElement(tab) {
+    const element = this.baseElement(tab);
+    element.classList.add("titlebar-tab-table");
+    element.innerHTML = TABLE;
+    element.addEventListener("contextmenu", (event) => event.preventDefault());
+    return element;
+  }
+
+  // Returns the element of the graph `tab`, with × when it can close.
+  tabElement(tab) {
+    const element = this.baseElement(tab);
     const name = document.createElement("span");
     name.className = "titlebar-tab-name";
     name.textContent = tab.name;
     element.append(name);
-    if (closable) {
+    if (this.tabs.closable(tab.id)) {
       const close = document.createElement("button");
       close.type = "button";
       close.className = "titlebar-tab-close";
@@ -127,16 +146,6 @@ export class TabStrip {
       });
       element.append(close);
     }
-    element.addEventListener("click", (event) => {
-      if (event.target.closest(".titlebar-tab-close, input")) return;
-      this.show(tab.id);
-    });
-    element.addEventListener("keydown", (event) => {
-      if ((event.key === "Enter" || event.key === " ") && event.target === element) {
-        event.preventDefault();
-        this.show(tab.id);
-      }
-    });
     element.addEventListener("dblclick", (event) => {
       if (!event.target.closest(".titlebar-tab-close")) this.rename(tab.id);
     });
@@ -153,8 +162,9 @@ export class TabStrip {
     if (id !== this.tabs.shown && !this.page.blocked()) this.page.show(id);
   }
 
+  // Closes the tab `id`, unless it cannot close or the tabs take nothing now.
   close(id) {
-    if (this.tabs.canClose && !this.page.blocked()) this.page.close(id);
+    if (this.tabs.closable(id) && !this.page.blocked()) this.page.close(id);
   }
 
   // Opens the right-click menu of the tab `id` at the mouse of `event`.
@@ -175,7 +185,7 @@ export class TabStrip {
         { disabled: blocked || !this.tabs.canAdd },
       ),
       menuSeparator(),
-      menuItem("Close", pick(() => this.close(id)), { disabled: blocked || !this.tabs.canClose }),
+      menuItem("Close", pick(() => this.close(id)), { disabled: blocked || !this.tabs.closable(id) }),
     );
     for (const item of menu.querySelectorAll(".scale-menu-item")) item.setAttribute("role", "menuitem");
     tabMenu.open(menu, event);
@@ -272,6 +282,6 @@ export class TabStrip {
   onKey(event) {
     if (event.key !== "Tab" || !event.ctrlKey || event.altKey || event.metaKey || keyTaken(event)) return;
     event.preventDefault();
-    if (this.tabs.list.length > 1) this.show(this.tabs.beside(event.shiftKey ? -1 : 1).id);
+    this.show(this.tabs.beside(event.shiftKey ? -1 : 1).id);
   }
 }

@@ -1,4 +1,4 @@
-"""JS: tabpage.js makes the state a graph tab keeps, reads its settings committed and replaces its filters (Issue #765)."""
+"""JS: tabpage.js makes the state a tab keeps, reads its settings committed and replaces its filters (Issues #765, #796)."""
 
 from __future__ import annotations
 
@@ -129,3 +129,28 @@ def test_a_blank_page_has_no_step_and_nothing_else(js_page: Page) -> None:
                 p.view, p.axisRanges.frozen, p.axisRanges.manual.size, p.legend, p.table.hidden, p.kept];""",
     )
     assert result == [-1, 0, None, None, None, None, None, False, 0, None, True, None]
+
+
+def test_the_table_tab_has_no_step_no_filter_and_its_table_fixed_over_the_builder(js_page: Page) -> None:
+    """The Table tab's state has no step, no filter card, and the table of every row maximized with its height fixed, not registered yet; a graph tab's table's height is not fixed."""
+    result = _call(
+        js_page,
+        """const p = m.tablePage();
+        const t = p.table;
+        return [p.history.index, p.history.steps.length, m.committedOf(p), p.filters,
+                [t.hidden, t.kind, t.state, t.fixed, t.all], m.blankPage().table.fixed];""",
+    )
+    assert result == [-1, 0, None, [], [False, "all", "maximized", True, None], False]
+
+
+def test_the_table_tab_takes_replaced_filters_without_a_step(js_page: Page) -> None:
+    """Filters replaced on the Table tab become its filters, as a copy, and make no step."""
+    result = _call(
+        js_page,
+        """const p = m.tablePage();
+        const entries = [{ name: "g", levels: ["a"] }];
+        const added = m.replaceFilters(p, entries);
+        entries[0].levels.push("b");
+        return [added, p.filters, p.history.steps.length, p.history.index];""",
+    )
+    assert result == [False, [{"name": "g", "levels": ["a"]}], 0, -1]

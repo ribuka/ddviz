@@ -27,7 +27,8 @@
 // meanwhile.
 // Maximized, the drawer covers the whole builder, not the plot area only
 // (Issue #629): the zones, the corner buttons and the right column too.
-// Load opens the table of every row so (`startAll`).
+// Load opens the table of every row so (`startAll`) in a browser; the
+// window's Table tab shows it so, its height fixed (`setFixed`).
 // Maximized, the table jumps to a column clicked in the column list
 // (`jumpTo`, Issue #509): the column list orders the columns otherwise, so
 // the server tells the column's position (`GET /api/table/position`), and
@@ -135,6 +136,9 @@ export class SelectionTable {
     // Whether the page's export runs (`Saves.running`); set by the app.
     this.exporting = () => false;
     this.state = "open";
+    // Whether the drawer's height is fixed (the window's Table tab): ▲, ▼
+    // and the top edge are hidden (`setFixed`).
+    this.fixed = false;
     // Whether the drawer is still maximized as Load opened it (`startAll`),
     // its height not changed since.
     this.started = false;
@@ -237,11 +241,19 @@ export class SelectionTable {
       .catch(() => {});
   }
 
-  // Returns what the drawer shows and how, for a graph tab left
+  // Fixes the drawer's height, or lets it change again (`fixed`): fixed,
+  // ▲, ▼ and the top edge that drags it are hidden.
+  setFixed(fixed) {
+    this.fixed = fixed;
+    this.root.classList.toggle("fixed", fixed);
+  }
+
+  // Returns what the drawer shows and how, for a tab left
   // (docs/spec/ui-state.md, "グラフのタブ"): whether it is hidden, of the
-  // selected rows or of every row, its state and height, its scroll, and
-  // the table of every row the server registered for the tab (`all`: its
-  // filter, the URL's parameters and its rows), or null.
+  // selected rows or of every row, its state, whether its height is fixed,
+  // its height, its scroll, and the table of every row the server
+  // registered for the tab (`all`: its filter, the URL's parameters and its
+  // rows), or null.
   place() {
     const scroller = this.large ? this.body.querySelector(".dt-large-scroll") : null;
     const registered = this.kind === "all" && this.allParams !== null;
@@ -249,6 +261,7 @@ export class SelectionTable {
       hidden: this.root.hidden,
       kind: this.kind,
       state: this.state,
+      fixed: this.fixed,
       started: this.started,
       height: this.root.style.height,
       scroll: scroller ? { top: scroller.scrollTop, left: scroller.scrollLeft } : null,
@@ -264,6 +277,7 @@ export class SelectionTable {
   putPlace(place, filters) {
     this.root.style.height = place.height;
     this.scroll = place.scroll;
+    this.setFixed(place.fixed);
     this.setState(place.state);
     this.started = place.started;
     if (place.hidden || place.kind !== "all") return;

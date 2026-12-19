@@ -580,3 +580,25 @@ def test_the_large_table_names_the_tab_shown_in_its_urls(all_page: Page) -> None
     urls = _mounted_urls(all_page)
     for key in ("infoUrl", "readUrl", "statsUrl", "cancelUrl"):
         assert parse_qs(urlparse(urls[key]).query)["tab"] == ["2"]
+
+
+def test_a_fixed_drawer_hides_its_heights_and_its_edge_and_travels_with_its_place(all_page: Page) -> None:
+    """The Table tab's drawer (`fixed`) hides ▲, ▼ and the top edge that drags it, keeps that in its place, and a place not fixed (a graph tab's) shows them again (Issue #796)."""
+    seen = all_page.evaluate(
+        """async () => {
+          const root = table.root;
+          const shown = () => [".table-up", ".table-down", ".table-resize"].map((s) => {
+            const style = getComputedStyle(root.querySelector(s));
+            return style.display !== "none" && style.visibility !== "hidden";
+          });
+          const fixedPlace = { hidden: false, kind: "all", state: "maximized", fixed: true, started: false, height: "", scroll: null, all: null };
+          await table.putPlace(fixedPlace, []);
+          const out = [table.state, shown(), table.place().fixed];
+          table.show(null);
+          table.putPlace({ ...fixedPlace, hidden: true, kind: "selection", state: "open", fixed: false }, []);
+          table.show(5);
+          out.push(table.state, shown(), table.place().fixed);
+          return out;
+        }"""
+    )
+    assert seen == ["maximized", [False, False, False], True, "open", [True, True, True], False]

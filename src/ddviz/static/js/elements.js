@@ -23,7 +23,8 @@
 // icon the menu of the size of the markers (shapemenu.js) while a scatter
 // plot is drawn, and one on the lines' icon the menu of their width and of
 // how they treat the rows of one X (shapemenu.js) while lines are drawn;
-// otherwise, nothing opens.
+// otherwise, nothing opens. Turned off (`setOff`: the window's Table tab,
+// without drawing settings), no icon can be pressed.
 import { errorName, positionName, statName } from "./barmenu.js";
 import { histogramText } from "./histmenu.js";
 
@@ -104,6 +105,8 @@ export class ElementBar {
     // Size of the markers of the graph drawn, shown in the points' icon's
     // title; null while none is drawn, when the icon has no menu.
     this.pointsText = null;
+    // Whether every icon is off (`setOff`).
+    this.off = false;
     this.onChange = onChange;
     this.buttons = ELEMENTS.map((element) => {
       const button = document.createElement("button");
@@ -148,7 +151,13 @@ export class ElementBar {
   // pressed but opens its menu at a right click (the smoothing lines' and
   // the histograms' icons open theirs only then).
   enabled(element) {
-    return this.usable(element) || (this.histOnly && element.name === "hist");
+    return !this.off && (this.usable(element) || (this.histOnly && element.name === "hist"));
+  }
+
+  // Turns every icon off, or back as the graph allows (`off`).
+  setOff(off) {
+    this.off = off;
+    this.render();
   }
 
   // Returns the elements the graph draws, in the order of `ELEMENTS`: those
