@@ -1,4 +1,4 @@
-"""JS: tabs.js keeps the graph tabs: their names, order, the tab shown and the limit (Issue #765)."""
+"""JS: tabs.js keeps the Table tab and the graph tabs: their names, order, the tab shown and the limit (Issues #765, #796)."""
 
 from __future__ import annotations
 
@@ -9,23 +9,27 @@ pytestmark = pytest.mark.js
 
 
 def _call(page: Page, body: str, max_tabs: int = 5) -> object:
-    """Return what `body` (the body of a function of `m`, the module, `t`, new `GraphTabs` of `max_tabs` whose first tab's page is "p1", and `names()`, the names in order) returns."""
+    """Return what `body` (the body of a function of `m`, the module, `t`, new `GraphTabs` of `max_tabs` whose Table tab's page is "t" and first graph tab's "p1", and `names()`, the names in order) returns."""
     return page.evaluate(
         f"""async () => {{
           const m = await import("/static/js/tabs.js");
-          const t = new m.GraphTabs({max_tabs}, "p1");
+          const t = new m.GraphTabs({max_tabs}, "t", "p1");
           const names = () => t.list.map((tab) => tab.name);
           {body}
         }}"""
     )
 
 
-def test_the_first_tab_is_graph_1_and_shown(js_page: Page) -> None:
-    """The tabs start with one tab, `Graph 1`, shown, with the page given."""
-    assert _call(js_page, "return [names(), t.active.name, t.active.page, t.canClose];") == [
-        ["Graph 1"],
+def test_the_tabs_start_with_the_table_tab_and_graph_1_shown(js_page: Page) -> None:
+    """The tabs start with the Table tab, id 0, then `Graph 1`, shown, with the pages given; neither can close."""
+    assert _call(
+        js_page,
+        """return [names(), t.list.map((tab) => [tab.id, tab.kind, tab.page]), t.active.name, t.closable(0), t.closable(1)];""",
+    ) == [
+        ["Table", "Graph 1"],
+        [[0, "table", "t"], [1, "graph", "p1"]],
         "Graph 1",
-        "p1",
+        False,
         False,
     ]
 
@@ -38,7 +42,7 @@ def test_a_new_tab_goes_last_and_takes_the_next_number(js_page: Page) -> None:
         const b = t.add("p3");
         return [names(), a.page, b.name, t.active.name];""",
     )
-    assert result == [["Graph 1", "Graph 2", "Graph 3"], "p2", "Graph 3", "Graph 1"]
+    assert result == [["Table", "Graph 1", "Graph 2", "Graph 3"], "p2", "Graph 3", "Graph 1"]
 
 
 def test_a_number_is_not_given_again_after_a_close(js_page: Page) -> None:
@@ -48,10 +52,10 @@ def test_a_number_is_not_given_again_after_a_close(js_page: Page) -> None:
         """const a = t.add("p2");
         t.close(a.id);
         t.add("p3");
-        t.duplicate(t.list[0].id, "p4");
+        t.duplicate(t.list[1].id, "p4");
         return names();""",
     )
-    assert result == ["Graph 1", "Graph 4", "Graph 3"]
+    assert result == ["Table", "Graph 1", "Graph 4", "Graph 3"]
 
 
 def test_a_copy_goes_right_of_its_tab(js_page: Page) -> None:
@@ -60,10 +64,10 @@ def test_a_copy_goes_right_of_its_tab(js_page: Page) -> None:
         js_page,
         """t.add("p2");
         t.add("p3");
-        t.duplicate(t.list[1].id, "copy");
+        t.duplicate(t.list[2].id, "copy");
         return t.list.map((tab) => tab.page);""",
     )
-    assert result == ["p1", "p2", "copy", "p3"]
+    assert result == ["t", "p1", "p2", "copy", "p3"]
 
 
 @pytest.mark.parametrize(
@@ -71,13 +75,13 @@ def test_a_copy_goes_right_of_its_tab(js_page: Page) -> None:
     [(1, [False, None, None, 1]), (2, [True, "Graph 2", None, 2]), (3, [True, "Graph 2", "Graph 3", 3])],
 )
 def test_the_limit_refuses_one_tab_more(js_page: Page, max_tabs: int, expected: list) -> None:
-    """At `plot.max_tabs` tabs no tab is added nor copied: one below the limit adds, the limit itself refuses."""
+    """At `plot.max_tabs` graph tabs no tab is added nor copied: one below the limit adds, the limit itself refuses; the Table tab does not count."""
     result = _call(
         js_page,
         """const can = t.canAdd;
         const a = t.add("p2");
-        const b = t.duplicate(t.list[0].id, "p3");
-        return [can, a?.name ?? null, b?.name ?? null, t.list.length];""",
+        const b = t.duplicate(t.list[1].id, "p3");
+        return [can, a?.name ?? null, b?.name ?? null, t.graphs.length];""",
         max_tabs=max_tabs,
     )
     assert result == expected
@@ -87,13 +91,15 @@ def test_the_limit_refuses_one_tab_more(js_page: Page, max_tabs: int, expected: 
     ("closed", "shown", "expected"),
     [
         # The tab shown closes: the one right of it is shown.
-        (1, 1, ["Graph 1", "Graph 3", "Graph 3"]),
+        (2, 2, ["Table", "Graph 1", "Graph 3", "Graph 3"]),
         # The last tab, shown, closes: the one left of it is shown.
-        (2, 2, ["Graph 1", "Graph 2", "Graph 2"]),
-        # The first tab, shown, closes: the one right of it.
-        (0, 0, ["Graph 2", "Graph 3", "Graph 2"]),
+        (3, 3, ["Table", "Graph 1", "Graph 2", "Graph 2"]),
+        # The first graph tab, shown, closes: the one right of it, not the Table tab.
+        (1, 1, ["Table", "Graph 2", "Graph 3", "Graph 2"]),
         # Another tab closes: the tab shown stays.
-        (2, 0, ["Graph 1", "Graph 2", "Graph 1"]),
+        (3, 1, ["Table", "Graph 1", "Graph 2", "Graph 1"]),
+        # A graph tab closes while the Table tab is shown: it stays shown.
+        (1, 0, ["Table", "Graph 2", "Graph 3", "Table"]),
     ],
 )
 def test_the_tab_shown_after_a_close(js_page: Page, closed: int, shown: int, expected: list[str]) -> None:
@@ -114,16 +120,26 @@ def test_no_tab_is_added_before_the_limit_is_known(js_page: Page) -> None:
     result = js_page.evaluate(
         """async () => {
           const m = await import("/static/js/tabs.js");
-          const t = new m.GraphTabs(null, "p1");
-          return [t.canAdd, t.add("p2"), t.duplicate(t.list[0].id, "p3"), t.list.length];
+          const t = new m.GraphTabs(null, "t", "p1");
+          return [t.canAdd, t.add("p2"), t.duplicate(t.list[1].id, "p3"), t.graphs.length];
         }"""
     )
     assert result == [False, None, None, 1]
 
 
-def test_the_last_tab_does_not_close(js_page: Page) -> None:
-    """The only tab left does not close."""
-    assert _call(js_page, "return [t.close(t.list[0].id), names()];") == [None, ["Graph 1"]]
+def test_the_last_graph_tab_does_not_close(js_page: Page) -> None:
+    """The only graph tab left does not close: the Table tab does not count."""
+    assert _call(js_page, "return [t.closable(1), t.close(1), names()];") == [False, None, ["Table", "Graph 1"]]
+
+
+def test_the_table_tab_does_not_close_rename_copy_nor_move(js_page: Page) -> None:
+    """The Table tab refuses `close`, `rename`, `duplicate` and `move`, with graph tabs to spare; the row stays as it was."""
+    result = _call(
+        js_page,
+        """t.add("p2");
+        return [t.closable(0), t.close(0), t.rename(0, "Rows"), t.duplicate(0, "p3"), t.move(0, 2), names()];""",
+    )
+    assert result == [False, None, False, None, False, ["Table", "Graph 1", "Graph 2"]]
 
 
 @pytest.mark.parametrize(
@@ -141,7 +157,7 @@ def test_the_last_tab_does_not_close(js_page: Page) -> None:
 )
 def test_a_rename_trims_and_cuts_the_name(js_page: Page, text: str, expected: str) -> None:
     """A name is trimmed and cut at 40 characters (an emoji is one); a blank one leaves the name."""
-    result = _call(js_page, f"t.rename(t.list[0].id, {text!r}); return t.list[0].name;")
+    result = _call(js_page, f"t.rename(t.list[1].id, {text!r}); return t.list[1].name;")
     assert result == expected
 
 
@@ -174,32 +190,39 @@ def test_where_a_dragged_tab_goes(js_page: Page, centers: list[int], start: int,
 
 
 def test_a_move_reorders_the_tabs(js_page: Page) -> None:
-    """`move` takes a tab from its place to another among the others; the same place changes nothing."""
+    """`move` takes a graph tab from its place to another among the others; the same place changes nothing."""
     result = _call(
         js_page,
         """t.add("p2");
         t.add("p3");
-        const out = [t.move(0, 2), names()];
-        out.push(t.move(1, 1), names());
-        out.push(t.move(2, 0), names());
+        const out = [t.move(1, 3), names()];
+        out.push(t.move(2, 2), names());
+        out.push(t.move(3, 1), names());
         return out;""",
     )
     assert result == [
         True,
-        ["Graph 2", "Graph 3", "Graph 1"],
+        ["Table", "Graph 2", "Graph 3", "Graph 1"],
         False,
-        ["Graph 2", "Graph 3", "Graph 1"],
+        ["Table", "Graph 2", "Graph 3", "Graph 1"],
         True,
-        ["Graph 1", "Graph 2", "Graph 3"],
+        ["Table", "Graph 1", "Graph 2", "Graph 3"],
     ]
+
+
+@pytest.mark.parametrize(("start", "expected"), [(2, ["Table", "Graph 2", "Graph 1"]), (1, ["Table", "Graph 1", "Graph 2"])])
+def test_a_tab_moved_left_of_the_table_tab_goes_right_of_it(js_page: Page, start: int, expected: list[str]) -> None:
+    """A graph tab put at place 0 (dropped at the far left, `dropIndex`) goes first among the graph tabs: the Table tab stays first."""
+    result = _call(js_page, f"""t.add("p2"); t.move({start}, 0); return names();""")
+    assert result == expected
 
 
 @pytest.mark.parametrize(
     ("shown", "step", "expected"),
-    [(0, 1, "Graph 2"), (2, 1, "Graph 1"), (0, -1, "Graph 3"), (1, -1, "Graph 1")],
+    [(1, 1, "Graph 2"), (3, 1, "Table"), (0, 1, "Graph 1"), (0, -1, "Graph 3"), (1, -1, "Table"), (2, -1, "Graph 1")],
 )
 def test_the_next_tab_goes_round(js_page: Page, shown: int, step: int, expected: str) -> None:
-    """The tab right of the last one is the first, and the one left of the first is the last."""
+    """The tabs go round in the row's order, the Table tab first: right of the last is the Table tab, and left of it the last."""
     result = _call(
         js_page,
         f"""t.add("p2");
@@ -210,9 +233,9 @@ def test_the_next_tab_goes_round(js_page: Page, shown: int, step: int, expected:
     assert result == expected
 
 
-def test_one_tab_goes_round_to_itself(js_page: Page) -> None:
-    """With one tab, the next and the previous tab are that tab."""
-    assert _call(js_page, "return [t.beside(1).name, t.beside(-1).name];") == ["Graph 1", "Graph 1"]
+def test_one_graph_tab_goes_round_to_the_table_tab(js_page: Page) -> None:
+    """With one graph tab, the next and the previous tab are both the Table tab."""
+    assert _call(js_page, "return [t.beside(1).name, t.beside(-1).name];") == ["Table", "Table"]
 
 
 def test_a_tab_of_a_file_is_named_after_it_and_keeps_it(js_page: Page) -> None:
@@ -227,7 +250,7 @@ def test_a_tab_of_a_file_is_named_after_it_and_keeps_it(js_page: Page) -> None:
         max_tabs=6,
     )
     assert result == [
-        ["Graph 1", "sales", "Graph 4", "x" * 40, "Graph 5"],
-        [None, "C:/g/sales.ddviz.json", None, "C:/g/long.json", None],
+        ["Table", "Graph 1", "sales", "Graph 4", "x" * 40, "Graph 5"],
+        [None, None, "C:/g/sales.ddviz.json", None, "C:/g/long.json", None],
         40,
     ]

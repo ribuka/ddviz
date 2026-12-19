@@ -12,7 +12,7 @@ import { Builder, STASHABLE } from "./builder.js";
 import { showCasts } from "./casts.js";
 import { colorsChanged, isMissingLevel, keepPicked, levelColors, pickColor } from "./colorscale.js";
 import { columnSettings, KEEPING_ROLES, loadWaiting, savedWaiting, setColumnSettings } from "./columnsettings.js";
-import { openColumnMenu } from "./columnmenu.js";
+import { openColumnMenu, TABLE_TAB } from "./columnmenu.js";
 import { attachColumnList } from "./columns.js";
 import { convertingText, showJoining, showProgress } from "./converting.js";
 import { openDataMenu } from "./datamenu.js";
@@ -48,9 +48,9 @@ import {
   histOnly,
 } from "./graph.js";
 import { openHistMenu } from "./histmenu.js";
-import { blankPage, committedOf, editedPage, replaceFilters, tabPage } from "./tabpage.js";
+import { blankPage, committedOf, editedPage, replaceFilters, tablePage, tabPage } from "./tabpage.js";
 import { setRequestTab, tabHeaders } from "./tabrequest.js";
-import { GraphTabs } from "./tabs.js";
+import { GraphTabs, TABLE_ID } from "./tabs.js";
 import { TabStrip } from "./tabstrip.js";
 import { attachHover } from "./hover.js";
 import { JOIN_ONCE, JoinDialog, comparingText, joinedText } from "./joindialog.js";
@@ -354,12 +354,13 @@ let bottomMargin = MARGIN_BOTTOM;
 let filters = [];
 // The settings of the plot requests that are not the graph's (`PlotOptions`).
 const options = new PlotOptions();
-// The state of the page of the graph tab shown (`tabpage.js`): its drawing
+// The state of the page of the tab shown (`tabpage.js`): its drawing
 // settings committed, for undo and redo (`page.history`, `history.js`), and
 // the settings shown of a step applied without the flag columns removed
 // (`page.shownOverride`, `{step, settings}`, or null: `keepShown`). In a
 // window it is the object of the tab shown (`graphTabs.active.page`), which
-// showing another tab replaces (`enterPage`); a browser has this one alone.
+// showing another tab replaces (`enterPage`, `enterTablePage`); a browser
+// has this one alone.
 let page = blankPage();
 // The drawing settings of the empty graph the page opens with, which a
 // failed plot goes back to before the first step (`revertSettings`).
@@ -1820,7 +1821,6 @@ const filterPane = new FilterPane(
   (conditions) => {
     filters = conditions;
     tableFollowsFilters();
-    tabStrip?.render();
     statusLine.release();
     applyFilters();
   },
@@ -1853,8 +1853,11 @@ const filterExpressionDialog = new FlagExpressionDialog(document.getElementById(
 activityBar.attach(filterPane);
 // The bar's table button opens the table of the selected rows, or of every
 // row that passes the local filter without a selection (Issue #545), and
-// shows whether the table is open.
-activityBar.onTable = () => table.toggle(boxSelection.state !== null, filters);
+// shows whether the table is open. The window has none: its Table tab shows
+// every row (docs/spec/ui-state.md, "グラフのタブ").
+if (!document.documentElement.classList.contains("desktop")) {
+  activityBar.onTable = () => table.toggle(boxSelection.state !== null, filters);
+}
 table.onState = () => showTableButton();
 showTableButton();
 
@@ -2229,8 +2232,10 @@ function captureSettings(snapshot = builder.snapshot(), filterState = filterPane
 // Returns the settings of the step shown (a copy).
 // A step applied without the flag columns removed is shown without them,
 // though the step keeps them (`applyStep`): its settings here are those
-// shown (`keepShown`), whatever flags are made again after.
+// shown (`keepShown`), whatever flags are made again after. The Table tab,
+// without steps, shows the empty graph with its filter cards.
 function shownSettings() {
+  if (onTableTab()) return { ...structuredClone(emptySettings), filters: filterSettings(filterPane.snapshot()) };
   const step = page.history.steps[page.history.index];
   return structuredClone(page.shownOverride?.step === step ? page.shownOverride.settings : step.settings);
 }
@@ -2736,17 +2741,16 @@ async function restoreColumn(name) {
 // told by a toast `message`: the column list is searched again, the table
 // shown reads its rows again, and the filter card of the column loads its
 // summary again. Settings shown that refer to it are plotted again; when
-// its kind changed, those settings without it are applied as after a flag
-// removed (`deleteFlag`). Undo's steps and favorites applied later that
-// hold it of another kind are taken without it (`DeletedFlags.forget`).
+// its kind changed, those settings without it are applied
+// (`applyWithout`). Undo's steps and favorites applied later that hold it
+// of another kind are taken without it (`DeletedFlags.forget`).
 async function columnChanged(name, message) {
   const settings = shownSettings();
   const kinds = await followTransforms([name]);
   toasts.show(message, "success");
-  const referenced = page.history.index >= 0 && referencedColumns(settings).includes(name);
+  const referenced = referencedColumns(settings).includes(name);
   if (referenced && kinds[name] !== null && !holdsKind(settings, name, kinds[name])) {
-    applySettings(withoutColumns(settings, [name]).settings);
-    if (plotState.applying !== null) plotState.applying.empty = true;
+    applyWithout(settings, name);
     return;
   }
   // The card's range follows the new values (`loadSummary`), and the plot
@@ -3035,11 +3039,9 @@ function withoutDeleted(settings) {
 // Removes the flag column `name` (`POST /api/flags/delete`), once
 // confirmed when the settings of the step shown use it (`flagPlaces`): the
 // filter pane forgets its card, the column list and the table shown follow
-// the removal (`followColumns`), and the
-// settings without it are applied as a favorite is, a step after the one
-// shown; their plot failing applies the empty graph (`emptyAfterFailure`).
-// Without such settings, the figure is aggregated again when the removal
-// changed the exclusion in effect (`followExclusion`). The removal is no
+// the removal (`followColumns`), and the settings without it are applied
+// (`applyWithout`). Without such settings, the figure is aggregated again
+// when the removal changed the exclusion in effect (`followExclusion`). The removal is no
 // step of undo and redo. A refusal is told in the status bar and changes
 // nothing.
 async function deleteFlag(name) {
@@ -3063,7 +3065,20 @@ async function deleteFlag(name) {
     followExclusion(before);
     return;
   }
-  applySettings(withoutColumns(settings, [name]).settings);
+  applyWithout(settings, name);
+}
+
+// Applies the settings shown, `settings`, without the column `name` (a flag
+// removed, a column of another kind): as a favorite is, a step after the
+// one shown, whose plot failing applies the empty graph
+// (`emptyAfterFailure`); on the Table tab, its filter cards alone.
+function applyWithout(settings, name) {
+  const without = withoutColumns(settings, [name]).settings;
+  if (onTableTab()) {
+    applyOthers(without);
+    return;
+  }
+  applySettings(without);
   if (plotState.applying !== null) plotState.applying.empty = true;
 }
 
@@ -3164,8 +3179,8 @@ function redo() {
 }
 
 // Enables the buttons as undo and redo can go: undo while a plot is in
-// flight too; neither while a conversion's overlay is shown. The row of the
-// graph tabs follows too (their funnels, and what they take).
+// flight too; neither while a conversion's overlay is shown. The favorites'
+// button and the row of the tabs follow too (what they take).
 function showUndo() {
   favoritesMenu?.refresh();
   tabStrip?.render();
@@ -3202,6 +3217,24 @@ function keepPage() {
     zoneHistory: builder.history,
     kept: edited ? null : keptOf(plotState, page.history, rangeExcludeOn),
   });
+}
+
+// Writes into the state of the Table tab shown (`page`, `tablePage`) what
+// it keeps to be shown again (`enterTablePage`): its filter cards'
+// settings, as the pane has them now, and the table's drawer.
+function keepTablePage() {
+  Object.assign(page, { filters: filterSettings(filterPane.snapshot()), table: table.place() });
+}
+
+// Whether the tab shown is the Table tab; never in a browser.
+function onTableTab() {
+  return graphTabs?.active.kind === "table";
+}
+
+// Keeps the state of the tab shown (`keepPage`, `keepTablePage`).
+function keepShownTab() {
+  if (onTableTab()) keepTablePage();
+  else keepPage();
 }
 
 // Drops the figure of the tab left, with the requests in flight, its
@@ -3261,12 +3294,33 @@ async function enterPage(shown) {
   Object.assign(page, { pending: null, pendingIndex: null, view: null, kept: null });
 }
 
+// Shows the state of the Table tab, `shown` (`keepTablePage`, `tablePage`),
+// which becomes the page's (`page`): the empty graph with the tab's
+// filters, without a figure, and the table of every row passing them over
+// the whole builder, from its registration when it is of those filters
+// (`SelectionTable.putPlace`). The summaries of its filter cards load
+// first (`FilterPane.prepare`).
+async function enterTablePage(shown) {
+  page = shown;
+  builder.setHistory(page.zoneHistory);
+  const settings = withoutDeleted({ ...structuredClone(emptySettings), filters: structuredClone(page.filters) });
+  try {
+    await filterPane.prepare(settings.filters);
+  } catch (error) {
+    statusLine.error(error.message);
+  }
+  applyOthers(settings);
+  builder.load(settings.zones);
+  builder.commit();
+  table.putPlace(page.table, filters);
+}
+
 // Shows the tab `tab` in place of the tab shown, whose state is kept
 // unless `keepLeft` is false (it closed).
 async function showTab(tab, keepLeft = true) {
   showingTab = true;
   try {
-    if (keepLeft) keepPage();
+    if (keepLeft) keepShownTab();
     graphTabs.shown = tab.id;
     tabStrip.render();
     leaveFigure();
@@ -3275,7 +3329,10 @@ async function showTab(tab, keepLeft = true) {
     // figure): a result of another tab whose data changes meanwhile is then
     // dropped once that tab is shown again.
     fetch(`/api/tabs/${tab.id}/show`, { method: "POST" }).catch((error) => console.error(error));
-    await enterPage(tab.page);
+    // The Table tab has no drawing settings for the element icons to change.
+    elementBar.setOff(tab.kind === "table");
+    if (tab.kind === "table") await enterTablePage(tab.page);
+    else await enterPage(tab.page);
   } finally {
     showingTab = false;
     showUndo();
@@ -3292,7 +3349,7 @@ function addTab() {
 // settings committed as the copy's first step, and its view. The tab shown
 // is kept first, whichever tab is copied: the copy is shown in its place.
 function duplicateTab(id) {
-  keepPage();
+  keepShownTab();
   const source = graphTabs.get(id);
   const settings = committedOf(source.page);
   if (settings === null) return;
@@ -3309,14 +3366,6 @@ function closeTab(id) {
   fetch(`/api/tabs/${id}`, { method: "DELETE" }).catch((error) => console.error(error));
   if (shown) showTab(next, false);
   else tabStrip.render();
-}
-
-// Whether the graph of `tab` has filter conditions: the page's, for the tab
-// shown; else those of its edit not committed or its step shown.
-function tabFiltered(tab) {
-  if (tab.id === graphTabs.shown) return filters.length > 0;
-  const settings = tab.page.pending ?? committedOf(tab.page);
-  return Boolean(settings?.filters.some((entry) => filterPane.hasCondition(entry)));
 }
 
 // Opens a file of the drawing settings of the data shown (the window's
@@ -3353,15 +3402,15 @@ async function openDrawTab(opened) {
   else toasts.show(full);
 }
 
-// `Apply filters to all tabs` of the filter pane's ⋮ menu: the filters
-// committed of the tab shown replace those of every other tab, as a step of
-// its undo and redo (and in its edit not committed); each is aggregated
-// once it is shown.
+// `Apply filters to all tabs` of the filter pane's ⋮ menu: the filters of
+// the tab shown (a graph tab's committed, the Table tab's cards) replace
+// those of every other tab: a graph tab's as a step of its undo and redo
+// (and in its edit not committed), each aggregated once it is shown; the
+// Table tab's alone (`replaceFilters`).
 function filtersToAllTabs() {
   const entries = shownSettings().filters;
   const others = graphTabs.list.filter((tab) => tab.id !== graphTabs.shown);
   for (const tab of others) replaceFilters(tab.page, entries);
-  tabStrip.render();
   toasts.show(`Applied the filters to ${counted(others.length, "tab")}`, "success");
 }
 
@@ -3518,27 +3567,24 @@ if (titlebarMenu) {
       return { settings: favoriteSettings(), thumbnail: image };
     },
     // A favorite recalled while a plot is in flight replaces it, as an edit
-    // by hand does: the newer request supersedes the older. Its graph shows:
-    // the table of every row over the whole builder hides (Issue #629).
-    apply: (settings) => {
-      if (table.showsAll() && table.state === "maximized") table.hide();
-      applyFavorite(settings);
-    },
-    blocked: () => !converting.hidden,
+    // by hand does: the newer request supersedes the older.
+    apply: applyFavorite,
+    // The Table tab has no drawing settings to save or replace.
+    blocked: () => !converting.hidden || onTableTab(),
   });
   favoritesMenu.placeAfter(undoControls.redo);
-  graphTabs = new GraphTabs(null, page);
+  graphTabs = new GraphTabs(null, tablePage(), page);
   setRequestTab(graphTabs.shown);
   tabStrip = new TabStrip(document.querySelector("#titlebar .titlebar-tabs"), graphTabs, {
     show: (id) => showTab(graphTabs.get(id)),
     add: addTab,
     duplicate: duplicateTab,
     close: closeTab,
-    filtered: tabFiltered,
     blocked: () => showingTab || !converting.hidden,
   }, builderRoot);
   filterPane.tabsAction = {
-    enabled: () => graphTabs.list.length > 1 && page.history.index >= 0 && !showingTab && converting.hidden,
+    // The Table tab is always another tab to apply to.
+    enabled: () => !showingTab && converting.hidden && (onTableTab() || page.history.index >= 0),
     apply: filtersToAllTabs,
   };
   // No tab is added until the limit comes; without the settings, one tab.
@@ -3564,20 +3610,25 @@ const axisZones = builderRoot.querySelectorAll(':scope > .zone[data-role="x"], :
 const zoneObserver = new ResizeObserver(() => builder.layout());
 for (const zone of axisZones) zoneObserver.observe(zone);
 // A right click on a listed column opens its menu of the roles and the
-// filter pane to place it on. The joined columns are marked with the joined
-// table's name. While the table is maximized, a click on a listed column
+// filter pane to place it on; on the Table tab, whose graph the table
+// covers, the filter pane alone. The joined columns are marked with the
+// joined table's name. While the table is maximized, a click on a listed column
 // jumps the table to it (Issue #509).
 const columnList = attachColumnList(
   document.getElementById("columns"),
-  (event, column) => openColumnMenu(event, column, builder, filterPane, flagActions),
+  (event, column) => openColumnMenu(event, column, builder, filterPane, flagActions, onTableTab() ? TABLE_TAB : null),
   () => joinLabel,
   (name) => table.jumpTo(name),
 );
 table.onJumpable = () => columnList.setJumpable(table.jumpable());
 // Load starts on the table of every row, over the whole builder (Issue
-// #629); a file of the drawing settings starts on its graph instead. After
-// `onJumpable`: the column list jumps the table from the start.
-if (!initialDraw) table.startAll(filters);
+// #629): the window on its Table tab, a browser with the table's drawer
+// maximized. A file of the drawing settings starts on its graph instead.
+// After `onJumpable`: the column list jumps the table from the start.
+if (!initialDraw) {
+  if (graphTabs) showTab(graphTabs.get(TABLE_ID));
+  else table.startAll(filters);
+}
 // The Preferences dialog of the title bar (`titlebar.js`) calls this after a
 // save, with the values now in effect and the keys changed: the opacity of
 // the inactive series redraws the images drawn, without aggregating again,

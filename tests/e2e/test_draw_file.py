@@ -147,7 +147,7 @@ def test_a_saved_file_draws_the_same_graph_again(
         expect(page.locator("#empty")).to_be_hidden()
         # The file starts on its graph, not on the table of every row.
         expect(page.locator("#table")).to_be_hidden()
-        expect(page.locator(".activity-table")).to_have_attribute("aria-pressed", "false")
+        expect(page.get_by_role("tab", name="Graph 1")).to_have_attribute("aria-selected", "true")
         # The settings read are the first step: nothing to undo.
         expect(page.get_by_role("button", name=UNDO)).to_be_disabled()
         expect(page.get_by_role("button", name=REDO)).to_be_disabled()

@@ -236,16 +236,25 @@ def bare_page(page: Page, app_url: str) -> Iterator[Page]:
 
 
 def close_start_table(page: Page) -> None:
-    """Hide the table of every row that Load opens over the whole builder (Issue #629), with the activity bar's table button.
+    """Leave the table of every row that Load opens over the whole builder (Issue #629) for the graph.
 
-    The table covers the zones, so a test that drops columns on them
-    closes it first, as a user goes from the table to the graph. The click
-    is dispatched, not pressed: it leaves the focus and where Tab starts as
-    they were, which the tests of the keys expect.
+    In the window, `Graph 1` is shown in place of the Table tab Load shows
+    (Issue #796); in a browser, the activity bar's table button hides the
+    table. The table covers the zones, so a test that drops columns on them
+    goes to the graph first, as a user does. The click is dispatched, not
+    pressed: it leaves the focus and where Tab starts as they were, which
+    the tests of the keys expect.
     """
-    button = page.locator("#activity .activity-table")
-    expect(button).to_have_attribute("aria-pressed", "true")
-    button.dispatch_event("click")
+    if page.locator("html.desktop").count():
+        tabs = page.locator('#titlebar [role="tab"]')
+        expect(tabs.first).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#table")).to_be_visible()
+        tabs.nth(1).dispatch_event("click")
+        expect(tabs.nth(1)).to_have_attribute("aria-selected", "true")
+    else:
+        button = page.locator("#activity .activity-table")
+        expect(button).to_have_attribute("aria-pressed", "true")
+        button.dispatch_event("click")
     expect(page.locator("#table")).to_be_hidden()
 
 

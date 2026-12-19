@@ -11,7 +11,8 @@
 // or more, it opens a submenu of the axes in their order (`1. name`), and
 // the one picked is replaced in its place. Append puts the column after the
 // last axis (first on an empty one). The other roles hold one column, which
-// is replaced without asking. The builder checks the placement again when
+// is replaced without asking. On the window's Table tab, whose graph is
+// covered by the table, the roles' items are disabled. The builder checks the placement again when
 // an item is picked (`Builder.menuPlace`). A click outside, Escape, or an
 // item picked closes the menu; so does a search that no longer lists the
 // column (`closeColumnMenuIfGone`).
@@ -35,6 +36,8 @@ const NOT_FLAG = "Flag columns only";
 const NOT_TRANSFORMED = "Transformed columns only";
 const PLOTTING = "Plotting";
 const CONVERTING = "Converting";
+// Why the roles' items are off on the window's Table tab.
+export const TABLE_TAB = "Not on the Table tab";
 // The narrowest a submenu of long names is cut to beside the menu; with
 // less room on both sides, it takes the window's width over the menu.
 const SUBMENU_MIN_WIDTH = 120;
@@ -102,15 +105,16 @@ function flagItem(text, reasons, pick) {
 // `builder` is the graph builder, `filters` the filter pane, `flags` the
 // actions of the flag columns and of the columns transformed: `busy()`
 // (`{plotting, converting}`), `create(column)`, `duplicate(column)`,
-// `remove(name)`, `transform(column)` and `restore(name)`.
-export function openColumnMenu(event, column, builder, filters, flags) {
+// `remove(name)`, `transform(column)` and `restore(name)`. `noRoles` is why
+// no role takes a column now (`TABLE_TAB`), or null.
+export function openColumnMenu(event, column, builder, filters, flags, noRoles = null) {
   const menu = document.createElement("div");
   menu.className = "scale-menu column-menu";
   for (const [role, mode, text] of ITEMS) {
     const filter = role === "filter";
     let reasons;
     if (filter) reasons = filters.has(column.name) ? [PLACED] : [];
-    else reasons = builder.menuRefusals(role, mode, column.name);
+    else reasons = noRoles === null ? builder.menuRefusals(role, mode, column.name) : [noRoles];
     const axes = !filter && reasons.length === 0 && mode === "overwrite" ? builder.placed(role) : [];
     // On hover, the item closes the submenu, or opens its own.
     let hover = closeSub;

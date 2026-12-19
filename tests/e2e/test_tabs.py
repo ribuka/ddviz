@@ -1,9 +1,10 @@
-"""E2E: the graph tabs of the window's title bar (Issue #765).
+"""E2E: the tabs of the window's title bar: the graph tabs (Issue #765) and the Table tab (Issue #796).
 
 The page is served as the window serves it (`desktop`), with the window's
-API replaced (`in_window`), as the favorites' tests do. Each tab keeps its
-drawing settings, filters, undo and view; only the tab shown has a figure
-and asks for aggregations.
+API replaced (`in_window`), as the favorites' tests do. Each graph tab keeps
+its drawing settings, filters, undo and view; only the tab shown has a
+figure and asks for aggregations. The Table tab, fixed first, shows the
+table of every row passing its own filters over the whole builder.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import pytest
 from playwright.sync_api import Locator, Page, Request, expect
 
 from ddviz.server.settings import PlotSettings, Settings
+from tests.e2e.test_all_rows_table import expect_menu_off
 from tests.e2e.test_app_menu import ask_dialog, calls, in_window, open_item
 from tests.e2e.test_color_levels import box, tick
 from tests.e2e.test_column_menu import item, open_menu
@@ -27,6 +29,7 @@ from tests.e2e.test_kept_ranges import shown, zoom
 from tests.e2e.test_scatter import drop_on_filters, place, wait_idle, watch_errors
 from tests.e2e.test_selection_table import drag_box
 from tests.e2e.test_undo import FULL, chip_names, press, replace_y_held
+from tests.e2e.test_zone_look import column
 
 pytestmark = pytest.mark.e2e
 
@@ -70,13 +73,23 @@ def tabs_page(page: Page, app_page: Page) -> Page:
 
 
 def tab_list(page: Page) -> Locator:
-    """Return the tabs of the title bar, in their order."""
-    return page.locator("#titlebar .titlebar-tab")
+    """Return the graph tabs of the title bar, in their order (the Table tab is not one)."""
+    return page.locator("#titlebar .titlebar-tab:not(.titlebar-tab-table)")
 
 
 def tab_names(page: Page) -> list[str]:
-    """Return the names of the tabs, in their order."""
+    """Return the names of the graph tabs, in their order."""
     return page.locator("#titlebar .titlebar-tab-name").all_inner_texts()
+
+
+def row_labels(page: Page) -> list[str]:
+    """Return the labels of every tab of the row, the Table tab's first, in their order."""
+    return page.locator('#titlebar [role="tab"]').evaluate_all("(tabs) => tabs.map((t) => t.getAttribute('aria-label'))")
+
+
+def table_tab(page: Page) -> Locator:
+    """Return the Table tab."""
+    return tab(page, "Table")
 
 
 def tab(page: Page, name: str) -> Locator:
@@ -381,6 +394,12 @@ def drag_tab(page: Page, name: str, dx: float, dy: float = 0) -> None:
     page.mouse.up()
 
 
+def onto_table(page: Page, name: str) -> float:
+    """Return how far left the middle of the tab `name` is from the Table tab's left quarter, where a drop is left of every middle."""
+    table, dragged = table_tab(page).bounding_box(), tab(page, name).bounding_box()
+    return table["x"] + table["width"] / 4 - (dragged["x"] + dragged["width"] / 2)
+
+
 def test_a_drag_moves_a_tab_and_a_drop_off_the_row_leaves_it(tabs_page: Page) -> None:
     """A tab dragged past the next one's middle goes after it, without showing it; let go under the row, it goes back; a press that moves less than 5px is a click."""
     page = tabs_page
@@ -396,30 +415,34 @@ def test_a_drag_moves_a_tab_and_a_drop_off_the_row_leaves_it(tabs_page: Page) ->
     drag_tab(page, "Graph 3", 3)
     assert tab_names(page) == ["Graph 2", "Graph 1", "Graph 3"]
     expect(tab(page, "Graph 3")).to_have_attribute("aria-selected", "true")
+    # Let go on the Table tab, a tab goes first among the graph tabs.
+    drag_tab(page, "Graph 3", onto_table(page, "Graph 3"))
+    assert row_labels(page) == ["Table", "Graph 3", "Graph 2", "Graph 1"]
     for name in ("Graph 1", "Graph 3"):
         assert tab(page, name).evaluate("(e) => getComputedStyle(e).appRegion") == "no-drag"
 
 
 def test_ctrl_tab_goes_round_the_tabs_but_not_from_a_text_field(tabs_page: Page) -> None:
-    """Ctrl+Tab shows the tab right of the one shown and Ctrl+Shift+Tab the one left of it, round from end to end; in a text field the keys are the field's."""
+    """Ctrl+Tab shows the tab right of the one shown and Ctrl+Shift+Tab the one left of it, round from end to end, the Table tab first in the row; in a text field the keys are the field's."""
     page = tabs_page
     add_tab(page)
-    add_tab(page)
-    selected = page.locator('#titlebar .titlebar-tab[aria-selected="true"] .titlebar-tab-name')
+    selected = page.locator('#titlebar [role="tab"][aria-selected="true"]')
     page.evaluate("document.activeElement?.blur()")
     for key, expected in [
+        ("Control+Tab", "Table"),
         ("Control+Tab", "Graph 1"),
         ("Control+Tab", "Graph 2"),
         ("Control+Shift+Tab", "Graph 1"),
-        ("Control+Shift+Tab", "Graph 3"),
+        ("Control+Shift+Tab", "Table"),
+        ("Control+Shift+Tab", "Graph 2"),
     ]:
         page.keyboard.press(key)
-        expect(selected).to_have_text(expected)
+        expect(selected).to_have_attribute("aria-label", expected)
         wait_idle(page)
     page.locator("#columns .column-search").focus()
     page.keyboard.press("Control+Tab")
     page.wait_for_function("() => document.activeElement !== null")
-    expect(selected).to_have_text("Graph 3")
+    expect(selected).to_have_attribute("aria-label", "Graph 2")
 
 
 def test_the_overlay_of_a_conversion_blocks_the_tabs(tabs_page: Page) -> None:
@@ -458,7 +481,7 @@ def test_five_tabs_leave_room_to_grab_the_window_at_800px(tabs_page: Page) -> No
           const space = bar.querySelector(".titlebar-tab-space").getBoundingClientRect();
           const plus = bar.querySelector(".titlebar-tab-add").getBoundingClientRect();
           const side = bar.querySelector(".titlebar-side").getBoundingClientRect();
-          const tabs = [...bar.querySelectorAll(".titlebar-tab")].map((t) => t.getBoundingClientRect());
+          const tabs = [...bar.querySelectorAll(".titlebar-tab:not(.titlebar-tab-table)")].map((t) => t.getBoundingClientRect());
           const name = bar.querySelector(".titlebar-tab:last-child .titlebar-tab-name");
           return {
             space: space.width, spaceLeft: space.left, spaceRight: space.right, plusRight: plus.right,
@@ -516,21 +539,15 @@ def test_the_first_tab_starts_at_the_graph_column_and_follows_the_left_pane(tabs
     assert first_tab_offset(page) > 0
 
 
-def test_a_tab_with_filter_conditions_shows_a_funnel(tabs_page: Page) -> None:
-    """The tab whose graph has filter conditions shows a funnel titled `Filtered` before its name, shown or not; a card without a condition shows none."""
+def test_a_tab_with_filter_conditions_shows_no_funnel(tabs_page: Page) -> None:
+    """A graph tab whose graph has filter conditions shows no funnel, shown or not (Issue #796): the filter pane and the status bar tell the filter."""
     page = tabs_page
     place(page, "x", "x")
     place(page, "y", "y")
-    funnel = tab(page, "Graph 1").locator(".titlebar-tab-filter")
-    g = page.locator("#columns .column").filter(has=page.get_by_text("g", exact=True))
-    drop_on_filters(page, g, 1)
-    expect(funnel).to_have_count(0)
+    drop_on_filters(page, column(page, "g"), 1)
     tick(page, "g", ["a"])
-    expect(funnel).to_have_count(1)
-    expect(funnel).to_have_attribute("title", "Filtered")
     add_tab(page)
-    expect(funnel).to_have_count(1)
-    expect(tab(page, "Graph 2").locator(".titlebar-tab-filter")).to_have_count(0)
+    expect(page.locator("#titlebar .titlebar-tab-filter")).to_have_count(0)
 
 
 def filter_action(page: Page) -> Locator:
@@ -540,10 +557,10 @@ def filter_action(page: Page) -> Locator:
 
 
 def test_the_filters_of_one_tab_go_to_all_tabs(tabs_page: Page) -> None:
-    """`Apply filters to all tabs` puts the filters of the tab shown on the two others without aggregating; each is aggregated once when shown, and its undo goes back to its own filters. With one tab the item is off."""
+    """`Apply filters to all tabs` puts the filters of the graph tab shown on the two other graph tabs without aggregating; each is aggregated once when shown, and its undo goes back to its own filters. With one graph tab the item is on: the Table tab takes them."""
     page = tabs_page
     errors = watch_errors(page)
-    expect(filter_action(page)).to_be_disabled()
+    expect(filter_action(page)).to_be_enabled()
     page.keyboard.press("Escape")
     place(page, "x", "x")
     place(page, "y", "y")
@@ -561,11 +578,9 @@ def test_the_filters_of_one_tab_go_to_all_tabs(tabs_page: Page) -> None:
     tick(page, "g", ["a", "c"])
     sent = aggregations(page)
     filter_action(page).click()
-    expect(page.locator(TOAST).filter(has_text="Applied the filters to 2 tabs")).to_have_count(1)
+    expect(page.locator(TOAST).filter(has_text="Applied the filters to 3 tabs")).to_have_count(1)
     wait_idle(page)
     assert sent == []
-    for name in ("Graph 2", "Graph 3"):
-        expect(tab(page, name).locator(".titlebar-tab-filter")).to_have_count(1)
 
     show(page, "Graph 2")
     assert [name for name, _ in sent] == ["/api/plot"]
@@ -771,3 +786,215 @@ def test_a_file_of_the_same_data_at_the_limit_of_tabs_does_not_open(tabs_page: P
     assert tab_names(page) == ["Graph 1", "Graph 2"]
     expect(page.locator('#columns .column[data-name="x_ge_0"]')).to_have_count(0)
     assert errors == []
+
+
+# ---- the Table tab (Issue #796) ----
+
+
+def table_registrations(page: Page) -> list[list[dict[str, Any]]]:
+    """Collect the filters of each registration of the table of every row (`POST /api/table/all`) from now on."""
+    sent: list[list[dict[str, Any]]] = []
+    page.on("request", lambda r: sent.append(r.post_data_json["filters"]) if r.url.endswith("/api/table/all") else None)
+    return sent
+
+
+def tick_table(page: Page, column: str, levels: list[str]) -> None:
+    """Tick levels of a card on the Table tab (in one commit) and wait until its table registers them and shows its rows."""
+    with page.expect_response("**/api/table/all"):
+        for level in levels:
+            box(page, column, level).check()
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+
+
+def show_table(page: Page) -> None:
+    """Click the Table tab and wait until its table of every row is read."""
+    table_tab(page).click()
+    expect(table_tab(page)).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+
+
+def rect(locator: Locator) -> list[float]:
+    """Return the left, top, width and height of `locator`, rounded to 0.5px."""
+    box = locator.bounding_box()
+    return [round(box[key] * 2) / 2 for key in ("x", "y", "width", "height")]
+
+
+def test_the_table_tab_is_first_and_neither_closes_nor_renames_nor_moves(tabs_page: Page) -> None:
+    """The first tab is the Table tab: its icon alone, without ×; a right click opens no menu and a double click no box; a graph tab dragged to the far left goes right of it."""
+    page = tabs_page
+    add_tab(page)
+    first = page.locator('#titlebar [role="tab"]').first
+    expect(first).to_have_attribute("aria-label", "Table")
+    expect(first).to_have_attribute("title", "Table")
+    assert first.inner_text() == ""
+    expect(first.locator("svg")).to_have_count(1)
+    expect(first.locator(".titlebar-tab-close")).to_have_count(0)
+    first.click(button="right")
+    first.dblclick()
+    expect(page.locator(".tab-menu")).to_have_count(0)
+    expect(page.locator("#titlebar .titlebar-tab-input")).to_have_count(0)
+    drag_tab(page, "Graph 2", onto_table(page, "Graph 2"))
+    assert row_labels(page) == ["Table", "Graph 2", "Graph 1"]
+
+
+def test_load_in_the_window_starts_on_the_table_tab(loaded_page: Page) -> None:
+    """Loaded in the window, the page shows the Table tab, `Graph 1` right of it, and the table of every row over the whole builder; the bar has no table button nor the line above it."""
+    page = loaded_page
+    expect(table_tab(page)).to_have_attribute("aria-selected", "true")
+    expect(tab(page, "Graph 1")).to_have_attribute("aria-selected", "false")
+    assert row_labels(page) == ["Table", "Graph 1"]
+    expect(page.locator("#table .dt-large-cell").first).to_be_visible()
+    assert rect(page.locator("#table")) == rect(page.locator("#builder"))
+    expect(page.locator("#activity .activity-table")).to_be_hidden()
+    expect(page.locator("#activity .activity-separator")).to_be_hidden()
+
+
+def test_the_table_tab_shows_every_row_over_the_builder_without_aggregating(tabs_page: Page) -> None:
+    """One click on the Table tab shows the table of every row over the whole builder, without ▲ nor ▼, and nothing is aggregated until the graph is shown again."""
+    page = tabs_page
+    place(page, "x", "x")
+    place(page, "y", "y")
+    sent = aggregations(page)
+    show_table(page)
+    table = page.locator("#table")
+    assert rect(table) == rect(page.locator("#builder"))
+    expect(table.locator(".table-up")).to_be_hidden()
+    expect(table.locator(".table-down")).to_be_hidden()
+    expect_menu_off(page)
+    assert sent == []
+    show(page, "Graph 1")
+    expect(table).to_be_hidden()
+    assert chip_names(page, "y") == ["y"]
+
+
+def test_the_table_tab_keeps_its_own_filters_and_its_registration(tabs_page: Page) -> None:
+    """The Table tab's filters are its own: its table registers them alone, each tab shows its own cards again, and the Table tab shown again with the same filters registers nothing."""
+    page = tabs_page
+    place(page, "x", "x")
+    place(page, "y", "y")
+    drop_on_filters(page, column(page, "g"), 1)
+    tick(page, "g", ["a"])
+    show_table(page)
+    expect(page.locator(".filter-card")).to_have_count(0)
+    registered = table_registrations(page)
+    drop_on_filters(page, column(page, "z"), 1)
+    drop_on_filters(page, column(page, "g"), 2)
+    tick_table(page, "g", ["b"])
+    assert registered[-1] == [{"column": "g", "levels": ["b"]}]
+
+    show(page, "Graph 1")
+    expect(page.locator(".filter-card .filter-card-name")).to_have_text(["g"])
+    expect(box(page, "g", "a")).to_be_checked()
+    expect(box(page, "g", "b")).not_to_be_checked()
+    count = len(registered)
+    show_table(page)
+    expect(page.locator(".filter-card .filter-card-name")).to_have_text(["z", "g"])
+    expect(box(page, "g", "b")).to_be_checked()
+    expect(box(page, "g", "a")).not_to_be_checked()
+    assert len(registered) == count
+
+
+def test_the_table_tab_has_no_undo_favorites_save_nor_elements(tabs_page: Page) -> None:
+    """On the Table tab, a filter card is no step: undo, redo, the favorites and the graph's elements are off, Ctrl+Z leaves the card, and `Save drawing settings` is off and Ctrl+S saves nothing."""
+    page = tabs_page
+    place(page, "x", "x")
+    place(page, "y", "y")
+    show_table(page)
+    drop_on_filters(page, column(page, "g"), 1)
+    titlebar = page.locator("#titlebar")
+    expect(titlebar.get_by_role("button", name="Undo (Ctrl+Z)")).to_be_disabled()
+    expect(titlebar.get_by_role("button", name="Redo (Ctrl+Y)")).to_be_disabled()
+    expect(page.get_by_role("button", name="Favorites", exact=True)).to_be_disabled()
+    elements = page.locator("#elements button")
+    for i in range(elements.count()):
+        expect(elements.nth(i)).to_be_disabled()
+    page.evaluate("document.activeElement?.blur()")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+s")
+    expect(page.locator(".filter-card")).to_have_count(1)
+    open_item(page, "File")
+    popup = page.locator(".titlebar-popup").nth(1)
+    expect(popup.locator(".titlebar-item").filter(has_text=re.compile(r"^Save drawing settings(Ctrl|$)"))).to_be_disabled()
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+    assert "save_draw_file" not in calls(page)
+
+    show(page, "Graph 1")
+    expect(titlebar.get_by_role("button", name="Undo (Ctrl+Z)")).to_be_enabled()
+    expect(page.locator('#elements button[data-element="points"]')).to_be_enabled()
+
+
+@pytest.mark.parametrize("settings", [Settings(plot=PlotSettings(max_tabs=3))])
+def test_the_table_tab_does_not_count_toward_the_limit(tabs_page: Page) -> None:
+    """With `plot.max_tabs` of 3, three graph tabs are made beside the Table tab before `+` turns off."""
+    page = tabs_page
+    add_tab(page)
+    add_tab(page)
+    expect(add_button(page)).to_be_disabled()
+    expect(add_button(page)).to_have_attribute("title", "Up to 3 tabs (plot.max_tabs)")
+    assert row_labels(page) == ["Table", "Graph 1", "Graph 2", "Graph 3"]
+
+
+def steps_shown(page: Page) -> int:
+    """Return how many steps undo can go back from the graph tab shown, by pressing Undo until it turns off and Redo as many times back."""
+    undo = page.locator("#titlebar").get_by_role("button", name="Undo (Ctrl+Z)")
+    redo = page.locator("#titlebar").get_by_role("button", name="Redo (Ctrl+Y)")
+    count = 0
+    while undo.is_enabled():
+        undo.click()
+        wait_idle(page)
+        count += 1
+    for _ in range(count):
+        redo.click()
+        wait_idle(page)
+    return count
+
+
+def test_the_filters_of_the_table_tab_go_to_the_graph_tabs(tabs_page: Page) -> None:
+    """From the Table tab, `Apply filters to all tabs` puts its filters on the two graph tabs, a step of each; from a graph tab, they replace the Table tab's, which registers them once shown."""
+    page = tabs_page
+    place(page, "x", "x")
+    place(page, "y", "y")
+    add_tab(page)
+    place(page, "x", "x")
+    place(page, "w", "y")
+    before = [steps_shown(page)]
+    show(page, "Graph 1")
+    before.insert(0, steps_shown(page))
+    show_table(page)
+    drop_on_filters(page, column(page, "g"), 1)
+    tick_table(page, "g", ["c"])
+    filter_action(page).click()
+    expect(page.locator(TOAST).filter(has_text="Applied the filters to 2 tabs")).to_have_count(1)
+    for name, steps in zip(("Graph 1", "Graph 2"), before, strict=True):
+        show(page, name)
+        expect(box(page, "g", "c")).to_be_checked()
+        expect(box(page, "g", "a")).not_to_be_checked()
+        assert steps_shown(page) == steps + 1
+
+    # From Graph 2, the filters of g = a replace the Table tab's.
+    page.locator(TOAST).first.wait_for(state="detached")
+    box(page, "g", "c").uncheck()
+    tick(page, "g", ["a"])
+    filter_action(page).click()
+    expect(page.locator(TOAST).filter(has_text="Applied the filters to 2 tabs")).to_have_count(1)
+    registered = table_registrations(page)
+    show_table(page)
+    expect(box(page, "g", "a")).to_be_checked()
+    expect(box(page, "g", "c")).not_to_be_checked()
+    assert registered == [[{"column": "g", "levels": ["a"]}]]
+
+
+def test_the_graph_tabs_table_shows_the_selected_rows_only(tabs_page: Page) -> None:
+    """In the window, a graph tab's drawer shows a box's selected rows and hides once it is cleared; the bar has no table button to show every row there."""
+    page = tabs_page
+    expect(page.locator("#activity .activity-table")).to_be_hidden()
+    expect(page.locator("#activity .activity-separator")).to_be_hidden()
+    place(page, "x", "x")
+    place(page, "y", "y")
+    drag_box(page, -60, -60, 120)
+    expect(page.locator("#table")).to_be_visible()
+    stage = page.locator("#stage").bounding_box()
+    with page.expect_request(lambda r: "/api/selection" in r.url and r.method == "DELETE"):
+        page.mouse.click(stage["x"] + stage["width"] / 2 - 150, stage["y"] + stage["height"] / 2 - 100)
+    expect(page.locator("#table")).to_be_hidden()

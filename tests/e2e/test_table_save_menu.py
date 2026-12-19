@@ -47,12 +47,12 @@ def saved(page: Page, dialog: Locator) -> pl.DataFrame:
 def test_the_table_is_saved_from_the_menu_while_it_covers_the_builder(
     loaded_page: Page, scatter_frame: pl.DataFrame
 ) -> None:
-    """With the table of every row over the whole builder, `File` has the item below `Save drawing settings as…`; its dialog picks `All filtered rows` first, and either choice writes a Parquet file of every column."""
+    """With the Table tab shown, its table of every row over the whole builder, `File` has the item below `Save drawing settings as…`; its dialog picks `All filtered rows` first, and either choice writes a Parquet file of every column."""
     page = loaded_page
     page.add_init_script(GEOMETRY)
     page.reload()
     expect(page.locator("#table")).to_be_visible()
-    expect(page.locator("#activity .activity-table")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('#titlebar [role="tab"]').first).to_have_attribute("aria-selected", "true")
     open_item(page, "File")
     assert popups(page)[1] == FILE_ITEMS
     assert FILE_ITEMS[-2] == SAVE_TABLE
