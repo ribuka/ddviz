@@ -29,6 +29,6 @@ fix: load_config が空のファイルで落ちないようにする
 
 ## Attribution
 
-- NEVER include session URLs (e.g. `https://claude.ai/code/session_...`) in commit messages.
+- Do not include session URLs (e.g. `https://claude.ai/code/session_...`) in commit messages.
   - Omit the `Claude-Session:` trailer.
 - `Co-Authored-By:` trailers are allowed.
