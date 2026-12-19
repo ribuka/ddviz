@@ -21,6 +21,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -106,7 +107,7 @@ def settle(page: Page) -> None:
         before = margins(page)
         # An axis setting measures the margins once its relayout is drawn
         # (`followMargin` in app.js), a little after the edit.
-        page.wait_for_timeout(SETTLE_MS)
+        nothing_happens_within(page, SETTLE_MS)
         wait_idle(page)
         page.wait_for_function(SETTLED)
         if margins(page) == before:
@@ -271,7 +272,7 @@ def test_apply_ok_enter_cancel_and_esc(app_page: Page) -> None:
     dialog.locator("input[name=angle]").fill("60")
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert tick_angle(page, "xaxis") == 30
 
     dialog = set_angle(page, "x", "-60", "Enter")
@@ -291,7 +292,7 @@ def test_apply_ok_enter_cancel_and_esc(app_page: Page) -> None:
     dialog.locator("input[name=angle]").fill("10")
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert tick_angle(page, "xaxis") == -60
 
     dialog = set_angle(page, "x", "0", "OK")

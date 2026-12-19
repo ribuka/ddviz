@@ -14,11 +14,13 @@ from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_freeze import card
 from tests.e2e.test_kept_ranges import zoom
 from tests.e2e.test_scatter import (
+    FRAMES,
     drop_on_filters,
     place,
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within, pump
 
 pytestmark = pytest.mark.e2e
 
@@ -216,7 +218,7 @@ def test_ctrl_z_in_a_text_field_is_the_fields(app_page: Page) -> None:
     search.click()
     search.press("Control+z")
     page.keyboard.press("Escape")
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert sent == []
     assert chip_names(page, "y") == ["z"]
 
@@ -249,7 +251,7 @@ def test_undo_while_plotting_cancels_the_edit(page: Page, app_page: Page) -> Non
     # The result of z (around 100) comes, and is dropped.
     held[0].continue_()
     wait_idle(page)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     wait_idle(page)
     assert chip_names(page, "y") == ["y"]
     lo, hi = page.evaluate(f"{FULL}.yaxis.range")
@@ -433,9 +435,10 @@ def test_a_plot_superseded_while_drawn_is_no_step(app_page: Page) -> None:
     held = hold_next_plot(page)
     column.filter(has=page.get_by_text("y", exact=True)).drag_to(y_zone)
     while not held:
-        page.wait_for_timeout(50)
+        pump(page, 50)
+    # z's figure drawn (the evaluation awaits it), and what follows it handled.
     page.evaluate("window.releaseDraw()")
-    page.wait_for_timeout(300)
+    page.evaluate(FRAMES)
     held[0].continue_()
     wait_idle(page)
     page.unroute("**/api/plot")

@@ -12,6 +12,7 @@ import pytest
 from playwright.sync_api import ConsoleMessage, Locator, Page, Request, Route, expect
 
 from tests.e2e.conftest import TOKEN, close_start_table
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -248,7 +249,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     field.press("Enter")
     expect(error).to_have_text("Enter an integer from 1 to 9007199254740991")
     expect(form).to_be_visible()
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert len(plots) == count
     wait_top_row(page, auto)
 
@@ -290,7 +291,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     # The same number again plots nothing.
     field.press("Enter")
     expect(form).to_have_count(0)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert len(plots) == count + 1
 
     # More than the levels: three to a row, the number set kept.
@@ -349,7 +350,7 @@ def test_the_wrap_form_sets_the_panels_to_a_row(app_page: Page) -> None:  # noqa
     manual.check()
     field.fill("2")
     field.press("Enter")
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert len(plots) == count
     expect(page.locator("#empty")).to_be_visible()
     place(page, "x", "x")
@@ -700,7 +701,7 @@ def test_the_levels_of_a_card_sort_by_name_or_count(app_page: Page) -> None:  # 
     button.click()
     menu.get_by_text("Name", exact=True).click()
     expect(names).to_have_text(["a", "b", "c"])
-    page.wait_for_timeout(600)
+    nothing_happens_within(page, 600)
     assert requests == []
     expect(status).to_have_attribute("data-task", task)
     expect(ticked).to_have_count(1)
@@ -2214,7 +2215,7 @@ def dialog_at(page: Page, x: float, y: float) -> str | None:
     wait_apart(page)
     page.mouse.dblclick(x, y)
     dialog = page.locator("dialog.axis-dialog")
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     if not dialog.count():
         return None
     expect(dialog).to_have_count(1)
@@ -2236,7 +2237,7 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     place(page, "y", "y")
     full = "document.getElementById('plot')._fullLayout"
     page.evaluate("Plotly.relayout('plot', {'yaxis.range': [-0.5, 0.5]})")
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
     expect(page.locator("#status")).to_contain_text("In view:")
     asked: list[str] = []
@@ -2264,7 +2265,7 @@ def test_a_double_click_on_the_left_margin_of_y_opens_its_dialog(
     # drags (`marginhandles.js`), goes back to the overview.
     assert dialog_at(page, row["left"] + 4, middle) is None
     page.wait_for_function(f"() => {full}.yaxis.range[0] < -0.5")
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
 
     # A selection stays, as the range does.
@@ -2304,7 +2305,7 @@ def test_the_margin_of_an_axis_without_a_dialog_opens_none(app_page: Page) -> No
     page.wait_for_function(
         "() => document.getElementById('plot')._fullLayout.yaxis.type === 'log'"
     )
-    page.wait_for_timeout(300)
+    wait_idle(page)
     page.wait_for_function(SETTLED)
     assert dialog_at(page, *point) is None
     page.mouse.click(*point, button="right")
@@ -2334,7 +2335,7 @@ def box_select(page: Page) -> list[str]:
     expect(page.locator("#table")).to_have_class(re.compile(r"\bcollapsed\b"))
     expect(page.locator("#table")).to_be_hidden()
     expect(page.locator("#table-open")).to_be_visible()
-    page.wait_for_timeout(300)
+    wait_idle(page)
     asked: list[str] = []
     page.on(
         "request",
@@ -2353,7 +2354,7 @@ def test_the_table_drags_its_top_edge(app_page: Page) -> None:
     table = page.locator("#table")
     page.locator("#table-open").click()
     expect(table).not_to_have_class(re.compile(r"\b(collapsed|maximized)\b"))
-    page.wait_for_timeout(300)
+    wait_idle(page)
     before = table.evaluate("t => t.offsetHeight")
     box = page.locator(".table-resize").bounding_box()
     x = box["x"] + box["width"] / 2
@@ -2426,7 +2427,7 @@ def test_the_folded_table_leaves_the_plot_free(app_page: Page) -> None:
         page.mouse.click(stage["x"] + stage["width"] / 2 - 120, stage["y"] + stage["height"] / 2)
     expect(opener).to_be_hidden()
     expect(table).to_be_hidden()
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert aggregating == []
 
 
@@ -2552,7 +2553,7 @@ def test_the_left_strip_and_the_gap_left_of_it_open_their_rows_axis(
     for size in [None, {"width": 760, "height": 380}]:
         if size:
             page.set_viewport_size(size)
-            page.wait_for_timeout(300)
+            wait_idle(page)
             page.wait_for_function(SETTLED)
         scroller = page.locator("#scroller")
         scroller.evaluate(SCROLL_TO, [10_000, 90])
@@ -2773,7 +2774,7 @@ def test_the_filter_pane_steps_and_drags_its_height_keeping_the_conditions(  # n
     page.locator(".filter-down").click()
     page.locator(".filter-up").click()
     page.locator(".filter-up").click()
-    page.wait_for_timeout(500)
+    nothing_happens_within(page, 500)
     assert len(requests) == requests_before_resize
     assert page.locator("#plot").bounding_box() == plot
     expect(status).to_contain_text(" (filtered)")

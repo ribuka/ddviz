@@ -7,6 +7,8 @@ from collections.abc import Iterator
 import pytest
 from playwright.sync_api import Page
 
+from tests.waits import nothing_happens_within
+
 pytestmark = pytest.mark.js
 
 # A filter pane with the app's styles, in a left pane `height` px high, of
@@ -901,7 +903,7 @@ def test_what_only_shows_keeps_the_stash(tall: Page) -> None:
     s = at(page, "s")
     move_to(page, s["x"], s["y"] + 1)
     page.mouse.up()
-    page.wait_for_timeout(500)
+    nothing_happens_within(page, 500)
     result = page.evaluate(
         """() => ({
           names: window.names(),

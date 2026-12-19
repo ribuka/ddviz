@@ -24,6 +24,7 @@ from tests.e2e.test_color_levels import box, tick
 from tests.e2e.test_kept_ranges import settle, zoom
 from tests.e2e.test_scatter import box_select, place, wait_idle
 from tests.e2e.test_selection_table import selected_rows, table_index
+from tests.waits import pump
 
 pytestmark = pytest.mark.e2e
 
@@ -64,7 +65,7 @@ def held_one(page: Page, held: list[Route]) -> Route:
     for _ in range(100):
         if held:
             return held.pop(0)
-        page.wait_for_timeout(50)
+        pump(page, 50)
     raise AssertionError("no export was held")
 
 

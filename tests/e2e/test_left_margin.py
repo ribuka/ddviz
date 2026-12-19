@@ -20,6 +20,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -102,7 +103,7 @@ def settle(page: Page) -> None:
         before = y_labels(page)["margin"]
         # An axis setting measures the margin once its relayout is drawn
         # (`followMargin` in app.js), a little after the edit.
-        page.wait_for_timeout(SETTLE_MS)
+        nothing_happens_within(page, SETTLE_MS)
         wait_idle(page)
         page.wait_for_function(SETTLED)
         if y_labels(page)["margin"] == before:

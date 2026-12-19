@@ -14,7 +14,7 @@ from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_color_levels import tick
 from tests.e2e.test_filter_cards import add_cards
 from tests.e2e.test_kept_ranges import settle
-from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
+from tests.e2e.test_scatter import PAINTED_PIXEL, place, wait_apart, watch_errors
 from tests.e2e.test_selection_table import selected_rows
 
 pytestmark = pytest.mark.e2e
@@ -353,8 +353,8 @@ def drag_mode(page: Page, name: str, mode: str) -> None:
 
 
 def click(page: Page, at: list[float]) -> None:
-    """Click the position `at` of the first panel, past plotly's double click of the click before."""
-    page.wait_for_timeout(page.evaluate("document.getElementById('plot')._context.doubleClickDelay") + 100)
+    """Click the position `at` of the first panel, past plotly's double click of the click before (`wait_apart`)."""
+    wait_apart(page)
     page.mouse.click(*page.evaluate(AT, at))
 
 

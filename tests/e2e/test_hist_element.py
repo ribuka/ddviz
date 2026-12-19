@@ -14,6 +14,7 @@ from tests.e2e.test_app_menu import in_window
 from tests.e2e.test_axis_freeze import hold
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, place, watch_errors
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -130,7 +131,7 @@ def test_the_bars_their_menu_a_zoom_and_undo(app_page: Page) -> None:  # noqa: P
         )
         page.keyboard.press("Escape")
         expect(menu).to_have_count(0)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert len(plots) == 2
 
     # A zoom keeps the overview's bars.

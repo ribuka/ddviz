@@ -96,12 +96,12 @@ def hold(page: Page, pattern: str) -> Callable[[], None]:
 
     def release() -> None:
         state["open"] = True
-        # In the order they were held, each one reaching the server before the
-        # next (the server answers 409 to the one it finds older than another
-        # it has seen, and a page awaits the answer of its latest request).
+        # In the order they were held, each one answered before the next goes
+        # (the server answers 409 to the one it finds older than another it
+        # has seen, and a page awaits the answer of its latest request).
         for route in held:
             route.continue_()
-            page.wait_for_timeout(300)
+            route.request.response()
 
     return release
 
@@ -446,8 +446,8 @@ def test_the_latest_operation_wins_and_a_failure_restores(app_page: Page) -> Non
     page.wait_for_function(
         "() => document.getElementById('plot').classList.contains('busy')"
     )
-    page.evaluate("Plotly.relayout('plot', {'xaxis.range': [30, 35]})")
-    page.wait_for_timeout(300)
+    with page.expect_request("**/api/view"):
+        page.evaluate("Plotly.relayout('plot', {'xaxis.range': [30, 35]})")
     release()
     settle(page)
     assert shown(page, "xaxis") == pytest.approx([30, 35])
@@ -493,9 +493,10 @@ def test_the_lock_turned_on_while_waiting_keeps_the_ranges_shown(
     page.wait_for_function(
         "() => document.getElementById('plot').classList.contains('busy')"
     )
-    page.locator(LOCK).click()
+    # On while the filter's result is awaited, the lock asks for the shown ranges again.
+    with page.expect_request("**/api/view"):
+        page.locator(LOCK).click()
     expect(page.locator(LOCK)).to_have_attribute("aria-pressed", "true")
-    page.wait_for_timeout(200)
     release()
     settle(page)
     for key, range_ in before.items():

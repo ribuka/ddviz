@@ -12,6 +12,7 @@ from playwright.sync_api import Page, Route, expect
 
 from tests.e2e.test_kept_ranges import settle
 from tests.e2e.test_scatter import PAINTED_PIXEL, SETTLED, place, watch_errors
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -253,7 +254,7 @@ def test_a_straight_line_its_menu_band_and_hover(app_page: Page) -> None:
     menu.get_by_text("Prediction band 95%", exact=True).click()
     expect(smooth_icon(page)).to_have_attribute("title", re.compile(r"Line \(least squares\), Pearson r, Prediction band 95%"))
     page.wait_for_function(f"(before) => ({PANEL_PAINTED})() > before", arg=before)
-    page.wait_for_timeout(300)
+    nothing_happens_within(page, 300)
     assert len(plots) == 2
 
     # Near the line, its numbers.

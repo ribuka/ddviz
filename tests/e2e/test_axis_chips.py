@@ -22,6 +22,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -208,7 +209,7 @@ def test_a_direction_that_scrolls_spreads_its_chips_evenly(app_page: Page) -> No
     chips = page.locator('.zone[data-role="x"] .chip')
     before = [chips.nth(i).bounding_box() for i in range(2)]
     scroller.evaluate("(s) => { s.scrollLeft = s.scrollWidth; }")
-    page.wait_for_timeout(200)
+    nothing_happens_within(page, 200)
     assert [chips.nth(i).bounding_box() for i in range(2)] == before
     wait_aligned(page, "y", 2)
 

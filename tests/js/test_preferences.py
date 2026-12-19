@@ -12,6 +12,7 @@ from ddviz.server.preferences import ITEMS, Preferences
 from ddviz.server.settings_store import SettingsStore
 from tests.js.conftest import open_blank
 from tests.js.test_keys import press_conversion_enters, press_plain_enter
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.js
 
@@ -268,7 +269,7 @@ def test_enter_applies_and_the_enter_of_a_conversion_does_not(
     text = _text(page, "columns.max_history")
     text.fill("5")
     press_conversion_enters(text)
-    page.wait_for_timeout(100)
+    nothing_happens_within(page, 100)
     assert _calls(page) == []
     expect(page.locator(".prefs-dialog")).to_be_visible()
     press_plain_enter(text)

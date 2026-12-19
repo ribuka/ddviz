@@ -12,6 +12,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -33,7 +34,7 @@ SIZES = """() => {
 def shrink(page: Page, errors: list[str]) -> None:
     """Shrink the window until the plot area is 0 wide, past the resize's settling, and check that nothing was raised."""
     page.set_viewport_size(NARROW)
-    page.wait_for_timeout(PAST_SETTLE_MS)
+    nothing_happens_within(page, PAST_SETTLE_MS)
     assert page.evaluate(SIZES)["stage"][0] == 0
     assert errors == []
 

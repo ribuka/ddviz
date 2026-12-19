@@ -19,6 +19,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import nothing_happens_within
 
 pytestmark = pytest.mark.e2e
 
@@ -83,7 +84,7 @@ def settle(page: Page) -> None:
         wait_idle(page)
         page.wait_for_function(SETTLED)
         before = margins(page)
-        page.wait_for_timeout(200)
+        nothing_happens_within(page, 200)
         wait_idle(page)
         page.wait_for_function(SETTLED)
         if margins(page) == before:
@@ -126,7 +127,7 @@ def drag_edge(page: Page, side: str, dx: float, dy: float, urls: list[str] | Non
     page.mouse.move(x + dx, y + dy, steps=10)
     expect(page.locator(f".margin-guide.{side}")).to_be_visible()
     if urls is not None:
-        page.wait_for_timeout(HOLD_MS)
+        nothing_happens_within(page, HOLD_MS)
         assert urls == []
     page.mouse.up()
     expect(page.locator(".margin-guide")).to_be_hidden()

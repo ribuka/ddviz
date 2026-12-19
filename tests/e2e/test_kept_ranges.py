@@ -19,6 +19,7 @@ from tests.e2e.test_scatter import (
     wait_idle,
     watch_errors,
 )
+from tests.waits import pump
 
 pytestmark = pytest.mark.e2e
 
@@ -36,10 +37,9 @@ def shown(page: Page, key: str) -> list[float]:
 
 
 def settle(page: Page) -> None:
-    """Wait for the result of the last request, and for nothing aggregated."""
-    page.wait_for_timeout(300)
-    page.wait_for_function(SETTLED)
+    """Wait for the result of the last request: nothing aggregated (`wait_idle`), and the status shows its rows."""
     wait_idle(page)
+    page.wait_for_function(SETTLED)
 
 
 def zoom(page: Page, update: dict) -> None:
@@ -239,7 +239,7 @@ def test_a_pan_while_an_edit_is_aggregated_wins(app_page: Page) -> None:
     # A second edit supersedes the first.
     page.locator('#elements .element[data-element="smooth"]').click()
     while len(held) < 2:
-        page.wait_for_timeout(50)
+        pump(page, 50)
     holding[0] = False
     with page.expect_request(VIEW) as request:
         for route in held:
@@ -282,7 +282,7 @@ def test_the_latest_edit_killed_for_an_older_one_is_asked_again(app_page: Page) 
     page.evaluate("Plotly.relayout('plot', {'xaxis.range': [0, 2]})")
     smooth.click()
     while len(held) < 2:
-        page.wait_for_timeout(50)
+        pump(page, 50)
     holding[0] = False
     cancelled = {"status": 409, "content_type": "application/json", "body": '{"cancelled": true}'}
     # The server's answers when the older plot's task started after the
