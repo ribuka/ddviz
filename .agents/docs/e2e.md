@@ -33,7 +33,7 @@ uv run scripts/e2e_durations.py tmp/<task-name>/e2e-durations.txt
 
 - An `expect` without its own `timeout=` waits 20 seconds in the E2E tests, not Playwright's 5 (`EXPECT_TIMEOUT_MS` and the autouse fixture `expect_timeout` in `tests/e2e/conftest.py`).
   - Why: what a page shows often waits on several worker tasks in a row, each in a new process; in a local `-n` run they took over 5 seconds (`docs/spec/development.md`, the E2E section, Issue #645).
-- NEVER lower it, or pass a shorter `timeout=`, for a wait on a worker task (a plot, a summary, a dry run, the column list).
+- Do not lower it, or pass a shorter `timeout=`, for a wait on a worker task (a plot, a summary, a dry run, the column list).
 
 ## Wait for the layout to settle before the next drag
 
@@ -48,11 +48,8 @@ CI runs on Linux, where the fonts differ from Windows (no Segoe UI; Japanese tex
 - Never make a test's premise a value that text width or height decides: whether something overflows or fits, how many lines text wraps to, or whether a margin grows.
 - To test overflow or wrapping, use a condition that makes it certain with any font: shrink the window well past the limit, or use a string far longer (or a number with far more digits) than needed.
 - When comparing heights or widths, allow a margin for the font difference instead of an exact value; compare positions measured on the page with each other rather than with numbers measured on Windows.
-- Past failures on CI:
-  - 786d511: the left-margin E2E assumed that tick labels like `1.06e+5` overflow the 50px margin; the narrower Linux font fit them. Rewritten with ticks of more digits (`1.00020e+5`) that exceed 50px with any font.
-  - 3b7dbbf (PR #112; `docs/spec/ui.md`, "フッターのエラーと警告"): with the low line height of the Linux font, the warning icon made the footer taller, the plot area shrank and re-aggregated, and the E2E drag was taken as a zoom.
-  - `docs/spec/ui.md`, "最悪のデータでの表示" (確かめたこと): the status-bar height check allows an increase under 10px, because Japanese text makes it 2px taller on Linux.
-  - 6b48d0c (PR #137): the E2E assumed the filter cards overflow a 520px-high window; locally (Segoe UI) they overflowed by only 32px, and on CI they did not overflow. Rewritten to shrink the window to 360px.
+- The status-bar height check allows an increase under 10px, because Japanese text makes it 2px taller on Linux (`docs/spec/ui.md`, "最悪のデータでの表示").
+- Past failures on CI: 786d511, 3b7dbbf (PR #112), 6b48d0c (PR #137).
 
 ## Do not depend on the GPU's canvas raster
 
@@ -60,6 +57,4 @@ Chrome draws 2D canvases on the GPU where there is one, and goes on in software 
 
 - The tests' browser draws 2D canvases in software: `tests/conftest.py` adds `--disable-accelerated-2d-canvas` to pytest-playwright's launch arguments, for the E2E and JS tests alike.
 - `tests/e2e/test_canvas_raster.py` checks that a canvas draws the same pixels before and after a readback. If it fails, the argument no longer takes effect; fix that before loosening a pixel comparison.
-- Past failures on Windows with a GPU (Issue #392; both passed on CI):
-  - `test_plot_image_copy.py::test_the_copy_holds_points_lines_smoothing_labels_and_the_legend`: the share of the series canvas's pixels found in the PNG was 0.887 (needs > 0.9); 0.927 in software.
-  - `test_preferences.py::test_the_opacity_of_inactive_series_redraws_at_once[chromium-boxes]`: the first drawing (on the GPU) painted 5,295,713 of alpha, the redraws after readbacks 5,327,719 (software's value for both).
+- Past failures on Windows with a GPU, both passing on CI: Issue #392.

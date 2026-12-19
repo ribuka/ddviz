@@ -34,13 +34,12 @@ Add these to the checklist of common/testing.md when the code handles them:
 ## Time and waits
 
 - In JS tests, advance time with `page.clock` on `clock_page`, not with real waits.
-- In E2E tests, NEVER wait for a state with `page.wait_for_timeout`. Wait for the state itself: `expect(...)`, `page.wait_for_function(...)`, or `wait_idle` (`tests/e2e/test_scatter.py`), which waits until the page stops aggregating.
-- In server tests, NEVER assume how many times a wait polls or how long it takes in real time; wait for the result itself, or for a signal the code gives when it has waited.
+- In E2E tests, wait for the state itself, not with `page.wait_for_timeout`: `expect(...)`, `page.wait_for_function(...)`, or `wait_idle` (`tests/e2e/test_scatter.py`), which waits until the page stops aggregating.
+- In server tests, do not assume how many times a wait polls or how long it takes in real time; wait for the result itself, or for a signal the code gives when it has waited.
 
 ## Cleanup
 
-- Server tests start the UI server with the `serve` fixture (`tests/server/conftest.py`) and do their work inside its `with` block. Leaving the block ends the app's lifespan: it kills every worker process of the pools, closes the worker job, the results, and the worker log, and removes the task output folder.
-  - Before the pools, the lifespan cancels and waits for the background tasks of `Source`: the measuring of the column shares and the marking of the columns used in the column cache (`Source.close`).
-- The `app_url` fixture serves the E2E tests' app with `served` (`tests/e2e/conftest.py`): after the test it tells uvicorn to exit (open connections are cut after 5 seconds), joins its thread for up to 30 seconds, and the app's lifespan does the cleanup above.
+- Server tests do their work inside the `with` block of the `serve` fixture (`tests/server/conftest.py`). Leaving the block stops the app and everything it started (worker processes, background tasks, the task output folder), so a test does not stop or remove them itself.
+- E2E tests get the app from `app_url` (`tests/e2e/conftest.py`), which stops it the same way after the test.
 - An E2E test that routes requests before it opens the page uses `bare_page` (`tests/e2e/conftest.py`): it does not open the page, and closes it before the server stops, so that the page's event stream does not hold the shutdown.
 - `clock_page` closes its page after the test. On the shared `js_page`, a test that makes elements removes them itself, and an autouse fixture puts back `window.fetch` after each test that uses it.

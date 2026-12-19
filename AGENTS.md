@@ -7,21 +7,19 @@
   - When you are making a change on a branch and a decision is made or a fact is verified (including measurement results), update the file for its area in the same change.
   - Add a file only when no area fits, and add its row to the table in `docs/spec/README.md`.
   - When you replace a decision or remove a feature, move the old decision's sentences to `docs/spec/history.md` in the same change.
-  - For investigation, questions, or review requests, do NOT edit anything under `docs/spec/`. Report findings in your reply (or an Issue comment) instead.
-- This repository is in development (0.x); backward compatibility is NOT required.
-  - NEVER add or keep compatibility layers, deprecated aliases, or re-exports for old import paths.
+  - For investigation, questions, or review requests, leave `docs/spec/` unchanged and report findings in your reply (or an Issue comment).
+- This repository is in development (0.x), and nothing outside it depends on its import paths or APIs. When you rename or move something, update every caller and delete the old name instead of leaving a compatibility layer, deprecated alias, or re-export behind.
 - Coding rules for every language (keeping the code easy to change): [.agents/docs/common/coding.md](.agents/docs/common/coding.md)
 
 ## Working tree
 
-- NEVER edit, create, or delete tracked files on the local `main` branch unless the user explicitly asks for that edit on `main`.
+- Do not edit, create, or delete tracked files on the local `main` branch unless the user explicitly asks for that edit on `main`.
   - Investigation-only requests are read-only: no file edits at all, except scratch files under `tmp/<task-name>/`.
   - If a code or doc change seems necessary, propose it and wait for instructions, or create a branch or worktree first.
 
 ## Python
 
-- Always use `uv run -m`.
-- NEVER use `python -m`.
+- Run Python through `uv run -m` (for example `uv run -m pytest`), not `python -m`: uv runs the project's locked environment, while `python` is whichever interpreter is on PATH.
 - Coding rules: [.agents/docs/common/python.md](.agents/docs/common/python.md)
 - Choose the subpackage for new code from "パッケージ構成" in `docs/spec/development.md`: the subpackages of `ddviz` and what each may import, and the module tables of `ddviz.server` and `ddviz.compute`. `tests/test_layers.py` checks the import boundaries.
   - When adding a module to `ddviz.server` or `ddviz.compute`, add it to its module table in `docs/spec/development.md`.
@@ -58,4 +56,4 @@
 ## Temporary files
 
 - Create all temporary scripts and investigation files under `tmp/<task-name>/` at the repository root (one subdirectory per task), never directly in `tmp/`.
-- When the task is complete, delete only the files you created, then the empty `tmp/<task-name>/` with `rmdir`. NEVER delete `tmp/` itself or other subdirectories: other agents may be using them.
+- When the task is complete, delete only the files you created, then the empty `tmp/<task-name>/` with `rmdir`. Leave `tmp/` itself and other subdirectories in place: other agents may be using them.

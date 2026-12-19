@@ -5,7 +5,7 @@ The rules of [coding.md](coding.md) apply to tests too; this file adds what is s
 ## What to test
 
 - Check behavior a caller can see (return values, files written, errors raised), not how the code gets there: a test must survive a refactor that keeps the behavior.
-- NEVER assert on private helpers, call counts, or the order of internal steps unless that is the behavior under test.
+- Do not assert on private helpers, call counts, or the order of internal steps unless that is the behavior under test.
 - Test one behavior per test. When a test needs several unrelated assertions, split it.
 
 ## Choosing cases
@@ -23,13 +23,13 @@ Go through this checklist for each behavior, and write a case for every item tha
 
 ## Expected values
 
-- NEVER copy the implementation's computation into the test to get the expected value: it repeats the same mistake.
+- Do not copy the implementation's computation into the test to get the expected value: it repeats the same mistake.
 - Compare with a small example worked out by hand (`mean([1, 2, 6]) == 3`), or with a value from a different, plain method, which may be slow (sum every row one by one to check a sum computed over chunks).
 - Write the expected value as a literal when it is short; derive it in the test only by the plain method.
 
 ## Determinism
 
-- NEVER wait a fixed time (a sleep) for something to happen. Wait for the state itself: poll the condition with a timeout, or wait on the event that signals it.
+- Do not wait a fixed time (a sleep) for something to happen. Wait for the state itself: poll the condition with a timeout, or wait on the event that signals it.
 - Drive logic that depends on elapsed time with a fake or injected clock, and advance it in the test; do not let the test take real time.
 - Fix the seed of every random generator a test uses.
 - Keep results independent of the environment: fonts, the GPU, the time zone, the locale, free memory, the number of CPUs. Set what the code reads (the time zone, the locale) explicitly, or compare with a margin that holds on every machine.
@@ -38,7 +38,7 @@ Go through this checklist for each behavior, and write a case for every item tha
 
 - Stop or wait for every process, thread, and asynchronous task a test starts before the test ends; a leftover one can fail a later test or the whole run.
 - Put temporary files in a temporary directory of the test's own, never in the working directory or a shared location.
-- NEVER depend on the order tests run in, or on another test running at the same time: each test sets up what it needs.
+- Do not depend on the order tests run in, or on another test running at the same time: each test sets up what it needs.
 
 ## Fixing a bug
 
@@ -52,5 +52,5 @@ Go through this checklist for each behavior, and write a case for every item tha
 
 ## Flaky tests
 
-- NEVER make a flaky test pass by loosening its check, raising a timeout without a reason, or rerunning it until it passes.
+- Do not make a flaky test pass by loosening its check, raising a timeout without a reason, or rerunning it until it passes.
 - Report it with the failed test's name, the conditions (machine, load, parallel run), and the steps to reproduce it; then find the cause.

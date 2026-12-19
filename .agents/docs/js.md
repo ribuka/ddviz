@@ -4,7 +4,7 @@ Follow [common/coding.md](common/coding.md) first; this file adds what is specif
 
 ## Rules
 
-- Write plain ES modules served as they are. NEVER add a build step or npm dependencies ("Python だけの体制" in `docs/spec/development.md`).
+- Write plain ES modules served as they are, with no build step or npm dependencies ("Python だけの体制" in `docs/spec/development.md`).
 - Start each module with a comment that states its responsibility, and put a comment above each function saying what it does and what it returns.
 
 ## Structure
