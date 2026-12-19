@@ -1981,7 +1981,13 @@ def test_a_double_click_on_a_numeric_axis_sets_its_range_ticks_and_lines(  # noq
 def test_two_presses_on_an_axis_within_plotlys_delay_open_its_dialog(
     app_page: Page,
 ) -> None:
-    """Two presses on an axis's tick labels 450ms apart, which plotly counts as a double click (`doubleClickDelay`, 500ms), open the dialog and keep the range."""
+    """Two presses on an axis's tick labels 450ms apart, which plotly counts as a double click (`doubleClickDelay`, 500ms) and the old fixed 400ms did not (Issue #132), open the dialog and keep the range.
+
+    The presses carry their own times (CDP's `timestamp`, which becomes the
+    event's `timeStamp`): the second one, sent at once, is dated 450ms after
+    the first. A busy CPU delayed a second press sent 450ms later past 500ms
+    (Issue #790).
+    """
     page = app_page
     place(page, "x", "x")
     place(page, "y", "y")
@@ -1990,12 +1996,25 @@ def test_two_presses_on_an_axis_within_plotlys_delay_open_its_dialog(
     shown = page.evaluate(f"{full}.yaxis.range")
 
     tick = page.locator("#plot .ytick text").first.bounding_box()
-    page.mouse.move(tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2)
-    page.mouse.down()
-    page.mouse.up()
-    page.wait_for_timeout(450)
-    page.mouse.down()
-    page.mouse.up()
+    x, y = tick["x"] + tick["width"] / 2, tick["y"] + tick["height"] / 2
+    page.mouse.move(x, y)
+    page.evaluate(
+        """() => {
+          window.pressTimes = [];
+          addEventListener("mousedown", (event) => pressTimes.push(event.timeStamp), true);
+        }"""
+    )
+    cdp = page.context.new_cdp_session(page)
+    # Seconds since the epoch; dated a second back, so neither press is in the future.
+    first = time.time() - 1
+    for at in (first, first + 0.45):
+        for kind in ("mousePressed", "mouseReleased"):
+            cdp.send(
+                "Input.dispatchMouseEvent",
+                {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1, "timestamp": at},
+            )
+    times = page.evaluate("pressTimes")
+    assert times[1] - times[0] == pytest.approx(450, abs=1)
     dialog = page.locator("dialog.axis-dialog")
     expect(dialog).to_be_visible()
     expect(dialog.locator("h2")).to_have_text("Y axis: y")
