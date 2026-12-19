@@ -481,6 +481,41 @@ def test_five_tabs_leave_room_to_grab_the_window_at_800px(tabs_page: Page) -> No
     expect(tab_list(page).last).to_have_attribute("title", "W" * 40)
 
 
+def first_tab_offset(page: Page) -> float:
+    """Return how far the first tab's left edge is right of the graph's column's (`#builder`)."""
+    return page.evaluate(
+        """() => document.querySelector("#titlebar .titlebar-tab").getBoundingClientRect().left
+          - document.getElementById("builder").getBoundingClientRect().left"""
+    )
+
+
+def test_the_first_tab_starts_at_the_graph_column_and_follows_the_left_pane(tabs_page: Page) -> None:
+    """The first tab's left edge is the left pane's right edge, at its default width and dragged wider; folded, the tabs come right after the favorites, and the room before them drags the window."""
+    page = tabs_page
+    assert abs(first_tab_offset(page)) < 0.5
+    assert page.locator("#titlebar .titlebar-tab-lead").evaluate("e => getComputedStyle(e).appRegion") == "drag"
+    before = page.locator("#left").bounding_box()["width"]
+    handle = page.locator(".left-resize").bounding_box()
+    x, y = handle["x"] + handle["width"] / 2, handle["y"] + 100
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 120, y, steps=5)
+    page.mouse.up()
+    assert page.locator("#left").bounding_box()["width"] > before + 100
+    page.wait_for_function(
+        """() => Math.abs(document.querySelector("#titlebar .titlebar-tab").getBoundingClientRect().left
+          - document.getElementById("builder").getBoundingClientRect().left) < 0.5"""
+    )
+
+    page.locator(".activity-columns").click()
+    expect(page.locator("#left")).to_be_hidden()
+    page.wait_for_function(
+        """() => Math.abs(document.querySelector("#titlebar .titlebar-tab").getBoundingClientRect().left
+          - document.querySelector("#titlebar .titlebar-tabs").getBoundingClientRect().left) < 0.5"""
+    )
+    assert first_tab_offset(page) > 0
+
+
 def test_a_tab_with_filter_conditions_shows_a_funnel(tabs_page: Page) -> None:
     """The tab whose graph has filter conditions shows a funnel titled `Filtered` before its name, shown or not; a card without a condition shows none."""
     page = tabs_page

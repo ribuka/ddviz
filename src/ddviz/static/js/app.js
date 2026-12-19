@@ -3536,7 +3536,7 @@ if (titlebarMenu) {
     close: closeTab,
     filtered: tabFiltered,
     blocked: () => showingTab || !converting.hidden,
-  });
+  }, builderRoot);
   filterPane.tabsAction = {
     enabled: () => graphTabs.list.length > 1 && page.history.index >= 0 && !showingTab && converting.hidden,
     apply: filtersToAllTabs,
