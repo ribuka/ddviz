@@ -20,7 +20,7 @@ def test_a_tab_focused_keeps_the_focus_when_the_row_is_drawn_again(js_page: Page
           const tabs = new GraphTabs(5, "p1");
           tabs.add("p2");
           const page = { filtered: () => false, blocked: () => false };
-          const strip = new TabStrip(root, tabs, page);
+          const strip = new TabStrip(root, tabs, page, document.body);
           const element = (id) => root.querySelector(`.titlebar-tab[data-id="${id}"]`);
           const focused = () => document.activeElement.dataset.id ?? document.activeElement.tagName;
           const before = element(2);

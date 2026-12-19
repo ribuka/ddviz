@@ -29,11 +29,16 @@ export class TabStrip {
   // `show(id)`, `add()`, `duplicate(id)` and `close(id)`; `filtered(tab)`
   // says whether a tab's graph has filter conditions and `blocked()`
   // whether the tabs take nothing now (a conversion's overlay, a tab being
-  // shown).
-  constructor(root, tabs, page) {
+  // shown). The first tab starts at the left edge of `start` (the graph's
+  // column), and follows it as the left pane's width changes (`align`).
+  constructor(root, tabs, page, start) {
     this.root = root;
     this.tabs = tabs;
     this.page = page;
+    // Room left of the first tab, which drags the window; it gives way
+    // before the tabs shrink (titlebar.css).
+    this.lead = document.createElement("div");
+    this.lead.className = "titlebar-tab-lead";
     this.list = document.createElement("div");
     this.list.className = "titlebar-tablist";
     this.list.setAttribute("role", "tablist");
@@ -48,7 +53,10 @@ export class TabStrip {
     // Room to grab the window by, right of `+`.
     const space = document.createElement("div");
     space.className = "titlebar-tab-space";
-    this.root.replaceChildren(this.list, this.addButton, space);
+    this.root.replaceChildren(this.lead, this.list, this.addButton, space);
+    // The column's width changes whenever its left edge moves: the left
+    // pane dragged, folded or opened.
+    new ResizeObserver(() => this.align(start)).observe(start);
     // The tab whose name is being edited (`rename`), or null.
     this.renaming = null;
     // The press on a tab that may drag it (`attachDrag`), or null.
@@ -73,6 +81,14 @@ export class TabStrip {
     this.addButton.title = label;
     this.addButton.setAttribute("aria-label", label);
     this.addButton.disabled = !this.tabs.canAdd || this.page.blocked();
+  }
+
+  // Widens the room left of the first tab to reach the left edge of
+  // `start`; none when the edge is left of where the row begins (the left
+  // pane folded).
+  align(start) {
+    const gap = start.getBoundingClientRect().left - this.lead.getBoundingClientRect().left;
+    this.lead.style.flexBasis = `${Math.max(0, gap)}px`;
   }
 
   // Returns the element of `tab`, with × when `closable`.
