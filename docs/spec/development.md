@@ -264,6 +264,10 @@ E2E テスト（2026-10-30 決定）：
   - `test_a_tab_left_while_plotting_draws_its_edit_once_shown`：直す前の本体は 10 回中 2 回と 10 回中 3 回落ち、落ちた回の `/api/plot` は 2〜3 回（どれも `z`）。直した後の本体は 10 回とも通り、`/api/plot` はどの回も 1 回。
   - `test_the_overlay_of_a_conversion_blocks_the_tabs`：直した後の `in_window` で、ページの `EventSource` を包んで読み直した後のページが受けた進み具合を記録した。20 回とも、覆いを出してタブのメニューを開くまでに受けた進み具合は 0 件（`schema` も 0 件）で、`Duplicate` と `Close` は無効、テストは通った。直す前の形では、負荷のある実行で計 24 回回しても落ちる回は再現しなかった（Issue #781）。届く経路は、覆いを出した後にページの `EventSource` へ `{"type": "progress", "stage": "schema"}` を合成して渡すと覆いが隠れ `Duplicate` が有効になることで確かめた（同 Issue）。
 - E2E の時間（2026-11-12、手元の Windows 11、全 161 件）：固定の待ちを上のように変える前は 1025 秒（テストの本体 847 秒のうち `wait_for_timeout` が 444 秒。`wait_idle` の 400ms が 528 回で 211 秒、`settle` が 110 秒、ダブルクリックの前が約 75 秒）。変えた後は 673〜678 秒（2 回とも全件成功）。CI（ubuntu-latest）では変える前が 1178〜1336 秒だった。
+- ブラウザのテストの固定時間の待ちは、起きないことの確かめ（`nothing_happens_within`）、イベントの処理（`pump`）、入力の間隔（`gap`）だけにし、`tests/waits.py` を通す。ほかの `wait_for_timeout` は `tests/test_fixed_waits.py` が落とす（2026-12-19 決定。Issue #793）。置き換えられずに `# fixed-wait:` の印を付けて残したものは無い。
+  - 理由：文書で禁じても 76 か所が使っていた。固定時間の待ちは CI の負荷で短すぎて落ち、速いマシンでは時間を無駄にする。
+  - 前の要求の結果が落ち着くのを待つ helper（`test_axis_menu.py` の `_settled`、`test_kept_ranges.py` の `settle`）は、300ms 待ってからフッターを見る代わりに、`wait_idle` の後にフッターが行数を示すのを待つ。アプリは要求を送ると同時に `#plot.busy` を付け、新しい大きさや余白を `RESIZE_SETTLE_MS` 待つ間も付けたままにする（`markBusy`）ので、送った直後でも `wait_idle` は通らない。
+  - 止めた要求を 1 つずつ流す helper（`test_axis_freeze.py` の `hold` の `release`）は、流した要求の答えを `route.request.response()` で待ってから次を流す。以前は 300ms 空けて、サーバーに届く順を保っていた。
 
 ##### awesome-datatable の大規模用の部品（2026-12-07 決定・実装。Issue #543。計画 #532 の 4-0）
 

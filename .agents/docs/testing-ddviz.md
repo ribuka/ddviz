@@ -36,6 +36,7 @@ Add these to the checklist of common/testing.md when the code handles them:
 - In JS tests, advance time with `page.clock` on `clock_page`, not with real waits.
 - In E2E tests, wait for the state itself, not with `page.wait_for_timeout`: `expect(...)`, `page.wait_for_function(...)`, or `wait_idle` (`tests/e2e/test_scatter.py`), which waits until the page stops aggregating.
 - In server tests, do not assume how many times a wait polls or how long it takes in real time; wait for the result itself, or for a signal the code gives when it has waited.
+- A browser test waits a fixed time only through `tests/waits.py`: `nothing_happens_within` before checking that something did not happen, `pump` inside a loop that waits for state held in Python, and `gap` between two inputs whose interval is the behavior under test. `tests/test_fixed_waits.py` fails on any other `wait_for_timeout`.
 
 ## Cleanup
 
