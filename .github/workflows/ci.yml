@@ -23,6 +23,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          # The whole history, so that the commits of the pull request can be read.
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v7
         with:
@@ -39,6 +42,18 @@ jobs:
 
       - name: Type check
         run: uv run -m ty check --output-format github
+
+      # No commit message holds the URL of an agent's session or its trailer (.agents/docs/common/commit.md).
+      - name: Commit messages
+        if: github.event_name == 'pull_request'
+        run: |
+          if git log --format=%B "$BASE_SHA..$HEAD_SHA" | grep -nE 'claude\.ai/code/session_|^Claude-Session:'; then
+            echo "::error::A commit message holds a session URL or a Claude-Session trailer; reword the commit and force-push."
+            exit 1
+          fi
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
   test:
     name: Test (${{ matrix.shard }}/2)

@@ -331,3 +331,4 @@ awesome-datatable v0.2.1 の `LargeTableReader` は、作ると表全体の写�
 - `docs/spec/` は決定の記録で、理由や確かめたことを 1 項目に詳しく書く。`.agents/docs/common/docs.md` の「1 項目 1 行」より、この文書の書き方（`AGENTS.md`）を優先する（`.agents/docs/common/docs.md` の冒頭の「リポジトリ固有の決まりが優先」）。
 - agent 向けの文書のルールは、大文字の強調語を使わず、当たり前でない理由を添えた普通の文で書く。破ると変更を止めるべきルールは、文書に加えてテスト・lint・CI で確かめる（2026-12-19 決定。Issue #791）。
   - 理由：今のモデルは指示に忠実で、大文字の強調は書かれた範囲より広く効く。理由の無い禁止はどこまで当てはまるかが分からない。文書だけのルールは守られないことがある（E2E の `page.wait_for_timeout` の禁止に対し、2026-12-19 の main で 26 ファイル 67 か所が使っていた）。
+- 文書のルールのうち、`__init__.py` が docstring だけ、何でも入れるモジュールの名前（`utils`・`helpers` など）、npm の不使用は `tests/test_file_rules.py` が、コミットメッセージのセッション URL は CI の Lint ジョブの「Commit messages」が確かめる（2026-12-19 決定。Issue #792）。
